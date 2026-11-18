@@ -1,0 +1,85 @@
+"""화면 한 장에 들어갈 JSON을 만든다.
+
+서버(server.py)는 이 함수들을 주기별로 따로 부르고, 한 번만 돌릴 때는:
+
+    python -m terminal.build                 # web/data/terminal.json 생성
+    python -m terminal.build --no-ai         # AI 키가 있어도 규칙 방식으로
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from datetime import datetime
+
+from . import briefing as B
+from . import sources as S
+
+
+def kr_last_trade_day(market: dict) -> str | None:
+    q = B.find(market["indices"], "KOSPI")
+    return (q or {}).get("as_of", "")[:10] or None
+
+
+def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_at: str | None) -> dict:
+    """1분 시세 + 30분 뉴스 + 정기·긴급 브리핑을 화면용 한 덩어리로."""
+    mode = B.mode_for(now, kr_last_trade_day(market))
+    macro = []
+    for q in market["macro"]:
+        macro.append({**q, "value_text": B.value_text(q), "change_text": B.change_text(q),
+                      "tip": B.TIPS.get(q["key"], ""),
+                      "today": brief["macro_comments"].get(q["key"]) or B.macro_today(q)})
+    order = [".INX", ".IXIC", ".VIX", "KOSPI", "KOSDAQ"] if mode == "MORNING" else ["KOSPI", "KOSDAQ", ".INX", ".IXIC", ".VIX"]
+    indices = sorted(market["indices"], key=lambda q: order.index(q["key"]) if q["key"] in order else 99)
+    return {
+        "now": now.isoformat(timespec="seconds"),
+        "mode": mode,
+        "mode_label": B.MODES[mode]["label"],
+        "mode_sub": B.MODES[mode]["sub"],
+        "briefing": brief,
+        "indices": indices,
+        "macro": macro,
+        "flows": market["flows"],
+        "leaders": market["leaders"],
+        "heatmap_default": "US" if mode == "MORNING" else "KR",
+        "checkpoints": S.checkpoints(now.date()),
+        "updated": {"quotes": market["fetched_at"], "news": news_at, "briefing": brief["at"]},
+        "errors": market.get("errors", []),
+        "sources": [
+            {"name": "네이버 증권", "what": "지수·환율·금리·유가·수급·시총 상위", "url": "https://m.stock.naver.com"},
+            {"name": "업비트", "what": "비트코인 원화 시세", "url": "https://upbit.com"},
+            {"name": "구글 뉴스", "what": "증시 헤드라인", "url": "https://news.google.com"},
+        ],
+    }
+
+
+def build_once(use_ai: bool = True) -> dict:
+    now = S.now_kst()
+    market = S.collect_market()
+    mode = B.mode_for(now, kr_last_trade_day(market))
+    items = S.news(mode)
+    if not use_ai:
+        os.environ.pop("GEMINI_API_KEY", None)
+    brief = B.make_briefing(mode, market, items, now, reason="정기")
+    return assemble(market, items, brief, now, now.isoformat(timespec="seconds"))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="출퇴근 3분 브리핑 JSON 한 번 만들기")
+    ap.add_argument("--out", default=str(S.ROOT / "web" / "data" / "terminal.json"))
+    ap.add_argument("--no-ai", action="store_true")
+    a = ap.parse_args()
+    data = build_once(use_ai=not a.no_ai)
+    out = S.Path(a.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    b = data["briefing"]
+    print(f"{out} · {data['mode_label']} · 온도 {b['temperature']['score']} {b['label']} · {b['by']}")
+    for line in b["lines"]:
+        print("  -", line)
+    for e in data["errors"]:
+        print("  ! ", e)
+
+
+if __name__ == "__main__":
+    main()

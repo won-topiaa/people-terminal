@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>people terminal</title>
+<meta name="description" content="출퇴근 3분 브리핑 주식 터미널: 오늘 시장이 왜 움직였고 무엇을 봐야 하는지 한 화면에.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="./"><span class="logo" aria-hidden="true">PT</span>people terminal</a>
+    <ol class="line" id="line" aria-label="하루 브리핑 노선">
+      <li data-mode="MORNING"><span class="stop"></span><b>출근</b><small>06:30</small></li>
+      <li data-mode="LIVE"><span class="stop"></span><b>장중</b><small>09:00</small></li>
+      <li data-mode="EVENING"><span class="stop"></span><b>퇴근</b><small>15:50</small></li>
+    </ol>
+    <p class="stamp" id="stamp">불러오는 중</p>
+  </div>
+</header>
+
+<main class="wrap layout" id="app">
+  <div class="main-col">
+    <section class="card weather" aria-labelledby="weatherLabel">
+      <div class="weather-head">
+        <span class="mode-badge" id="modeBadge">브리핑 준비 중</span>
+        <span class="urgent" id="urgent" hidden></span>
+      </div>
+      <div class="temp">
+        <div class="temp-num"><span id="tempScore">--</span><small>/100</small></div>
+        <div class="temp-body">
+          <h1 id="weatherLabel">시장 날씨를 읽는 중</h1>
+          <p id="tempBand" class="muted">시장 온도</p>
+        </div>
+      </div>
+      <div class="thermo" aria-hidden="true">
+        <div class="thermo-bar"><span class="thermo-mark" id="thermoMark"></span></div>
+        <div class="thermo-scale"><span>0 공포</span><span>50</span><span>과열 100</span></div>
+      </div>
+      <ol class="lines" id="lines"></ol>
+      <p class="byline" id="byline"></p>
+      <details class="why">
+        <summary>온도는 이렇게 계산했습니다</summary>
+        <ul id="tempComps"></ul>
+        <p class="muted small">재료 점수의 평균입니다. 사고팔 때를 알려 주는 신호가 아니라 지금 분위기를 숫자로 옮긴 것입니다.</p>
+      </details>
+    </section>
+
+    <section aria-label="주요 지수">
+      <div class="indices" id="indices"></div>
+    </section>
+
+    <section aria-labelledby="macroTitle">
+      <h2 class="sec" id="macroTitle">4대 매크로</h2>
+      <div class="macro" id="macro"></div>
+    </section>
+
+    <section class="card" aria-labelledby="heatTitle">
+      <div class="sec-row">
+        <h2 class="sec" id="heatTitle">대장주 히트맵</h2>
+        <div class="tabs" role="tablist" aria-label="시장">
+          <button type="button" role="tab" id="tabKR" data-heat="KR">국내</button>
+          <button type="button" role="tab" id="tabUS" data-heat="US">미국</button>
+        </div>
+      </div>
+      <div class="heat" id="heat"></div>
+      <p class="legend"><span class="sw up"></span>상승 <span class="sw down"></span>하락 <span class="muted">· 큰 칸일수록 시가총액이 큽니다</span></p>
+    </section>
+
+    <section class="card" aria-labelledby="flowTitle">
+      <h2 class="sec" id="flowTitle">누가 사고 팔았나</h2>
+      <div class="flows" id="flows"></div>
+    </section>
+
+    <section aria-labelledby="newsTitle">
+      <h2 class="sec" id="newsTitle">오늘의 핵심 이슈</h2>
+      <div class="news" id="news"></div>
+    </section>
+  </div>
+
+  <aside class="side-col" id="checkpoints" aria-labelledby="cpTitle">
+    <section class="card cp">
+      <h2 class="sec" id="cpTitle">오늘의 체크포인트</h2>
+      <p class="muted small">시장을 크게 흔드는 별 3개 일정만 모았습니다.</p>
+      <ol class="cp-list" id="cpList"></ol>
+    </section>
+  </aside>
+</main>
+
+<footer class="wrap foot">
+  <p id="updated" class="muted small"></p>
+  <p class="muted small">투자 권유가 아닌 시장 해설입니다. 시세는 출처 사정에 따라 늦을 수 있습니다.</p>
+  <p id="sources" class="muted small"></p>
+  <p id="errors" class="small warn" hidden></p>
+</footer>
+
+<a class="next-cp" id="nextCp" href="#checkpoints" hidden></a>
+
+<script src="app.js"></script>
+</body>
+</html>

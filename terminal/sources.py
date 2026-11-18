@@ -1,0 +1,311 @@
+"""시세·수급·뉴스·일정 수집.
+
+키 없이 열리는 공개 엔드포인트만 쓴다.
+- 네이버 증권: 국내·해외 지수, 원/달러 환율, 미 국채 10년물, WTI, 투자자별 매매동향, 시총 상위 종목
+- 업비트: 비트코인 원화 시세
+- 구글 뉴스 RSS: 증시 헤드라인
+
+야후(yfinance)는 짧은 시간에 여러 번 부르면 'Too Many Requests'로 막혀서 기본 출처에서 뺐다.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+import urllib.parse
+import xml.etree.ElementTree as ET
+from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from pathlib import Path
+
+import requests
+
+KST = timezone(timedelta(hours=9))
+ROOT = Path(__file__).resolve().parent.parent
+
+NAVER_M = "https://m.stock.naver.com"
+NAVER_API = "https://api.stock.naver.com"
+UPBIT = "https://api.upbit.com/v1"
+
+_S = requests.Session()
+_S.headers["User-Agent"] = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/130.0 Safari/537.36"
+)
+
+# 30일 추세(스파크라인)는 1분마다 다시 받을 필요가 없어 30분 동안 재사용한다.
+HISTORY_TTL = 30 * 60
+_HISTORY: dict[str, tuple[float, list]] = {}
+
+
+def now_kst() -> datetime:
+    return datetime.now(KST)
+
+
+def _json(url: str):
+    r = _S.get(url, timeout=10)
+    r.raise_for_status()
+    return r.json()
+
+
+def _history(url: str) -> list:
+    hit = _HISTORY.get(url)
+    if hit and time.time() - hit[0] < HISTORY_TTL:
+        return hit[1]
+    data = _json(url)
+    if isinstance(data, dict):
+        data = data.get("result") or []
+    _HISTORY[url] = (time.time(), data)
+    return data
+
+
+def num(v) -> float | None:
+    """'1,234.5' · '+98.96' · 'N/A' 같은 문자열을 숫자로."""
+    if v is None:
+        return None
+    s = str(v).replace(",", "").replace("+", "").strip()
+    if s in ("", "N/A", "-"):
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def _signed(v: float | None, direction: dict | None) -> float | None:
+    """네이버가 하락인데 부호 없이 줄 때를 대비해 방향 코드로 부호를 맞춘다."""
+    if v is None or not direction:
+        return v
+    if direction.get("name") in ("FALLING", "LOWER_LIMIT") and v > 0:
+        return -v
+    return v
+
+
+def _spark(history_newest_first: list, current: float | None, current_day: str,
+           day_key: str = "localTradedAt", value_key: str = "closePrice") -> list[float]:
+    pts = [(str(h.get(day_key, ""))[:10], num(h.get(value_key))) for h in reversed(history_newest_first)]
+    pts = [(d, v) for d, v in pts if v is not None]
+    if current is not None and (not pts or pts[-1][0] != current_day):
+        pts.append((current_day, current))
+    return [v for _, v in pts][-30:]
+
+
+def _quote(key, name, value, change, pct, as_of, status, spark, *, unit="", url="", delay="", note=""):
+    return {
+        "key": key, "name": name, "value": value, "change": change, "change_pct": pct,
+        "as_of": as_of, "status": status, "spark": spark, "unit": unit, "url": url,
+        "delay": delay, "note": note,
+    }
+
+
+# ---------------------------------------------------------------- 지수
+
+def kr_index(code: str, name: str) -> dict:
+    """코스피·코스닥."""
+    b = _json(f"{NAVER_M}/api/index/{code}/basic")
+    h = _history(f"{NAVER_M}/api/index/{code}/price?pageSize=30&page=1")
+    d = b.get("compareToPreviousPrice")
+    v = num(b.get("closePrice"))
+    as_of = b.get("localTradedAt", "")
+    return _quote(code, name, v, _signed(num(b.get("compareToPreviousClosePrice")), d),
+                  _signed(num(b.get("fluctuationsRatio")), d), as_of, b.get("marketStatus"),
+                  _spark(h, v, as_of[:10]), url=b.get("endUrl", ""), delay=b.get("delayTimeName", ""))
+
+
+def world_index(code: str, name: str, note: str = "") -> dict:
+    """S&P 500(.INX) · 나스닥(.IXIC) · VIX(.VIX)."""
+    b = _json(f"{NAVER_API}/index/{code}/basic")
+    h = _history(f"{NAVER_API}/index/{code}/price?page=1&pageSize=30")
+    v = num(b.get("closePriceRaw") or b.get("closePrice"))
+    as_of = b.get("localTradedAt", "")
+    return _quote(code, name, v, num(b.get("compareToPreviousClosePriceRaw")),
+                  num(b.get("fluctuationsRatioRaw")), as_of, b.get("marketStatus"),
+                  _spark(h, v, as_of[:10]), url=b.get("endUrl", ""),
+                  delay=b.get("delayTimeName", ""), note=note)
+
+
+def market_index(category: str, code: str, key: str, name: str, unit: str) -> dict:
+    """환율(exchange) · 유가(energy) · 국채(bond)."""
+    b = _json(f"{NAVER_M}/front-api/marketIndex/productDetail?category={category}&reutersCode={code}")["result"]
+    h = _history(f"{NAVER_M}/front-api/marketIndex/prices?category={category}&reutersCode={code}&page=1&pageSize=30")
+    v = num(b.get("closePrice"))
+    as_of = b.get("localTradedAt", "")
+    return _quote(key, name, v, num(b.get("fluctuations")), num(b.get("fluctuationsRatio")), as_of,
+                  b.get("marketStatus"), _spark(h, v, as_of[:10]), unit=unit,
+                  url=b.get("endUrl", "") or b.get("newPcUrl", ""), delay=b.get("delayTimeName", ""))
+
+
+def bitcoin() -> dict:
+    """업비트 KRW-BTC. 등락은 업비트 기준(매일 오전 9시 KST 시작가 대비)."""
+    t = _json(f"{UPBIT}/ticker?markets=KRW-BTC")[0]
+    h = _history(f"{UPBIT}/candles/days?market=KRW-BTC&count=30")
+    v = num(t.get("trade_price"))
+    spark = [num(c.get("trade_price")) for c in reversed(h) if num(c.get("trade_price")) is not None]
+    if spark and v is not None:
+        spark[-1] = v  # 가장 최근 일봉은 아직 진행 중이라 현재가로 바꿔 둔다
+    d, tm = str(t.get("trade_date_kst", "")), str(t.get("trade_time_kst", ""))
+    as_of = f"{d[:4]}-{d[4:6]}-{d[6:]}T{tm[:2]}:{tm[2:4]}:{tm[4:]}+09:00" if len(d) == 8 and len(tm) == 6 else ""
+    pct = t.get("signed_change_rate")
+    return _quote("btc", "비트코인", v, num(t.get("signed_change_price")),
+                  round(pct * 100, 2) if pct is not None else None, as_of, "OPEN", spark[-30:],
+                  unit="원", url="https://upbit.com/exchange?code=CRIX.UPBIT.KRW-BTC",
+                  note="업비트 원화 시세, 오전 9시 대비")
+
+
+# ---------------------------------------------------------------- 수급·대장주
+
+def kr_flows(code: str) -> dict:
+    """투자자별 순매수(억 원)와 오른·내린 종목 수. 장중에는 잠정치다."""
+    d = _json(f"{NAVER_M}/api/index/{code}/integration")
+    deal = d.get("dealTrendInfo") or {}
+    ud = d.get("upDownStockInfo") or {}
+    biz = str(deal.get("bizdate", ""))
+    return {
+        "market": code,
+        "date": f"{biz[:4]}-{biz[4:6]}-{biz[6:]}" if len(biz) == 8 else None,
+        "foreign": num(deal.get("foreignValue")),
+        "institution": num(deal.get("institutionalValue")),
+        "individual": num(deal.get("personalValue")),
+        "rise": int(num(ud.get("riseCount")) or 0) + int(num(ud.get("upperCount")) or 0),
+        "fall": int(num(ud.get("fallCount")) or 0) + int(num(ud.get("lowerCount")) or 0),
+        "steady": int(num(ud.get("steadyCount")) or 0),
+        "unit": "억 원",
+    }
+
+
+_PREFERRED = re.compile(r"\d?우[A-C]?$")  # 삼성전자우, 현대차2우B 같은 우선주
+
+
+def kr_leaders(n: int = 20) -> list[dict]:
+    """코스피 시총 상위 n개(우선주 제외)."""
+    d = _json(f"{NAVER_M}/api/stocks/marketValue/KOSPI?page=1&pageSize={n + 10}")
+    out = []
+    for s in d.get("stocks", []):
+        if s.get("stockEndType") != "stock" or _PREFERRED.search(s.get("stockName", "")):
+            continue
+        out.append({
+            "name": s["stockName"], "code": s.get("itemCode"),
+            "change_pct": _signed(num(s.get("fluctuationsRatio")), s.get("compareToPreviousPrice")),
+            "price": num(s.get("closePrice")), "cap": num(s.get("marketValue")),
+            "url": s.get("endUrl", ""),
+        })
+        if len(out) == n:
+            break
+    return out
+
+
+def us_leaders(n: int = 20) -> list[dict]:
+    """나스닥 + 뉴욕거래소 시총 상위를 합쳐 n개."""
+    rows, seen = [], set()
+    for ex, size in (("NASDAQ", n), ("NYSE", n // 2)):
+        d = _json(f"{NAVER_API}/stock/exchange/{ex}/marketValue?page=1&pageSize={size}")
+        for s in d.get("stocks", []):
+            name = re.sub(r"\s*(Class [A-Z]|ADR)$|\s*\(.*?\)", "", s.get("stockName", "")).strip()
+            if s.get("stockEndType") != "stock" or name in seen:
+                continue
+            seen.add(name)
+            rows.append({
+                "name": name, "code": s.get("symbolCode"),
+                "change_pct": _signed(num(s.get("fluctuationsRatioRaw") or s.get("fluctuationsRatio")),
+                                      s.get("compareToPreviousPrice")),
+                "price": num(s.get("closePriceRaw")), "cap": num(s.get("marketValueRaw")),
+                "url": s.get("endUrl", ""),
+            })
+    rows.sort(key=lambda r: r["cap"] or 0, reverse=True)
+    return rows[:n]
+
+
+# ---------------------------------------------------------------- 뉴스
+
+NEWS_QUERIES = {
+    "MORNING": "뉴욕증시 OR 나스닥 OR 미국증시 when:1d",
+    "LIVE": "코스피 OR 코스닥 OR 증시 when:1d",
+    "EVENING": "코스피 OR 코스닥 OR 증시 when:1d",
+}
+
+
+def news(mode: str, limit: int = 40) -> list[dict]:
+    q = NEWS_QUERIES.get(mode, NEWS_QUERIES["EVENING"])
+    url = "https://news.google.com/rss/search?q=" + urllib.parse.quote(q) + "&hl=ko&gl=KR&ceid=KR:ko"
+    r = _S.get(url, timeout=10)
+    r.raise_for_status()
+    root = ET.fromstring(r.content)
+    items, seen = [], set()
+    for it in root.findall("./channel/item"):
+        title = (it.findtext("title") or "").strip()
+        src = it.find("source")
+        source = (src.text or "").strip() if src is not None else ""
+        if source and title.endswith(" - " + source):
+            title = title[: -(len(source) + 3)].strip()
+        key = re.sub(r"\W", "", title)
+        if not title or key in seen:
+            continue
+        seen.add(key)
+        try:
+            published = parsedate_to_datetime(it.findtext("pubDate")).astimezone(KST).isoformat(timespec="minutes")
+        except (TypeError, ValueError):
+            published = None
+        items.append({"id": len(items), "title": title, "source": source,
+                      "link": it.findtext("link") or "", "published": published})
+        if len(items) >= limit:
+            break
+    return items
+
+
+# ---------------------------------------------------------------- 일정
+
+def checkpoints(today: date, days: int = 30, limit: int = 4) -> list[dict]:
+    """data/calendar.json에서 오늘부터 days일 안의 별 3개 일정만."""
+    path = ROOT / "data" / "calendar.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    out = []
+    for e in data.get("events", []):
+        d = date.fromisoformat(e["date"])
+        left = (d - today).days
+        if 0 <= left <= days and e.get("stars", 0) >= 3:
+            out.append({**e, "d_day": left})
+    out.sort(key=lambda e: (e["date"], e.get("time_kst", "")))
+    return out[:limit]
+
+
+# ---------------------------------------------------------------- 묶음
+
+def _safe(fn, *args, errors: list, label: str):
+    try:
+        return fn(*args)
+    except Exception as e:  # 한 출처가 죽어도 나머지는 보여 준다
+        errors.append(f"{label}: {type(e).__name__}: {e}")
+        return None
+
+
+def collect_market() -> dict:
+    """1분마다 부르는 시세 묶음."""
+    errors: list[str] = []
+    indices = [
+        _safe(kr_index, "KOSPI", "코스피", errors=errors, label="코스피"),
+        _safe(kr_index, "KOSDAQ", "코스닥", errors=errors, label="코스닥"),
+        _safe(world_index, ".INX", "S&P 500", errors=errors, label="S&P 500"),
+        _safe(world_index, ".IXIC", "나스닥", errors=errors, label="나스닥"),
+        _safe(world_index, ".VIX", "VIX", "시장 공포지수", errors=errors, label="VIX"),
+    ]
+    macro = [
+        _safe(market_index, "exchange", "FX_USDKRW", "usdkrw", "원/달러 환율", "원", errors=errors, label="환율"),
+        _safe(market_index, "bond", "US10YT=RR", "us10y", "미국 10년물 국채금리", "%", errors=errors, label="미 10년물"),
+        _safe(market_index, "energy", "CLcv1", "wti", "WTI 유가", "달러", errors=errors, label="WTI"),
+        _safe(bitcoin, errors=errors, label="비트코인"),
+    ]
+    flows = [
+        _safe(kr_flows, "KOSPI", errors=errors, label="코스피 수급"),
+        _safe(kr_flows, "KOSDAQ", errors=errors, label="코스닥 수급"),
+    ]
+    return {
+        "fetched_at": now_kst().isoformat(timespec="seconds"),
+        "indices": [q for q in indices if q],
+        "macro": [q for q in macro if q],
+        "flows": [f for f in flows if f],
+        "leaders": {
+            "KR": _safe(kr_leaders, errors=errors, label="코스피 대장주") or [],
+            "US": _safe(us_leaders, errors=errors, label="미국 대장주") or [],
+        },
+        "errors": errors,
+    }
