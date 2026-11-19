@@ -433,6 +433,7 @@ function renderFoot(d) {
   $("#aiNote").textContent = AI_NOTE;
   $("#errors").hidden = !(d.errors && d.errors.length);
   $("#errors").textContent = (d.errors || []).length ? `못 읽은 출처: ${d.errors.join(" / ")}` : "";
+  if (d.visits) { VISITS = d.visits; showVisits(); }
   const day = new Date(d.now).toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Seoul" });
   $("#stamp").replaceChildren(`${day} ${hm(d.now)}`, LIVE ? h("span", { class: "live", title: "1분마다 갱신", "aria-label": "1분마다 갱신" }) : "");
 }
@@ -549,5 +550,7 @@ $("#stories").addEventListener("keydown", (e) => {
 window.addEventListener("resize", syncStories);
 for (const m of ["KR", "US"]) $(`#tab${m}`).addEventListener("click", () => { heatMarket = m; if (DATA) renderHeat(); });
 syncTabs();
+$("#footContact").replaceWith(contactBox());
 load();
+countVisit();
 setInterval(() => { if (LIVE && document.visibilityState === "visible") load(); }, 60000);

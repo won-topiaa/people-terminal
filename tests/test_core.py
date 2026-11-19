@@ -287,6 +287,93 @@ class AiConfigTest(unittest.TestCase):
         self.assertNotIn("thinking_config", seen["config"])
         self.assertEqual(seen["config"]["temperature"], 0.2)
 
+class VisitsTest(unittest.TestCase):
+    UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148"
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self.dir = tempfile.TemporaryDirectory()
+        self.path = Path(self.dir.name) / "visits.json"
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_counts_by_day_skips_bots_and_survives_restart(self):
+        from terminal import visits as VS
+        v = VS.Visits(self.path)
+        self.assertTrue(v.hit("2026-11-20", "1.1.1.1", self.UA)[0])
+        self.assertTrue(v.hit("2026-11-20", "2.2.2.2", self.UA)[0])
+        self.assertFalse(v.hit("2026-11-20", "3.3.3.3", "Mozilla/5.0 HeadlessChrome/140")[0])
+        self.assertFalse(v.hit("2026-11-20", "3.3.3.3", None)[0])
+        self.assertTrue(v.hit("2026-11-21", "1.1.1.1", self.UA)[0])
+        again = VS.Visits(self.path)  # 서버를 다시 켜도 이어 센다
+        self.assertEqual(again.summary("2026-11-21"), {"total": 3, "today": 1})
+        self.assertEqual(again.summary("2026-11-20"), {"total": 3, "today": 2})
+        self.assertNotIn("1.1.1.1", self.path.read_text())  # IP는 저장하지 않는다
+
+    def test_one_ip_capped_per_day(self):
+        from terminal import visits as VS
+        v = VS.Visits(self.path)
+        counted = sum(v.hit("2026-11-20", "9.9.9.9", self.UA)[0] for _ in range(VS.PER_IP_DAY + 5))
+        self.assertEqual(counted, VS.PER_IP_DAY)
+        self.assertTrue(v.hit("2026-11-21", "9.9.9.9", self.UA)[0])  # 다음 날은 다시
+
+    def test_broken_file_starts_from_zero(self):
+        from terminal import visits as VS
+        self.path.write_text("{oops", encoding="utf-8")
+        self.assertEqual(VS.Visits(self.path).summary("2026-11-20"), {"total": 0, "today": 0})
+
+
+class InboxTest(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self.dir = tempfile.TemporaryDirectory()
+        self.path = Path(self.dir.name) / "inquiries.jsonl"
+        self.now = at("2026-11-20T09:00")
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def rows(self):
+        import json
+        return [json.loads(l) for l in self.path.read_text(encoding="utf-8").splitlines()]
+
+    def test_saves_message_and_optional_email_without_ip(self):
+        from terminal import contact as CT
+        box = CT.Inbox(self.path)
+        self.assertIsNone(box.add(self.now, "1.1.1.1", "  환율 칸이 안 보여요  ", "", "toss"))
+        self.assertIsNone(box.add(self.now, "1.1.1.1", "답장 부탁해요", "me@example.com"))
+        rows = self.rows()
+        self.assertEqual([r["message"] for r in rows], ["환율 칸이 안 보여요", "답장 부탁해요"])
+        self.assertEqual([r["email"] for r in rows], [None, "me@example.com"])
+        self.assertEqual(rows[0]["via"], "toss")
+        self.assertNotIn("1.1.1.1", self.path.read_text())
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+
+    def test_rejects_bad_input_and_flooding(self):
+        from terminal import contact as CT
+        box = CT.Inbox(self.path)
+        self.assertIsNotNone(box.add(self.now, "1.1.1.1", " "))
+        self.assertIsNotNone(box.add(self.now, "1.1.1.1", "x" * (CT.MAX_LEN + 1)))
+        self.assertIsNotNone(box.add(self.now, "1.1.1.1", "안녕하세요", "not-an-email"))
+        for i in range(CT.PER_IP_HOUR):
+            self.assertIsNone(box.add(self.now, "2.2.2.2", f"문의 {i}"))
+        self.assertIsNotNone(box.add(self.now, "2.2.2.2", "하나 더"))      # 같은 IP 한 시간에 5건까지
+        self.assertIsNone(box.add(self.now, "3.3.3.3", "다른 사람"))
+        from datetime import timedelta
+        self.assertIsNone(box.add(self.now + timedelta(hours=1, minutes=1), "2.2.2.2", "한 시간 뒤"))
+
+    def test_prune_after_a_year(self):
+        from datetime import timedelta
+        from terminal import contact as CT
+        box = CT.Inbox(self.path)
+        box.add(self.now - timedelta(days=CT.KEEP_DAYS + 1), None, "오래된 문의")
+        box.add(self.now, None, "새 문의")
+        self.assertEqual(box.prune(self.now), 1)
+        self.assertEqual([r["message"] for r in self.rows()], ["새 문의"])
+
 class EtfTest(unittest.TestCase):
     def test_classify_order_and_exclusions(self):
         cases = {

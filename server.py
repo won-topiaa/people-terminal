@@ -8,6 +8,7 @@
 - 생활 경제: 환율 1분, 금리 3시간, 물가·집 6시간(각자 캐시). ETF 시세·자세히 1분(일별 가격은 6시간 캐시).
 - 관심 종목: 사용자 브라우저에 목록이 있고, /api/search·/api/quotes가 네이버에 대신 묻는다(시세 30초 캐시).
 - AI 3줄 브리핑·시장 온도: 06:30 · 12:00 · 15:50 정기 + 장중 급변 때(코스피·코스닥 ±1.5%, 외국인 5,000억 원).
+- 누적 방문자(/api/visit, terminal/visits.py)와 문의(/api/contact, terminal/contact.py)는 data/cache에 쌓는다.
 """
 from __future__ import annotations
 
@@ -18,16 +19,19 @@ import os
 from contextlib import asynccontextmanager
 from datetime import datetime
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from terminal import briefing as B
 from terminal import build
+from terminal import contact as CT
 from terminal import sources as S
 from terminal import etf as E
 from terminal import life as L
+from terminal import visits as VS
 from terminal import watch as WL
 from terminal import world as W
 
@@ -38,6 +42,9 @@ QUOTES_EVERY = 60
 NEWS_EVERY = 30 * 60
 STORE = S.ROOT / "data" / "cache" / "briefing.json"  # 서버를 다시 켜도 마지막 브리핑을 이어 쓴다
 FIRED = S.ROOT / "data" / "cache" / "fired.json"     # 오늘 이미 알린 급변 문턱(다시 켜도 같은 긴급 브리핑을 또 내지 않게)
+
+VISITS = VS.Visits()
+INBOX = CT.Inbox()
 
 state: dict = {"market": None, "items": [], "news_at": None, "news_mode": None, "brief": None, "fired": set(), "world": None,
          "life": None, "etf_rows": [], "etf_at": None, "etf_detail": None}
@@ -132,11 +139,20 @@ def tick(now: datetime) -> None:
 
 
 async def loop() -> None:
+    pruned = None
     while True:
+        now = S.now_kst()
         try:
-            await asyncio.to_thread(tick, S.now_kst())
+            await asyncio.to_thread(tick, now)
         except Exception:
             log.exception("갱신 실패")
+        if pruned != now.date():  # 하루 한 번: 1년 지난 문의 지우기
+            pruned = now.date()
+            try:
+                if n := await asyncio.to_thread(INBOX.prune, now):
+                    log.info("오래된 문의 %d건 지움", n)
+            except Exception:
+                log.exception("문의 정리 실패")
         await asyncio.sleep(QUOTES_EVERY)
 
 
@@ -151,13 +167,14 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="worker's terminal", lifespan=lifespan)
 
 # 토스 미니앱은 화면이 토스 주소(https://<appName>.apps.tossmini.com)에서 열려 우리 API를 다른 출처로 부른다.
-# 실서비스·콘솔 QR 시험(private-apps)과 SDK 3.0.x 주소(web·private-web)만 허용한다. 읽기(GET)만 있다.
-# 헤더는 캐시 끄기 두 개만: 웹뷰(WebKit)가 cache:'no-store' 요청에 붙여 사전 확인(preflight)을 보내도 막히지 않게
+# 실서비스·콘솔 QR 시험(private-apps)과 SDK 3.0.x 주소(web·private-web)만 허용한다. 쓰기는 방문 세기·문의 두 개뿐.
+# 헤더는 캐시 끄기 두 개(웹뷰(WebKit)가 cache:'no-store' 요청에 붙여 사전 확인을 보내도 막히지 않게)와
+# Content-Type(방문 세기·문의 보내기 POST가 JSON)만.
 TOSS_APP = "workers-terminal"  # 앱인토스 콘솔의 appName(한 번 정하면 못 바꾼다) — toss/apps-in-toss.config.ts와 같게
 ORIGINS = [f"https://{TOSS_APP}.{host}.tossmini.com" for host in ("apps", "private-apps", "web", "private-web")]
 ORIGINS += ["http://localhost:5174"] + [o.strip() for o in os.environ.get("TERMINAL_ORIGINS", "").split(",") if o.strip()]
-app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["GET"],
-                   allow_headers=["Cache-Control", "Pragma"], max_age=600)
+app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["GET", "POST"],
+                   allow_headers=["Cache-Control", "Pragma", "Content-Type"], max_age=600)
 
 
 @app.get("/api/terminal")
@@ -166,6 +183,7 @@ def terminal() -> JSONResponse:
         return JSONResponse({"error": "첫 데이터를 모으는 중입니다. 잠시 뒤 다시 열어 주세요."}, status_code=503)
     data = build.assemble(state["market"], state["items"], state["brief"], S.now_kst(), state["news_at"],
                           state["world"], state["life"], E.summary(state["etf_rows"]) if state["etf_rows"] else None)
+    data["visits"] = VISITS.summary(S.now_kst().date().isoformat())
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
 
@@ -188,6 +206,40 @@ def stock_search(q: str = Query("", max_length=30)) -> JSONResponse:
 @app.get("/api/quotes")
 def stock_quotes(codes: str = Query("", max_length=400)) -> JSONResponse:  # 10개 × 미국 코드 최대 13자 + 쉼표
     return JSONResponse(WL.quotes(codes.split(",")), headers={"Cache-Control": "no-store"})
+
+
+def _ip(request: Request) -> str | None:
+    """Cloudflare Tunnel 뒤라 실제 IP는 CF-Connecting-IP. 중복 세기·도배 막기에만 메모리에서 쓰고 저장하지 않는다."""
+    return request.headers.get("cf-connecting-ip") or (request.client.host if request.client else None)
+
+
+class VisitIn(BaseModel):
+    via: str = Field("web", max_length=10)
+
+
+@app.post("/api/visit")
+def visit(body: VisitIn, request: Request) -> JSONResponse:
+    """기기마다 하루 한 번(화면이 정함). 날짜별 숫자만 더한다."""
+    _, summary = VISITS.hit(S.now_kst().date().isoformat(), _ip(request), request.headers.get("user-agent"))
+    return JSONResponse(summary, headers={"Cache-Control": "no-store"})
+
+
+class ContactIn(BaseModel):
+    message: str = Field("", max_length=CT.MAX_LEN + 200)  # 넘치면 Inbox가 알아듣게 알린다
+    email: str = Field("", max_length=200)
+    website: str = Field("", max_length=200)  # 사람에겐 안 보이는 칸. 채워져 있으면 로봇
+    via: str = Field("web", max_length=10)
+
+
+@app.post("/api/contact")
+def contact(body: ContactIn, request: Request) -> JSONResponse:
+    if body.website:
+        return JSONResponse({"ok": True})  # 로봇에겐 받은 척만
+    err = INBOX.add(S.now_kst(), _ip(request), body.message, body.email, body.via)
+    if err:
+        return JSONResponse({"ok": False, "error": err}, status_code=400)
+    log.info("새 문의 1건(%s)", body.via)
+    return JSONResponse({"ok": True})
 
 
 @app.get("/api/health")

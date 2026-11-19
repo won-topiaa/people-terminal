@@ -8,6 +8,7 @@
 #   scripts/cloud.sh tunnel    .env의 CLOUDFLARE_TUNNEL_TOKEN으로 Cloudflare Tunnel 설치·실행
 #   scripts/cloud.sh status    서비스 상태·마지막 갱신 시각·메모리
 #   scripts/cloud.sh log [줄]  서버 기록
+#   scripts/cloud.sh inbox [건] 받은 문의(최근 20건). 이메일이 들어 있으니 밖으로 옮기지 않는다
 #   scripts/cloud.sh ssh       서버 접속
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -69,7 +70,10 @@ tunnel)
   ssh_ "sudo bash $APP/app/deploy/gce/tunnel.sh"
   ;;
 status)
-  ssh_ "echo \"서버 \$(systemctl is-active workers-terminal) · 터널 \$(systemctl is-active workers-tunnel 2>/dev/null || true)\"; curl -sf http://127.0.0.1:8787/api/health; echo; free -m | awk 'NR==2{print \"메모리 사용 \"\$3\"MB / \"\$2\"MB\"}'"
+  ssh_ "echo \"서버 \$(systemctl is-active workers-terminal) · 터널 \$(systemctl is-active workers-tunnel 2>/dev/null || true)\"; curl -sf http://127.0.0.1:8787/api/health; echo; free -m | awk 'NR==2{print \"메모리 사용 \"\$3\"MB / \"\$2\"MB\"}'; echo \"방문 \$(sudo cat $APP/app/data/cache/visits.json 2>/dev/null | head -c 300)\"; echo \"문의 \$(sudo cat $APP/app/data/cache/inquiries.jsonl 2>/dev/null | wc -l)건\""
+  ;;
+inbox)
+  ssh_ "sudo tail -n ${2:-20} $APP/app/data/cache/inquiries.jsonl 2>/dev/null || echo '받은 문의 없음'"
   ;;
 log)
   ssh_ "sudo journalctl -u workers-terminal -n ${2:-50} --no-pager"
@@ -77,5 +81,5 @@ log)
 ssh)
   "$G" compute ssh "$VM" --zone "$ZONE" --project "$GCP" --tunnel-through-iap
   ;;
-*) sed -n '2,12p' "$0"; exit 2 ;;
+*) sed -n '2,13p' "$0"; exit 2 ;;
 esac

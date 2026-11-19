@@ -170,6 +170,8 @@ function mNews(d) {
 // ---------------------------------------------------------------- 틀 · 그리기
 
 const M_NOTE = "정보 제공용이며 투자 권유가 아닙니다. 시세는 늦을 수 있습니다.";
+// 문의 양식은 한 번만 만들어 다시 그릴 때마다 옮겨 붙인다(1분 갱신·탭 이동에도 적던 글이 남게)
+const M_CONTACT = contactBox();
 
 function mGo(tab) {
   mTab = tab;
@@ -189,7 +191,7 @@ function mFull(on) {
 function renderMobile(d, auto = false) {
   const root = $("#m");
   if (!root) return;
-  if (auto && document.activeElement && root.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
+  if (auto && document.activeElement && root.contains(document.activeElement) && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
   const day = d ? when({ date: d.now.slice(0, 10), time_kst: "" }) : "";
   const theme = h("button", { type: "button", class: "m-icon" });
   const head = h("header", { class: "m-top" },
@@ -201,7 +203,8 @@ function renderMobile(d, auto = false) {
     : h("div", { class: "m-hello" }, h("h1", { text: { watch: "관심", market: "시장", news: mustTitle(d) }[mTab] }));
   const body = !d ? [h("p", { class: "m-empty", text: LOAD_MSG || "데이터를 모으는 중입니다." })]
     : mTab === "watch" ? mWatch() : mTab === "market" ? mMarket(d) : mTab === "news" ? mNews(d) : mToday(d);
-  root.replaceChildren(head, title, h("main", { class: "m-body" }, ...body, h("p", { class: "m-note", text: aiUsed(d) ? `${M_NOTE} ${AI_NOTE}` : M_NOTE })),
+  root.replaceChildren(head, title, h("main", { class: "m-body" }, ...body, h("p", { class: "m-note", text: aiUsed(d) ? `${M_NOTE} ${AI_NOTE}` : M_NOTE }),
+      h("div", { class: "m-foot" }, h("p", { "data-visits": true, hidden: !visitsText(VISITS), text: visitsText(VISITS) }), M_CONTACT)),
     h("nav", { class: "m-nav", "aria-label": "탭" }, M_TABS.map(([k, label, ic]) => h("button", { type: "button",
       class: k === mTab ? "on" : null, "aria-current": k === mTab ? "page" : null, onclick: () => mGo(k) }, icon(ic), h("span", { text: label })))));
   initTheme(theme);

@@ -373,6 +373,23 @@ a.nm:hover b { text-decoration: underline; }
 .foot a { text-decoration: none; }
 .foot a:hover { text-decoration: underline; }
 
+/* 문의하기(common.js contactBox) — 바닥글 안에서 누르면 펼쳐진다 */
+.ct { margin-top: 6px; }
+.ct-open { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.ct-form { position: relative; display: grid; gap: 8px; max-width: 420px; margin-top: 8px; }
+.ct-form[hidden], .ct-agree[hidden], [data-visits][hidden] { display: none; }
+.ct-form textarea, .ct-form input[type="email"] { width: 100%; box-sizing: border-box; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); color: var(--ink); font: 13px/1.5 var(--font); resize: vertical; }
+.ct-form textarea:focus, .ct-form input[type="email"]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.ct-agree { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; line-height: 1.4; cursor: pointer; }
+.ct-agree input { margin: 2px 0 0; flex: none; }
+.ct-trap { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.ct-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ct-send { height: 34px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--ink); color: var(--surface); font: 700 13px var(--font); cursor: pointer; }
+.ct-send:disabled { opacity: 0.5; cursor: default; }
+.ct-status { margin: 0; font-size: 12px; min-height: 1em; }
+.ct-status.bad { color: var(--warn); }
+
 /* 아래 탭 (휴대폰) */
 .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(5, 1fr); padding-bottom: env(safe-area-inset-bottom); background: color-mix(in srgb, var(--rail) 92%, transparent); backdrop-filter: saturate(1.4) blur(10px); -webkit-backdrop-filter: saturate(1.4) blur(10px); border-top: 1px solid var(--line); }
 @media (min-width: 820px) { .tabbar { display: none; } }

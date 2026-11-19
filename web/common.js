@@ -174,3 +174,68 @@ function bindSearch(input, list, onPick, local) {
 // 생성형 AI 표시(앱인토스 운영 정책): AI가 쓴 글엔 'AI' 표시를 붙이고, 그런 글이 있으면 아래 안내를 띄운다
 const AI_NOTE = "AI 표시 글은 생성형 AI(Google Gemini)가 공개 시세·기사로 쓴 것이라 틀릴 수 있습니다.";
 const aiUsed = (d) => !!d && ((d.briefing || {}).by === "ai" || (d.world || {}).by === "ai");
+
+// ---------- 누적 방문자: 이 기기에서 오늘 처음 열 때만 서버에 한 번 알린다(서버엔 날짜별 숫자만 쌓임, 기기 정보는 안 보냄)
+let VISITS = null;  // {total, today} — /api/terminal(1분마다)과 방문 알림 응답이 채운다
+const visitsText = (v) => (v && v.total ? `누적 방문자 ${v.total.toLocaleString("ko-KR")}명 · 오늘 ${(v.today || 0).toLocaleString("ko-KR")}명` : "");
+function showVisits() {
+  document.querySelectorAll("[data-visits]").forEach((el) => { el.textContent = visitsText(VISITS); el.hidden = !VISITS || !VISITS.total; });
+}
+async function countVisit() {
+  if (navigator.webdriver) return;  // 자동 브라우저(시험·수집)는 세지 않는다
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });  // 2026-11-20
+  let seen = null;
+  try { seen = localStorage.getItem("pt.visit"); } catch (_) { /* 저장 공간이 막혀 있으면 열 때마다 */ }
+  if (seen === today) return;
+  try {
+    const r = await fetch(`${API}api/visit`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ via: TOSS ? "toss" : "web" }) });
+    if (!r.ok) return;  // 정적 호스팅·서버 쉬는 중이면 다음에 열 때 다시
+    try { localStorage.setItem("pt.visit", today); } catch (_) { /* 위와 같음 */ }
+    VISITS = await r.json();
+    showVisits();
+  } catch (_) { /* 위와 같음 */ }
+}
+
+// ---------- 문의하기: 누르면 펼쳐지는 작은 양식. 서버(/api/contact)에 저장되고 운영자가 읽는다(terminal/contact.py)
+// 토스 묶음엔 개인정보처리방침이 없어 서버 주소로 연다(바깥 링크라 토스에선 openURL)
+const PRIVACY_URL = TOSS ? `${API}privacy.html` : "privacy.html";
+function contactBox() {
+  const msg = h("textarea", { rows: 4, maxlength: 1000, placeholder: "궁금한 점이나 고쳤으면 하는 점을 적어 주세요", "aria-label": "문의 내용" });
+  const mail = h("input", { type: "email", maxlength: 100, autocomplete: "email", inputmode: "email", placeholder: "답장 받을 이메일 (안 적어도 됩니다)", "aria-label": "답장 받을 이메일" });
+  const agree = h("input", { type: "checkbox" });
+  const agreeRow = h("label", { class: "ct-agree", hidden: true }, agree, "답장용 이메일 수집·이용에 동의합니다(받은 날부터 1년 뒤 삭제)");
+  const trap = h("input", { type: "text", name: "website", tabindex: "-1", autocomplete: "off", class: "ct-trap", "aria-hidden": "true" });
+  const status = h("p", { class: "ct-status", role: "status" });
+  const send = h("button", { type: "submit", class: "ct-send", text: "보내기" });
+  const form = h("form", { class: "ct-form", hidden: true },
+    msg, mail, agreeRow, trap,
+    h("div", { class: "ct-row" }, link(PRIVACY_URL, { class: "ct-privacy" }, "개인정보처리방침"), send), status);
+  const open = h("button", { type: "button", class: "ct-open", "aria-expanded": "false", text: "문의하기" });
+  open.addEventListener("click", () => {
+    form.hidden = !form.hidden;
+    open.setAttribute("aria-expanded", String(!form.hidden));
+    if (!form.hidden) msg.focus();
+  });
+  mail.addEventListener("input", () => { agreeRow.hidden = !mail.value.trim(); });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const say = (t, bad) => { status.textContent = t; status.classList.toggle("bad", !!bad); };
+    if (msg.value.trim().length < 2) { say("문의 내용을 적어 주세요.", true); msg.focus(); return; }
+    if (mail.value.trim() && !agree.checked) { say("이메일을 적으면 수집·이용 동의가 필요합니다.", true); return; }
+    send.disabled = true; say("보내는 중…");
+    try {
+      const r = await fetch(`${API}api/contact`, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: msg.value, email: mail.value, website: trap.value, via: TOSS ? "toss" : "web" }) });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.ok) {
+        msg.value = ""; mail.value = ""; agree.checked = false; agreeRow.hidden = true;
+        say("보냈습니다. 고맙습니다.");
+      } else say(j.error || "보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.", true);
+    } catch (_) {
+      say("보내지 못했습니다. 연결을 확인해 주세요.", true);
+    }
+    send.disabled = false;
+  });
+  return h("div", { class: "ct" }, open, form);
+}

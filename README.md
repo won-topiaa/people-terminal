@@ -175,7 +175,9 @@ research/semi_eval.py 반도체 지수 v1·v2 비교
 terminal/ai.py        Gemini 구조화 출력 호출
 terminal/briefing.py  모드·온도·3줄 요약·Gemini·급변 감지
 terminal/build.py     화면용 JSON 조립, 한 번 만들기 CLI
-server.py             FastAPI: 1분/30분/정기·급변 갱신, /api/terminal
+terminal/visits.py    누적 방문자(기기마다 하루 한 번, 날짜별 숫자만 저장)
+terminal/contact.py   문의 받기(data/cache/inquiries.jsonl, 1년 뒤 지움)
+server.py             FastAPI: 1분/30분/정기·급변 갱신, /api/terminal, /api/visit, /api/contact
 web/                  화면 (index.html·app.js 첫 화면, mobile.js·mobile.css 휴대폰 화면, etf.html·etf.js ETF 섹터, disguise.js·disguise.css 회사용 화면, common.js 공통, style.css)
 data/calendar.json    별 3개 일정 (주 1회 손으로 갱신, 출처 링크 포함)
 tests/                네트워크 없이 도는 로직 시험
@@ -185,14 +187,17 @@ tests/                네트워크 없이 도는 로직 시험
 
 ## 공개 서버 · 앱인토스
 
-- **공개 서버**: GCE `workers-terminal`(서울 e2-micro). 관리는 `scripts/cloud.sh`(setup·deploy·env·tunnel·status·log·ssh).
+- **공개 서버**: GCE `workers-terminal`(서울 e2-micro). 관리는 `scripts/cloud.sh`(setup·deploy·env·tunnel·status·log·inbox·ssh).
   커밋한 것만 올라간다(`git archive HEAD`를 새 폴더에 풀어 통째로 바꿔 끼움 → 지운 파일이 서버에 남지 않음. `.env`·`data/cache`는 옮기고, 직전 코드는 `app.old`).
   접속은 IAP SSH만, 공개 주소는 Cloudflare Tunnel(들어오는 포트 안 엶).
   공개 주소 **https://workersterminal.com** (Cloudflare 등록 2026-11-20, 자동 갱신). 터널 `workers-terminal`
   → `http://localhost:8787`, 토큰은 `.env`의 `CLOUDFLARE_TUNNEL_TOKEN`(서버엔 `/etc/workers-tunnel/env`).
   키는 `.env`에서 ECOS_KEY·GEMINI_*·TERMINAL_ORIGINS만 골라 서버에 넣는다(`scripts/cloud.sh env`).
 - **앱인토스 미니앱**: `toss/` (웹뷰, SDK 3.x). 화면은 web/의 휴대폰 화면 그대로이고 묶을 때 토스 모드만 켠다 → `toss/README.md`
-- 개인정보처리방침: `web/privacy.html`
+- 개인정보처리방침: `web/privacy.html` (문의로 받는 내용·이메일의 항목·목적·보관 1년을 적어 둠. 받는 것을 늘리면 같이 고친다)
+- **누적 방문자·문의**: 모든 화면 맨 아래. 방문은 기기마다 하루 한 번(`localStorage` `pt.visit`, 자동 브라우저·로봇 제외, 한 IP 하루 20번까지)
+  세고 날짜별 숫자만 `data/cache/visits.json`에. 문의는 `data/cache/inquiries.jsonl`(IP 안 남김, 같은 IP 한 시간 5건·하루 전체 200건, 이메일은 동의할 때만),
+  읽기는 `scripts/cloud.sh inbox`, 건수는 `scripts/cloud.sh status`.
 
 ## 다음 할 일
 
