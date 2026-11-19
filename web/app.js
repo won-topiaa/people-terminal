@@ -1,71 +1,10 @@
 "use strict";
 // 서버(/api/terminal)가 있으면 1분마다 다시 받고, 없으면(정적 호스팅) data/terminal.json 한 장을 보여 준다.
 
-const $ = (s) => document.querySelector(s);
 const DAYS = ["일", "월", "화", "수", "목", "금", "토"];
 let DATA = null;
 let LIVE = false;
 let heatMarket = null;
-
-function h(tag, attrs, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v == null || v === false) continue;
-    if (k === "class") el.className = v;
-    else if (k === "text") el.textContent = v;
-    else if (k === "style") el.style.cssText = v;
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else el.setAttribute(k, v === true ? "" : v);
-  }
-  for (const c of kids.flat()) {
-    if (c == null || c === false) continue;
-    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
-  }
-  return el;
-}
-const tone = (v) => (v == null || v === 0 ? "flat" : v > 0 ? "up" : "down");
-const pct = (v) => (v == null ? "-" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%`);
-const fmt = (v, d = 2) => (v == null ? "-" : v.toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d }));
-function hm(iso) {
-  if (!iso) return "-";
-  const d = new Date(iso);
-  return d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Seoul" });
-}
-function eok(v) {
-  if (v == null) return "-";
-  const a = Math.abs(Math.round(v));
-  const jo = Math.floor(a / 10000), rest = a % 10000;
-  const s = jo ? `${jo}조${rest ? ` ${rest.toLocaleString("ko-KR")}억` : ""}` : `${a.toLocaleString("ko-KR")}억`;
-  return (v < 0 ? "-" : "+") + s;
-}
-function link(href, attrs, ...kids) {
-  const ok = typeof href === "string" && /^https?:\/\//.test(href);
-  return ok ? h("a", { href, target: "_blank", rel: "noopener noreferrer", ...attrs }, ...kids) : h("span", attrs, ...kids);
-}
-
-// ---------- 스파크라인: 30일 흐름, 점선은 30일 전 값
-function spark(values) {
-  const box = h("div", { class: "spark" });
-  const vs = (values || []).filter((v) => typeof v === "number");
-  if (vs.length < 2) return box;
-  const W = 100, H = 32, pad = 2;
-  const lo = Math.min(...vs), hi = Math.max(...vs), span = hi - lo || 1;
-  const x = (i) => (i / (vs.length - 1)) * W;
-  const y = (v) => pad + (1 - (v - lo) / span) * (H - pad * 2);
-  const pts = vs.map((v, i) => `${x(i).toFixed(2)},${y(v).toFixed(2)}`).join(" ");
-  const cls = tone(vs[vs.length - 1] - vs[0]);
-  const NS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  svg.setAttribute("preserveAspectRatio", "none");
-  svg.setAttribute("aria-hidden", "true");
-  const mk = (name, a) => { const e = document.createElementNS(NS, name); for (const k in a) e.setAttribute(k, a[k]); svg.append(e); return e; };
-  mk("line", { x1: 0, x2: W, y1: y(vs[0]), y2: y(vs[0]), stroke: "var(--line)", "stroke-width": 1, "stroke-dasharray": "2 2", "vector-effect": "non-scaling-stroke" });
-  mk("polygon", { points: `0,${H} ${pts} ${W},${H}`, fill: `var(--${cls === "flat" ? "flat" : cls})`, "fill-opacity": 0.12 });
-  mk("polyline", { points: pts, fill: "none", stroke: `var(--${cls})`, "stroke-width": 1.6, "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke" });
-  box.append(svg, h("span", { class: `dot ${cls}`, style: `top:${(y(vs[vs.length - 1]) / H) * 100}%` }));
-  return box;
-}
 
 // ---------- ① 시장 날씨
 function renderWeather(d) {
@@ -100,9 +39,147 @@ function renderIndices(d) {
       h("div", { class: `chg ${tone(q.change_pct)}` }, pct(q.change_pct), q.status === "OPEN" ? h("span", { class: "open", text: "거래 중" }) : null))));
 }
 
+// ---------- 관심 종목: 목록은 이 브라우저에만 둔다(localStorage). 서버가 있을 때만 검색·시세가 된다.
+const WKEY = "pt.watch.v1", WMAX = 5;
+function loadWatch() {
+  try {
+    const v = JSON.parse(localStorage.getItem(WKEY) || "[]");
+    return Array.isArray(v) ? v.filter((x) => x && typeof x.code === "string" && typeof x.name === "string").slice(0, WMAX) : [];
+  } catch (_) { return []; }
+}
+function saveWatch() { try { localStorage.setItem(WKEY, JSON.stringify(WATCH)); } catch (_) { /* 저장이 막혀도 이번 화면에선 쓴다 */ } }
+let WATCH = loadWatch(), watchQuotes = {}, searchTimer = null, searchSeq = 0;
+
+async function refreshWatch() {
+  $("#watchSec").hidden = !LIVE;
+  if (!LIVE) return;
+  if (WATCH.length) {
+    try {
+      const r = await fetch(`api/quotes?codes=${encodeURIComponent(WATCH.map((w) => w.code).join(","))}`, { cache: "no-store" });
+      if (r.ok) for (const q of await r.json()) watchQuotes[q.code] = q;
+    } catch (_) { /* 다음 갱신 때 다시 */ }
+  }
+  renderWatch();
+}
+function renderWatch() {
+  $("#watchAdd").hidden = WATCH.length >= WMAX;
+  if (!WATCH.length) openSearch(false);
+  $("#watchList").replaceChildren(...WATCH.map((w) => {
+    const q = watchQuotes[w.code] || {};
+    return h("li", { class: "wr" },
+      link(q.url, { class: "wr-main" },
+        h("span", { class: "wr-name" }, h("b", { text: q.name || w.name }), h("small", { text: w.market || "" })),
+        spark(q.spark),
+        h("span", { class: "wr-px" }, h("span", { class: "num", text: q.price_text || "-" }),
+          h("span", { class: `chg ${tone(q.change_pct)}`, text: pct(q.change_pct) }))),
+      h("button", { type: "button", class: "wr-del", "aria-label": `${w.name} 빼기`, onclick: () => removeWatch(w.code) }, "×"));
+  }));
+}
+function removeWatch(code) { WATCH = WATCH.filter((x) => x.code !== code); saveWatch(); renderWatch(); }
+function addWatch(it) {
+  if (!WATCH.some((w) => w.code === it.code) && WATCH.length < WMAX) {
+    WATCH.push({ code: it.code, name: it.name, market: it.market || "" });
+    saveWatch();
+  }
+  closeSearch();
+  refreshWatch();
+}
+function openSearch(focus = true) {
+  $("#watchSearch").hidden = false;
+  $("#watchAdd").setAttribute("aria-expanded", "true");
+  if (focus) $("#watchInput").focus();
+}
+function closeSearch() {
+  if (!WATCH.length) return;  // 비어 있으면 검색 칸은 늘 열어 둔다
+  $("#watchSearch").hidden = true;
+  $("#watchAdd").setAttribute("aria-expanded", "false");
+  $("#watchInput").value = "";
+  $("#watchResults").replaceChildren();
+}
+async function doSearch(q) {
+  const seq = ++searchSeq;
+  if (!q) { $("#watchResults").replaceChildren(); return; }
+  let items = [];
+  try {
+    const r = await fetch(`api/search?q=${encodeURIComponent(q)}`);
+    if (r.ok) items = await r.json();
+  } catch (_) { /* 아래에서 '결과 없음' */ }
+  if (seq !== searchSeq) return;  // 늦게 온 옛 검색 결과는 버린다
+  $("#watchResults").replaceChildren(...(items.length
+    ? items.map((it) => h("li", null, h("button", { type: "button", onclick: () => addWatch(it) },
+        h("b", { text: it.name }), h("small", { text: it.market || "" }))))
+    : [h("li", { class: "muted small", text: "결과 없음" })]));
+}
+
+// ---------- 생활 경제: 금리 · 환율 · 집 · 물가
+const pp = (v, d = 2) => (v == null ? "" : `${v > 0 ? "+" : ""}${v.toFixed(d)}%p`);
+const mon = (ym) => (ym ? `${Number(ym.slice(5, 7))}월` : "");
+const md = (iso) => (iso ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}` : "");
+const BAND_TONE = { extreme_fear: "down", fear: "down", neutral: "flat", greed: "up", extreme_greed: "up" };
+function lrow(name, when, value, chg, cls) {
+  return h("div", { class: "lr" }, h("span", null, name, when ? h("small", { text: when }) : null),
+    h("span", { class: "num", text: value }), h("span", { class: `chg ${cls || ""}`, text: chg || "" }));
+}
+function lcard(title, big, sub, rows, foot) {
+  return h("article", { class: "lc" }, h("h3", { class: "lc-t", text: title }), big, sub ? h("p", { class: "lc-sub", text: sub }) : null,
+    rows && rows.length ? h("div", { class: "lc-rows" }, rows) : null, foot || null);
+}
+function lbig(value, label, chg, cls) {
+  return h("div", { class: "lc-big" }, h("span", { class: "num", text: value }), h("small", { text: label }),
+    chg ? h("span", { class: `chg ${cls || ""}`, text: chg }) : null);
+}
+function renderLife(d) {
+  const L = d.life || {}, cards = [];
+  const r = L.rates;
+  if (r) {
+    const b = r.base;
+    const since = b.changed_at ? `${md(b.changed_at)} ${Math.abs(b.delta).toFixed(2)}%p ${b.delta > 0 ? "인상" : "인하"}` : "";
+    const next = r.next_mpc ? `다음 금통위 ${md(r.next_mpc.date)} (D-${r.next_mpc.d_day})` : "";
+    cards.push(lcard("금리", lbig(`${b.value.toFixed(2)}%`, "기준금리"),
+      [since, next].filter(Boolean).join(" · "),
+      r.items.map((x) => { const dd = x.key === "ktb3y" ? 3 : 2; return lrow(x.name, x.key === "ktb3y" ? md(x.as_of) : mon(x.as_of), `${x.value.toFixed(dd)}%`, pp(x.change, dd), tone(x.change)); })));
+  }
+  const fx = L.fx || [];
+  if (fx.length) {
+    const [usd, ...rest] = fx;
+    cards.push(lcard("환율", lbig(`${fmt(usd.value, 1)}원`, usd.name, pct(usd.change_pct), tone(usd.change_pct)), "",
+      [spark(usd.spark), ...rest.map((q) => lrow(q.name, "", `${fmt(q.value, q.value < 300 ? 2 : 1)}원`, pct(q.change_pct), tone(q.change_pct)))]));
+  }
+  const hs = L.house;
+  if (hs) {
+    const s = hs.seoul;
+    cards.push(lcard("집", h("div", { class: "lc-big" }, h("span", { class: "num", text: Math.round(s.score) }),
+        h("small", { text: "서울 아파트" }), h("span", { class: `band ${BAND_TONE[s.band_key] || "flat"}`, text: s.band })),
+      `${mon(hs.month)} · 1개월 ${s.change_1m > 0 ? "+" : ""}${s.change_1m}`,
+      hs.regions.slice(0, 4).map((x) => lrow(x.name, "", String(Math.round(x.score)), x.band, BAND_TONE[x.band_key])),
+      link(hs.url, { class: "lc-foot" }, `자료: ${hs.source}`)));
+  }
+  const pr = L.prices;
+  if (pr) {
+    const c = pr.cpi;
+    cards.push(lcard("물가", lbig(`${c.value.toFixed(1)}%`, "소비자물가", pp(c.change, 1), tone(c.change)),
+      `${mon(c.as_of)} · 1년 전보다`,
+      [spark(c.spark), ...pr.items.map((x) => lrow(x.name, "", `${x.value.toFixed(1)}%`, pp(x.change, 1), tone(x.change)))]));
+  }
+  $("#life").replaceChildren(...cards);
+  $("#life").parentElement.hidden = !cards.length;
+}
+
+// ---------- ETF 섹터: 오늘 가장 많이 오른·내린 섹터. 누르면 etf.html에서 자세히
+function renderEtf(d) {
+  const e = d.etf || {};
+  const col = (title, list, cls) => h("div", { class: "es-col" }, h("h3", { class: `es-t ${cls}`, text: title }),
+    ...(list.length ? list.map((s) => h("a", { class: "es-row", href: `etf.html#${s.id}` },
+      h("span", { class: "es-name" }, h("b", { text: s.name }), h("small", { text: s.lead.name })),
+      h("span", { class: `chg ${tone(s.today)}`, text: pct(s.today) })))
+      : [h("p", { class: "muted small", text: "없음" })]));
+  $("#etfSum").replaceChildren(col("오른 섹터", e.up || [], "up"), col("내린 섹터", e.down || [], "down"));
+}
+
 // ---------- ② 매크로 카드
 function renderMacro(d) {
-  $("#macro").replaceChildren(...d.macro.map((q) => {
+  // 달러 환율은 생활 경제의 환율 칸에 있다
+  $("#macro").replaceChildren(...d.macro.filter((q) => q.key !== "usdkrw").map((q) => {
     const c = q.key === "us10y" ? tone(q.change) : tone(q.change_pct);
     return h("article", { class: "mc" },
       link(q.url, { class: "name" }, q.name),
@@ -247,7 +324,7 @@ function renderFoot(d) {
 function render(d) {
   DATA = d;
   if (!heatMarket) heatMarket = d.heatmap_default || "KR";
-  renderWeather(d); renderIndices(d); renderMacro(d); renderHeat(); renderFlows(d); renderWorld(d); renderNews(d); renderCheckpoints(d); renderFoot(d);
+  renderWeather(d); renderIndices(d); refreshWatch(); renderLife(d); renderEtf(d); renderMacro(d); renderHeat(); renderFlows(d); renderWorld(d); renderNews(d); renderCheckpoints(d); renderFoot(d);
 }
 
 async function load() {
@@ -266,6 +343,13 @@ async function load() {
   }
 }
 
+$("#watchAdd").addEventListener("click", () => ($("#watchSearch").hidden ? openSearch() : closeSearch()));
+$("#watchInput").addEventListener("input", (e) => {
+  clearTimeout(searchTimer);
+  const q = e.target.value.trim();
+  searchTimer = setTimeout(() => doSearch(q), 200);
+});
+$("#watchInput").addEventListener("keydown", (e) => { if (e.key === "Escape") closeSearch(); });
 $("#stPrev").addEventListener("click", () => goStory(-1));
 $("#stNext").addEventListener("click", () => goStory(1));
 $("#stories").addEventListener("scroll", () => requestAnimationFrame(syncStories), { passive: true });

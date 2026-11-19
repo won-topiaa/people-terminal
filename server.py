@@ -5,6 +5,8 @@
 갱신 주기는 기획서(docs/PLAN.md 4장) 그대로다.
 - 지수·환율·히트맵·수급: 1분마다. 접속자가 몇 명이든 바깥 API는 서버만 부른다.
 - 뉴스: 30분마다(브리핑 모드가 바뀌면 바로). 해외 핵심 기사도 30분마다.
+- 생활 경제: 환율 1분, 금리 3시간, 물가·집 6시간(각자 캐시). ETF 시세 1분, ETF 일별 가격(변동성) 30분마다 데움.
+- 관심 종목: 사용자 브라우저에 목록이 있고, /api/search·/api/quotes가 네이버에 대신 묻는다(시세 30초 캐시).
 - AI 3줄 브리핑·시장 날씨: 06:30 · 12:00 · 15:50 정기 + 장중 급변 때(코스피·코스닥 ±1.5%, 외국인 5,000억 원).
 """
 from __future__ import annotations
@@ -15,13 +17,16 @@ import logging
 from contextlib import asynccontextmanager
 from datetime import datetime
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Query
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from terminal import briefing as B
 from terminal import build
 from terminal import sources as S
+from terminal import etf as E
+from terminal import life as L
+from terminal import watch as WL
 from terminal import world as W
 
 log = logging.getLogger("terminal.server")
@@ -31,7 +36,8 @@ QUOTES_EVERY = 60
 NEWS_EVERY = 30 * 60
 STORE = S.ROOT / "data" / "cache" / "briefing.json"  # 서버를 다시 켜도 마지막 브리핑을 이어 쓴다
 
-state: dict = {"market": None, "items": [], "news_at": None, "news_mode": None, "brief": None, "fired": set(), "world": None}
+state: dict = {"market": None, "items": [], "news_at": None, "news_mode": None, "brief": None, "fired": set(), "world": None,
+         "life": None, "etf_rows": [], "etf_at": None, "etf_warm": None}
 
 
 def _load_brief() -> None:
@@ -53,6 +59,16 @@ def tick(now: datetime) -> None:
         return
     state["market"] = market
     mode = B.mode_for(now, build.kr_last_trade_day(market))
+
+    state["life"] = L.collect(now.date())  # 각 항목은 자기 주기로만 다시 받는다
+    try:
+        state["etf_rows"], state["etf_at"] = E.fetch_list(), now.isoformat(timespec="seconds")
+    except Exception as e:
+        log.warning("ETF 시세 실패, 직전 값 유지: %s", type(e).__name__)
+    warm = state["etf_warm"]
+    if state["etf_rows"] and (not warm or (now - datetime.fromisoformat(warm)).total_seconds() >= NEWS_EVERY):
+        E.detail(state["etf_rows"], now.date())  # 섹터별 ETF 일별 가격을 미리 받아 둔다(6시간 캐시)
+        state["etf_warm"] = now.isoformat(timespec="seconds")
 
     stale = not state["news_at"] or (now - datetime.fromisoformat(state["news_at"])).total_seconds() >= NEWS_EVERY
     if stale or state["news_mode"] != mode:
@@ -114,8 +130,30 @@ def terminal() -> JSONResponse:
     if not state["market"] or not state["brief"]:
         return JSONResponse({"error": "첫 데이터를 모으는 중입니다. 잠시 뒤 다시 열어 주세요."}, status_code=503)
     data = build.assemble(state["market"], state["items"], state["brief"], S.now_kst(), state["news_at"],
-                          state["world"])
+                          state["world"], state["life"], E.summary(state["etf_rows"]) if state["etf_rows"] else None)
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/etf")
+def etf_detail() -> JSONResponse:
+    if not state["etf_rows"]:
+        return JSONResponse({"error": "ETF 시세를 모으는 중입니다."}, status_code=503)
+    d = E.detail(state["etf_rows"], S.now_kst().date())
+    return JSONResponse({"at": state["etf_at"], **d}, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/search")
+def stock_search(q: str = Query("", max_length=30)) -> JSONResponse:
+    try:
+        return JSONResponse(WL.search(q))
+    except Exception as e:
+        log.warning("종목 검색 실패: %s", type(e).__name__)
+        return JSONResponse([], status_code=502)
+
+
+@app.get("/api/quotes")
+def stock_quotes(codes: str = Query("", max_length=120)) -> JSONResponse:
+    return JSONResponse(WL.quotes(codes.split(",")), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/health")

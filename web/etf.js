@@ -1,0 +1,77 @@
+"use strict";
+// ETF 섹터 자세히 보기. 서버(/api/etf)가 있으면 1분마다 다시 받고, 없으면 data/etf.json 한 장.
+// 섹터를 누르면 그 섹터 ETF(시가총액 상위 10개)의 오늘·1개월·3개월 수익률과 변동성이 펼쳐진다.
+
+let ETF = null, LIVE = false, period = "today";
+const opened = new Set();
+
+function bar(v, max) {
+  const w = max ? Math.min(Math.abs(v || 0) / max, 1) * 50 : 0;
+  const side = (v || 0) >= 0 ? `left:50%;width:${w}%` : `left:${50 - w}%;width:${w}%`;
+  return h("span", { class: "sx-bar", "aria-hidden": "true" }, h("span", { class: tone(v), style: side }));
+}
+
+function table(s, vmax) {
+  return h("div", { class: "sx-body" }, h("table", { class: "etf-t" },
+    h("thead", null, h("tr", null, ["ETF", "오늘", "1개월", "3개월", "변동성"].map((t) => h("th", { scope: "col", text: t })))),
+    h("tbody", null, s.etfs.map((e) => h("tr", null,
+      h("td", null, link(e.url, null, e.name)),
+      ["today", "m1", "m3"].map((k) => h("td", { class: `num ${tone(e[k])}${k === period ? " on" : ""}`, text: pct(e[k]) })),
+      h("td", { class: "num vol" }, e.vol == null ? "-" : [`±${e.vol.toFixed(2)}%`,
+        h("span", { class: "vbar", "aria-hidden": "true" }, h("span", { style: `width:${Math.min(e.vol / vmax, 1) * 100}%` }))]))))));
+}
+
+function render() {
+  const val = (s) => (s[period] == null ? -Infinity : s[period]);
+  const ss = [...ETF.sectors].sort((a, b) => val(b) - val(a));
+  const max = Math.max(0.5, ...ss.map((s) => Math.abs(s[period] || 0)));
+  const vmax = Math.max(0.5, ...ss.flatMap((s) => s.etfs.map((e) => e.vol || 0)));
+  $("#sectors").replaceChildren(...ss.map((s) => {
+    const isOpen = opened.has(s.id);
+    return h("li", { class: "sx", id: s.id },
+      h("button", { type: "button", class: "sx-head", "aria-expanded": String(isOpen), onclick: () => toggle(s.id) },
+        h("span", { class: "sx-name" }, h("b", { text: s.name }),
+          h("small", { text: `ETF ${s.count}개 · 변동성 ${s.vol == null ? "-" : `±${s.vol.toFixed(2)}%`}` })),
+        bar(s[period], max),
+        h("span", { class: `sx-val ${tone(s[period])}`, text: pct(s[period]) })),
+      isOpen ? table(s, vmax) : null);
+  }));
+}
+
+function toggle(id) {
+  if (opened.has(id)) opened.delete(id); else opened.add(id);
+  render();
+}
+
+function setPeriod(p) {
+  period = p;
+  document.querySelectorAll("[data-p]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.p === p)));
+  render();
+}
+
+async function load(first) {
+  let data = null;
+  try {
+    const r = await fetch("api/etf", { cache: "no-store" });
+    if (r.ok) { data = await r.json(); LIVE = true; }
+  } catch (_) { /* 정적 호스팅이면 아래로 */ }
+  if (!data) {
+    try {
+      const r = await fetch("data/etf.json", { cache: "no-store" });
+      if (r.ok) { data = await r.json(); LIVE = false; }
+    } catch (_) { /* 아래에서 알림 */ }
+  }
+  if (!data || !data.sectors) { $("#stamp").textContent = "데이터를 불러오지 못했습니다."; return; }
+  ETF = data;
+  const at = new Date(data.at);
+  const day = at.toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Seoul" });
+  $("#stamp").replaceChildren(`${day} ${hm(data.at)}`, LIVE ? h("span", { class: "live", title: "1분마다 갱신", "aria-label": "1분마다 갱신" }) : "");
+  const target = first && location.hash.slice(1);
+  if (target && data.sectors.some((s) => s.id === target)) opened.add(target);
+  render();
+  if (target) document.getElementById(target)?.scrollIntoView({ block: "start" });
+}
+
+document.querySelectorAll("[data-p]").forEach((b) => b.addEventListener("click", () => setPeriod(b.dataset.p)));
+load(true);
+setInterval(() => { if (LIVE && document.visibilityState === "visible") load(false); }, 60000);

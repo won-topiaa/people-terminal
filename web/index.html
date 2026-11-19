@@ -53,6 +53,31 @@
       <div class="indices" id="indices"></div>
     </section>
 
+    <section class="card" id="watchSec" aria-labelledby="watchTitle" hidden>
+      <div class="sec-row">
+        <h2 class="sec" id="watchTitle">관심 종목</h2>
+        <button type="button" class="text-btn" id="watchAdd" aria-expanded="false" aria-controls="watchSearch">+ 추가</button>
+      </div>
+      <div class="watch-search" id="watchSearch" hidden>
+        <input id="watchInput" type="search" placeholder="종목 이름 (예: 삼성전자, 엔비디아)" autocomplete="off" aria-label="종목 검색">
+        <ul class="watch-results" id="watchResults"></ul>
+      </div>
+      <ul class="watch-list" id="watchList"></ul>
+    </section>
+
+    <section aria-labelledby="lifeTitle">
+      <h2 class="sec" id="lifeTitle">생활 경제</h2>
+      <div class="life" id="life"></div>
+    </section>
+
+    <section class="card" aria-labelledby="etfTitle">
+      <div class="sec-row">
+        <h2 class="sec" id="etfTitle">ETF 섹터</h2>
+        <a class="text-btn" href="etf.html">전체 보기 →</a>
+      </div>
+      <div class="etf-sum" id="etfSum"></div>
+    </section>
+
     <section aria-labelledby="macroTitle">
       <h2 class="sec" id="macroTitle">매크로</h2>
       <div class="macro" id="macro"></div>
@@ -109,6 +134,7 @@
 
 <a class="next-cp" id="nextCp" href="#checkpoints" hidden></a>
 
+<script src="common.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

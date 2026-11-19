@@ -1,0 +1,92 @@
+"""관심 종목: 이름 검색과 시세(국내 주식·ETF, 미국 주식).
+
+종목 목록은 사용자 브라우저(localStorage)에만 둔다. 서버는 검색어와 종목 코드를 받아 네이버 증권에 대신 물어볼 뿐이다.
+- 국내: 6자리 코드(005930, 0162Z0) → m.stock.naver.com/api/stock/{code}/basic
+- 미국: 로이터 코드(NVDA.O, TSLA.O, BRK_b.N) → api.stock.naver.com/stock/{code}/basic
+"""
+from __future__ import annotations
+
+import re
+import time
+import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+
+from . import sources as S
+
+MAX = 5
+KR_CODE = re.compile(r"^[0-9][0-9A-Z]{5}$")
+US_CODE = re.compile(r"^[A-Za-z][A-Za-z0-9_\-]{0,9}\.[A-Z]{1,2}$")
+QUOTE_TTL = 30
+_Q: dict[str, tuple[float, dict]] = {}
+
+
+def nation(code: str) -> str | None:
+    if KR_CODE.match(code):
+        return "KOR"
+    if US_CODE.match(code):
+        return "USA"
+    return None
+
+
+def search(q: str, limit: int = 8) -> list[dict]:
+    q = q.strip()[:30]
+    if not q:
+        return []
+    d = S._json("https://ac.stock.naver.com/ac?q=" + urllib.parse.quote(q) + "&target=stock,etf")
+    out = []
+    for it in d.get("items", []):
+        code = it.get("code") if it.get("nationCode") == "KOR" else it.get("reutersCode")
+        if it.get("nationCode") not in ("KOR", "USA") or not code or not nation(code):
+            continue
+        out.append({"code": code, "name": it.get("name"), "market": (it.get("typeName") if it["nationCode"] == "KOR" else it.get("typeCode")) or "",
+                    "nation": it["nationCode"]})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _kr(code: str) -> dict:
+    b = S._json(f"{S.NAVER_M}/api/stock/{code}/basic")
+    today = S.now_kst().date()
+    h = S._history(f"{S.NAVER_API}/chart/domestic/item/{code}/day?startDateTime="
+                   f"{(today - timedelta(days=45)).strftime('%Y%m%d')}&endDateTime={today.strftime('%Y%m%d')}")
+    price = S.num(b.get("closePrice"))
+    return {"code": code, "nation": "KOR", "name": b.get("stockName"), "price": price,
+            "price_text": f"{price:,.0f}원" if price is not None else "-",
+            "change_pct": S.num(b.get("fluctuationsRatio")), "status": b.get("marketStatus"),
+            "spark": [float(x["closePrice"]) for x in h if x.get("closePrice")][-30:],
+            "url": f"https://m.stock.naver.com/domestic/stock/{code}/total"}
+
+
+def _us(code: str) -> dict:
+    b = S._json(f"{S.NAVER_API}/stock/{code}/basic")
+    today = S.now_kst().date()
+    h = S._history(f"{S.NAVER_API}/chart/foreign/item/{code}/day?startDateTime="
+                   f"{(today - timedelta(days=45)).strftime('%Y%m%d')}&endDateTime={today.strftime('%Y%m%d')}")
+    price = S.num(b.get("closePrice"))
+    return {"code": code, "nation": "USA", "name": b.get("stockName"), "price": price,
+            "price_text": f"${price:,.2f}" if price is not None else "-",
+            "change_pct": S.num(b.get("fluctuationsRatio")), "status": b.get("marketStatus"),
+            "spark": [float(x["closePrice"]) for x in h if x.get("closePrice")][-30:],
+            "url": f"https://m.stock.naver.com/worldstock/stock/{code}/total"}
+
+
+def quote(code: str) -> dict:
+    hit = _Q.get(code)
+    if hit and time.time() - hit[0] < QUOTE_TTL:
+        return hit[1]
+    try:
+        q = _kr(code) if nation(code) == "KOR" else _us(code)
+    except Exception as e:
+        q = {"code": code, "error": type(e).__name__}
+    _Q[code] = (time.time(), q)
+    return q
+
+
+def quotes(codes: list[str]) -> list[dict]:
+    codes = [c for c in dict.fromkeys(codes) if nation(c)][:MAX]
+    if not codes:
+        return []
+    with ThreadPoolExecutor(max_workers=MAX) as ex:
+        return list(ex.map(quote, codes))

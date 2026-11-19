@@ -4,6 +4,9 @@ from datetime import datetime
 
 from terminal import briefing as B
 from terminal import news as N
+from terminal import etf as E
+from terminal import life as L
+from terminal import watch as WL
 from terminal import world as W
 from terminal.sources import KST
 
@@ -143,6 +146,57 @@ class WorldTest(unittest.TestCase):
         import os
         os.environ.pop("GEMINI_API_KEY", None)
         self.assertIsNone(W.ai_pick([{"id": 0, "source": "CNBC", "title": "t", "summary": None}]))
+
+
+class EtfTest(unittest.TestCase):
+    def test_classify_order_and_exclusions(self):
+        cases = {
+            "SOL AI반도체TOP2플러스": "semi", "KODEX AI전력핵심설비": "power", "TIGER 미국테크TOP10 INDXX": "ai",
+            "TIGER 미국S&P500": "us", "KODEX 200": "kr", "KODEX 신재생에너지액티브": "green",
+            "KODEX 전고체배터리ESS TOP2플러스": "battery", "TIGER 12월자동연장금융채(AA-이상)액티브": "bond",
+            "KODEX 금융고배당TOP10타겟위클리커버드콜": "fin", "ACE KRX금현물": "gold", "KODEX WTI원유선물(H)": "oil",
+        }
+        for name, sid in cases.items():
+            self.assertEqual((E.classify(name) or (None,))[0], sid, name)
+        for name in ["KODEX 200선물인버스2X", "KODEX 삼성전자단일종목레버리지", "KODEX CD1년금리플러스액티브(합성)",
+                     "RISE 삼성전자SK하이닉스채권혼합50", "KODEX 머니마켓액티브"]:
+            self.assertIsNone(E.classify(name), name)
+
+    def test_summary_splits_up_and_down_with_min_move(self):
+        rows = [{"code": str(i), "name": n, "today": t, "m3": 0, "cap": 10 - i, "price": 1}
+                for i, (n, t) in enumerate([("TIGER 조선TOP10", 3.0), ("KODEX 조선", 2.0),
+                                            ("KODEX 국고채3년", 0.1), ("TIGER 국채10년", 0.0),
+                                            ("KODEX 2차전지산업", -2.5), ("TIGER 2차전지테마", -1.5)])]
+        s = E.summary(rows)
+        self.assertEqual([x["id"] for x in s["up"]], ["ship"])
+        self.assertEqual([x["id"] for x in s["down"]], ["battery"])
+        self.assertEqual(s["up"][0]["today"], 2.5)  # 중앙값
+        self.assertEqual(s["up"][0]["lead"]["name"], "TIGER 조선TOP10")  # 시가총액 1위
+
+    def test_stats_skip_today_bar(self):
+        from datetime import date
+        closes = [(f"2026{10 + (i // 28):02d}{i % 28 + 1:02d}", 100.0 + (i % 2)) for i in range(30)]
+        closes.append(("20261119", 999.0))  # 오늘 장중 봉
+        st = E.stats(closes, 110.0, date(2026, 11, 19))
+        self.assertTrue(0.9 <= st["vol"] <= 1.1, st)  # 오늘 장중 봉(999)이 섞이면 수백 %가 된다
+        self.assertIsNotNone(st["m1"])
+
+
+class LifeTest(unittest.TestCase):
+    def test_last_change_and_yoy(self):
+        self.assertEqual(L.last_change([("20260801", 2.75), ("20260827", 3.0), ("20261116", 3.0)]), ("20260827", 0.25))
+        self.assertIsNone(L.last_change([("20260801", 3.0), ("20260901", 3.0)]))
+        s = [("202509", 100.0), ("202510", 101.0), ("202609", 102.0), ("202610", 103.02)]
+        self.assertEqual(L.yoy(s), [("202609", 2.0), ("202610", 2.0)])
+
+
+class WatchTest(unittest.TestCase):
+    def test_codes(self):
+        self.assertEqual(WL.nation("005930"), "KOR")
+        self.assertEqual(WL.nation("0162Z0"), "KOR")
+        self.assertEqual(WL.nation("NVDA.O"), "USA")
+        for bad in ["../etc", "005930/../x", "", "NVDA", "1234567"]:
+            self.assertIsNone(WL.nation(bad), bad)
 
 
 if __name__ == "__main__":

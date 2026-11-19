@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ETF 섹터 · people terminal</title>
+<meta name="description" content="섹터별 ETF의 오늘·1개월·3개월 수익률과 변동성.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="etf-body">
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="./"><span class="logo" aria-hidden="true">PT</span>people terminal</a>
+    <p class="stamp" id="stamp">불러오는 중</p>
+  </div>
+</header>
+
+<main class="wrap etf-page">
+  <a class="text-btn back" href="./">← 터미널</a>
+  <div class="sec-row">
+    <h1 class="page-t">ETF 섹터</h1>
+    <div class="tabs" role="tablist" aria-label="기간">
+      <button type="button" role="tab" data-p="today" aria-selected="true">오늘</button>
+      <button type="button" role="tab" data-p="m1" aria-selected="false">1개월</button>
+      <button type="button" role="tab" data-p="m3" aria-selected="false">3개월</button>
+    </div>
+  </div>
+  <p class="muted small">섹터 값은 ETF 등락률의 중앙값 · 변동성은 최근 20거래일 하루 평균 움직임 · 레버리지·인버스 제외</p>
+  <ol class="sectors" id="sectors"></ol>
+</main>
+
+<footer class="wrap foot">
+  <p class="muted small">투자 권유가 아닙니다.</p>
+  <p class="muted small">출처 <a href="https://m.stock.naver.com" target="_blank" rel="noopener noreferrer">네이버 증권</a></p>
+</footer>
+
+<script src="common.js"></script>
+<script src="etf.js"></script>
+</body>
+</html>

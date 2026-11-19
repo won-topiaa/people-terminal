@@ -14,6 +14,8 @@ from datetime import datetime
 
 from . import briefing as B
 from . import sources as S
+from . import etf as E
+from . import life as L
 from . import world as W
 
 
@@ -22,8 +24,21 @@ def kr_last_trade_day(market: dict) -> str | None:
     return (q or {}).get("as_of", "")[:10] or None
 
 
+def _life(market: dict, life: dict | None, checkpoints: list[dict]) -> dict:
+    """생활 경제 칸: 달러는 매크로 값을 같이 쓰고, 금리 칸엔 다음 금통위를 붙인다."""
+    life = life or {}
+    usd = B.find(market["macro"], "usdkrw")
+    fx = ([{**usd, "name": "달러"}] if usd else []) + list(life.get("fx") or [])
+    rates = life.get("rates")
+    if rates:
+        mpc = next((e for e in checkpoints if "금통위" in e["title"]), None)
+        rates = {**rates, "next_mpc": {"date": mpc["date"], "d_day": mpc["d_day"]} if mpc else None}
+    return {"rates": rates, "fx": [{k: q.get(k) for k in ("key", "name", "value", "change_pct", "spark", "url")} for q in fx],
+            "house": life.get("house"), "prices": life.get("prices")}
+
+
 def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_at: str | None,
-             world: dict | None = None) -> dict:
+             world: dict | None = None, life: dict | None = None, etf: dict | None = None) -> dict:
     """1분 시세 + 30분 뉴스 + 정기·긴급 브리핑을 화면용 한 덩어리로."""
     mode = B.mode_for(now, kr_last_trade_day(market))
     macro = []
@@ -33,6 +48,7 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
                       # 규칙 한 줄은 지금 숫자로 다시 쓴다(저장된 브리핑의 옛 문장이 남지 않게). AI 문장만 브리핑 시점 것을 쓴다.
                       "today": (brief.get("by") == "ai" and brief["macro_comments"].get(q["key"])) or B.macro_today(q)})
     world = world or {"at": None, "by": "rules", "articles": [], "errors": []}
+    checkpoints = S.checkpoints(now.date())
     order = [".INX", ".IXIC", ".VIX", "KOSPI", "KOSDAQ"] if mode == "MORNING" else ["KOSPI", "KOSDAQ", ".INX", ".IXIC", ".VIX"]
     indices = sorted(market["indices"], key=lambda q: order.index(q["key"]) if q["key"] in order else 99)
     return {
@@ -47,14 +63,19 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         "leaders": market["leaders"],
         "heatmap_default": "US" if mode == "MORNING" else "KR",
         "world": {"by": world["by"], "articles": world["articles"]},
-        "checkpoints": S.checkpoints(now.date()),
+        "life": _life(market, life, checkpoints),
+        "etf": etf or {"up": [], "down": []},
+        "checkpoints": checkpoints,
         "updated": {"quotes": market["fetched_at"], "news": news_at, "briefing": brief["at"], "world": world["at"]},
-        "errors": market.get("errors", []) + [f"해외 {e}" for e in world.get("errors", [])],
+        "errors": market.get("errors", []) + [f"해외 {e}" for e in world.get("errors", [])]
+        + list((life or {}).get("errors", [])),
         "sources": [
             {"name": "네이버 증권", "what": "지수·환율·금리·유가·수급·시총 상위", "url": "https://m.stock.naver.com"},
             {"name": "업비트", "what": "비트코인 원화 시세", "url": "https://upbit.com"},
             {"name": "구글 뉴스", "what": "증시 헤드라인", "url": "https://news.google.com"},
             {"name": "Bloomberg·FT·CNBC·MarketWatch·Reuters", "what": "해외 기사 RSS(제목·요약만)", "url": None},
+            {"name": "한국은행 ECOS", "what": "금리·물가", "url": "https://ecos.bok.or.kr"},
+            {"name": "원토피아 아파트 공포탐욕지수", "what": "집", "url": L.APT_SITE},
         ],
     }
 
@@ -68,7 +89,10 @@ def build_once(use_ai: bool = True) -> dict:
         os.environ.pop("GEMINI_API_KEY", None)
     brief = B.make_briefing(mode, market, items, now, reason="정기")
     world = W.world_top(now, use_ai=use_ai)
-    return assemble(market, items, brief, now, now.isoformat(timespec="seconds"), world)
+    rows = E.fetch_list()
+    data = assemble(market, items, brief, now, now.isoformat(timespec="seconds"), world, L.collect(now.date()),
+                    E.summary(rows))
+    return data, {"at": now.isoformat(timespec="seconds"), **E.detail(rows, now.date())}
 
 
 def main() -> None:
@@ -76,10 +100,11 @@ def main() -> None:
     ap.add_argument("--out", default=str(S.ROOT / "web" / "data" / "terminal.json"))
     ap.add_argument("--no-ai", action="store_true")
     a = ap.parse_args()
-    data = build_once(use_ai=not a.no_ai)
+    data, etf_detail = build_once(use_ai=not a.no_ai)
     out = S.Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    (out.parent / "etf.json").write_text(json.dumps(etf_detail, ensure_ascii=False), encoding="utf-8")
     b = data["briefing"]
     print(f"{out} · {data['mode_label']} · 온도 {b['temperature']['score']} {b['label']} · {b['by']}")
     for line in b["lines"]:
