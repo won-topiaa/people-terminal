@@ -180,13 +180,15 @@ tests/                네트워크 없이 도는 로직 시험
 
 - **공개 서버**: GCE `workers-terminal`(서울 e2-micro). 관리는 `scripts/cloud.sh`(setup·deploy·env·tunnel·status·log·ssh).
   커밋한 것만 올라간다(`git archive HEAD`). 접속은 IAP SSH만, 공개 주소는 Cloudflare Tunnel(들어오는 포트 안 엶).
+  공개 주소 **https://workersterminal.com** (Cloudflare 등록 2026-11-20, 자동 갱신). 터널 `workers-terminal`
+  → `http://localhost:8787`, 토큰은 `.env`의 `CLOUDFLARE_TUNNEL_TOKEN`(서버엔 `/etc/workers-tunnel/env`).
   키는 `.env`에서 ECOS_KEY·GEMINI_*만 골라 서버에 넣는다(`scripts/cloud.sh env`).
 - **앱인토스 미니앱**: `toss/` (웹뷰, SDK 3.x). 화면은 web/의 휴대폰 화면 그대로이고 묶을 때 토스 모드만 켠다 → `toss/README.md`
 - 개인정보처리방침: `web/privacy.html`
 
 ## 다음 할 일
 
-- 서버에 올려 상시 운영 (지금은 맥에서 launchd로 늘 켜 둠 — 이 맥에서만 열림, 맥이 잠자기면 그동안 멈춤)
+- 맥 launchd는 개발용으로만 (상시 운영은 공개 서버가 맡음)
 - 관심 종목의 관련 뉴스·수급 요약 (지금은 시세·추세선만)
 - 경제 일정 자동 수집 (지금은 `data/calendar.json`을 손으로)
 - 브리핑 기록을 DB(JSONB)에 쌓아 지난 브리핑 다시 보기
