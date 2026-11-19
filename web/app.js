@@ -87,8 +87,16 @@ function renderSemi(d) {
   $("#semiTbl").replaceChildren(...s.markets.map((m) => h("div", { class: "tr" },
     link(m.url, { class: "nm" }, h("b", { text: m.name })),
     cell("v", String(m.score)), cell(`c ${TEMP_TONE[m.band] || "flat"}`, m.band))));
+  const toneOf = (v) => (v < 45 ? "down" : v <= 55 ? "flat" : "up");
+  $("#semiGroups").replaceChildren(...s.markets.map((m) => h("div", { class: "sg" },
+    h("div", { class: "sg-h", text: m.key === "US" ? "미국 묶음" : "국내 묶음" }),
+    ...m.groups.map((g) => h("div", { class: "sg-row", title: g.weight !== 1 ? `무게 ${g.weight}` : null },
+      h("span", { text: g.name }),
+      h("span", { class: "sg-bar" }, h("span", { class: toneOf(g.score), style: `width:${Math.max(2, g.score)}%` })),
+      h("b", { text: g.score }))))));
   $("#semiComps").replaceChildren(...s.markets.flatMap((m) => [h("li", { class: "grp", text: m.name }),
-    ...m.components.map((c) => h("li", null, h("span", { text: c.name }), h("span", { class: "muted", text: c.value }), h("b", { text: c.score })))]));
+    ...m.groups.flatMap((g) => [h("li", { class: "sub", text: `${g.name} ${g.score}${g.weight !== 1 ? ` (무게 ${g.weight})` : ""}` }),
+      ...g.items.map((c) => h("li", null, h("span", { text: c.name }), h("span", { class: "muted", text: c.value }), h("b", { text: c.score ?? "-" })))])]));
 }
 
 // ---------- 시장 현황: 지수 · 환율 · 금리·유가·코인을 묶음 표 하나로

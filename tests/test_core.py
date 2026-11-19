@@ -233,19 +233,39 @@ class UsSummaryTest(unittest.TestCase):
 
 
 class SemiTest(unittest.TestCase):
-    def test_pct_rank_and_rsi(self):
+    def test_pct_rank_rsi_rolling(self):
         self.assertEqual(SM.pct_rank([1, 2, 3, 4], 4), 87.5)
-        self.assertEqual(SM.rsi([float(i) for i in range(1, 30)])[-1], 100.0)  # 계속 오르면 100
+        self.assertEqual(SM.rsi([float(i) for i in range(1, 30)])[-1], 100.0)
+        self.assertEqual(SM.rolling_ext([1, 3, 2, 5, 4], 3, True), [None, None, 3, 5, 5])
+        self.assertEqual(SM.rolling_ext([1, 3, 2, 5, 4], 3, False), [None, None, 1, 2, 2])
+
+    def test_breadth_all_rising(self):
+        rows = [{"localDate": f"D{i:04d}", "closePrice": 100 + i, "accumulatedTradingVolume": 10} for i in range(300)]
+        b = SM.breadth([r["localDate"] for r in rows], [rows] * 5)
+        self.assertEqual((b["breadth"][-1], b["strength"][-1], b["upratio"][-1]), (100.0, 100.0, 1.0))
+
+    def test_export_no_lookahead(self):
+        yoy = {f"{y}{m:02d}": float(m) for y in (2022, 2023, 2024) for m in range(1, 13)}
+        raw, _ = SM.export_by_day(["20241019", "20241020"], yoy)
+        self.assertEqual(raw, [8.0, 9.0])   # 9월 값은 10월 20일부터
 
     def test_rising_is_greed_and_falling_is_fear(self):
         import math
-        base = [100 * (1 + 0.1 * math.sin(i / 9)) for i in range(800)]   # 3년 넘게 오르내림
-        up = base + [base[-1] * (1.004 ** k) for k in range(1, 80)]       # 마지막에 꾸준히 오름
-        down = base + [base[-1] * (0.99 ** k) for k in range(1, 80)]      # 마지막에 크게 내림
-        self.assertGreater(SM.market_scores(up)[-1]["score"], 60)
-        self.assertLess(SM.market_scores(down)[-1]["score"], 25)
+        def rows(xs):
+            return [{"localDate": f"D{i:04d}", "closePrice": x, "accumulatedTradingVolume": 10} for i, x in enumerate(xs)]
+        base = [100 * (1 + 0.1 * math.sin(i / 9)) for i in range(800)]
+        up = base + [base[-1] * (1.004 ** k) for k in range(1, 80)]
+        down, x = list(base), base[-1]
+        for k in range(79):                       # 출렁이며 빠지는 하락(-3.5%, +1.5% 번갈아)
+            x *= 0.965 if k % 2 == 0 else 1.015
+            down.append(x)
+        flat = rows([100.0] * len(up))
+        meta = {"key": "T", "name": "t", "url": ""}
+        hi = SM.market(meta, rows(up), flat, [rows(up)] * 5)["total"][-1]
+        lo = SM.market(meta, rows(down), flat, [rows(down)] * 5)["total"][-1]
+        self.assertGreater(hi, 65)
+        self.assertLess(lo, 25)
         self.assertEqual(SM.band(24.6), "공포")
-
 
 if __name__ == "__main__":
     unittest.main()
