@@ -77,6 +77,12 @@ python3 -m venv .venv
 # 서버 (1분 갱신) → http://localhost:8787
 .venv/bin/uvicorn server:app --port 8787
 
+# 맥에서 늘 켜 두기(launchd): 로그인하면 켜지고, 꺼지면 30초 뒤 다시 켬. 기록은 ~/Library/Logs/workers-terminal.log
+scripts/autostart.sh install     # 등록하고 지금 켬
+scripts/autostart.sh restart     # 코드를 고친 뒤 다시 켬
+scripts/autostart.sh status      # 켜져 있는지·마지막 갱신 시각
+scripts/autostart.sh uninstall   # 끄고 등록 해제
+
 # 서버 없이 한 번만 만들기 → web/data/terminal.json (web/ 폴더만 올려도 화면이 뜹니다)
 .venv/bin/python -m terminal.build
 
@@ -172,7 +178,7 @@ tests/                네트워크 없이 도는 로직 시험
 
 ## 다음 할 일
 
-- 서버에 올려 상시 운영 (지금은 맥에서 `uvicorn`으로 띄움)
+- 서버에 올려 상시 운영 (지금은 맥에서 launchd로 늘 켜 둠 — 이 맥에서만 열림, 맥이 잠자기면 그동안 멈춤)
 - 관심 종목의 관련 뉴스·수급 요약 (지금은 시세·추세선만)
 - 경제 일정 자동 수집 (지금은 `data/calendar.json`을 손으로)
 - 브리핑 기록을 DB(JSONB)에 쌓아 지난 브리핑 다시 보기
