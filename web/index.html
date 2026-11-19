@@ -27,6 +27,7 @@
     <div class="nav">
       <a href="#market" data-icon="chart" data-for="market">시장 현황</a>
       <a href="#fg" data-icon="gauge" data-for="fg">공포탐욕지수</a>
+      <a href="#semi" data-icon="chip" data-for="semi">반도체 공포탐욕</a>
       <a href="#rates" data-icon="percent" data-for="rates">금리</a>
       <a href="#prices" data-icon="cart" data-for="prices">물가</a>
       <a href="#apt" data-icon="building" data-for="apt">아파트 공포탐욕지수</a>
@@ -100,12 +101,12 @@
           </div>
         </section>
 
-        <section class="panel o3" id="market" aria-labelledby="marketT">
+        <section class="panel o4" id="market" aria-labelledby="marketT">
           <div class="ph"><h2 id="marketT" data-icon="chart">시장 현황</h2></div>
           <div class="tbl q" id="marketTbl"></div>
         </section>
 
-        <section class="panel o11" id="heat" aria-labelledby="heatT">
+        <section class="panel o12" id="heat" aria-labelledby="heatT">
           <div class="ph">
             <h2 id="heatT" data-icon="grid">대장주</h2>
             <div class="act">
@@ -118,7 +119,7 @@
           <div class="heat" id="heatGrid"></div>
         </section>
 
-        <section class="panel o12" id="flows" aria-labelledby="flowsT">
+        <section class="panel o13" id="flows" aria-labelledby="flowsT">
           <div class="ph"><h2 id="flowsT" data-icon="users">수급</h2><div class="act"><span class="muted small" id="flowsDate"></span></div></div>
           <div class="pb flows" id="flowsBody"></div>
         </section>
@@ -132,7 +133,19 @@
           <p class="pfoot" id="fgFoot">자료: CNN · 실질 공포탐욕지수</p>
         </a>
 
-        <section class="panel o4" id="watch" aria-labelledby="watchT" hidden>
+        <section class="panel o3" id="semi" aria-labelledby="semiT" hidden>
+          <div class="ph"><h2 id="semiT" data-icon="chip">반도체 공포탐욕지수</h2><div class="act"><span class="muted small" id="semiWhen"></span></div></div>
+          <div class="big" id="semiBig"></div>
+          <div id="semiSpark"></div>
+          <div class="tbl kv" id="semiTbl"></div>
+          <details class="why pad">
+            <summary>계산법</summary>
+            <ul id="semiComps"></ul>
+            <p class="muted small">재료마다 지난 3년 안에서의 위치(백분위)를 0~100으로 바꿔 평균합니다. 미국·국내 점수의 평균이 이 지수입니다.</p>
+          </details>
+        </section>
+
+        <section class="panel o5" id="watch" aria-labelledby="watchT" hidden>
           <div class="ph">
             <h2 id="watchT" data-icon="star">관심 종목</h2>
             <div class="act">
@@ -147,7 +160,7 @@
           <div class="tbl w" id="watchTbl"></div>
         </section>
 
-        <section class="panel o9" id="world" aria-labelledby="worldT" hidden>
+        <section class="panel o10" id="world" aria-labelledby="worldT" hidden>
           <div class="ph">
             <h2 id="worldT" data-icon="globe">해외 핵심 기사</h2>
             <div class="act">
@@ -159,7 +172,7 @@
           <div class="pb"><div class="stories" id="stories" tabindex="0" role="region" aria-roledescription="carousel" aria-label="해외 핵심 기사"></div></div>
         </section>
 
-        <section class="panel o10" id="news" aria-labelledby="newsT">
+        <section class="panel o11" id="news" aria-labelledby="newsT">
           <div class="ph"><h2 id="newsT" data-icon="news">핵심 이슈</h2></div>
           <div class="news" id="newsList"></div>
         </section>
@@ -167,31 +180,31 @@
 
       <!-- 오른쪽 열: 금리 · 물가 · 아파트 공포탐욕지수 · ETF 섹터 · 주요 일정 -->
       <div class="col col-c">
-        <section class="panel o5" id="rates" aria-labelledby="ratesT" hidden>
+        <section class="panel o6" id="rates" aria-labelledby="ratesT" hidden>
           <div class="ph"><h2 id="ratesT" data-icon="percent">금리</h2><div class="act"><span class="chip" id="mpcChip" hidden></span></div></div>
           <div class="big" id="ratesBig"></div>
           <div class="tbl kv" id="ratesTbl"></div>
         </section>
 
-        <section class="panel o6" id="prices" aria-labelledby="pricesT" hidden>
+        <section class="panel o7" id="prices" aria-labelledby="pricesT" hidden>
           <div class="ph"><h2 id="pricesT" data-icon="cart">물가</h2><div class="act"><span class="muted small">1년 전보다</span></div></div>
           <div class="big" id="pricesBig"></div>
           <div class="tbl kv" id="pricesTbl"></div>
         </section>
 
-        <a class="panel panel-link o7" id="apt" href="https://aptfeargreed.com/" target="_blank" rel="noopener noreferrer" aria-labelledby="aptT" hidden>
+        <a class="panel panel-link o8" id="apt" href="https://aptfeargreed.com/" target="_blank" rel="noopener noreferrer" aria-labelledby="aptT" hidden>
           <div class="ph"><h2 id="aptT" data-icon="building">아파트 공포탐욕지수</h2><div class="act"><span class="ext" data-icon="external"></span></div></div>
           <div class="big" id="aptBig"></div>
           <div class="tbl kv" id="aptTbl"></div>
           <p class="pfoot">자료: 원토피아</p>
         </a>
 
-        <section class="panel o8" id="etf" aria-labelledby="etfT">
+        <section class="panel o9" id="etf" aria-labelledby="etfT">
           <div class="ph"><h2 id="etfT" data-icon="layers">ETF 섹터</h2><div class="act"><a class="text-btn" href="etf.html">전체 보기 →</a></div></div>
           <div class="tbl s" id="etfTbl"></div>
         </section>
 
-        <section class="panel o13" id="cal" aria-labelledby="calT">
+        <section class="panel o14" id="cal" aria-labelledby="calT">
           <div class="ph"><h2 id="calT" data-icon="calendar">주요 일정</h2></div>
           <ol class="cal" id="calList"></ol>
         </section>
@@ -211,7 +224,7 @@
 <nav class="tabbar" aria-label="빠른 이동">
   <a href="#brief" data-icon="thermo" data-for="brief">브리핑</a>
   <a href="#watch" data-icon="star" data-for="watch">관심</a>
-  <a href="#market" data-icon="chart" data-for="market fg">시장</a>
+  <a href="#market" data-icon="chart" data-for="market fg semi">시장</a>
   <a href="#rates" data-icon="percent" data-for="rates prices apt etf">생활</a>
   <a href="#world" data-icon="news" data-for="world news heat flows cal">뉴스</a>
 </nav>

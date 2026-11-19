@@ -72,6 +72,25 @@ function renderFG(d) {
   $("#fgFoot").textContent = f.cnn.stale_days > 0 ? `CNN 값은 ${md(f.cnn.fg_date)} 기준 · 자료: 실질 공포탐욕지수` : "자료: CNN · 실질 공포탐욕지수";
 }
 
+// ---------- 반도체 공포탐욕지수: 미국(SOX)·국내(KODEX 반도체) 점수의 평균
+function renderSemi(d) {
+  const s = (d.life || {}).semi;
+  $("#semi").hidden = !s;
+  if (!s) return;
+  $("#semiWhen").textContent = md(`${s.as_of.slice(0, 4)}-${s.as_of.slice(4, 6)}-${s.as_of.slice(6, 8)}`);
+  $("#semiBig").replaceChildren(...[h("span", { class: "num", text: s.score }),
+    h("span", { class: `band-chip sm ${TEMP_TONE[s.band] || "flat"}`, text: s.band }),
+    s.change == null ? null : h("span", { class: `c ${tone(s.change)}`, text: `전일 ${s.change > 0 ? "+" : ""}${s.change}` })].filter(Boolean));
+  const sp = spark(s.spark);
+  sp.classList.add("wide");
+  $("#semiSpark").replaceChildren(sp);
+  $("#semiTbl").replaceChildren(...s.markets.map((m) => h("div", { class: "tr" },
+    link(m.url, { class: "nm" }, h("b", { text: m.name })),
+    cell("v", String(m.score)), cell(`c ${TEMP_TONE[m.band] || "flat"}`, m.band))));
+  $("#semiComps").replaceChildren(...s.markets.flatMap((m) => [h("li", { class: "grp", text: m.name }),
+    ...m.components.map((c) => h("li", null, h("span", { text: c.name }), h("span", { class: "muted", text: c.value }), h("b", { text: c.score })))]));
+}
+
 // ---------- 시장 현황: 지수 · 환율 · 금리·유가·코인을 묶음 표 하나로
 const GLOSS = { ".VIX": "공포지수" };
 function qrow(r) {
@@ -333,7 +352,7 @@ function renderFoot(d) {
 function render(d) {
   DATA = d;
   if (!heatMarket) heatMarket = d.heatmap_default || "KR";
-  renderBrief(d); renderFG(d); renderMarket(d); refreshWatch(); renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
+  renderBrief(d); renderFG(d); renderSemi(d); renderMarket(d); refreshWatch(); renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
   renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
 }
 

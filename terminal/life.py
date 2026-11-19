@@ -14,6 +14,7 @@ import os
 import time
 from datetime import date, timedelta
 
+from . import semi as SEMI
 from . import sources as S
 
 ECOS = "https://ecos.bok.or.kr/api/StatisticSearch"
@@ -184,5 +185,6 @@ def collect(today: date) -> dict:
             "prices": safe("물가", 6 * 3600, lambda: prices(today)),
             "house": safe("집", 6 * 3600, house),
             "fg": safe("공포탐욕지수", 3600, fear_greed),
+            "semi": safe("반도체 공포탐욕지수", 600, lambda: SEMI.semis(today)),
             "fx": safe("환율", 50, fx) or [],
             "errors": errors}

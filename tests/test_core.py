@@ -6,6 +6,7 @@ from terminal import briefing as B
 from terminal import news as N
 from terminal import etf as E
 from terminal import life as L
+from terminal import semi as SM
 from terminal import watch as WL
 from terminal import world as W
 from terminal.sources import KST
@@ -229,6 +230,21 @@ class UsSummaryTest(unittest.TestCase):
         self.assertEqual(us["date"], "2026-11-18")
         self.assertEqual([q["name"] for q in us["indices"]], ["S&P 500", "나스닥"])
         self.assertEqual((us["leaders"]["up"], us["leaders"]["best"]["name"], us["leaders"]["worst"]["name"]), (2, "AMD", "엔비디아"))
+
+
+class SemiTest(unittest.TestCase):
+    def test_pct_rank_and_rsi(self):
+        self.assertEqual(SM.pct_rank([1, 2, 3, 4], 4), 87.5)
+        self.assertEqual(SM.rsi([float(i) for i in range(1, 30)])[-1], 100.0)  # 계속 오르면 100
+
+    def test_rising_is_greed_and_falling_is_fear(self):
+        import math
+        base = [100 * (1 + 0.1 * math.sin(i / 9)) for i in range(800)]   # 3년 넘게 오르내림
+        up = base + [base[-1] * (1.004 ** k) for k in range(1, 80)]       # 마지막에 꾸준히 오름
+        down = base + [base[-1] * (0.99 ** k) for k in range(1, 80)]      # 마지막에 크게 내림
+        self.assertGreater(SM.market_scores(up)[-1]["score"], 60)
+        self.assertLess(SM.market_scores(down)[-1]["score"], 25)
+        self.assertEqual(SM.band(24.6), "공포")
 
 
 if __name__ == "__main__":
