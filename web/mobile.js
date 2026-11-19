@@ -59,7 +59,7 @@ function mToday(d) {
   if (chips.length) out.push(h("div", { class: "m-pills" }, chips.map((c) => link(c.url, { class: "m-pill" },
     h("span", { text: c.name }), h("b", { text: c.value }), mChg(c.v, c.text)))));
 
-  const gauges = [fg && ["공포탐욕", "CNN", fg.cnn], fg && ["실질 공포탐욕", "S&P 500", fg.rfg[0]], sm && ["반도체", "공포탐욕", sm]].filter(Boolean);
+  const gauges = [fg && ["공포탐욕", "CNN", fg.cnn], fg && ["실질 공포탐욕", "나스닥 100", fg.rfg[1]], sm && ["반도체", "공포탐욕", sm]].filter(Boolean);
   if (gauges.length) out.push(h("article", { class: "m-card" }, mHead("투자 심리", mMore("자세히", "market")),
     h("div", { class: "m-gauges" }, gauges.map(([a, s, x]) => h("div", { class: "m-g" },
       h("span", { class: "m-gn", text: x.score }), mBand(x.band), h("small", null, h("b", { text: a }), ` ${s}`))))));
