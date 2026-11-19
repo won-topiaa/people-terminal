@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 import urllib.parse
 import xml.etree.ElementTree as ET
@@ -33,9 +34,61 @@ _S.headers["User-Agent"] = (
     "(KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 )
 
+
+
+class TTLCache:
+    """키별 (넣은 시각, 값) 캐시. 모듈마다 따로 쓰던 같은 코드를 하나로 모았다.
+
+    - get(key, ttl, fn): ttl초 안이면 저장값, 아니면 fn()을 불러 저장(fn이 예외를 내면 저장하지 않는다).
+    - peek(key): 만료됐어도 마지막 값(바깥 출처를 못 읽을 때 직전 값을 보여 주려고).
+    - 넣은 지 오래된 것부터 지워 max_items개를 넘지 않는다(날짜가 든 주소·사용자가 보낸 종목 코드로 끝없이 커지지 않게).
+    """
+
+    def __init__(self, max_items: int = 1000):
+        self._d: dict = {}
+        self._max = max_items
+        self._lock = threading.Lock()
+
+    def peek(self, key, default=None):
+        hit = self._d.get(key)
+        return hit[1] if hit else default
+
+    def put(self, key, val) -> None:
+        with self._lock:
+            self._d.pop(key, None)
+            self._d[key] = (time.time(), val)
+            while len(self._d) > self._max:
+                self._d.pop(next(iter(self._d)))
+
+    def get(self, key, ttl: float, fn):
+        hit = self._d.get(key)
+        if hit and time.time() - hit[0] < ttl:
+            return hit[1]
+        val = fn()
+        self.put(key, val)
+        return val
+
+    def clear(self) -> None:
+        with self._lock:
+            self._d.clear()
+
+    def __len__(self) -> int:
+        return len(self._d)
+
+
+def band(score: float) -> str:
+    """공포탐욕 점수의 구간. 이 터미널의 모든 게이지(시장 온도·CNN·실질·반도체)가 이것 하나를 쓴다.
+
+    경계는 CNN 공포탐욕지수와 같다: 0–24 극단적 공포, 25–44 공포, 45–55 중립, 56–75 탐욕, 76–100 극단적 탐욕.
+    화면 숫자와 구간이 어긋나지 않게 정수로 반올림한 뒤에 나눈다.
+    """
+    s = round(score)
+    return "극단적 공포" if s < 25 else "공포" if s < 45 else "중립" if s <= 55 else "탐욕" if s <= 75 else "극단적 탐욕"
+
+
 # 30일 추세(스파크라인)는 1분마다 다시 받을 필요가 없어 30분 동안 재사용한다.
 HISTORY_TTL = 30 * 60
-_HISTORY: dict[str, tuple[float, list]] = {}
+_HISTORY = TTLCache(1500)
 
 
 def now_kst() -> datetime:
@@ -49,14 +102,10 @@ def _json(url: str):
 
 
 def _history(url: str) -> list:
-    hit = _HISTORY.get(url)
-    if hit and time.time() - hit[0] < HISTORY_TTL:
-        return hit[1]
-    data = _json(url)
-    if isinstance(data, dict):
-        data = data.get("result") or []
-    _HISTORY[url] = (time.time(), data)
-    return data
+    def get():
+        data = _json(url)
+        return (data.get("result") or []) if isinstance(data, dict) else data
+    return _HISTORY.get(url, HISTORY_TTL, get)
 
 
 def num(v) -> float | None:
@@ -223,26 +272,23 @@ def us_leaders(n: int = 20) -> list[dict]:
     return rows
 
 
-_LAST: dict[str, tuple[float, float | None]] = {}
+_LAST = TTLCache(500)
 
 
 def _us_last_change(reuters: str | None) -> float | None:
     """마지막 두 일별 종가로 직전 거래일 등락률(%). 30분 캐시."""
     if not reuters:
         return None
-    hit = _LAST.get(reuters)
-    if hit and time.time() - hit[0] < HISTORY_TTL:
-        return hit[1]
-    today = now_kst().date()
-    try:
-        rows = _json(f"{NAVER_API}/chart/foreign/item/{reuters}/day?startDateTime="
-                     f"{(today - timedelta(days=12)).strftime('%Y%m%d')}&endDateTime={today.strftime('%Y%m%d')}")
-        closes = [float(r["closePrice"]) for r in rows if r.get("closePrice")]
-        v = round((closes[-1] / closes[-2] - 1) * 100, 2) if len(closes) >= 2 else None
-    except Exception:
-        v = None
-    _LAST[reuters] = (time.time(), v)
-    return v
+    def get():
+        today = now_kst().date()
+        try:
+            rows = _json(f"{NAVER_API}/chart/foreign/item/{reuters}/day?startDateTime="
+                         f"{(today - timedelta(days=12)).strftime('%Y%m%d')}&endDateTime={today.strftime('%Y%m%d')}")
+            closes = [float(r["closePrice"]) for r in rows if r.get("closePrice")]
+            return round((closes[-1] / closes[-2] - 1) * 100, 2) if len(closes) >= 2 else None
+        except Exception:
+            return None
+    return _LAST.get(reuters, HISTORY_TTL, get)
 
 
 # ---------------------------------------------------------------- 뉴스

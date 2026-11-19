@@ -5,7 +5,7 @@
 갱신 주기는 기획서(docs/PLAN.md 4장) 그대로다.
 - 지수·환율·히트맵·수급: 1분마다. 접속자가 몇 명이든 바깥 API는 서버만 부른다.
 - 뉴스: 30분마다(브리핑 모드가 바뀌면 바로). 해외 핵심 기사도 30분마다.
-- 생활 경제: 환율 1분, 금리 3시간, 물가·집 6시간(각자 캐시). ETF 시세 1분, ETF 일별 가격(변동성) 30분마다 데움.
+- 생활 경제: 환율 1분, 금리 3시간, 물가·집 6시간(각자 캐시). ETF 시세·자세히 1분(일별 가격은 6시간 캐시).
 - 관심 종목: 사용자 브라우저에 목록이 있고, /api/search·/api/quotes가 네이버에 대신 묻는다(시세 30초 캐시).
 - AI 3줄 브리핑·시장 온도: 06:30 · 12:00 · 15:50 정기 + 장중 급변 때(코스피·코스닥 ±1.5%, 외국인 5,000억 원).
 """
@@ -35,9 +35,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 QUOTES_EVERY = 60
 NEWS_EVERY = 30 * 60
 STORE = S.ROOT / "data" / "cache" / "briefing.json"  # 서버를 다시 켜도 마지막 브리핑을 이어 쓴다
+FIRED = S.ROOT / "data" / "cache" / "fired.json"     # 오늘 이미 알린 급변 문턱(다시 켜도 같은 긴급 브리핑을 또 내지 않게)
 
 state: dict = {"market": None, "items": [], "news_at": None, "news_mode": None, "brief": None, "fired": set(), "world": None,
-         "life": None, "etf_rows": [], "etf_at": None, "etf_warm": None}
+         "life": None, "etf_rows": [], "etf_at": None, "etf_detail": None}
 
 
 def _load_brief() -> None:
@@ -45,18 +46,29 @@ def _load_brief() -> None:
         state["brief"] = json.loads(STORE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         state["brief"] = None
+    try:
+        state["fired"] = set(json.loads(FIRED.read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        state["fired"] = set()
+
+
+def _save(path, obj) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
 
 
 def _save_brief(b: dict) -> None:
-    STORE.parent.mkdir(parents=True, exist_ok=True)
-    STORE.write_text(json.dumps(b, ensure_ascii=False), encoding="utf-8")
+    _save(STORE, b)
 
 
 def tick(now: datetime) -> None:
     market = S.collect_market()
-    if not market["indices"] and state["market"]:
-        log.warning("시세를 하나도 못 받음, 직전 값 유지: %s", market["errors"])
-        return
+    # 지수를 하나도 못 받으면 시세는 직전 값으로 두되, 뉴스·해외 기사·생활·ETF는 출처가 달라 계속 갱신한다.
+    # 브리핑(정기·긴급)은 낡은 시세로 쓰지 않고, 시세가 돌아오면 그때 쓴다.
+    quotes_ok = bool(market["indices"]) or not state["market"]
+    if not quotes_ok:
+        log.warning("시세를 하나도 못 받음, 시세만 직전 값 유지: %s", market["errors"])
+        market = {**state["market"], "errors": market["errors"]}
     mode = B.mode_for(now, build.kr_last_trade_day(market))
 
     state["life"] = L.collect(now.date())  # 각 항목은 자기 주기로만 다시 받는다
@@ -64,10 +76,13 @@ def tick(now: datetime) -> None:
         state["etf_rows"], state["etf_at"] = E.fetch_list(), now.isoformat(timespec="seconds")
     except Exception as e:
         log.warning("ETF 시세 실패, 직전 값 유지: %s", type(e).__name__)
-    warm = state["etf_warm"]
-    if state["etf_rows"] and (not warm or (now - datetime.fromisoformat(warm)).total_seconds() >= NEWS_EVERY):
-        E.detail(state["etf_rows"], now.date())  # 섹터별 ETF 일별 가격을 미리 받아 둔다(6시간 캐시)
-        state["etf_warm"] = now.isoformat(timespec="seconds")
+    if state["etf_rows"]:
+        # ETF 자세히(etf.html)는 여기서 1분마다 만들어 두고 /api/etf는 그대로 준다.
+        # 일별 가격은 6시간 캐시라 처음 한 번만 바깥에 묻고, 그 뒤엔 메모리 계산만 한다.
+        try:
+            state["etf_detail"] = E.detail(state["etf_rows"], now.date())
+        except Exception as e:
+            log.warning("ETF 자세히 실패, 직전 값 유지: %s", type(e).__name__)
 
     stale = not state["news_at"] or (now - datetime.fromisoformat(state["news_at"])).total_seconds() >= NEWS_EVERY
     if stale or state["news_mode"] != mode:
@@ -87,13 +102,18 @@ def tick(now: datetime) -> None:
         except Exception as e:
             log.warning("해외 기사 수집 실패, 직전 목록 유지: %s", e)
 
-    marks = B.surge_marks(market, now.date().isoformat())
+    today = now.date().isoformat()
+    marks = B.surge_marks(market, today) if quotes_ok else {}
     new_marks = {k: v for k, v in marks.items() if k not in state["fired"]}
-    state["fired"].update(marks)
+    if new_marks or any(not k.startswith(today) for k in state["fired"]):
+        state["fired"] = {k for k in state["fired"] | set(marks) if k.startswith(today)}  # 지난날 표시는 버린다
+        _save(FIRED, sorted(state["fired"]))
 
     brief = state["brief"]
     reason = None
-    if not brief or brief.get("slot") != B.current_slot(now) or brief.get("mode") != mode:
+    if not quotes_ok:
+        pass  # 낡은 시세로는 브리핑을 쓰지 않는다
+    elif not brief or brief.get("slot") != B.current_slot(now) or brief.get("mode") != mode:
         reason = "정기"
     elif mode == "EVENING" and brief.get("kr_open") and not B.kr_open(market):
         reason = "정기"  # 퇴근 브리핑을 장 마감 전에 썼다면(수능일 등) 마감 뒤 한 번 더
@@ -139,10 +159,9 @@ def terminal() -> JSONResponse:
 
 @app.get("/api/etf")
 def etf_detail() -> JSONResponse:
-    if not state["etf_rows"]:
+    if not state["etf_detail"]:
         return JSONResponse({"error": "ETF 시세를 모으는 중입니다."}, status_code=503)
-    d = E.detail(state["etf_rows"], S.now_kst().date())
-    return JSONResponse({"at": state["etf_at"], **d}, headers={"Cache-Control": "no-store"})
+    return JSONResponse({"at": state["etf_at"], **state["etf_detail"]}, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/search")
@@ -155,7 +174,7 @@ def stock_search(q: str = Query("", max_length=30)) -> JSONResponse:
 
 
 @app.get("/api/quotes")
-def stock_quotes(codes: str = Query("", max_length=120)) -> JSONResponse:
+def stock_quotes(codes: str = Query("", max_length=400)) -> JSONResponse:  # 10개 × 미국 코드 최대 13자 + 쉼표
     return JSONResponse(WL.quotes(codes.split(",")), headers={"Cache-Control": "no-store"})
 
 

@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import os
-import time
 from datetime import date, timedelta
 
 from . import semi as SEMI
@@ -25,16 +24,11 @@ RFG = "https://won-topiaa.github.io/Real-Fear-Greed-Index/v1/snapshot.json"
 RFG_SITE = "https://won-topiaa.github.io/Real-Fear-Greed-Index/"
 FX = [("FX_JPYKRW", "jpy", "엔(100엔)"), ("FX_EURKRW", "eur", "유로"), ("FX_CNYKRW", "cny", "위안")]
 
-_CACHE: dict[str, tuple[float, object]] = {}
+_CACHE = S.TTLCache(100)
 
 
 def cached(key: str, ttl: float, fn):
-    hit = _CACHE.get(key)
-    if hit and time.time() - hit[0] < ttl:
-        return hit[1]
-    val = fn()
-    _CACHE[key] = (time.time(), val)
-    return val
+    return _CACHE.get(key, ttl, fn)
 
 
 # ---------------------------------------------------------------- ECOS
@@ -135,10 +129,7 @@ def house() -> dict:
             "url": APT_SITE, "source": "원토피아 아파트 공포탐욕지수"}
 
 
-def fg_band(score: float) -> str:
-    """정수로 반올림한 점수의 구간(CNN·RFG와 같은 경계). 화면 숫자와 구간이 어긋나지 않게 반올림 뒤에 나눈다."""
-    s = round(score)
-    return "극단적 공포" if s < 25 else "공포" if s < 45 else "중립" if s <= 55 else "탐욕" if s <= 75 else "극단적 탐욕"
+fg_band = S.band  # 구간은 터미널 전체가 하나를 쓴다(sources.band)
 
 
 def _fg_pack(name: str, now: float, series: list[float], **extra) -> dict:
@@ -178,8 +169,7 @@ def collect(today: date) -> dict:
             return cached(label, ttl, fn)
         except Exception as e:  # 못 받으면 직전 값을 계속 보여 준다
             errors.append(f"{label}: {type(e).__name__}")
-            hit = _CACHE.get(label)
-            return hit[1] if hit else None
+            return _CACHE.peek(label)
 
     return {"rates": safe("금리", 3 * 3600, lambda: rates(today)),
             "prices": safe("물가", 6 * 3600, lambda: prices(today)),

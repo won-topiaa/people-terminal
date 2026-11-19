@@ -449,12 +449,16 @@ function render(d) {
   }
 }
 
+let retryTimer = null;
 async function load() {
+  clearTimeout(retryTimer);  // 다시 시도 타이머는 하나만(503이 이어질 때 1분 갱신과 겹쳐 쌓이지 않게)
   try {
     const r = await fetch("api/terminal", { cache: "no-store" });
     if (r.ok) { LIVE = true; return render(await r.json()); }
-    if (r.status === 503) { $("#stamp").textContent = "데이터 모으는 중"; setTimeout(load, 10000); return; }
-  } catch (_) { /* 정적 호스팅이면 아래로 */ }
+    if (r.status === 503) { if (!DATA) $("#stamp").textContent = "데이터 모으는 중"; retryTimer = setTimeout(load, 10000); return; }
+  } catch (_) { /* 연결이 잠깐 끊겼거나 정적 호스팅 */ }
+  // 서버에서 한 번이라도 받았다면 잠깐 끊긴 것: 보던 화면을 두고 다음 1분 갱신에 다시 묻는다(예전 파일로 넘어가 갱신이 멈추지 않게)
+  if (LIVE) return;
   try {
     const r = await fetch("data/terminal.json", { cache: "no-store" });
     if (!r.ok) throw new Error(r.status);

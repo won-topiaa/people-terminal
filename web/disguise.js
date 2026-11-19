@@ -127,7 +127,7 @@ const plain = (row) => row.map((x) => x.v).filter(Boolean).join(" · ");
 function cellNode(tag, x, attrs = {}) {
   const cls = [x.tone && x.tone !== "flat" ? `dz-${x.tone}` : "", x.link ? "dz-link" : "", attrs.class || ""].filter(Boolean).join(" ");
   return h(tag, { ...attrs, class: cls || null, title: x.link ? "두 번 누르면 원문" : null,
-    ondblclick: x.link ? () => window.open(x.link, "_blank", "noopener") : null }, x.v);
+    ondblclick: x.link && isWeb(x.link) ? () => window.open(x.link, "_blank", "noopener") : null }, x.v);  // 기사 주소는 바깥 RSS라 http(s)만
 }
 function dTable(sec, max) {
   const rows = max ? sec.rows.slice(0, max) : sec.rows;

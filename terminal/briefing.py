@@ -15,6 +15,7 @@ from typing import List
 from pydantic import BaseModel, Field
 
 from . import ai
+from . import sources as S
 from . import news as newsmod
 
 log = logging.getLogger("terminal.briefing")
@@ -99,12 +100,8 @@ def find(items: list[dict], key: str) -> dict | None:
 
 # ---------------------------------------------------------------- 온도
 
-# 구간 경계는 아파트 공포탐욕지수(aptfeargreed.com)와 같다
-BANDS = [(25, "극단적 공포"), (45, "공포"), (55, "중립"), (75, "탐욕"), (101, "극단적 탐욕")]
-
-
-def band(score: int) -> str:
-    return next(label for top, label in BANDS if score < top)
+# 구간은 CNN·실질·반도체 게이지와 같은 것 하나를 쓴다(한 화면에서 같은 점수에 다른 이름이 붙지 않게)
+band = S.band
 
 
 def _clamp(v: float) -> float:

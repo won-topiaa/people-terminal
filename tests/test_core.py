@@ -275,5 +275,72 @@ class SemiTest(unittest.TestCase):
         self.assertLess(lo, 25)
         self.assertEqual(SM.band(24.6), "공포")
 
+
+class SharedTest(unittest.TestCase):
+    def test_one_band_for_every_gauge(self):
+        from terminal import sources as S
+        for v in (24.4, 24.6, 44.6, 55, 55.6, 75, 75.6):
+            self.assertEqual({B.band(v), L.fg_band(v), SM.band(v)}, {S.band(v)})
+        self.assertEqual(S.band(55), "중립")
+        self.assertEqual(S.band(75), "탐욕")
+
+    def test_ttl_cache_cap_peek_and_errors(self):
+        from terminal.sources import TTLCache
+        c = TTLCache(3)
+        for k in "abcd":
+            c.put(k, k)
+        self.assertEqual((len(c), c.peek("a"), c.peek("d")), (3, None, "d"))  # 오래된 것부터 지움
+        self.assertEqual(c.get("d", 60, lambda: "new"), "d")                  # 아직 신선
+        self.assertEqual(c.get("d", 0, lambda: "new"), "new")                 # 만료면 다시
+        with self.assertRaises(RuntimeError):
+            c.get("e", 60, lambda: (_ for _ in ()).throw(RuntimeError()))
+        self.assertIsNone(c.peek("e"))                                        # 실패는 저장하지 않음
+
+    def test_quotes_take_all_ten(self):
+        orig = WL.quote
+        try:
+            WL.quote = lambda code: {"code": code}
+            codes = [f"00{i}930" for i in range(10)] + ["005930"]
+            self.assertEqual(len(WL.quotes(codes)), 10)
+        finally:
+            WL.quote = orig
+
+
+class ServerTickTest(unittest.TestCase):
+    """지수를 못 받아도 뉴스·생활 등은 계속 갱신하고, 낡은 시세로 브리핑은 쓰지 않는다."""
+
+    def test_no_indices_keeps_other_parts_running(self):
+        import server
+        calls = []
+        patches = {
+            (server.S, "collect_market"): lambda: {"indices": [], "macro": [], "flows": [], "errors": ["지수: 503"]},
+            (server.L, "collect"): lambda today: calls.append("life") or {"fx": []},
+            (server.E, "fetch_list"): lambda: calls.append("etf") or [{"code": "1"}],
+            (server.E, "detail"): lambda rows, today: {"sectors": [], "errors": []},
+            (server.S, "news"): lambda mode: calls.append("news") or [],
+            (server.W, "world_top"): lambda now: calls.append("world") or {"articles": [], "by": "rule", "errors": [], "at": now.isoformat()},
+            (server.B, "make_briefing"): lambda *a: calls.append("brief") or {},
+            (server, "_save"): lambda *a: None,
+        }
+        saved = {k: getattr(*k) for k in patches}
+        old_state = dict(server.state)
+        try:
+            for (mod, name), fn in patches.items():
+                setattr(mod, name, fn)
+            prev = {"indices": [{"key": "KOSPI", "change_pct": -3.0}], "macro": [], "flows": [], "errors": [],
+                    "fetched_at": "2026-11-19T10:00:00+09:00"}
+            server.state.update(market=prev, brief=None, news_at=None, world=None, fired=set())
+            server.tick(datetime(2026, 11, 19, 10, 5, tzinfo=KST))
+            self.assertEqual(sorted(calls), ["etf", "life", "news", "world"])      # 브리핑은 안 씀
+            self.assertEqual(server.state["market"]["indices"], prev["indices"])    # 시세는 직전 값
+            self.assertEqual(server.state["market"]["errors"], ["지수: 503"])      # 오류는 지금 것
+            self.assertEqual(server.state["fired"], set())                          # 낡은 시세로 급변 표시 안 함
+        finally:
+            for (mod, name), fn in saved.items():
+                setattr(mod, name, fn)
+            server.state.clear()
+            server.state.update(old_state)
+
+
 if __name__ == "__main__":
     unittest.main()

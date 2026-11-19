@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import re
 import statistics
-import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
@@ -119,18 +118,14 @@ def summary(rows: list[dict], n: int = 3) -> dict:
 
 # ---------------------------------------------------------------- 일별 가격 → 1개월 수익률·변동성
 
-_HIST: dict[str, tuple[float, list[tuple[str, float]]]] = {}
+_HIST = S.TTLCache(1000)
 
 
 def _history(code: str, today: date) -> list[tuple[str, float]]:
-    hit = _HIST.get(code)
-    if hit and time.time() - hit[0] < HISTORY_TTL:
-        return hit[1]
-    url = CHART_URL.format(code=code, s=(today - timedelta(days=50)).strftime("%Y%m%d"), e=today.strftime("%Y%m%d"))
-    rows = S._json(url)
-    closes = [(str(x["localDate"]), float(x["closePrice"])) for x in rows if x.get("closePrice")]
-    _HIST[code] = (time.time(), closes)
-    return closes
+    def get():
+        url = CHART_URL.format(code=code, s=(today - timedelta(days=50)).strftime("%Y%m%d"), e=today.strftime("%Y%m%d"))
+        return [(str(x["localDate"]), float(x["closePrice"])) for x in S._json(url) if x.get("closePrice")]
+    return _HIST.get(code, HISTORY_TTL, get)
 
 
 def stats(closes: list[tuple[str, float]], price: float | None, today: date) -> dict:

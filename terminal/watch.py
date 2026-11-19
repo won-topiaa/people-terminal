@@ -7,18 +7,17 @@
 from __future__ import annotations
 
 import re
-import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 from . import sources as S
 
-MAX = 5
+MAX = 10  # 화면의 관심 최대 개수(web/app.js WMAX)와 같게. 모두 종목이어도 시세를 다 준다
 KR_CODE = re.compile(r"^[0-9][0-9A-Z]{5}$")
 US_CODE = re.compile(r"^[A-Za-z][A-Za-z0-9_\-]{0,9}\.[A-Z]{1,2}$")
 QUOTE_TTL = 30
-_Q: dict[str, tuple[float, dict]] = {}
+_Q = S.TTLCache(500)  # 사용자가 보낸 코드로 끝없이 커지지 않게 개수 제한
 
 
 def nation(code: str) -> str | None:
@@ -76,15 +75,12 @@ def _us(code: str) -> dict:
 
 
 def quote(code: str) -> dict:
-    hit = _Q.get(code)
-    if hit and time.time() - hit[0] < QUOTE_TTL:
-        return hit[1]
-    try:
-        q = _kr(code) if nation(code) == "KOR" else _us(code)
-    except Exception as e:
-        q = {"code": code, "error": type(e).__name__}
-    _Q[code] = (time.time(), q)
-    return q
+    def get():
+        try:
+            return _kr(code) if nation(code) == "KOR" else _us(code)
+        except Exception as e:
+            return {"code": code, "error": type(e).__name__}
+    return _Q.get(code, QUOTE_TTL, get)
 
 
 def quotes(codes: list[str]) -> list[dict]:

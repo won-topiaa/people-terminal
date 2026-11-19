@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import math
 import os
-import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
@@ -50,16 +49,11 @@ KR_STOCKS = ["005930", "000660", "042700", "000990", "058470", "095340", "240810
 KR_FOREIGN = ["005930", "000660"]
 EXPORT = ("403Y001", "3091AA")  # 수출금액지수(반도체), 월
 
-_CACHE: dict[str, tuple[float, object]] = {}
+_CACHE = S.TTLCache(500)
 
 
 def _cached(key: str, ttl: float, fn):
-    hit = _CACHE.get(key)
-    if hit and time.time() - hit[0] < ttl:
-        return hit[1]
-    v = fn()
-    _CACHE[key] = (time.time(), v)
-    return v
+    return _CACHE.get(key, ttl, fn)
 
 
 def _chart(url: str, today: date, ttl: float = TTL_FAST) -> list[dict]:
@@ -288,9 +282,7 @@ def export_by_day(dates: list[str], yoy: dict[str, float]) -> tuple[list, list]:
 
 # ---------------------------------------------------------------- 두 시장 + 합계
 
-def band(score: float) -> str:
-    s = round(score)
-    return "극단적 공포" if s < 25 else "공포" if s < 45 else "중립" if s <= 55 else "탐욕" if s <= 75 else "극단적 탐욕"
+band = S.band  # 구간은 터미널 전체가 하나를 쓴다
 
 
 def build(today: date) -> tuple[dict, dict, list[tuple[str, float]]]:

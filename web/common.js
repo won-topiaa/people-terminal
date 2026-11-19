@@ -34,9 +34,13 @@ function eok(v) {
   const s = jo ? `${jo}조${rest ? ` ${rest.toLocaleString("ko-KR")}억` : ""}` : `${a.toLocaleString("ko-KR")}억`;
   return (v < 0 ? "-" : "+") + s;
 }
+// 바깥 주소(http·https)는 새 창, 이 사이트 안의 쪽(etf.html#semi 같은)은 같은 창. 그 밖(javascript: 등)은 글자만.
+const isWeb = (u) => typeof u === "string" && /^https?:\/\//.test(u);
+const isPage = (u) => typeof u === "string" && /^[\w-]+\.html(#[\w-]*)?$/.test(u);
 function link(href, attrs, ...kids) {
-  const ok = typeof href === "string" && /^https?:\/\//.test(href);
-  return ok ? h("a", { href, target: "_blank", rel: "noopener noreferrer", ...attrs }, ...kids) : h("span", attrs, ...kids);
+  if (isWeb(href)) return h("a", { href, target: "_blank", rel: "noopener noreferrer", ...attrs }, ...kids);
+  if (isPage(href)) return h("a", { href, ...attrs }, ...kids);
+  return h("span", attrs, ...kids);
 }
 
 // ---------- 스파크라인: 30일 흐름, 점선은 30일 전 값

@@ -38,7 +38,7 @@ function mToday(d) {
   const b = d.briefing || {}, t = b.temperature || {}, L = d.life || {};
   const order = d.mode === "MORNING" ? [".INX", ".IXIC", "KOSPI", "KOSDAQ"] : ["KOSPI", "KOSDAQ", ".INX", ".IXIC"];
   const idx = order.map((k) => d.indices.find((q) => q.key === k)).filter(Boolean);
-  const usd = (L.fx || [])[0];
+  const usd = (L.fx || []).find((q) => q.key === "usdkrw");  // 달러를 못 받은 날엔 첫 줄이 엔이라 키로 찾는다
   const chips = [usd && { name: "달러", value: `${fmt(usd.value, 1)}원`, v: usd.change_pct, url: usd.url },
     ...d.macro.filter((q) => q.key !== "usdkrw").map((q) => ({ name: q.name, value: q.value_text, v: q.key === "us10y" ? q.change : q.change_pct,
       text: q.key === "us10y" ? q.change_text : null, url: q.url }))].filter(Boolean);
