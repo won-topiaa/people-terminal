@@ -191,7 +191,7 @@ function saveWatch() { try { localStorage.setItem(WKEY, JSON.stringify(WATCH)); 
 let WATCH = loadWatch(), watchQuotes = {}, msgTimer = null;
 const isWatched = (code) => WATCH.some((w) => w.code === code);
 
-async function refreshWatch() {
+async function refreshWatch(auto = false) {
   // 지표는 서버 없이도 되니 관심 칸·검색창은 늘 보인다(종목 검색·시세만 서버가 있을 때)
   $("#watch").hidden = false;
   $("#topSearch").hidden = false;
@@ -204,7 +204,7 @@ async function refreshWatch() {
   }
   renderWatch();
   if (typeof renderDisguise === "function") renderDisguise(DATA);
-  if (typeof renderMobile === "function") renderMobile(DATA);
+  if (typeof renderMobile === "function") renderMobile(DATA, auto);
 }
 // 자주 찾는 지표 칩(아직 안 넣은 것만)
 function indChips(onAdd) {
@@ -436,10 +436,11 @@ function renderFoot(d) {
 function render(d) {
   DATA = d;
   if (!heatMarket) heatMarket = d.heatmap_default || "KR";
-  renderBrief(d); renderFG(d); renderSemi(d); renderMarket(d); refreshWatch(); renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
+  renderBrief(d); renderFG(d); renderSemi(d); renderMarket(d); refreshWatch(true); renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
   renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
   if (typeof renderDisguise === "function") renderDisguise(d);  // 회사용 위장 화면(disguise.js)
-  if (typeof renderMobile === "function") renderMobile(d);       // 휴대폰 화면(mobile.js)
+  if (typeof renderMobile === "function") renderMobile(d, true); // 휴대폰 화면(mobile.js). true = 자동 갱신(입력 중이면 건너뜀)
+  tabEmpty();
   if (!render.done) {  // 첫 화면: 주소의 #칸 이름이 있으면 그 칸, 없으면 브리핑을 고른 상태로
     render.done = true;
     if (!pickPanel(location.hash.slice(1), true)) {
@@ -469,13 +470,15 @@ async function load() {
 function pickPanel(id, scroll = true) {
   const panel = document.getElementById(id);
   if (!panel || panel.hidden || !panel.classList.contains("panel")) return false;
+  // 아래 탭이 있는 폭에선 그 칸이 든 탭으로 먼저 바꾼다(안 그러면 숨은 칸이라 아무 일도 안 일어난다)
+  if (NARROW.matches) { const t = tabFor(id); if (t && !t.classList.contains("on")) showTab(t, { top: false, url: false }); }
   document.querySelectorAll(".panel.picked").forEach((p) => p.classList.remove("picked"));
   panel.classList.add("picked");
   document.querySelectorAll(".rail .nav a").forEach((a) => a.classList.toggle("on", a.getAttribute("href") === `#${id}`));
   if (scroll) {
     const r = panel.getBoundingClientRect(), top = $(".topbar").getBoundingClientRect().bottom;
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (r.top < top + 4 || r.bottom > innerHeight - 8) panel.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
+    const still = NARROW.matches || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (r.top < top + 4 || r.bottom > innerHeight - 8) panel.scrollIntoView({ block: "start", behavior: still ? "instant" : "smooth" });
   }
   history.replaceState(null, "", `#${id}`);
   return true;
@@ -486,13 +489,31 @@ document.querySelectorAll('.rail .nav a[href^="#"]').forEach((a) => a.addEventLi
 
 // 아래 탭(휴대폰 '전체 보기'·좁은 태블릿): 진짜 탭처럼 누른 탭의 칸들만 보이고 맨 위부터.
 // (예전엔 긴 페이지에서 스크롤만 해서, 눌러도 화면이 안 바뀐 것 같고 스크롤 위치에 따라 다른 탭이 켜졌다)
-function showTab(a) {
+// 폭 경계 819px은 style.css의 .tabbar·.tab-off와 같은 값이어야 한다
+const NARROW = matchMedia("(max-width: 819px)");
+const tabFor = (id) => [...document.querySelectorAll(".tabbar a")].find((a) => a.dataset.for.split(" ").includes(id));
+function showTab(a, { top = true, url = true } = {}) {
   if (!a) return;
   const ids = a.dataset.for.split(" ");
   document.querySelectorAll(".panel[id]").forEach((p) => p.classList.toggle("tab-off", !ids.includes(p.id)));
-  document.querySelectorAll(".tabbar a").forEach((x) => { x.classList.toggle("on", x === a); x.toggleAttribute("aria-current", x === a); });
-  window.scrollTo({ top: 0, behavior: "instant" });
+  document.querySelectorAll(".tabbar a").forEach((x) => {
+    x.classList.toggle("on", x === a);
+    if (x === a) x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current");
+  });
+  tabEmpty();
+  if (top) window.scrollTo({ top: 0, behavior: "instant" });
+  if (url) history.replaceState(null, "", a.getAttribute("href"));  // 새로 고쳐도 같은 탭
 }
+// 고른 탭의 칸이 자료가 없어 모두 숨었으면 빈 화면 대신 한 줄 안내
+function tabEmpty() {
+  const a = document.querySelector(".tabbar a.on");
+  $("#tabEmpty").hidden = !DATA || !a || a.dataset.for.split(" ").some((id) => { const p = document.getElementById(id); return p && !p.hidden; });
+}
+// 처음 열 때·폭이 좁아질 때: 주소의 칸이 든 탭(없으면 브리핑). 주소는 그대로 둔다(render가 읽는다)
+function syncTabs() {
+  if (NARROW.matches) showTab(tabFor(location.hash.slice(1)) || document.querySelector(".tabbar a"), { top: false, url: false });
+}
+NARROW.addEventListener("change", syncTabs);
 document.querySelectorAll(".tabbar a").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); showTab(a); }));
 
 mountIcons();
@@ -512,6 +533,6 @@ $("#stories").addEventListener("keydown", (e) => {
 });
 window.addEventListener("resize", syncStories);
 for (const m of ["KR", "US"]) $(`#tab${m}`).addEventListener("click", () => { heatMarket = m; if (DATA) renderHeat(); });
-if (matchMedia("(max-width: 819px)").matches) showTab(document.querySelector(".tabbar a"));
+syncTabs();
 load();
 setInterval(() => { if (LIVE && document.visibilityState === "visible") load(); }, 60000);
