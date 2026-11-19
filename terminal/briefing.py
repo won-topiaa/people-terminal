@@ -162,25 +162,21 @@ def macro_today(q: dict) -> str:
             return "원화가 약해졌습니다. 외국인 매도 압력이 커질 수 있습니다."
         if p <= -0.3:
             return "원화가 강해졌습니다. 외국인 돈이 들어오기 좋은 환경입니다."
-        return "환율은 큰 변화가 없습니다."
     if k == "us10y":
         if c >= 0.05:
             return "금리가 올라 기술주에 부담이 될 수 있습니다."
         if c <= -0.05:
             return "금리가 내려 성장주에 숨통이 트였습니다."
-        return "금리는 제자리걸음입니다."
     if k == "wti":
         if p >= 2:
             return "유가가 크게 올랐습니다. 물가 걱정이 커질 수 있습니다."
         if p <= -2:
             return "유가가 크게 내렸습니다. 물가 부담은 줄었습니다."
-        return "유가는 잠잠합니다."
     if k == "btc":
         if p >= 3:
             return "코인 시장에 위험 선호가 살아났습니다."
         if p <= -3:
             return "코인 시장이 움츠러들었습니다. 위험을 피하려는 분위기입니다."
-        return "코인 시장은 잔잔합니다."
     return ""
 
 
@@ -280,7 +276,7 @@ def rule_label(score: int | None, mode: str, market: dict, clusters: list[dict])
 
 class MacroComment(BaseModel):
     key: str = Field(description="usdkrw, us10y, wti, btc 중 하나")
-    easy_comment: str = Field(description="오늘 이 수치의 움직임이 증시에 주는 의미를 초보자 눈높이 한 문장(40자 안팎)으로")
+    easy_comment: str = Field(description="오늘 이 수치의 움직임이 증시에 주는 의미를 초보자 눈높이 한 문장(40자 안팎)으로. 움직임이 작아 할 말이 없으면 빈 문자열")
 
 
 class NewsCluster(BaseModel):

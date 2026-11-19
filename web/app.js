@@ -70,18 +70,17 @@ function spark(values) {
 // ---------- ① 시장 날씨
 function renderWeather(d) {
   const b = d.briefing, t = b.temperature || {};
-  $("#modeBadge").textContent = `${d.mode_label} · ${d.mode_sub}`;
+  $("#modeBadge").textContent = d.mode_label;
   const urgent = b.reason && b.reason !== "정기";
   $("#urgent").hidden = !urgent;
   if (urgent) $("#urgent").textContent = b.reason;
   $("#tempScore").textContent = t.score ?? "--";
   $("#weatherLabel").textContent = b.label;
-  $("#tempBand").textContent = `시장 온도 ${t.score ?? "-"} · ${t.label || ""}`;
+  $("#tempBand").textContent = t.label && t.label !== b.label ? `시장 온도 · ${t.label}` : "시장 온도";
   $("#thermoMark").style.left = `${t.score ?? 50}%`;
   $("#lines").replaceChildren(...b.lines.map((l) => h("li", null, h("span", { text: l }))));
-  const by = b.by === "ai" ? `AI 요약(${b.model})` : "규칙 요약 · AI 키를 넣으면 AI가 씁니다";
   const kind = b.mode === "MORNING" ? "출근" : b.mode === "LIVE" ? "장중" : "퇴근";
-  $("#byline").textContent = `${by} · ${hm(b.at)} ${urgent ? "긴급" : kind + " 정기"} 브리핑`;
+  $("#byline").textContent = `${hm(b.at)} ${urgent ? "긴급" : kind} 브리핑${b.by === "ai" ? " · AI 요약" : ""}`;
   $("#tempComps").replaceChildren(...(t.components || []).map((c) =>
     h("li", null, h("span", null, c.name, h("br"), h("span", { class: "muted small", text: c.note })), h("span", { class: "num muted", text: c.value }), h("span", { class: "num", text: c.score }))));
   const order = ["MORNING", "LIVE", "EVENING"], at = order.indexOf(d.mode);
@@ -110,8 +109,7 @@ function renderMacro(d) {
       h("div", { class: "val", text: q.value_text }),
       h("div", { class: `chg ${c}`, text: q.change_text }),
       spark(q.spark),
-      h("div", { class: "spark-cap" }, h("span", { text: "30일 전" }), h("span", { text: "지금" })),
-      h("p", { class: "today", text: q.today }),
+      q.today ? h("p", { class: "today", text: q.today }) : null,
       h("details", null, h("summary", { text: "오르면 어떻게 되나요?" }), h("p", { text: q.tip })));
   }));
 }
@@ -164,7 +162,7 @@ function renderNews(d) {
       c.summary ? h("p", { class: "sum", text: c.summary }) : null,
       !c.summary && rest.length ? h("ul", { class: "rel" }, rest.map((a) => h("li", null, "· ", link(a.link, null, a.title), ` (${a.source})`))) : null,
       c.tags && c.tags.length ? h("div", { class: "tags" }, c.tags.map((t) => h("span", { class: "tag", text: t }))) : null,
-      h("div", { class: "meta", text: `같은 이슈 기사 ${c.count}건 · ${(c.sources || []).slice(0, 3).join(", ")}${(c.sources || []).length > 3 ? " 외" : ""}` }));
+      h("div", { class: "meta", text: `기사 ${c.count}건 · ${(c.sources || []).slice(0, 3).join(", ")}${(c.sources || []).length > 3 ? " 외" : ""}` }));
   }));
 }
 
@@ -180,10 +178,10 @@ function renderCheckpoints(d) {
     h("li", { class: "cp-item" },
       h("div", { class: `dday ${e.d_day <= 3 ? "soon" : ""}`, text: e.d_day === 0 ? "D-day" : `D-${e.d_day}` }),
       h("div", null,
-        h("div", { class: "when" }, when(e), " ", h("span", { class: "stars", "aria-label": "중요도 별 3개", text: "★★★" })),
+        h("div", { class: "when", text: when(e) }),
         h("h3", { text: e.title }),
         h("p", { text: e.why }),
-        link(e.source, null, "출처")))) : [h("li", { class: "muted small", text: "30일 안에 별 3개 일정이 없습니다." })]));
+        link(e.source, null, "출처")))) : [h("li", { class: "muted small", text: "30일 안에 큰 일정이 없습니다." })]));
   const next = cps[0], pill = $("#nextCp");
   pill.hidden = !next;
   if (next) pill.replaceChildren(h("span", { class: `dday ${next.d_day <= 3 ? "soon" : ""}`, text: next.d_day === 0 ? "D-day" : `D-${next.d_day}` }), h("span", { text: `${next.title} · ${when(next)}` }));
@@ -197,7 +195,7 @@ function renderFoot(d) {
   $("#errors").textContent = (d.errors || []).length ? `일부 출처를 못 읽었습니다: ${d.errors.join(" / ")}` : "";
   const now = new Date(d.now);
   const md = now.toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Seoul" });
-  $("#stamp").replaceChildren(`${md} ${hm(d.now)} 기준 · `, LIVE ? h("span", { class: "live", text: "시세 1분마다 갱신" }) : "저장된 스냅샷");
+  $("#stamp").replaceChildren(`${md} ${hm(d.now)} 기준`, LIVE ? h("span", { class: "live", text: " · 1분마다 갱신" }) : "");
 }
 
 function render(d) {
@@ -218,7 +216,7 @@ async function load() {
     LIVE = false;
     render(await r.json());
   } catch (e) {
-    $("#stamp").textContent = "데이터를 불러오지 못했습니다. 서버를 켜거나 python -m terminal.build 로 스냅샷을 만들어 주세요.";
+    $("#stamp").textContent = "데이터를 불러오지 못했습니다.";
   }
 }
 

@@ -28,7 +28,8 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
     for q in market["macro"]:
         macro.append({**q, "value_text": B.value_text(q), "change_text": B.change_text(q),
                       "tip": B.TIPS.get(q["key"], ""),
-                      "today": brief["macro_comments"].get(q["key"]) or B.macro_today(q)})
+                      # 규칙 한 줄은 지금 숫자로 다시 쓴다(저장된 브리핑의 옛 문장이 남지 않게). AI 문장만 브리핑 시점 것을 쓴다.
+                      "today": (brief.get("by") == "ai" and brief["macro_comments"].get(q["key"])) or B.macro_today(q)})
     order = [".INX", ".IXIC", ".VIX", "KOSPI", "KOSDAQ"] if mode == "MORNING" else ["KOSPI", "KOSDAQ", ".INX", ".IXIC", ".VIX"]
     indices = sorted(market["indices"], key=lambda q: order.index(q["key"]) if q["key"] in order else 99)
     return {
