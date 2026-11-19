@@ -309,8 +309,11 @@ h1, h2 { text-wrap: balance; }
 .lr .num { font-weight: 500; }
 .lr .chg { text-align: right; font: 500 12px var(--font-num); }
 .band { padding: 1px 8px; border-radius: 999px; font: 600 12px var(--font-ui); background: color-mix(in srgb, currentColor 14%, transparent); }
-.lc-foot { margin-top: auto; padding-top: 4px; font-size: 11px; color: var(--muted); text-decoration: none; }
-.lc-foot:hover { text-decoration: underline; }
+.lc-foot { margin-top: auto; padding-top: 4px; font-size: 11px; color: var(--muted); }
+.lc-link { color: inherit; text-decoration: none; transition: border-color 0.15s; }
+.lc-link:hover { border-color: var(--accent); }
+.lc-link:hover .lc-foot { color: var(--accent); }
+.lc-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---------- ETF 섹터 요약 */
 .etf-sum { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }

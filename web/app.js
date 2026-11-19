@@ -120,9 +120,10 @@ function lrow(name, when, value, chg, cls) {
   return h("div", { class: "lr" }, h("span", null, name, when ? h("small", { text: when }) : null),
     h("span", { class: "num", text: value }), h("span", { class: `chg ${cls || ""}`, text: chg || "" }));
 }
-function lcard(title, big, sub, rows, foot) {
-  return h("article", { class: "lc" }, h("h3", { class: "lc-t", text: title }), big, sub ? h("p", { class: "lc-sub", text: sub }) : null,
-    rows && rows.length ? h("div", { class: "lc-rows" }, rows) : null, foot || null);
+function lcard(title, big, sub, rows, foot, href) {
+  const kids = [h("h3", { class: "lc-t", text: title }), big, sub ? h("p", { class: "lc-sub", text: sub }) : null,
+    rows && rows.length ? h("div", { class: "lc-rows" }, rows) : null, foot || null];
+  return href ? link(href, { class: "lc lc-link" }, ...kids) : h("article", { class: "lc" }, ...kids);
 }
 function lbig(value, label, chg, cls) {
   return h("div", { class: "lc-big" }, h("span", { class: "num", text: value }), h("small", { text: label }),
@@ -148,11 +149,12 @@ function renderLife(d) {
   const hs = L.house;
   if (hs) {
     const s = hs.seoul;
-    cards.push(lcard("집", h("div", { class: "lc-big" }, h("span", { class: "num", text: Math.round(s.score) }),
-        h("small", { text: "서울 아파트" }), h("span", { class: `band ${BAND_TONE[s.band_key] || "flat"}`, text: s.band })),
+    // 카드 전체를 누르면 아파트 공포탐욕지수 사이트로
+    cards.push(lcard("아파트 공포탐욕지수", h("div", { class: "lc-big" }, h("span", { class: "num", text: Math.round(s.score) }),
+        h("small", { text: "서울" }), h("span", { class: `band ${BAND_TONE[s.band_key] || "flat"}`, text: s.band })),
       `${mon(hs.month)} · 1개월 ${s.change_1m > 0 ? "+" : ""}${s.change_1m}`,
       hs.regions.slice(0, 4).map((x) => lrow(x.name, "", String(Math.round(x.score)), x.band, BAND_TONE[x.band_key])),
-      link(hs.url, { class: "lc-foot" }, `자료: ${hs.source}`)));
+      h("span", { class: "lc-foot", text: "자료: 원토피아 ↗" }), hs.url));
   }
   const pr = L.prices;
   if (pr) {
