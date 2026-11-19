@@ -6,7 +6,7 @@ let DATA = null;
 let LIVE = false;
 let heatMarket = null;
 
-// ---------- ① 시장 날씨
+// ---------- ① 시장 온도
 function renderWeather(d) {
   const b = d.briefing, t = b.temperature || {};
   $("#modeBadge").textContent = `${d.mode_label} ${hm(b.at)}`;
@@ -15,7 +15,7 @@ function renderWeather(d) {
   if (urgent) $("#urgent").textContent = b.reason;
   $("#tempScore").textContent = t.score ?? "--";
   $("#weatherLabel").textContent = b.label;
-  $("#tempBand").textContent = t.label && t.label !== b.label ? `시장 온도 · ${t.label}` : "시장 온도";
+  $("#tempBand").textContent = "시장 온도";
   $("#thermoMark").style.left = `${t.score ?? 50}%`;
   $("#lines").replaceChildren(...b.lines.map((l) => h("li", null, h("span", { text: l }))));
   $("#byline").hidden = b.by !== "ai";

@@ -7,7 +7,7 @@
 - 뉴스: 30분마다(브리핑 모드가 바뀌면 바로). 해외 핵심 기사도 30분마다.
 - 생활 경제: 환율 1분, 금리 3시간, 물가·집 6시간(각자 캐시). ETF 시세 1분, ETF 일별 가격(변동성) 30분마다 데움.
 - 관심 종목: 사용자 브라우저에 목록이 있고, /api/search·/api/quotes가 네이버에 대신 묻는다(시세 30초 캐시).
-- AI 3줄 브리핑·시장 날씨: 06:30 · 12:00 · 15:50 정기 + 장중 급변 때(코스피·코스닥 ±1.5%, 외국인 5,000억 원).
+- AI 3줄 브리핑·시장 온도: 06:30 · 12:00 · 15:50 정기 + 장중 급변 때(코스피·코스닥 ±1.5%, 외국인 5,000억 원).
 """
 from __future__ import annotations
 
@@ -96,6 +96,8 @@ def tick(now: datetime) -> None:
     reason = None
     if not brief or brief.get("slot") != B.current_slot(now) or brief.get("mode") != mode:
         reason = "정기"
+    elif mode == "EVENING" and brief.get("kr_open") and not B.kr_open(market):
+        reason = "정기"  # 퇴근 브리핑을 장 마감 전에 썼다면(수능일 등) 마감 뒤 한 번 더
     elif mode == "LIVE" and new_marks:
         reason = "긴급 · " + " · ".join(new_marks.values())
     if reason:

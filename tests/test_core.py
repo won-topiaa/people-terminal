@@ -49,6 +49,15 @@ class ModeTest(unittest.TestCase):
         self.assertEqual(B.current_slot(at("2026-11-19T13:10")), "2026-11-19 12:00")
 
 
+class CloseWordTest(unittest.TestCase):
+    def test_evening_before_close_says_ongoing(self):
+        m = market()
+        m["indices"][0]["status"] = "OPEN"   # 수능일 15:50, 장은 16:30에 끝남
+        self.assertIn("하락 중" if m["indices"][0]["change_pct"] < 0 else "상승 중", B.rule_lines("EVENING", m, [])[0])
+        m["indices"][0]["status"] = "CLOSE"
+        self.assertIn("마감", B.rule_lines("EVENING", m, [])[0])
+
+
 class SurgeTest(unittest.TestCase):
     def test_thresholds_fire_once_per_level(self):
         self.assertEqual(B.surge_marks(market(kospi=1.4), "d"), {})
@@ -64,7 +73,7 @@ class TemperatureTest(unittest.TestCase):
     def test_range_and_band(self):
         t = B.temperature(market(vix=12, rise=900, fall=100, foreign=10000, spark=[4500.0] * 19 + [5000.0]))
         self.assertGreaterEqual(t["score"], 80)
-        self.assertEqual(t["label"], "과열 주의")
+        self.assertEqual(t["label"], "극단적 탐욕")
         cold = B.temperature(market(vix=40, rise=50, fall=900, foreign=-12000, spark=[5500.0] * 19 + [5000.0]))
         self.assertLessEqual(cold["score"], 20)
         for c in t["components"] + cold["components"]:

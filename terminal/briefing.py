@@ -1,7 +1,8 @@
 """브리핑 모드, 시장 온도, 3줄 요약, 급변 감지.
 
 - 온도(0~100)는 코드가 계산한다. 같은 숫자에서 늘 같은 온도가 나와야 믿을 수 있어서다.
-  AI는 온도를 받아 '반도체 훈풍' 같은 이름표와 3줄 요약, 뉴스 묶음만 쓴다.
+  온도 구간 이름은 아파트 공포탐욕지수와 같은 말(극단적 공포~극단적 탐욕)만 쓴다. 비유 이름표는 쓰지 않는다.
+  AI는 3줄 요약, 뉴스 묶음, 매크로 한 줄만 쓴다.
 - GEMINI_API_KEY가 없거나 호출이 실패하면 규칙 방식으로 같은 모양의 결과를 만든다.
 - 매수·매도 권유는 하지 않는다. 숫자와 그 원인을 쉬운 말로 옮기는 것까지만 한다.
 """
@@ -98,7 +99,8 @@ def find(items: list[dict], key: str) -> dict | None:
 
 # ---------------------------------------------------------------- 온도
 
-BANDS = [(20, "꽁꽁 언 시장"), (40, "찬바람 경계"), (60, "숨고르기 장세"), (80, "훈풍 부는 시장"), (101, "과열 주의")]
+# 구간 경계는 아파트 공포탐욕지수(aptfeargreed.com)와 같다
+BANDS = [(25, "극단적 공포"), (45, "공포"), (55, "중립"), (75, "탐욕"), (101, "극단적 탐욕")]
 
 
 def band(score: int) -> str:
@@ -239,10 +241,16 @@ def rule_lines(mode: str, market: dict, clusters: list[dict]) -> list[str]:
                  _leaders_line(market["leaders"].get("US", []), "미국 대형주"), top]
         spare = [_macro_line(market)]
     else:
-        first = [_index_line(market, ["KOSPI", "KOSDAQ"], " 중" if mode == "LIVE" else " 마감"),
+        # 수능일처럼 장이 늦게 끝나는 날엔 15:50에도 장중일 수 있다
+        first = [_index_line(market, ["KOSPI", "KOSDAQ"], " 중" if kr_open(market) else " 마감"),
                  _flow_line(fl), top]
         spare = [_leaders_line(market["leaders"].get("KR", []), "대장주")]
     return [x for x in first + spare if x][:3]
+
+
+def kr_open(market: dict) -> bool:
+    q = find(market["indices"], "KOSPI")
+    return bool(q and q.get("status") == "OPEN")
 
 
 def _us_closed(market: dict) -> bool:
@@ -257,18 +265,6 @@ def _macro_line(market: dict) -> str | None:
         if q and q.get("value") is not None:
             parts.append(f"{q['name']} {value_text(q)}({change_text(q)})")
     return ("간밤 " + ", ".join(parts) + ".") if parts else None
-
-
-def rule_label(score: int | None, mode: str, market: dict, clusters: list[dict]) -> str:
-    if score is None:
-        return "데이터 없음"
-    key = ".INX" if mode == "MORNING" else "KOSPI"
-    q = find(market["indices"], key)
-    move = (q or {}).get("change_pct") or 0
-    tag = next((t for c in clusters[:1] for t in c["tags"]), None)
-    if tag and abs(move) >= 1:
-        return f"{tag.lstrip('#')} {'훈풍' if move > 0 else '한파'}"
-    return band(score)
 
 
 # ---------------------------------------------------------------- AI(Gemini)
@@ -286,7 +282,6 @@ class NewsCluster(BaseModel):
 
 
 class CommuterBriefing(BaseModel):
-    weather_label: str = Field(description="직관적인 시장 상태 라벨 10자 이내 (예: '숨고르기 장세', '반도체 훈풍')")
     three_line_summary: List[str] = Field(description="출퇴근길 3줄 핵심 브리핑. 각 줄에 원인과 결과를 함께, 40자 이내")
     macro_comments: List[MacroComment]
     top_news: List[NewsCluster] = Field(description="중요한 이슈 3~5개")
@@ -294,7 +289,7 @@ class CommuterBriefing(BaseModel):
 
 def _facts(mode: str, market: dict, temp: dict, items: list[dict]) -> str:
     L = [f"[모드] {mode} ({MODES[mode]['label']} · {MODES[mode]['sub']})",
-         f"[시장 온도] {temp['score']} / 100 (규칙 이름표: {temp['label']})", "[지수]"]
+         f"[시장 온도] {temp['score']} / 100 ({temp['label']})", "[지수]"]
     for q in market["indices"]:
         if q.get("value") is None:
             continue
@@ -326,6 +321,7 @@ def ai_briefing(mode: str, market: dict, temp: dict, items: list[dict]) -> Commu
 3. 매수·매도 권유, 목표가, '지금 사라/팔아라' 같은 표현은 쓰지 않습니다.
 4. 중복되는 헤드라인은 하나의 이슈로 묶어 중요한 순서로 3~5개를 고르고, 각 이슈의 기사 번호를 article_ids에 적습니다.
 5. 문장은 합니다체로, 최대한 짧게 씁니다. 꾸밈말과 빈말은 뺍니다.
+6. '훈풍', '한파', '찬바람' 같은 날씨 비유는 쓰지 않습니다.
 
 {_facts(mode, market, temp, items)}
 """
@@ -357,8 +353,9 @@ def make_briefing(mode: str, market: dict, items: list[dict], now: datetime, rea
     rule_clusters = newsmod.cluster(items)
     result = {
         "mode": mode, "at": now.isoformat(timespec="minutes"), "slot": current_slot(now), "reason": reason,
+        "kr_open": kr_open(market),
         "temperature": temp, "by": "rules", "model": None,
-        "label": rule_label(temp["score"], mode, market, rule_clusters),
+        "label": temp["label"],
         "lines": rule_lines(mode, market, rule_clusters),
         "macro_comments": {q["key"]: macro_today(q) for q in market["macro"]},
         "clusters": rule_clusters,
@@ -376,8 +373,6 @@ def make_briefing(mode: str, market: dict, items: list[dict], now: datetime, rea
             result["lines"] = lines
             result["by"] = "ai"
             result["model"] = ai.model_name()
-            if b.weather_label.strip():
-                result["label"] = b.weather_label.strip()[:16]
             for m in b.macro_comments:
                 if m.key in result["macro_comments"] and m.easy_comment.strip():
                     result["macro_comments"][m.key] = m.easy_comment.strip()

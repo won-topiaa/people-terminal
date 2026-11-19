@@ -48,6 +48,9 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
                       # 규칙 한 줄은 지금 숫자로 다시 쓴다(저장된 브리핑의 옛 문장이 남지 않게). AI 문장만 브리핑 시점 것을 쓴다.
                       "today": (brief.get("by") == "ai" and brief["macro_comments"].get(q["key"])) or B.macro_today(q)})
     world = world or {"at": None, "by": "rules", "articles": [], "errors": []}
+    t = brief.get("temperature") or {}
+    if t.get("score") is not None:  # 저장된 옛 브리핑의 이름표도 지금 구간 이름으로
+        brief = {**brief, "label": B.band(t["score"]), "temperature": {**t, "label": B.band(t["score"])}}
     checkpoints = S.checkpoints(now.date())
     order = [".INX", ".IXIC", ".VIX", "KOSPI", "KOSDAQ"] if mode == "MORNING" else ["KOSPI", "KOSDAQ", ".INX", ".IXIC", ".VIX"]
     indices = sorted(market["indices"], key=lambda q: order.index(q["key"]) if q["key"] in order else 99)
