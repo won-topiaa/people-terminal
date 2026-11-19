@@ -253,6 +253,19 @@ def kr_open(market: dict) -> bool:
     return bool(q and q.get("status") == "OPEN")
 
 
+def us_summary(market: dict) -> dict | None:
+    """브리핑의 '미국장' 줄: S&P 500·나스닥·다우 등락, 마감 날짜(미국 날짜) 또는 거래 중, 대형주 강세·약세."""
+    idx = [find(market["indices"], k) for k in (".INX", ".IXIC", ".DJI")]
+    idx = [q for q in idx if q and q.get("change_pct") is not None]
+    if not idx:
+        return None
+    up, down, n = _movers(market["leaders"].get("US", []))
+    pick = lambda r: {"name": r["name"], "change_pct": r["change_pct"], "url": r.get("url")}
+    return {"open": idx[0].get("status") == "OPEN", "date": (idx[0].get("as_of") or "")[:10],
+            "indices": [{"name": q["name"], "change_pct": q["change_pct"], "url": q.get("url")} for q in idx],
+            "leaders": {"n": n, "up": len(up), "best": pick(up[0]) if up else None, "worst": pick(down[0]) if down else None}}
+
+
 def _us_closed(market: dict) -> bool:
     q = find(market["indices"], ".INX")
     return bool(q and q.get("status") != "OPEN")

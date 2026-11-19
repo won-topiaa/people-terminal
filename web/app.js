@@ -35,8 +35,41 @@ function renderBrief(d) {
   $("#tempComps").replaceChildren(...(t.components || []).map((c) => h("li", null,
     h("span", null, c.name, c.note ? h("small", { text: c.note }) : null),
     h("span", { class: "muted", text: c.value }), h("b", { text: c.score }))));
+  renderUS(d);
   const order = ["MORNING", "LIVE", "EVENING"], at = order.indexOf(d.mode);
   document.querySelectorAll("#line li").forEach((li, i) => { li.classList.toggle("on", i === at); li.classList.toggle("done", i < at); });
+}
+
+// 브리핑 안 '미국장' 줄. 출근 모드는 3줄이 이미 미국장 이야기라 숨긴다.
+function renderUS(d) {
+  const us = d.us;
+  $("#usBox").hidden = !us || d.mode === "MORNING";
+  if (!us || d.mode === "MORNING") return;
+  $("#usWhen").textContent = us.open ? "거래 중" : `${md(us.date)} 마감`;
+  $("#usWhen").className = `chip ${us.open ? "accent" : ""}`;
+  $("#usIdx").replaceChildren(...us.indices.map((q) => link(q.url, null, h("b", { text: q.name }), h("span", { class: `c ${tone(q.change_pct)}`, text: pct(q.change_pct) }))));
+  const L = us.leaders || {}, parts = [];
+  if (L.n) parts.push(`대형주 ${L.n}개 중 ${L.up}개 상승`);
+  const mover = (label, r) => (r ? [" · ", `${label} `, link(r.url, { class: tone(r.change_pct) }, `${r.name} ${pct(r.change_pct)}`)] : []);
+  $("#usLine").replaceChildren(...parts, ...mover("강세", L.best), ...mover("약세", L.worst));
+  $("#usLine").hidden = !parts.length;
+}
+
+// ---------- 공포탐욕지수: 기존(CNN) · 실질(S&P 500 · 나스닥 100)
+function renderFG(d) {
+  const f = (d.life || {}).fear_greed;
+  $("#fg").hidden = !f;
+  if (!f) return;
+  if (/^https:\/\//.test(f.url || "")) $("#fg").href = f.url;
+  $("#fgWhen").textContent = `${md(f.as_of)} 마감`;
+  const tile = (label, x) => h("div", { class: "fg-tile" },
+    h("div", { class: "fg-l", text: label }),
+    h("div", { class: "fg-s" }, h("span", { class: "num", text: x.score }), h("span", { class: `band-chip sm ${TEMP_TONE[x.band] || "flat"}`, text: x.band })),
+    x.change == null ? null : h("div", { class: `c ${tone(x.change)}`, text: `전일 ${x.change > 0 ? "+" : ""}${x.change}` }),
+    spark(x.spark));
+  const [spx, ndx] = f.rfg;
+  $("#fgGrid").replaceChildren(tile("기존 · CNN", f.cnn), tile("실질 · S&P 500", spx), tile("실질 · 나스닥 100", ndx));
+  $("#fgFoot").textContent = f.cnn.stale_days > 0 ? `CNN 값은 ${md(f.cnn.fg_date)} 기준 · 자료: 실질 공포탐욕지수` : "자료: CNN · 실질 공포탐욕지수";
 }
 
 // ---------- 시장 현황: 지수 · 환율 · 금리·유가·코인을 묶음 표 하나로
@@ -300,7 +333,7 @@ function renderFoot(d) {
 function render(d) {
   DATA = d;
   if (!heatMarket) heatMarket = d.heatmap_default || "KR";
-  renderBrief(d); renderMarket(d); refreshWatch(); renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
+  renderBrief(d); renderFG(d); renderMarket(d); refreshWatch(); renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
   renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
 }
 

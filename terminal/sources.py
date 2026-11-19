@@ -205,14 +205,44 @@ def us_leaders(n: int = 20) -> list[dict]:
                 continue
             seen.add(name)
             rows.append({
-                "name": name, "code": s.get("symbolCode"),
+                "name": name, "code": s.get("symbolCode"), "reuters": s.get("reutersCode"),
                 "change_pct": _signed(num(s.get("fluctuationsRatioRaw") or s.get("fluctuationsRatio")),
                                       s.get("compareToPreviousPrice")),
                 "price": num(s.get("closePriceRaw")), "cap": num(s.get("marketValueRaw")),
                 "url": s.get("endUrl", ""),
             })
     rows.sort(key=lambda r: r["cap"] or 0, reverse=True)
-    return rows[:n]
+    rows = rows[:n]
+    # 네이버 목록은 미국 장이 열리기 전(한국 낮)엔 등락을 0으로 비운다 → 종목별 시세에서 직전 거래일 등락을 받는다
+    if rows and all(not r["change_pct"] for r in rows):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for r, v in zip(rows, ex.map(_us_last_change, [r["reuters"] for r in rows])):
+                if v is not None:
+                    r["change_pct"] = v
+    return rows
+
+
+_LAST: dict[str, tuple[float, float | None]] = {}
+
+
+def _us_last_change(reuters: str | None) -> float | None:
+    """마지막 두 일별 종가로 직전 거래일 등락률(%). 30분 캐시."""
+    if not reuters:
+        return None
+    hit = _LAST.get(reuters)
+    if hit and time.time() - hit[0] < HISTORY_TTL:
+        return hit[1]
+    today = now_kst().date()
+    try:
+        rows = _json(f"{NAVER_API}/chart/foreign/item/{reuters}/day?startDateTime="
+                     f"{(today - timedelta(days=12)).strftime('%Y%m%d')}&endDateTime={today.strftime('%Y%m%d')}")
+        closes = [float(r["closePrice"]) for r in rows if r.get("closePrice")]
+        v = round((closes[-1] / closes[-2] - 1) * 100, 2) if len(closes) >= 2 else None
+    except Exception:
+        v = None
+    _LAST[reuters] = (time.time(), v)
+    return v
 
 
 # ---------------------------------------------------------------- 뉴스
@@ -286,6 +316,7 @@ def collect_market() -> dict:
         _safe(kr_index, "KOSDAQ", "코스닥", errors=errors, label="코스닥"),
         _safe(world_index, ".INX", "S&P 500", errors=errors, label="S&P 500"),
         _safe(world_index, ".IXIC", "나스닥", errors=errors, label="나스닥"),
+        _safe(world_index, ".DJI", "다우", errors=errors, label="다우"),
         _safe(world_index, ".VIX", "VIX", "시장 공포지수", errors=errors, label="VIX"),
     ]
     macro = [

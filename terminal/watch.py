@@ -65,9 +65,12 @@ def _us(code: str) -> dict:
     h = S._history(f"{S.NAVER_API}/chart/foreign/item/{code}/day?startDateTime="
                    f"{(today - timedelta(days=45)).strftime('%Y%m%d')}&endDateTime={today.strftime('%Y%m%d')}")
     price = S.num(b.get("closePrice"))
+    change = S.num(b.get("fluctuationsRatio"))
+    if b.get("marketStatus") == "PREOPEN" and not change:
+        change = S._us_last_change(code)  # 개장 전엔 0으로 비어 있어 직전 거래일 등락을 쓴다
     return {"code": code, "nation": "USA", "name": b.get("stockName"), "price": price,
             "price_text": f"${price:,.2f}" if price is not None else "-",
-            "change_pct": S.num(b.get("fluctuationsRatio")), "status": b.get("marketStatus"),
+            "change_pct": change, "status": b.get("marketStatus"),
             "spark": [float(x["closePrice"]) for x in h if x.get("closePrice")][-30:],
             "url": f"https://m.stock.naver.com/worldstock/stock/{code}/total"}
 

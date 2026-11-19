@@ -3,6 +3,8 @@
 - 금리·물가: 한국은행 ECOS(.env의 ECOS_KEY). 기준금리·국고채는 매일, 예금·대출 금리와 소비자물가는 매달 바뀐다.
 - 환율: 네이버 증권(하나은행 고시) — 엔(100엔)·유로·위안. 달러는 매크로 칸 값을 같이 쓴다.
 - 집: 원토피아 아파트 공포탐욕지수 공개 API(키 없음, 매달 갱신). 화면에 '자료: 원토피아 아파트 공포탐욕지수'를 적는다.
+- 공포탐욕지수: 실질 공포탐욕지수(RFG) 공개 snapshot.json 한 장에서 CNN 공포·탐욕 지수(기존)와
+  실질 공포탐욕지수(S&P 500·나스닥 100)를 함께 받는다. 미국 장 마감 뒤 하루 한 번(07:20 KST쯤) 바뀐다.
 
 오류 문구에는 예외 이름만 남긴다. requests 오류 문구엔 주소가 들어가고, ECOS 주소엔 키가 들어 있다.
 """
@@ -18,6 +20,8 @@ ECOS = "https://ecos.bok.or.kr/api/StatisticSearch"
 APT = "https://aptfeargreed.com/api/v1/latest.json"
 APT_SITE = "https://aptfeargreed.com/"
 APT_REGIONS = ["경기", "인천", "부산", "대구", "대전", "광주", "울산"]
+RFG = "https://won-topiaa.github.io/Real-Fear-Greed-Index/v1/snapshot.json"
+RFG_SITE = "https://won-topiaa.github.io/Real-Fear-Greed-Index/"
 FX = [("FX_JPYKRW", "jpy", "엔(100엔)"), ("FX_EURKRW", "eur", "유로"), ("FX_CNYKRW", "cny", "위안")]
 
 _CACHE: dict[str, tuple[float, object]] = {}
@@ -130,6 +134,35 @@ def house() -> dict:
             "url": APT_SITE, "source": "원토피아 아파트 공포탐욕지수"}
 
 
+def fg_band(score: float) -> str:
+    """정수로 반올림한 점수의 구간(CNN·RFG와 같은 경계). 화면 숫자와 구간이 어긋나지 않게 반올림 뒤에 나눈다."""
+    s = round(score)
+    return "극단적 공포" if s < 25 else "공포" if s < 45 else "중립" if s <= 55 else "탐욕" if s <= 75 else "극단적 탐욕"
+
+
+def _fg_pack(name: str, now: float, series: list[float], **extra) -> dict:
+    prev = series[-2] if len(series) >= 2 else None
+    return {"name": name, "score": round(now), "band": fg_band(now),
+            "change": round(now - prev, 1) if prev is not None else None,
+            "spark": [round(v, 1) for v in series], **extra}
+
+
+def fear_greed() -> dict:
+    """CNN 공포·탐욕 지수(기존)와 실질 공포탐욕지수. snapshot의 fear = 100 − CNN 값."""
+    d = S._json(RFG)
+    spx, ndx = d["markets"]["SPX"], d["markets"]["NDX"]
+    hist = lambda m, k: [h[k] for h in m["history"] if h.get(k) is not None]
+    cnn_series = [100 - v for v in hist(spx, "fear")]
+    return {
+        "as_of": spx["latest"]["date"],
+        "cnn": _fg_pack("CNN 공포탐욕지수", spx["latest"]["fg"], cnn_series,
+                        fg_date=spx["latest"].get("fgDate"), stale_days=spx["latest"].get("fgStaleDays", 0)),
+        "rfg": [_fg_pack("S&P 500", spx["latest"]["rfg"], hist(spx, "rfg"), key="SPX"),
+                _fg_pack("나스닥 100", ndx["latest"]["rfg"], hist(ndx, "rfg"), key="NDX")],
+        "url": RFG_SITE,
+    }
+
+
 def fx() -> list[dict]:
     return [S.market_index("exchange", code, key, name, "원") for code, key, name in FX]
 
@@ -150,5 +183,6 @@ def collect(today: date) -> dict:
     return {"rates": safe("금리", 3 * 3600, lambda: rates(today)),
             "prices": safe("물가", 6 * 3600, lambda: prices(today)),
             "house": safe("집", 6 * 3600, house),
+            "fg": safe("공포탐욕지수", 3600, fear_greed),
             "fx": safe("환율", 50, fx) or [],
             "errors": errors}

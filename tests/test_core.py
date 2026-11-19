@@ -208,5 +208,28 @@ class WatchTest(unittest.TestCase):
             self.assertIsNone(WL.nation(bad), bad)
 
 
+class FearGreedTest(unittest.TestCase):
+    def test_band_uses_rounded_score(self):
+        self.assertEqual(L.fg_band(24.58), "공포")        # 화면엔 25로 보이니 공포
+        self.assertEqual(L.fg_band(24.4), "극단적 공포")
+        self.assertEqual(L.fg_band(55.4), "중립")
+        self.assertEqual(L.fg_band(75.6), "극단적 탐욕")
+
+
+class UsSummaryTest(unittest.TestCase):
+    def test_indices_and_movers(self):
+        m = market()
+        m["indices"] += [
+            {"key": ".INX", "name": "S&P 500", "value": 7000.0, "change_pct": -0.2, "status": "CLOSE", "as_of": "2026-11-18T16:00:00-05:00"},
+            {"key": ".IXIC", "name": "나스닥", "value": 24000.0, "change_pct": 0.4, "status": "CLOSE", "as_of": "2026-11-18T16:00:00-05:00"},
+        ]
+        m["leaders"]["US"] = [{"name": "AMD", "change_pct": 5.3}, {"name": "엔비디아", "change_pct": -2.9}, {"name": "애플", "change_pct": 0.1}]
+        us = B.us_summary(m)
+        self.assertFalse(us["open"])
+        self.assertEqual(us["date"], "2026-11-18")
+        self.assertEqual([q["name"] for q in us["indices"]], ["S&P 500", "나스닥"])
+        self.assertEqual((us["leaders"]["up"], us["leaders"]["best"]["name"], us["leaders"]["worst"]["name"]), (2, "AMD", "엔비디아"))
+
+
 if __name__ == "__main__":
     unittest.main()

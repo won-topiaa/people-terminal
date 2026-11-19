@@ -34,7 +34,7 @@ def _life(market: dict, life: dict | None, checkpoints: list[dict]) -> dict:
         mpc = next((e for e in checkpoints if "금통위" in e["title"]), None)
         rates = {**rates, "next_mpc": {"date": mpc["date"], "d_day": mpc["d_day"]} if mpc else None}
     return {"rates": rates, "fx": [{k: q.get(k) for k in ("key", "name", "value", "change", "change_pct", "spark", "url", "status")} for q in fx],
-            "house": life.get("house"), "prices": life.get("prices")}
+            "house": life.get("house"), "prices": life.get("prices"), "fear_greed": life.get("fg")}
 
 
 def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_at: str | None,
@@ -52,7 +52,7 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
     if t.get("score") is not None:  # 저장된 옛 브리핑의 이름표도 지금 구간 이름으로
         brief = {**brief, "label": B.band(t["score"]), "temperature": {**t, "label": B.band(t["score"])}}
     checkpoints = S.checkpoints(now.date())
-    order = [".INX", ".IXIC", ".VIX", "KOSPI", "KOSDAQ"] if mode == "MORNING" else ["KOSPI", "KOSDAQ", ".INX", ".IXIC", ".VIX"]
+    order = [".INX", ".IXIC", ".DJI", ".VIX", "KOSPI", "KOSDAQ"] if mode == "MORNING" else ["KOSPI", "KOSDAQ", ".INX", ".IXIC", ".DJI", ".VIX"]
     indices = sorted(market["indices"], key=lambda q: order.index(q["key"]) if q["key"] in order else 99)
     return {
         "now": now.isoformat(timespec="seconds"),
@@ -60,6 +60,7 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         "mode_label": B.MODES[mode]["label"],
         "mode_sub": B.MODES[mode]["sub"],
         "briefing": brief,
+        "us": B.us_summary(market),
         "indices": indices,
         "macro": macro,
         "flows": market["flows"],
@@ -79,6 +80,7 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
             {"name": "Bloomberg·FT·CNBC·MarketWatch·Reuters", "what": "해외 기사 RSS(제목·요약만)", "url": None},
             {"name": "한국은행 ECOS", "what": "금리·물가", "url": "https://ecos.bok.or.kr"},
             {"name": "원토피아 아파트 공포탐욕지수", "what": "집", "url": L.APT_SITE},
+            {"name": "실질 공포탐욕지수", "what": "CNN·실질 공포탐욕지수", "url": L.RFG_SITE},
         ],
     }
 
