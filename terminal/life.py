@@ -185,6 +185,6 @@ def collect(today: date) -> dict:
             "prices": safe("물가", 6 * 3600, lambda: prices(today)),
             "house": safe("집", 6 * 3600, house),
             "fg": safe("공포탐욕지수", 3600, fear_greed),
-            "semi": safe("반도체 공포탐욕지수", 600, lambda: SEMI.semis(today)),
+            "semi": safe("반도체 공포탐욕지수", 600, lambda: SEMI.semis(today)) or SEMI.load_saved(),
             "fx": safe("환율", 50, fx) or [],
             "errors": errors}

@@ -1,0 +1,52 @@
+# 반도체 공포탐욕지수 매일 기록 → data/semi/latest.json · history.csv 를 저장소에 올린다.
+# 07:40 KST(미국 장 마감 뒤) 매일, 16:45 KST(국내 장 마감 뒤) 평일. GitHub 예약 실행은 늦을 수 있어 정각을 피했다.
+# Secret ECOS_KEY: 한국은행 ECOS 키(업황 = 반도체 수출). 없으면 경고만 남기고 기록하지 않는다(다른 산식의 숫자가 섞이지 않게).
+name: semi-daily
+
+on:
+  schedule:
+    - cron: "40 22 * * *"
+    - cron: "45 7 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: semi-daily
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 준비
+        run: pip install "requests>=2.32"
+
+      - name: 반도체 공포탐욕지수 계산
+        env:
+          ECOS_KEY: ${{ secrets.ECOS_KEY }}
+        run: python -m terminal.semi_daily --skip-without-cycle
+
+      - name: 바뀐 값 올리기
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/semi
+          if git diff --cached --quiet; then
+            echo "바뀐 값 없음"
+            exit 0
+          fi
+          git commit -m "data: 반도체 공포탐욕지수 $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M')"
+          for i in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep 5
+          done
+          exit 1

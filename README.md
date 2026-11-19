@@ -84,6 +84,16 @@ python3 -m venv .venv
 
 AI 결과는 그대로 믿지 않습니다. 뉴스 묶음은 기사 번호로 실제 기사와 맞춰 보고, 근거 기사가 없는 묶음은 버립니다. 3줄이 안 되면 규칙 요약을 씁니다.
 
+## 반도체 공포탐욕지수 매일 기록
+
+`.github/workflows/semi-daily.yml`이 매일 07:40 KST(미국 장 마감 뒤)와 평일 16:45 KST(국내 장 마감 뒤)에
+`python -m terminal.semi_daily --skip-without-cycle`을 돌려 `data/semi/`를 갱신하고 저장소에 올립니다.
+
+- `data/semi/latest.json`: 위젯과 같은 모양의 오늘 값 + 만든 시각. 서버의 실시간 계산이 실패하면 화면이 이 값을 씁니다.
+- `data/semi/history.csv`: 국내 거래일별 지수 · 미국 · 국내 · 묶음 점수(2021-01-14부터). 매번 전체 기간을 다시 계산합니다. 가격 원자료는 저장하지 않습니다.
+- Secret `ECOS_KEY`(한국은행 ECOS 키)가 있어야 업황 묶음을 넣고 기록합니다. 없으면 경고만 남기고 건너뜁니다.
+- 손으로 돌리기: `gh workflow run semi-daily`. 로봇이 저장소에 직접 올리므로, 이 폴더에서 다시 올리기 전엔 `git pull --rebase`.
+
 ## 기획서와 다르게 한 것
 
 - **시세 출처**: 기획서의 `yfinance` 대신 네이버 증권 공개 API를 씁니다. 야후는 몇 번만 불러도 `Too Many Requests`로 막혔고, 네이버는 국내 수급·시총 상위까지 한곳에서 줍니다. 비트코인은 업비트 원화 시세입니다.

@@ -373,9 +373,23 @@ def _pack(m: dict) -> dict:
             "groups": groups, "spark": [round(v, 1) for v in [x for x in m["total"] if x is not None][-SPARK:]]}
 
 
-def semis(today: date) -> dict:
-    us, kr, total = build(today)
+def semis(today: date, built: tuple | None = None) -> dict:
+    us, kr, total = built or build(today)
     now, before = total[-1][1], total[-2][1]
     return {"version": 2, "score": round(now), "band": band(now), "change": round(now - before, 1),
             "spark": [round(v, 1) for _, v in total[-SPARK:]], "as_of": total[-1][0],
             "markets": [_pack(us), _pack(kr)]}
+
+
+SAVED = S.ROOT / "data" / "semi" / "latest.json"
+
+
+def load_saved() -> dict | None:
+    """매일 기록(terminal/semi_daily.py)한 마지막 값. 실시간 계산이 실패할 때 화면이 대신 쓴다."""
+    import json
+    try:
+        d = json.loads(SAVED.read_text(encoding="utf-8"))
+        d.pop("generated_at", None)
+        return d
+    except (OSError, ValueError):
+        return None
