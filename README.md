@@ -34,7 +34,10 @@
 - **PC(1280px 이상)**: 왼쪽 메뉴 + 위쪽 검색창(`/`로 바로 검색, 고르면 관심 종목에 추가) + 3열 위젯 판.
   왼쪽 열 = 브리핑·시장 현황·대장주·수급, 가운데 = 관심 종목·해외 핵심 기사·핵심 이슈, 오른쪽 = 금리·물가·아파트 공포탐욕지수·ETF 섹터·주요 일정.
 - **태블릿(820px~)**: 2열, 오른쪽 열 칸들은 아래에 2열로.
-- **휴대폰**: 한 줄로 쌓고(브리핑 → 시장 현황 → 관심 종목 → 금리 → 물가 → 아파트 → ETF → 해외 기사 → 이슈 → 대장주 → 수급 → 일정) 아래 탭(브리핑·관심·시장·생활·뉴스).
+- **휴대폰(폭 640px 이하)**: 전용 화면(`web/mobile.js`, `web/mobile.css`). 출퇴근길·짧은 틈에 1분 안에 읽을 것만 보여 줍니다. 디자인은 [designbookmark.com](https://designbookmark.com/)을 참고했습니다(무채색 바탕·큰 둥근 카드·알약 칩·화면 아래 떠 있는 알약 메뉴).
+  - **오늘**: 시간대 인사(출근길·장중·퇴근길 브리핑) → 시장 온도와 3줄, 미국장 한 줄 → 핵심 지수 4개(출근길엔 미국 먼저) → 환율·금리·유가·코인 알약 칩 → 투자 심리 3개(공포탐욕 CNN·실질 S&P·반도체) → 관심 종목 → 오늘의 이슈 3개 → 다음 일정 1개
+  - **관심**: 종목 검색·추가·빼기 · **시장**: 칩(전체·지수·환율·금리·심리·섹터·생활)으로 거르기 · **뉴스**: 국내 이슈·해외 기사
+  - 맨 아래 '전체 터미널 보기'로 지금의 전체 판을 볼 수 있고, '간단히 보기'로 돌아옵니다.
 - **시장 현황**: 지수·환율·금리·유가·코인을 Koyfin식 묶음 표 하나로(이름·현재가·등락·30일 추세선).
 - **다크·라이트**: 처음엔 기기 설정을 따르고, 위쪽 버튼으로 바꾸면 그 브라우저에 기억합니다.
 - **자원**: 글꼴 [Pretendard](https://github.com/orioncactus/pretendard)(SIL OFL, jsDelivr), 아이콘 [Lucide](https://lucide.dev)(ISC, 경로를 `web/common.js`에 넣음). 색은 상승 빨강·하락 파랑, 강조색은 하락 파랑과 헷갈리지 않게 초록.
@@ -160,7 +163,7 @@ terminal/ai.py        Gemini 구조화 출력 호출
 terminal/briefing.py  모드·온도·3줄 요약·Gemini·급변 감지
 terminal/build.py     화면용 JSON 조립, 한 번 만들기 CLI
 server.py             FastAPI: 1분/30분/정기·급변 갱신, /api/terminal
-web/                  화면 (index.html·app.js 첫 화면, etf.html·etf.js ETF 섹터, disguise.js·disguise.css 회사용 화면, common.js 공통, style.css)
+web/                  화면 (index.html·app.js 첫 화면, mobile.js·mobile.css 휴대폰 화면, etf.html·etf.js ETF 섹터, disguise.js·disguise.css 회사용 화면, common.js 공통, style.css)
 data/calendar.json    별 3개 일정 (주 1회 손으로 갱신, 출처 링크 포함)
 tests/                네트워크 없이 도는 로직 시험
 ```

@@ -145,6 +145,7 @@ async function refreshWatch() {
   }
   renderWatch();
   if (typeof renderDisguise === "function") renderDisguise(DATA);
+  if (typeof renderMobile === "function") renderMobile(DATA);
 }
 function renderWatch() {
   $("#watchAdd").hidden = WATCH.length >= WMAX;
@@ -173,7 +174,12 @@ function addWatch(it) {
   toggleWatchSearch(false);
   refreshWatch();
 }
-function removeWatch(code) { WATCH = WATCH.filter((x) => x.code !== code); saveWatch(); renderWatch(); }
+function removeWatch(code) {
+  WATCH = WATCH.filter((x) => x.code !== code);
+  saveWatch();
+  renderWatch();
+  if (typeof renderMobile === "function") renderMobile(DATA);
+}
 function toggleWatchSearch(open, focus = true) {
   if (!open && !WATCH.length) return;  // 비어 있으면 검색 칸은 늘 연다
   $("#watchSearch").hidden = !open;
@@ -364,6 +370,7 @@ function render(d) {
   renderBrief(d); renderFG(d); renderSemi(d); renderMarket(d); refreshWatch(); renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
   renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
   if (typeof renderDisguise === "function") renderDisguise(d);  // 회사용 위장 화면(disguise.js)
+  if (typeof renderMobile === "function") renderMobile(d);       // 휴대폰 화면(mobile.js)
   if (!render.done) {  // 첫 화면: 주소의 #칸 이름이 있으면 그 칸, 없으면 브리핑을 고른 상태로
     render.done = true;
     if (!pickPanel(location.hash.slice(1), true)) {
