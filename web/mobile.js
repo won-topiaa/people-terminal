@@ -15,7 +15,8 @@ const mustTitle = (d) => (d && M_MUST[d.mode]) || "꼭 볼 뉴스";
 
 const mChg = (v, text) => h("span", { class: `m-chg ${tone(v)}`, text: text ?? pct(v) });
 const mBand = (label) => h("span", { class: `m-band ${TEMP_TONE[label] || "flat"}`, text: label || "-" });
-const mHead = (title, more) => h("div", { class: "m-h" }, h("h2", { text: title }), more || null);
+const mHead = (title, more, ai) => h("div", { class: "m-h" }, h("h2", null, title, ai ? mAi() : null), more || null);
+const mAi = (text = "AI") => h("span", { class: "m-ai", title: "생성형 AI가 쓴 글", text });
 const mMore = (label, tab) => h("button", { type: "button", class: "m-more", onclick: () => mGo(tab) }, label, icon("chevR"));
 function mRow(name, sub, value, chg, url, fav) {
   const kids = [h("span", { class: "m-rn" }, h("b", { text: name }), sub ? h("small", { text: sub }) : null), h("span", { class: "m-rv", text: value }), chg || h("span")];
@@ -47,7 +48,7 @@ function mToday(d) {
 
   out.push(h("article", { class: "m-card m-hero" },
     h("div", { class: "m-temp" }, h("span", { class: "m-num", text: t.score ?? "--" }),
-      h("div", null, mBand(b.label), h("small", { text: "시장 온도 · 100점 만점" }))),
+      h("div", null, mBand(b.label), b.by === "ai" ? mAi("AI 요약") : null, h("small", { text: "시장 온도 · 100점 만점" }))),
     h("div", { class: "m-bar", "aria-hidden": "true" }, h("span", { style: `left:${t.score ?? 50}%` })),
     h("ol", { class: "m-lines" }, (b.lines || []).map((l) => h("li", { text: l }))),
     us && d.mode !== "MORNING" ? h("p", { class: "m-us" }, h("b", { text: us.open ? "미국장 거래 중" : `미국장 ${md(us.date)} 마감` }),
@@ -69,7 +70,7 @@ function mToday(d) {
       : h("button", { type: "button", class: "m-cta", onclick: () => mGo("watch") }, icon("star"), "종목·지표를 관심에 넣기")));
 
   const issues = (b.clusters || []).slice(0, 3);
-  if (issues.length) out.push(h("article", { class: "m-card" }, mHead(mustTitle(d), mMore("뉴스", "news")),
+  if (issues.length) out.push(h("article", { class: "m-card" }, mHead(mustTitle(d), mMore("뉴스", "news"), b.clusters_by === "ai"),
     h("ol", { class: "m-issues" }, issues.map((c) => h("li", null, link(((c.articles || [])[0] || {}).link, null, c.headline))))));
 
   const next = (d.checkpoints || [])[0];
@@ -151,6 +152,8 @@ function mMarket(d) {
 
 function mNews(d) {
   const out = [mChips("news", [["kr", "국내 이슈"], ["world", "해외 기사"]])];
+  const ai = mChip.news === "kr" ? (d.briefing || {}).clusters_by === "ai" : (d.world || {}).by === "ai";
+  if (ai) out.push(h("p", { class: "m-aicap" }, mAi(), mChip.news === "kr" ? "기사 묶음과 요약을 AI가 썼습니다" : "AI가 고르고 한국어로 옮겼습니다"));
   if (mChip.news === "kr") {
     out.push(...((d.briefing || {}).clusters || []).map((c) => link(((c.articles || [])[0] || {}).link, { class: "m-card m-story" },
       h("b", { text: c.headline }),
@@ -198,7 +201,7 @@ function renderMobile(d, auto = false) {
     : h("div", { class: "m-hello" }, h("h1", { text: { watch: "관심", market: "시장", news: mustTitle(d) }[mTab] }));
   const body = !d ? [h("p", { class: "m-empty", text: "데이터를 모으는 중입니다." })]
     : mTab === "watch" ? mWatch() : mTab === "market" ? mMarket(d) : mTab === "news" ? mNews(d) : mToday(d);
-  root.replaceChildren(head, title, h("main", { class: "m-body" }, ...body, h("p", { class: "m-note", text: M_NOTE })),
+  root.replaceChildren(head, title, h("main", { class: "m-body" }, ...body, h("p", { class: "m-note", text: aiUsed(d) ? `${M_NOTE} ${AI_NOTE}` : M_NOTE })),
     h("nav", { class: "m-nav", "aria-label": "탭" }, M_TABS.map(([k, label, ic]) => h("button", { type: "button",
       class: k === mTab ? "on" : null, "aria-current": k === mTab ? "page" : null, onclick: () => mGo(k) }, icon(ic), h("span", { text: label })))));
   initTheme(theme);

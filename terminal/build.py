@@ -92,7 +92,8 @@ def build_once(use_ai: bool = True) -> dict:
     mode = B.mode_for(now, kr_last_trade_day(market))
     items = S.news(mode)
     if not use_ai:
-        os.environ.pop("GEMINI_API_KEY", None)
+        for k in ("GEMINI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"):
+            os.environ.pop(k, None)
     brief = B.make_briefing(mode, market, items, now, reason="정기")
     world = W.world_top(now, use_ai=use_ai)
     rows = E.fetch_list()

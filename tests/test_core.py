@@ -106,6 +106,9 @@ class NewsTest(unittest.TestCase):
 
 
 class WorldTest(unittest.TestCase):
+    TITLES = ["Fed signals rate cut as inflation cools", "Oil prices jump on Middle East supply fears",
+              "Nvidia earnings beat lifts chip stocks", "Treasury yields slide after weak jobs report"]
+
     def setUp(self):
         self.now = at("2026-11-19T12:00")
 
@@ -162,8 +165,43 @@ class WorldTest(unittest.TestCase):
 
     def test_ai_off_without_key(self):
         import os
-        os.environ.pop("GEMINI_API_KEY", None)
+        for k in ("GEMINI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"):
+            os.environ.pop(k, None)
         self.assertIsNone(W.ai_pick([{"id": 0, "source": "CNBC", "title": "t", "summary": None}]))
+
+    def test_ai_called_only_when_new_articles(self):
+        from unittest import mock
+        feed = [self.art("Reuters", t, i + 1) for i, t in enumerate(self.TITLES)]
+        calls = []
+
+        def fake_pick(cands, limit=W.LIMIT):
+            calls.append(len(cands))
+            return [{**c, "title_ko": f"제목 {c['id']}", "summary_ko": None, "why_ko": None} for c in cands]
+
+        with mock.patch.object(W, "fetch_all", side_effect=lambda: (list(feed), [])), \
+             mock.patch.object(W.ai, "enabled", return_value=True), \
+             mock.patch.object(W, "ai_pick", side_effect=fake_pick):
+            first = W.world_top(self.now)
+            again = W.world_top(self.now, prev=first)          # 같은 후보 → AI 안 부름
+            feed.append(self.art("CNBC", "Yen hits record low as Bank of Japan holds", 0.5))
+            newer = W.world_top(self.now, prev=again)          # 새 기사 → AI 부름
+        self.assertEqual(len(calls), 2)
+        self.assertEqual((first["by"], again["by"], newer["by"]), ("ai", "ai", "ai"))
+        self.assertEqual(again["articles"], first["articles"])
+        self.assertEqual(again["ai_at"], first["ai_at"])
+
+    def test_ai_failure_keeps_last_ai_result(self):
+        from unittest import mock
+        feed = [self.art("Reuters", t, i + 1) for i, t in enumerate(self.TITLES)]
+        prev = {"by": "ai", "ai_links": [], "ai_at": "2026-11-19T11:00:00+09:00",
+                "articles": [{"link": a["link"], "title_ko": "옛 제목"} for a in feed]}
+        with mock.patch.object(W, "fetch_all", return_value=(feed, [])), \
+             mock.patch.object(W.ai, "enabled", return_value=True), \
+             mock.patch.object(W, "ai_pick", side_effect=RuntimeError("quota")):
+            out = W.world_top(self.now, prev=prev)
+        self.assertEqual(out["by"], "ai")
+        self.assertEqual({a["title_ko"] for a in out["articles"]}, {"옛 제목"})
+        self.assertIn("AI: RuntimeError", out["errors"])
 
 
 class EtfTest(unittest.TestCase):
@@ -318,7 +356,7 @@ class ServerTickTest(unittest.TestCase):
             (server.E, "fetch_list"): lambda: calls.append("etf") or [{"code": "1"}],
             (server.E, "detail"): lambda rows, today: {"sectors": [], "errors": []},
             (server.S, "news"): lambda mode: calls.append("news") or [],
-            (server.W, "world_top"): lambda now: calls.append("world") or {"articles": [], "by": "rule", "errors": [], "at": now.isoformat()},
+            (server.W, "world_top"): lambda now, prev=None: calls.append("world") or {"articles": [], "by": "rule", "errors": [], "at": now.isoformat()},
             (server.B, "make_briefing"): lambda *a: calls.append("brief") or {},
             (server, "_save"): lambda *a: None,
         }

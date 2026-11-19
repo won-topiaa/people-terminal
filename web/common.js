@@ -168,3 +168,7 @@ function bindSearch(input, list, onPick, local) {
   input.addEventListener("blur", () => setTimeout(clear, 120));
   return { clear };
 }
+
+// 생성형 AI 표시(앱인토스 운영 정책): AI가 쓴 글엔 'AI' 표시를 붙이고, 그런 글이 있으면 아래 안내를 띄운다
+const AI_NOTE = "AI 표시 글은 생성형 AI(Google Gemini)가 공개 시세·기사로 쓴 것이라 틀릴 수 있습니다.";
+const aiUsed = (d) => !!d && ((d.briefing || {}).by === "ai" || (d.world || {}).by === "ai");

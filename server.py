@@ -97,10 +97,11 @@ def tick(now: datetime) -> None:
     w = state["world"]
     if not w or (now - datetime.fromisoformat(w["at"])).total_seconds() >= NEWS_EVERY:
         try:
-            fresh = W.world_top(now)
+            fresh = W.world_top(now, prev=w)
             if fresh["articles"] or not w:
                 state["world"] = fresh
-            log.info("해외 기사 %d건(%s) %s", len(fresh["articles"]), fresh["by"], fresh["errors"] or "")
+            how = fresh["by"] if fresh["by"] != "ai" else ("ai 새로" if fresh.get("ai_at") == fresh["at"] else "ai 그대로")
+            log.info("해외 기사 %d건(%s) %s", len(fresh["articles"]), how, fresh["errors"] or "")
         except Exception as e:
             log.warning("해외 기사 수집 실패, 직전 목록 유지: %s", e)
 

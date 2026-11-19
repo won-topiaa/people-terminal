@@ -8,6 +8,10 @@ User=terminal
 Group=terminal
 WorkingDirectory=/opt/workers-terminal/app
 Environment=PYTHONUNBUFFERED=1
+# AI 요약: Vertex Gemini. 키 없이 VM 서비스 계정(workers-terminal-ai, 역할 aiplatform.user)으로 부른다
+Environment=GOOGLE_GENAI_USE_VERTEXAI=true
+Environment=GOOGLE_CLOUD_PROJECT=ai-creater-assistant-512012
+Environment=GOOGLE_CLOUD_LOCATION=global
 ExecStart=/opt/workers-terminal/venv/bin/python -m uvicorn server:app --host 127.0.0.1 --port 8787 --no-access-log --proxy-headers
 Restart=always
 RestartSec=10

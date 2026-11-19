@@ -3,7 +3,7 @@
 - 온도(0~100)는 코드가 계산한다. 같은 숫자에서 늘 같은 온도가 나와야 믿을 수 있어서다.
   온도 구간 이름은 아파트 공포탐욕지수와 같은 말(극단적 공포~극단적 탐욕)만 쓴다. 비유 이름표는 쓰지 않는다.
   AI는 3줄 요약, 뉴스 묶음, 매크로 한 줄만 쓴다.
-- GEMINI_API_KEY가 없거나 호출이 실패하면 규칙 방식으로 같은 모양의 결과를 만든다.
+- AI(terminal/ai.py)가 꺼져 있거나 호출이 실패하면 규칙 방식으로 같은 모양의 결과를 만든다.
 - 매수·매도 권유는 하지 않는다. 숫자와 그 원인을 쉬운 말로 옮기는 것까지만 한다.
 """
 from __future__ import annotations
@@ -388,6 +388,7 @@ def make_briefing(mode: str, market: dict, items: list[dict], now: datetime, rea
                     result["macro_comments"][m.key] = m.easy_comment.strip()
             if len(clusters) >= 3:
                 result["clusters"] = clusters
+                result["clusters_by"] = "ai"  # 화면의 'AI 요약' 표시용(묶음은 규칙으로 남을 수도 있다)
     return result
 
 

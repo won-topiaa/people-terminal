@@ -174,6 +174,7 @@
           <div class="ph">
             <h2 id="worldT" data-icon="globe">해외 핵심 기사</h2>
             <div class="act">
+              <span class="chip" id="worldAi" hidden>AI 번역</span>
               <span class="st-count" id="stCount" aria-live="polite"></span>
               <button type="button" class="icon-btn sm" id="stPrev" aria-label="이전 기사" data-icon="chevL"></button>
               <button type="button" class="icon-btn sm" id="stNext" aria-label="다음 기사" data-icon="chevR"></button>
@@ -183,7 +184,7 @@
         </section>
 
         <section class="panel o11" id="news" aria-labelledby="newsT">
-          <div class="ph"><h2 id="newsT" data-icon="news">핵심 이슈</h2></div>
+          <div class="ph"><h2 id="newsT" data-icon="news">핵심 이슈</h2><div class="act"><span class="chip" id="newsAi" hidden>AI 요약</span></div></div>
           <div class="news" id="newsList"></div>
         </section>
       </div>
@@ -223,6 +224,7 @@
       <footer class="foot">
         <p id="updated"></p>
         <p>투자 권유가 아닙니다.</p>
+        <p id="aiNote" hidden></p>
         <p id="sources"></p>
         <p id="errors" class="warn" hidden></p>
       </footer>

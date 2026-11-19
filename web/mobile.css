@@ -159,6 +159,12 @@
 
 /* 투자 권유 아님 안내(모든 탭 맨 아래) */
 .m-note { margin: 18px 4px 0; font-size: 11.5px; line-height: 1.5; color: var(--m-sub); text-align: center; }
+/* 생성형 AI 표시 */
+.m-ai { display: inline-flex; align-items: center; margin-left: 6px; padding: 1px 7px; border-radius: 6px; vertical-align: 2px;
+  font-size: 11px; font-weight: 800; letter-spacing: 0.02em; color: var(--m-sub); background: color-mix(in srgb, var(--m-sub) 14%, transparent); }
+.m-h h2 .m-ai { vertical-align: 3px; }
+.m-aicap { display: flex; align-items: center; gap: 6px; margin: 0 4px 10px; font-size: 12.5px; color: var(--m-sub); }
+.m-aicap .m-ai { margin-left: 0; }
 
 /* ---------- 토스 미니앱(html.toss, toss/가 묶을 때 toss-config.js가 켬)
    휴대폰 화면만 보인다. 이름·로고·뒤로가기는 토스 내비게이션 바가 맡아서 우리 머리줄·전체 보기·간단히 보기 버튼은 숨긴다.

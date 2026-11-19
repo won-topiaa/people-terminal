@@ -350,6 +350,7 @@ const MUST = { MORNING: "출근하면서 꼭 보자", LIVE: "장중에 꼭 보�
 function renderNews(d) {
   $("#newsT").lastChild.textContent = MUST[d.mode] || "꼭 볼 뉴스";
   const cs = d.briefing.clusters || [];
+  $("#newsAi").hidden = d.briefing.clusters_by !== "ai";
   $("#newsList").replaceChildren(...cs.map((c) => {
     const [lead, ...rest] = c.articles || [];
     return h("article", { class: "ni" },
@@ -370,6 +371,7 @@ function ago(iso, nowIso) {
 function renderWorld(d) {
   const arts = (d.world || {}).articles || [];
   $("#world").hidden = !arts.length;
+  $("#worldAi").hidden = (d.world || {}).by !== "ai";
   const sig = arts.map((a) => a.link + (a.title_ko || "")).join("|");
   if (sig === worldSig) {
     document.querySelectorAll("#stories .st-time").forEach((el) => { el.textContent = ago(el.dataset.at, d.now); });
@@ -427,6 +429,8 @@ function renderFoot(d) {
   const u = d.updated || {};
   $("#updated").textContent = `시세 ${hm(u.quotes)} · 뉴스 ${hm(u.news)} · 브리핑 ${hm(u.briefing)}`;
   $("#sources").replaceChildren("출처 ", ...d.sources.flatMap((s, i) => [i ? " · " : "", link(s.url, null, s.name)]));
+  $("#aiNote").hidden = !aiUsed(d);
+  $("#aiNote").textContent = AI_NOTE;
   $("#errors").hidden = !(d.errors && d.errors.length);
   $("#errors").textContent = (d.errors || []).length ? `못 읽은 출처: ${d.errors.join(" / ")}` : "";
   const day = new Date(d.now).toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Seoul" });

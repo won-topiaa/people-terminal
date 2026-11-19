@@ -3,8 +3,9 @@
 - 결제 없이 읽히는 곳만: CNBC·BBC·가디언·인베스팅닷컴은 공개 RSS, 로이터·AP·야후 파이낸스는 구글 뉴스 검색 RSS.
 - 제목과 RSS 요약(언론사가 배포용으로 낸 한두 문장)만 쓰고 본문은 가져오지 않는다. 카드를 누르면 원문으로 간다.
 - 순서는 규칙으로 정한다: 여러 곳이 함께 다룬 기사 > 시장 낱말이 많은 기사 > 최근 기사. 한 언론사는 최대 4건.
-- GEMINI_API_KEY가 있으면 AI가 후보 가운데 한국 투자자에게 중요한 순서로 고르고 한국어 제목·한 줄 요약을 붙인다.
-  키가 없거나 실패하면 영어 원문 그대로 보여 준다.
+- AI가 켜져 있으면(terminal/ai.py) 후보 가운데 한국 투자자에게 중요한 순서로 고르고 한국어 제목·한 줄 요약을 붙인다.
+  후보에 새 기사가 없으면 AI를 다시 부르지 않고 지난번 결과를 그대로 쓴다(요금 절약).
+  AI가 꺼져 있거나 실패하면 지난번 AI 결과(아직 후보에 있는 기사만), 그것도 없으면 영어 원문을 보여 준다.
 """
 from __future__ import annotations
 
@@ -284,16 +285,37 @@ def ai_pick(cands: list[dict], limit: int = LIMIT) -> list[dict] | None:
     return out if len(out) >= 3 else None
 
 
-def world_top(now: datetime, use_ai: bool = True) -> dict:
+def _carry(prev: dict | None, links: set[str]) -> list[dict] | None:
+    """지난번 AI 결과 가운데 이번 후보에도 있는 기사. 3건이 안 되면 None."""
+    if not prev or prev.get("by") != "ai":
+        return None
+    kept = [a for a in prev.get("articles", []) if a.get("link") in links]
+    return kept if len(kept) >= 3 else None
+
+
+def world_top(now: datetime, use_ai: bool = True, prev: dict | None = None) -> dict:
+    """prev = 직전 결과. 후보 링크가 모두 지난번 AI에 보낸 것이면 AI를 부르지 않는다."""
     items, errors = fetch_all()
     cands = rank(items, now, limit=25)
-    picked = None
-    if use_ai:
-        try:
-            picked = ai_pick(cands)
-        except Exception as e:  # 모델 장애·쿼터 초과 때도 원문 목록은 나간다
-            log.warning("해외 기사 AI 실패, 원문 사용: %s", e)
-            errors.append(f"AI: {type(e).__name__}")
+    links = {c["link"] for c in cands}
+    seen = set((prev or {}).get("ai_links") or [])
+    picked, ai_links, ai_at = None, None, None
+    if use_ai and ai.enabled() and cands:
+        if prev and links <= seen and (picked := _carry(prev, links)):
+            ai_links, ai_at = sorted(seen), prev.get("ai_at")  # 새 기사 없음 → 지난번 그대로
+        else:
+            try:
+                picked = ai_pick(cands)
+                if picked:
+                    ai_links, ai_at = sorted(links), now.isoformat(timespec="seconds")
+            except Exception as e:  # 모델 장애·쿼터 초과
+                log.warning("해외 기사 AI 실패: %s", e)
+                errors.append(f"AI: {type(e).__name__}")
+            if not picked and (picked := _carry(prev, links)):
+                ai_links, ai_at = (prev or {}).get("ai_links"), (prev or {}).get("ai_at")
     articles = picked or cands[:LIMIT]
-    return {"at": now.isoformat(timespec="seconds"), "by": "ai" if picked else "rules",
-            "articles": articles, "errors": errors}
+    out = {"at": now.isoformat(timespec="seconds"), "by": "ai" if picked else "rules",
+           "articles": articles, "errors": errors}
+    if picked:
+        out["ai_links"], out["ai_at"] = ai_links, ai_at
+    return out
