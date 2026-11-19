@@ -167,4 +167,13 @@ def health() -> dict:
             "errors": m.get("errors", [])}
 
 
-app.mount("/", StaticFiles(directory=S.ROOT / "web", html=True), name="web")
+class FreshStatic(StaticFiles):
+    """화면 파일(html·js·css)을 브라우저가 고친 줄 모르고 예전 것을 쓰지 않게, 열 때마다 바뀌었는지 묻게 한다(안 바뀌면 304)."""
+
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
+app.mount("/", FreshStatic(directory=S.ROOT / "web", html=True), name="web")
