@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>휴대폰 미리보기 · worker's terminal</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+  /* PC 브라우저에서 휴대폰 화면(폭 640px 이하 전용 화면)을 보는 미리보기. 안의 화면은 진짜 사이트 그대로다. */
+  html, body { margin: 0; height: 100%; }
+  body { display: flex; align-items: center; justify-content: center; gap: 48px; background: #e9eaee; font-family: "Pretendard Variable", Pretendard, system-ui, sans-serif; color: #0e0f12; }
+  @media (prefers-color-scheme: dark) { body { background: #050506; color: #f2f2f3; } }
+  /* 틀 높이는 화면에 맞춘다(작은 노트북 화면에서도 위아래가 잘리지 않게). 폭은 폰 그대로라 휴대폰 화면이 나온다 */
+  .phone { display: flex; flex-direction: column; width: 390px; height: min(844px, calc(100vh - 32px)); padding: 12px 14px 14px; border-radius: 56px; background: #111; box-shadow: 0 30px 80px rgb(0 0 0 / 0.35), inset 0 0 0 2px #333; box-sizing: border-box; flex: none; }
+  .bar { display: flex; align-items: center; justify-content: center; height: 34px; flex: none; }
+  .bar i { width: 104px; height: 28px; border-radius: 20px; background: #000; }
+  iframe { display: block; width: 100%; flex: 1; border: 0; border-radius: 6px 6px 42px 42px; background: #fff; }
+  .side { max-width: 260px; font-size: 14px; line-height: 1.6; }
+  .side h1 { margin: 0 0 8px; font-size: 22px; letter-spacing: -0.02em; }
+  .side p { margin: 0 0 10px; opacity: 0.75; }
+  .side a { color: inherit; }
+  @media (max-width: 760px) { .side { display: none; } }
+</style>
+</head>
+<body>
+  <div class="phone"><div class="bar"><i></i></div><iframe src="./" title="휴대폰 화면"></iframe></div>
+  <div class="side">
+    <h1>휴대폰 미리보기</h1>
+    <p>폭 362px(실제 폰 390px에서 테두리를 뺀 크기)로 사이트를 띄웁니다. 폭 640px 이하에서 나오는 휴대폰 전용 화면이 그대로 보입니다.</p>
+    <p>안에서 탭·검색·관심 종목을 그대로 쓸 수 있고, 관심 종목은 PC 화면과 같은 목록입니다.</p>
+    <p><a href="./">PC 화면으로</a></p>
+  </div>
+</body>
+</html>
