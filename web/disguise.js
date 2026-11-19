@@ -21,7 +21,7 @@ const dRead = (k) => { try { return localStorage.getItem(k) || ""; } catch (_) {
 const dWrite = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (_) { /* 기억만 못 함 */ } };
 let dMode = D_MODES[dRead(D_KEY)] ? dRead(D_KEY) : "";
 let dLast = D_MODES[dRead(D_LAST)] ? dRead(D_LAST) : "sheet";
-const dState = { sheet: null, cell: [3, 0], slide: 0, mail: 0, read: new Set([0]) };
+const dState = { sheet: null, cell: [3, 0], slide: 0, mail: 0, mailOpen: false, read: new Set() };
 
 // ---------------------------------------------------------------- 켜고 끄기
 
@@ -218,33 +218,90 @@ function renderSlides(S) {
 
 // ---------------------------------------------------------------- 메일
 
+// 웹 메일(지메일과 비슷한 배치·색, 로고·이름은 없음): 목록을 누르면 그 자리에 메일이 열린다
+Object.assign(ICONS, {
+  menu: '<line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/>',
+  sliders: '<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>',
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  apps: '<circle cx="5" cy="5" r="1.6" fill="currentColor"/><circle cx="12" cy="5" r="1.6" fill="currentColor"/><circle cx="19" cy="5" r="1.6" fill="currentColor"/><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/><circle cx="5" cy="19" r="1.6" fill="currentColor"/><circle cx="12" cy="19" r="1.6" fill="currentColor"/><circle cx="19" cy="19" r="1.6" fill="currentColor"/>',
+  pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>',
+  inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+  chevD: '<path d="m6 9 6 6 6-6"/>',
+  tag: '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>',
+  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  arrowL: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+  archive: '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+  reply: '<polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>',
+  forward: '<polyline points="15 17 20 12 15 7"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/>',
+  square: '<rect width="18" height="18" x="3" y="3" rx="2"/>',
+  envelope: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+});
+const AVATAR = ["#1a73e8", "#e8710a", "#188038", "#a142f4", "#d93025", "#12b5cb", "#9334e6"];
+const ampm = (iso) => {
+  if (!iso) return "";
+  const [hh, mm] = hm(iso).split(":").map(Number);
+  return `${hh < 12 ? "오전" : "오후"} ${hh % 12 || 12}:${String(mm).padStart(2, "0")}`;
+};
+const gIcon = (name, label, onclick) => h("button", { type: "button", class: "gm-ib", "aria-label": label, title: label, onclick }, icon(name));
+
 function renderMail(S) {
   const i = Math.min(dState.mail, Math.max(0, S.length - 1));
   dState.mail = i;
-  dState.read.add(i);
-  const d = DATA || {}, time = d.now ? hm(d.now) : "";
+  const d = DATA || {}, time = ampm(d.now);
   const unread = S.filter((_, k) => !dState.read.has(k)).length;
-  const sec = S[i];
-  const open = (k) => { dState.mail = k; renderDisguise(DATA); };
-  return h("div", { class: "dz-app dz-mail" },
-    h("div", { class: "dz-mailbar" },
-      h("img", { src: D_MODES.mail.fav, alt: "", width: 18, height: 18 }), h("b", { text: "메일" }),
-      h("span", { class: "dz-search", text: "메일 검색" }),
-      h("button", { type: "button", class: "dz-menu", onclick: (e) => viewMenu(e.currentTarget) }, "보기"),
-      h("span", { class: "dz-newmail", text: "새 메일" })),
-    h("div", { class: "dz-body" },
-      h("div", { class: "dz-folders" }, [["받은편지함", unread || ""], ["중요 편지함", ""], ["보낸편지함", ""], ["임시 보관함", ""], ["보관함", ""], ["지운 편지함", ""]]
-        .map(([n, k], j) => h("div", { class: j === 0 ? "on" : null }, h("span", { text: n }), h("b", { text: k })))),
-      h("div", { class: "dz-list" }, S.map((s, k) => h("button", { type: "button", class: [k === i ? "on" : "", dState.read.has(k) ? "" : "unread"].join(" "), onclick: () => open(k) },
-        h("span", { class: "dz-from" }, h("b", { text: s.sender }), h("small", { text: time })),
-        h("span", { class: "dz-subj", text: s.subject }),
-        h("span", { class: "dz-prev", text: s.rows.length ? plain(s.rows[0]) : "" })))),
-      h("div", { class: "dz-reader" }, sec ? [
-        h("h1", { text: sec.subject }),
-        h("div", { class: "dz-meta" }, h("b", { text: sec.sender }), h("span", { text: `받는 사람: 나 · ${time}` })),
-        h("p", { text: "공유드립니다." }),
-        dTable(sec),
-      ] : h("p", { class: "dz-muted", text: "메일을 불러오는 중" }))));
+  const open = (k) => { dState.mail = k; dState.mailOpen = true; dState.read.add(k); renderDisguise(DATA); };
+  const back = () => { dState.mailOpen = false; renderDisguise(DATA); };
+  const avatar = (name, k) => h("span", { class: "gm-av", style: `background:${AVATAR[k % AVATAR.length]}`, text: (name || "?").slice(0, 1) });
+
+  const top = h("div", { class: "gm-top" },
+    gIcon("menu", "기본 메뉴"),
+    h("span", { class: "gm-brand" }, h("img", { src: D_MODES.mail.fav, alt: "", width: 26, height: 26 }), h("span", { text: "메일" })),
+    h("div", { class: "gm-search" }, icon("search"), h("span", { text: "메일 검색" }), icon("sliders")),
+    h("div", { class: "gm-right" }, gIcon("help", "지원"),
+      gIcon("gear", "보기 설정", (e) => viewMenu(e.currentTarget)), gIcon("apps", "앱"), h("span", { class: "gm-me", text: "나" })));
+
+  const nav = h("nav", { class: "gm-nav" },
+    h("span", { class: "gm-compose" }, icon("pencil"), h("span", { text: "편지쓰기" })),
+    ...[["inbox", "받은편지함", unread || ""], ["star", "별표편지함", ""], ["clock", "다시 알림 항목", ""], ["send", "보낸편지함", ""],
+      ["file", "임시보관함", ""], ["chevD", "더보기", ""]].map(([ic, n, k], j) =>
+      h("div", { class: `gm-folder${j === 0 ? " on" : ""}` }, icon(ic), h("span", { text: n }), h("b", { text: k }))),
+    h("div", { class: "gm-labels" }, h("span", { text: "라벨" }), h("span", { class: "gm-plus", text: "+" })),
+    ...["업무", "보고"].map((n) => h("div", { class: "gm-folder" }, icon("tag"), h("span", { text: n }), h("b"))));
+
+  let main;
+  if (dState.mailOpen && S[i]) {
+    const sec = S[i];
+    main = h("div", { class: "gm-main" },
+      h("div", { class: "gm-tools" }, gIcon("arrowL", "받은편지함으로 돌아가기", back), gIcon("archive", "보관처리", back),
+        gIcon("trash", "삭제", back), gIcon("envelope", "읽지 않음으로 표시", back), gIcon("clock", "다시 알림"), gIcon("more", "더보기"),
+        h("span", { class: "gm-count", text: `${i + 1} / ${S.length}` })),
+      h("div", { class: "gm-read" },
+        h("div", { class: "gm-subj" }, h("h1", { text: sec.subject }), h("span", { class: "gm-chip", text: "받은편지함" })),
+        h("div", { class: "gm-from" }, avatar(sec.sender, i),
+          h("div", null, h("b", { text: sec.sender }), h("small", { text: "나에게 ▾" })),
+          h("span", { class: "gm-when", text: time }), gIcon("star", "별표"), gIcon("reply", "답장"), gIcon("more", "더보기")),
+        h("div", { class: "gm-body" }, h("p", { text: "공유드립니다." }), dTable(sec)),
+        h("div", { class: "gm-replies" }, h("span", { class: "gm-pill" }, icon("reply"), "답장"), h("span", { class: "gm-pill" }, icon("forward"), "전달"))));
+  } else {
+    main = h("div", { class: "gm-main" },
+      h("div", { class: "gm-tools" }, h("span", { class: "gm-check" }, icon("square"), icon("chevD")), gIcon("refresh", "새로고침"), gIcon("more", "더보기"),
+        h("span", { class: "gm-count", text: S.length ? `1–${S.length}/${S.length}` : "" })),
+      h("div", { class: "gm-cats" }, [["inbox", "기본"], ["tag", "프로모션"], ["users", "소셜"]].map(([ic, n], j) =>
+        h("span", { class: j === 0 ? "on" : null }, icon(ic), n))),
+      h("div", { class: "gm-list" }, S.map((s, k) => h("button", { type: "button",
+        class: ["gm-row", dState.read.has(k) ? "read" : "", k === i ? "focus" : ""].filter(Boolean).join(" "), onclick: () => open(k) },
+        icon("square"), icon("star"),
+        h("span", { class: "gm-sender", text: s.sender }),
+        h("span", { class: "gm-line" }, h("b", { text: s.subject }), h("span", { text: ` - ${s.rows.length ? plain(s.rows[0]) : ""}` })),
+        h("span", { class: "gm-time", text: time })))));
+  }
+  return h("div", { class: "dz-app gm" }, top, h("div", { class: "gm-body-wrap" }, nav, main));
 }
 
 // ---------------------------------------------------------------- 그리기 · 키
@@ -253,7 +310,7 @@ function renderDisguise(d) {
   const root = $("#disguise");
   if (!root || !dMode) return;
   const S = sections(d);
-  const scroller = root.querySelector(".dz-gridwrap, .dz-reader, .dz-stage");
+  const scroller = root.querySelector(".dz-gridwrap, .gm-list, .gm-read, .dz-stage");
   const keep = scroller ? [scroller.className, scroller.scrollTop, scroller.scrollLeft] : null;
   root.replaceChildren(dMode === "sheet" ? renderSheet(S) : dMode === "slides" ? renderSlides(S) : renderMail(S));
   if (keep) {  // 1분마다 다시 그려도 보던 자리 그대로
@@ -270,7 +327,11 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (!dMode || typing) return;
-  if (e.key === "Escape") { closeDMenus(); return; }
+  if (e.key === "Escape") {
+    if (document.querySelector(".dz-drop")) closeDMenus();
+    else if (dMode === "mail" && dState.mailOpen) { dState.mailOpen = false; renderDisguise(DATA); }
+    return;
+  }
   if (dMode === "slides" && /^(ArrowDown|ArrowRight|PageDown|ArrowUp|ArrowLeft|PageUp)$/.test(e.key)) {
     e.preventDefault();
     dState.slide = Math.max(0, dState.slide + (/Down|Right/.test(e.key) ? 1 : -1));
@@ -283,11 +344,16 @@ document.addEventListener("keydown", (e) => {
   } else if (dMode === "mail" && /^(ArrowDown|ArrowUp)$/.test(e.key)) {
     e.preventDefault();
     dState.mail = Math.max(0, dState.mail + (e.key === "ArrowDown" ? 1 : -1));
+    if (dState.mailOpen) dState.read.add(dState.mail);
+    renderDisguise(DATA);
+  } else if (dMode === "mail" && e.key === "Enter" && !dState.mailOpen) {
+    dState.mailOpen = true;
+    dState.read.add(dState.mail);
     renderDisguise(DATA);
   }
 });
 document.addEventListener("click", (e) => {
-  if (!e.target.closest(".dz-drop, .dz-menu, #disguiseMenu, #disguiseBtn")) closeDMenus();
+  if (!e.target.closest(".dz-drop, .dz-menu, .gm-ib, #disguiseMenu, #disguiseBtn")) closeDMenus();
 });
 
 // 터미널 위쪽 막대의 가방 버튼 → 고르는 메뉴
