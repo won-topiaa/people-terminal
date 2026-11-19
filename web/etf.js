@@ -72,6 +72,8 @@ async function load(first) {
   if (target) document.getElementById(target)?.scrollIntoView({ block: "start" });
 }
 
+mountIcons();
+initTheme($("#themeBtn"));
 document.querySelectorAll("[data-p]").forEach((b) => b.addEventListener("click", () => setPeriod(b.dataset.p)));
 load(true);
 setInterval(() => { if (LIVE && document.visibilityState === "visible") load(false); }, 60000);

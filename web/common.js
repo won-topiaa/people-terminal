@@ -62,3 +62,89 @@ function spark(values) {
   box.append(svg, h("span", { class: `dot ${cls}`, style: `top:${(y(vs[vs.length - 1]) / H) * 100}%` }));
   return box;
 }
+
+// ---------- 아이콘: Lucide(ISC 라이선스)의 24px 선 아이콘 경로. 고정 문자열만 넣는다.
+const ICONS = {
+  thermo: '<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>',
+  star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+  chart: '<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>',
+  percent: '<line x1="19" x2="5" y1="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
+  cart: '<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>',
+  building: '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>',
+  layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+  grid: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+  news: '<path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/>',
+  calendar: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  external: '<path d="M7 7h10v10"/><path d="M7 17 17 7"/>',
+  chevL: '<path d="m15 18-6-6 6-6"/>',
+  chevR: '<path d="m9 18 6-6-6-6"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+};
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2",
+    "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "ic" })) svg.setAttribute(k, v);
+  svg.innerHTML = ICONS[name] || "";
+  return svg;
+}
+function mountIcons(root = document) {
+  root.querySelectorAll("[data-icon]").forEach((el) => { if (!el.querySelector(":scope > svg.ic")) el.prepend(icon(el.dataset.icon)); });
+}
+
+// ---------- 다크·라이트: 처음엔 기기 설정을 따르고, 버튼으로 바꾸면 이 브라우저에 기억한다.
+function initTheme(btn) {
+  const root = document.documentElement;
+  const cur = () => root.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const paint = () => {
+    const dark = cur() === "dark";
+    btn.replaceChildren(icon(dark ? "sun" : "moon"));
+    btn.setAttribute("aria-label", dark ? "밝은 화면으로" : "어두운 화면으로");
+    btn.title = btn.getAttribute("aria-label");
+  };
+  btn.addEventListener("click", () => {
+    root.dataset.theme = cur() === "dark" ? "light" : "dark";
+    try { localStorage.setItem("pt.theme", root.dataset.theme); } catch (_) { /* 기억은 못 해도 바꾸기는 된다 */ }
+    paint();
+  });
+  paint();
+}
+
+// ---------- 종목 검색 칸 하나를 살린다(위쪽 검색창, 관심 종목 칸). 고르면 onPick(종목)
+function bindSearch(input, list, onPick) {
+  let timer = null, seq = 0, items = [];
+  const clear = () => { items = []; list.replaceChildren(); list.hidden = true; };
+  const pick = (it) => { onPick(it); input.value = ""; clear(); };
+  const show = (arr) => {
+    items = arr;
+    list.hidden = false;
+    list.replaceChildren(...(arr.length
+      ? arr.map((it) => h("li", null, h("button", { type: "button", onmousedown: (e) => e.preventDefault(), onclick: () => pick(it) },
+          h("b", { text: it.name }), h("small", { text: it.market || "" }))))
+      : [h("li", { class: "empty", text: "결과 없음" })]));
+  };
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (!q) { clear(); return; }
+    timer = setTimeout(async () => {
+      const my = ++seq;
+      let arr = [];
+      try {
+        const r = await fetch(`api/search?q=${encodeURIComponent(q)}`);
+        if (r.ok) arr = await r.json();
+      } catch (_) { /* '결과 없음' */ }
+      if (my === seq && input.value.trim()) show(arr);  // 늦게 온 옛 결과는 버린다
+    }, 200);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && items[0]) { e.preventDefault(); pick(items[0]); }
+    if (e.key === "Escape") { input.value = ""; clear(); input.blur(); }
+  });
+  input.addEventListener("blur", () => setTimeout(clear, 120));
+  return { clear };
+}

@@ -33,7 +33,7 @@ def _life(market: dict, life: dict | None, checkpoints: list[dict]) -> dict:
     if rates:
         mpc = next((e for e in checkpoints if "금통위" in e["title"]), None)
         rates = {**rates, "next_mpc": {"date": mpc["date"], "d_day": mpc["d_day"]} if mpc else None}
-    return {"rates": rates, "fx": [{k: q.get(k) for k in ("key", "name", "value", "change_pct", "spark", "url")} for q in fx],
+    return {"rates": rates, "fx": [{k: q.get(k) for k in ("key", "name", "value", "change", "change_pct", "spark", "url", "status")} for q in fx],
             "house": life.get("house"), "prices": life.get("prices")}
 
 

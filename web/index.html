@@ -5,134 +5,201 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>people terminal</title>
 <meta name="description" content="출퇴근 3분 브리핑 주식 터미널: 오늘 시장이 왜 움직였고 무엇을 봐야 하는지 한 화면에.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<script>try{var t=localStorage.getItem("pt.theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t;}catch(e){}</script>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="top">
-  <div class="wrap top-in">
+<div class="app">
+  <!-- 왼쪽 메뉴 (PC) -->
+  <nav class="rail" aria-label="메뉴">
     <a class="brand" href="./"><span class="logo" aria-hidden="true">PT</span>people terminal</a>
-    <ol class="line" id="line" aria-label="하루 브리핑 노선">
-      <li data-mode="MORNING"><span class="stop"></span><b>출근</b><small>06:30</small></li>
-      <li data-mode="LIVE"><span class="stop"></span><b>장중</b><small>09:00</small></li>
-      <li data-mode="EVENING"><span class="stop"></span><b>퇴근</b><small>15:50</small></li>
-    </ol>
-    <p class="stamp" id="stamp">불러오는 중</p>
+    <p class="rail-sec">내 터미널</p>
+    <div class="nav">
+      <a href="#brief" data-icon="thermo" data-for="brief">브리핑</a>
+      <a href="#watch" data-icon="star" data-for="watch">관심 종목</a>
+    </div>
+    <p class="rail-sec">시장</p>
+    <div class="nav">
+      <a href="#market" data-icon="chart" data-for="market">시장 현황</a>
+      <a href="#rates" data-icon="percent" data-for="rates">금리</a>
+      <a href="#prices" data-icon="cart" data-for="prices">물가</a>
+      <a href="#apt" data-icon="building" data-for="apt">아파트 공포탐욕지수</a>
+      <a href="#etf" data-icon="layers" data-for="etf">ETF 섹터</a>
+      <a href="#heat" data-icon="grid" data-for="heat">대장주</a>
+      <a href="#flows" data-icon="users" data-for="flows">수급</a>
+    </div>
+    <p class="rail-sec">뉴스·일정</p>
+    <div class="nav">
+      <a href="#world" data-icon="globe" data-for="world">해외 핵심 기사</a>
+      <a href="#news" data-icon="news" data-for="news">핵심 이슈</a>
+      <a href="#cal" data-icon="calendar" data-for="cal">주요 일정</a>
+    </div>
+    <p class="rail-foot">투자 권유가 아닙니다.</p>
+  </nav>
+
+  <div class="main">
+    <header class="topbar">
+      <a class="brand brand-m" href="./"><span class="logo" aria-hidden="true">PT</span><span>people terminal</span></a>
+      <div class="search" id="topSearch" hidden>
+        <span class="lead" data-icon="search"></span>
+        <input id="q" type="search" placeholder="종목 검색 → 관심 종목에 추가" autocomplete="off" aria-label="종목 검색">
+        <kbd aria-hidden="true">/</kbd>
+        <ul class="results" id="qResults" hidden></ul>
+      </div>
+      <ol class="line" id="line" aria-label="하루 브리핑 노선">
+        <li data-mode="MORNING"><span class="stop"></span><b>출근</b><small>06:30</small></li>
+        <li data-mode="LIVE"><span class="stop"></span><b>장중</b><small>09:00</small></li>
+        <li data-mode="EVENING"><span class="stop"></span><b>퇴근</b><small>15:50</small></li>
+      </ol>
+      <p class="clock" id="stamp">불러오는 중</p>
+      <button type="button" class="icon-btn" id="themeBtn"></button>
+    </header>
+
+    <main class="board" id="board">
+      <h1 class="sr-only">출퇴근 3분 브리핑</h1>
+
+      <!-- 왼쪽 열: 브리핑 · 시장 현황 · 대장주 · 수급 -->
+      <div class="col col-a">
+        <section class="panel o1" id="brief" aria-labelledby="briefT">
+          <div class="ph">
+            <h2 id="briefT" data-icon="thermo">브리핑</h2>
+            <div class="act">
+              <span class="chip warn" id="urgent" hidden></span>
+              <span class="chip" id="aiChip" hidden>AI 요약</span>
+              <span class="chip accent" id="modeChip">준비 중</span>
+            </div>
+          </div>
+          <div class="pb">
+            <div class="temp">
+              <div class="score"><span id="tempScore">--</span><small>/100</small></div>
+              <div class="temp-txt">
+                <span class="band-chip flat" id="tempBand">-</span>
+                <span class="muted small">시장 온도</span>
+              </div>
+            </div>
+            <div class="thermo" aria-hidden="true">
+              <div class="thermo-bar"><span class="thermo-mark" id="thermoMark"></span></div>
+              <div class="thermo-scale"><span>공포</span><span>50</span><span>탐욕</span></div>
+            </div>
+            <ol class="lines" id="lines"></ol>
+            <details class="why">
+              <summary>온도 계산법</summary>
+              <ul id="tempComps"></ul>
+            </details>
+          </div>
+        </section>
+
+        <section class="panel o2" id="market" aria-labelledby="marketT">
+          <div class="ph"><h2 id="marketT" data-icon="chart">시장 현황</h2></div>
+          <div class="tbl q" id="marketTbl"></div>
+        </section>
+
+        <section class="panel o10" id="heat" aria-labelledby="heatT">
+          <div class="ph">
+            <h2 id="heatT" data-icon="grid">대장주</h2>
+            <div class="act">
+              <div class="seg" role="tablist" aria-label="시장">
+                <button type="button" role="tab" id="tabKR" data-heat="KR">국내</button>
+                <button type="button" role="tab" id="tabUS" data-heat="US">미국</button>
+              </div>
+            </div>
+          </div>
+          <div class="heat" id="heatGrid"></div>
+        </section>
+
+        <section class="panel o11" id="flows" aria-labelledby="flowsT">
+          <div class="ph"><h2 id="flowsT" data-icon="users">수급</h2><div class="act"><span class="muted small" id="flowsDate"></span></div></div>
+          <div class="pb flows" id="flowsBody"></div>
+        </section>
+      </div>
+
+      <!-- 가운데 열: 관심 종목 · 해외 핵심 기사 · 핵심 이슈 -->
+      <div class="col col-b">
+        <section class="panel o3" id="watch" aria-labelledby="watchT" hidden>
+          <div class="ph">
+            <h2 id="watchT" data-icon="star">관심 종목</h2>
+            <div class="act">
+              <span class="muted small" id="watchMsg" aria-live="polite"></span>
+              <button type="button" class="text-btn" id="watchAdd" aria-expanded="false" aria-controls="watchSearch">+ 추가</button>
+            </div>
+          </div>
+          <div class="inline-search" id="watchSearch" hidden>
+            <input id="watchInput" type="search" placeholder="종목 이름 (예: 삼성전자, 엔비디아)" autocomplete="off" aria-label="종목 검색">
+            <ul class="results" id="watchResults" hidden></ul>
+          </div>
+          <div class="tbl w" id="watchTbl"></div>
+        </section>
+
+        <section class="panel o8" id="world" aria-labelledby="worldT" hidden>
+          <div class="ph">
+            <h2 id="worldT" data-icon="globe">해외 핵심 기사</h2>
+            <div class="act">
+              <span class="st-count" id="stCount" aria-live="polite"></span>
+              <button type="button" class="icon-btn sm" id="stPrev" aria-label="이전 기사" data-icon="chevL"></button>
+              <button type="button" class="icon-btn sm" id="stNext" aria-label="다음 기사" data-icon="chevR"></button>
+            </div>
+          </div>
+          <div class="pb"><div class="stories" id="stories" tabindex="0" role="region" aria-roledescription="carousel" aria-label="해외 핵심 기사"></div></div>
+        </section>
+
+        <section class="panel o9" id="news" aria-labelledby="newsT">
+          <div class="ph"><h2 id="newsT" data-icon="news">핵심 이슈</h2></div>
+          <div class="news" id="newsList"></div>
+        </section>
+      </div>
+
+      <!-- 오른쪽 열: 금리 · 물가 · 아파트 공포탐욕지수 · ETF 섹터 · 주요 일정 -->
+      <div class="col col-c">
+        <section class="panel o4" id="rates" aria-labelledby="ratesT" hidden>
+          <div class="ph"><h2 id="ratesT" data-icon="percent">금리</h2><div class="act"><span class="chip" id="mpcChip" hidden></span></div></div>
+          <div class="big" id="ratesBig"></div>
+          <div class="tbl kv" id="ratesTbl"></div>
+        </section>
+
+        <section class="panel o5" id="prices" aria-labelledby="pricesT" hidden>
+          <div class="ph"><h2 id="pricesT" data-icon="cart">물가</h2><div class="act"><span class="muted small">1년 전보다</span></div></div>
+          <div class="big" id="pricesBig"></div>
+          <div class="tbl kv" id="pricesTbl"></div>
+        </section>
+
+        <a class="panel panel-link o6" id="apt" href="https://aptfeargreed.com/" target="_blank" rel="noopener noreferrer" aria-labelledby="aptT" hidden>
+          <div class="ph"><h2 id="aptT" data-icon="building">아파트 공포탐욕지수</h2><div class="act"><span class="ext" data-icon="external"></span></div></div>
+          <div class="big" id="aptBig"></div>
+          <div class="tbl kv" id="aptTbl"></div>
+          <p class="pfoot">자료: 원토피아</p>
+        </a>
+
+        <section class="panel o7" id="etf" aria-labelledby="etfT">
+          <div class="ph"><h2 id="etfT" data-icon="layers">ETF 섹터</h2><div class="act"><a class="text-btn" href="etf.html">전체 보기 →</a></div></div>
+          <div class="tbl s" id="etfTbl"></div>
+        </section>
+
+        <section class="panel o12" id="cal" aria-labelledby="calT">
+          <div class="ph"><h2 id="calT" data-icon="calendar">주요 일정</h2></div>
+          <ol class="cal" id="calList"></ol>
+        </section>
+      </div>
+
+      <footer class="foot">
+        <p id="updated"></p>
+        <p>투자 권유가 아닙니다.</p>
+        <p id="sources"></p>
+        <p id="errors" class="warn" hidden></p>
+      </footer>
+    </main>
   </div>
-</header>
+</div>
 
-<main class="wrap layout" id="app">
-  <div class="main-col">
-    <section class="card weather" aria-labelledby="weatherLabel">
-      <div class="weather-head">
-        <span class="mode-badge" id="modeBadge">준비 중</span>
-        <span class="urgent" id="urgent" hidden></span>
-      </div>
-      <div class="temp">
-        <div class="temp-num"><span id="tempScore">--</span><small>/100</small></div>
-        <div class="temp-body">
-          <h1 id="weatherLabel">불러오는 중</h1>
-          <p id="tempBand" class="muted">시장 온도</p>
-        </div>
-      </div>
-      <div class="thermo" aria-hidden="true">
-        <div class="thermo-bar"><span class="thermo-mark" id="thermoMark"></span></div>
-        <div class="thermo-scale"><span>공포</span><span>50</span><span>탐욕</span></div>
-      </div>
-      <ol class="lines" id="lines"></ol>
-      <p class="byline" id="byline"></p>
-      <details class="why">
-        <summary>온도 계산법</summary>
-        <ul id="tempComps"></ul>
-      </details>
-    </section>
-
-    <section aria-label="주요 지수">
-      <div class="indices" id="indices"></div>
-    </section>
-
-    <section class="card" id="watchSec" aria-labelledby="watchTitle" hidden>
-      <div class="sec-row">
-        <h2 class="sec" id="watchTitle">관심 종목</h2>
-        <button type="button" class="text-btn" id="watchAdd" aria-expanded="false" aria-controls="watchSearch">+ 추가</button>
-      </div>
-      <div class="watch-search" id="watchSearch" hidden>
-        <input id="watchInput" type="search" placeholder="종목 이름 (예: 삼성전자, 엔비디아)" autocomplete="off" aria-label="종목 검색">
-        <ul class="watch-results" id="watchResults"></ul>
-      </div>
-      <ul class="watch-list" id="watchList"></ul>
-    </section>
-
-    <section aria-labelledby="lifeTitle">
-      <h2 class="sec" id="lifeTitle">생활 경제</h2>
-      <div class="life" id="life"></div>
-    </section>
-
-    <section class="card" aria-labelledby="etfTitle">
-      <div class="sec-row">
-        <h2 class="sec" id="etfTitle">ETF 섹터</h2>
-        <a class="text-btn" href="etf.html">전체 보기 →</a>
-      </div>
-      <div class="etf-sum" id="etfSum"></div>
-    </section>
-
-    <section aria-labelledby="macroTitle">
-      <h2 class="sec" id="macroTitle">매크로</h2>
-      <div class="macro" id="macro"></div>
-    </section>
-
-    <section class="card" aria-labelledby="heatTitle">
-      <div class="sec-row">
-        <h2 class="sec" id="heatTitle">대장주</h2>
-        <div class="tabs" role="tablist" aria-label="시장">
-          <button type="button" role="tab" id="tabKR" data-heat="KR">국내</button>
-          <button type="button" role="tab" id="tabUS" data-heat="US">미국</button>
-        </div>
-      </div>
-      <div class="heat" id="heat"></div>
-    </section>
-
-    <section class="card" aria-labelledby="flowTitle">
-      <h2 class="sec" id="flowTitle">수급</h2>
-      <div class="flows" id="flows"></div>
-    </section>
-
-    <section id="worldSec" aria-labelledby="worldTitle" hidden>
-      <div class="sec-row">
-        <h2 class="sec" id="worldTitle">해외 핵심 기사</h2>
-        <div class="st-nav">
-          <span class="st-count" id="stCount" aria-live="polite"></span>
-          <button type="button" class="st-btn" id="stPrev" aria-label="이전 기사"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          <button type="button" class="st-btn" id="stNext" aria-label="다음 기사"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-        </div>
-      </div>
-      <div class="stories" id="stories" tabindex="0" role="region" aria-roledescription="carousel" aria-label="해외 핵심 기사"></div>
-    </section>
-
-    <section aria-labelledby="newsTitle">
-      <h2 class="sec" id="newsTitle">핵심 이슈</h2>
-      <div class="news" id="news"></div>
-    </section>
-  </div>
-
-  <aside class="side-col" id="checkpoints" aria-labelledby="cpTitle">
-    <section class="card cp">
-      <h2 class="sec" id="cpTitle">주요 일정</h2>
-      <ol class="cp-list" id="cpList"></ol>
-    </section>
-  </aside>
-</main>
-
-<footer class="wrap foot">
-  <p id="updated" class="muted small"></p>
-  <p class="muted small">투자 권유가 아닙니다.</p>
-  <p id="sources" class="muted small"></p>
-  <p id="errors" class="small warn" hidden></p>
-</footer>
-
-<a class="next-cp" id="nextCp" href="#checkpoints" hidden></a>
+<!-- 아래 탭 (휴대폰) -->
+<nav class="tabbar" aria-label="빠른 이동">
+  <a href="#brief" data-icon="thermo" data-for="brief">브리핑</a>
+  <a href="#watch" data-icon="star" data-for="watch">관심</a>
+  <a href="#market" data-icon="chart" data-for="market">시장</a>
+  <a href="#rates" data-icon="percent" data-for="rates prices apt etf">생활</a>
+  <a href="#world" data-icon="news" data-for="world news heat flows cal">뉴스</a>
+</nav>
 
 <script src="common.js"></script>
 <script src="app.js"></script>
