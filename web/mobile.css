@@ -113,7 +113,8 @@
 .m-dday.soon { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
 .m-nt { display: flex; flex-direction: column; }
 .m-nt small { color: var(--m-sub); font-size: 13px; }
-.m-full { display: flex; align-items: center; justify-content: center; gap: 4px; height: 48px; margin-top: 4px; border: 1px solid var(--m-line); border-radius: 999px; background: none; color: var(--m-sub) !important; font-weight: 600; cursor: pointer; }
+/* 버튼 이름은 m-fullbtn. html의 m-full(전체 보기 상태)과 겹치면 페이지 전체가 이 버튼 모양이 돼 위로 밀려났다 */
+.m-fullbtn { display: flex; align-items: center; justify-content: center; gap: 4px; height: 48px; margin-top: 4px; border: 1px solid var(--m-line); border-radius: 999px; background: none; color: var(--m-sub) !important; font-weight: 600; cursor: pointer; }
 .m-empty { margin: 8px 4px; color: var(--m-sub); font-size: 14px; }
 
 /* 관심 탭 */

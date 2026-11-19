@@ -78,7 +78,7 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
             {"name": "네이버 증권", "what": "지수·환율·금리·유가·수급·시총 상위", "url": "https://m.stock.naver.com"},
             {"name": "업비트", "what": "비트코인 원화 시세", "url": "https://upbit.com"},
             {"name": "구글 뉴스", "what": "증시 헤드라인", "url": "https://news.google.com"},
-            {"name": "Bloomberg·FT·CNBC·MarketWatch·Reuters", "what": "해외 기사 RSS(제목·요약만)", "url": None},
+            {"name": "Reuters·AP·CNBC·Yahoo Finance·BBC·Guardian·Investing.com", "what": "해외 기사 RSS(제목·요약만, 무료로 읽히는 곳)", "url": None},
             {"name": "한국은행 ECOS", "what": "금리·물가", "url": "https://ecos.bok.or.kr"},
             {"name": "원토피아 아파트 공포탐욕지수", "what": "집", "url": L.APT_SITE},
             {"name": "실질 공포탐욕지수", "what": "CNN·실질 공포탐욕지수", "url": L.RFG_SITE},

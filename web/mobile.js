@@ -77,7 +77,7 @@ function mToday(d) {
     h("span", { class: `m-dday ${next.d_day <= 3 ? "soon" : ""}`, text: next.d_day === 0 ? "D-day" : `D-${next.d_day}` }),
     h("span", { class: "m-nt" }, h("b", { text: next.title }), h("small", { text: when(next) }))));
 
-  out.push(h("button", { type: "button", class: "m-full", onclick: () => mFull(true) }, "전체 터미널 보기", icon("chevR")));
+  out.push(h("button", { type: "button", class: "m-fullbtn", onclick: () => mFull(true) }, "전체 터미널 보기", icon("chevR")));
   return out;
 }
 
@@ -143,7 +143,7 @@ function mMarket(d) {
     if (L.house) rows.push(mRow("서울 아파트 공포탐욕", mon(L.house.month), String(Math.round(L.house.seoul.score)), mBand(L.house.seoul.band), L.house.url, "apt"));
     out.push(h("article", { class: "m-card" }, mHead("생활 경제"), h("div", { class: "m-list" }, rows)));
   }
-  out.push(h("button", { type: "button", class: "m-full", onclick: () => mFull(true) }, "전체 터미널 보기", icon("chevR")));
+  out.push(h("button", { type: "button", class: "m-fullbtn", onclick: () => mFull(true) }, "전체 터미널 보기", icon("chevR")));
   return out;
 }
 

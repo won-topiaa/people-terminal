@@ -152,6 +152,14 @@ class WorldTest(unittest.TestCase):
         cut = W._summary("Oil climbed as traders assessed the outlook for the conflict. " + "x " * 120)
         self.assertTrue(cut.endswith("conflict."))
 
+    def test_paywall_and_advice_titles_dropped(self):
+        xml = (b'<rss><channel>'
+               b'<item><title>This cruise stock is set for smoother sailing. Buy it now, Mizuho says</title><link>https://www.cnbc.com/2026/11/16/a.html</link></item>'
+               b'<item><title>Members only</title><link>https://www.cnbc.com/pro/news/x.html</link></item>'
+               b'<item><title>Stocks rally as yields ease</title><link>https://www.cnbc.com/2026/11/16/b.html</link></item>'
+               b'</channel></rss>')
+        self.assertEqual([i["title"] for i in W.parse_feed("CNBC", xml)], ["Stocks rally as yields ease"])
+
     def test_ai_off_without_key(self):
         import os
         os.environ.pop("GEMINI_API_KEY", None)

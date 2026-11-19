@@ -1,6 +1,6 @@
 """해외 언론 핵심 기사.
 
-- Bloomberg·FT·CNBC·MarketWatch는 언론사가 공개한 RSS, 로이터는 구글 뉴스 검색 RSS로 받는다.
+- 결제 없이 읽히는 곳만: CNBC·BBC·가디언·인베스팅닷컴은 공개 RSS, 로이터·AP·야후 파이낸스는 구글 뉴스 검색 RSS.
 - 제목과 RSS 요약(언론사가 배포용으로 낸 한두 문장)만 쓰고 본문은 가져오지 않는다. 카드를 누르면 원문으로 간다.
 - 순서는 규칙으로 정한다: 여러 곳이 함께 다룬 기사 > 시장 낱말이 많은 기사 > 최근 기사. 한 언론사는 최대 4건.
 - GEMINI_API_KEY가 있으면 AI가 후보 가운데 한국 투자자에게 중요한 순서로 고르고 한국어 제목·한 줄 요약을 붙인다.
@@ -24,19 +24,29 @@ from .sources import KST, _S
 
 log = logging.getLogger("terminal.world")
 
+# 결제 없이 읽을 수 있는 곳만(블룸버그·FT·WSJ·마켓워치는 대부분 유료라 뺐다).
+# 로이터·AP·야후 파이낸스는 공개 RSS가 없어 구글 뉴스 검색으로 받는다.
 FEEDS = [
-    ("Bloomberg", "https://feeds.bloomberg.com/markets/news.rss"),
-    ("Bloomberg", "https://feeds.bloomberg.com/economics/news.rss"),
-    ("Bloomberg", "https://feeds.bloomberg.com/technology/news.rss"),
-    ("Financial Times", "https://www.ft.com/markets?format=rss"),
-    ("CNBC", "https://www.cnbc.com/id/100003114/device/rss/rss.html"),
-    ("CNBC", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258"),
-    ("MarketWatch", "https://feeds.content.dowjones.io/public/rss/mw_topstories"),
     ("Reuters", "https://news.google.com/rss/search?q=site:reuters.com+(stocks+OR+markets+OR+economy+OR+fed)"
                 "+when:1d&hl=en-US&gl=US&ceid=US:en"),
+    ("AP", "https://news.google.com/rss/search?q=site:apnews.com+(stocks+OR+markets+OR+economy+OR+fed)"
+                "+when:1d&hl=en-US&gl=US&ceid=US:en"),
+    ("Yahoo Finance", "https://news.google.com/rss/search?q=site:finance.yahoo.com+(stocks+OR+markets+OR+fed)"
+                "+when:1d&hl=en-US&gl=US&ceid=US:en"),
+    ("CNBC", "https://www.cnbc.com/id/100003114/device/rss/rss.html"),
+    ("CNBC", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839069"),
+    ("CNBC", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258"),
+    ("BBC", "https://feeds.bbci.co.uk/news/business/rss.xml"),
+    ("The Guardian", "https://www.theguardian.com/business/rss"),
+    ("Investing.com", "https://www.investing.com/rss/news.rss"),
 ]
+# 결제해야 읽는 기사 주소(CNBC Pro 등)는 뺀다
+PAYWALL = ("cnbc.com/pro/", "/pro/news", "investing.com/pro/")
+# 제목으로 거르는 것: CNBC Pro(유료)에 흔한 제목과, 사라·팔라는 투자 권유(이 터미널은 매수·매도 신호를 보이지 않는다)
+PAYWALL_TITLE = re.compile(r"buy it now|analyst calls|biggest calls|stocks? to buy|to buy now|stock picks|top picks|"
+                           r"should you buy|is it a buy|buy the dip|sell it now", re.I)
 # 같은 기사를 여러 곳이 썼을 때 대표로 보여 줄 순서
-PRIORITY = {"Bloomberg": 3, "Reuters": 3, "Financial Times": 2, "CNBC": 1, "MarketWatch": 1}
+PRIORITY = {"Reuters": 3, "AP": 3, "CNBC": 2, "Yahoo Finance": 2, "BBC": 2, "The Guardian": 2, "Investing.com": 1}
 PER_FEED = 25
 HOURS = 24
 LIMIT = 10
@@ -96,7 +106,8 @@ def parse_feed(source: str, xml_bytes: bytes) -> list[dict]:
         outlet = (src.text or "").strip() if src is not None else ""
         if outlet and title.endswith(" - " + outlet):
             title = title[: -(len(outlet) + 3)].strip()
-        if not title:
+        link_url = (it.findtext("link") or "").strip()
+        if not title or any(p in link_url for p in PAYWALL) or title.startswith(("CNBC Pro", "PRO:")) or PAYWALL_TITLE.search(title):
             continue
         try:
             published = parsedate_to_datetime(it.findtext("pubDate")).astimezone(KST)
