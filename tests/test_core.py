@@ -204,6 +204,89 @@ class WorldTest(unittest.TestCase):
         self.assertIn("AI: RuntimeError", out["errors"])
 
 
+    def test_ai_repicks_when_last_picks_aged_out(self):
+        """새 기사가 없어도 지난번 고른 기사가 빠져 7건 밑으로 남으면 다시 고른다(목록이 줄기만 하지 않게)."""
+        from unittest import mock
+        feed = [self.art("Reuters", t, i + 1) for i, t in enumerate(self.TITLES)]
+        old = [f"https://x/old-{i}" for i in range(5)]  # 24시간을 넘겨 후보에서 빠진 기사
+        prev = {"by": "ai", "ai_at": "2026-11-19T06:00:00+09:00", "ai_links": [a["link"] for a in feed] + old,
+                "articles": [{"link": a["link"], "title_ko": "옛 제목"} for a in feed[:3]] + [{"link": l} for l in old]}
+        calls = []
+
+        def fake_pick(cands, limit=W.LIMIT):
+            calls.append(len(cands))
+            return [{**c, "title_ko": "새 제목", "summary_ko": None, "why_ko": None} for c in cands]
+
+        with mock.patch.object(W, "fetch_all", return_value=(feed, [])), \
+             mock.patch.object(W.ai, "enabled", return_value=True), \
+             mock.patch.object(W, "ai_pick", side_effect=fake_pick):
+            out = W.world_top(self.now, prev=prev)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual({a["title_ko"] for a in out["articles"]}, {"새 제목"})
+        self.assertEqual(out["ai_at"], self.now.isoformat(timespec="seconds"))
+
+
+class AiConfigTest(unittest.TestCase):
+    """terminal/ai.py: 어떤 연결로 부를지, 모델 세대에 맞는 설정을 보내는지."""
+    ENV = ("GEMINI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_CLOUD_PROJECT", "GEMINI_MODEL", "GEMINI_THINKING")
+
+    def setUp(self):
+        import os
+        from unittest import mock
+        self._env = mock.patch.dict(os.environ, {}, clear=False)
+        self._env.start()
+        for k in self.ENV:
+            os.environ.pop(k, None)
+
+    def tearDown(self):
+        self._env.stop()
+
+    def sent_config(self):
+        from unittest import mock
+        from pydantic import BaseModel
+
+        class S(BaseModel):
+            x: int
+
+        seen = {}
+
+        def gen(model, contents, config):
+            seen.update(model=model, config=config)
+            return mock.Mock(parsed=S(x=1))
+
+        client = mock.Mock()
+        client.models.generate_content.side_effect = gen
+        from terminal import ai
+        with mock.patch.object(ai, "_get_client", return_value=client):
+            self.assertEqual(ai.structured("p", S).x, 1)
+        return seen
+
+    def test_mode(self):
+        import os
+        from terminal import ai
+        self.assertIsNone(ai._mode())
+        os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "true"
+        self.assertIsNone(ai._mode())  # 프로젝트 없이 표시만 → 꺼짐(예전엔 켜짐으로 보고 KeyError)
+        os.environ["GEMINI_API_KEY"] = "k"
+        self.assertEqual(ai._mode(), "studio")
+        os.environ["GOOGLE_CLOUD_PROJECT"] = "p"
+        self.assertEqual(ai._mode(), "vertex")
+
+    def test_gemini3_thinking_level_without_temperature(self):
+        import os
+        os.environ["GEMINI_API_KEY"] = "k"
+        seen = self.sent_config()
+        self.assertEqual(seen["model"], "gemini-3.8-flash")
+        self.assertEqual(seen["config"]["thinking_config"], {"thinking_level": "low"})
+        self.assertNotIn("temperature", seen["config"])
+
+    def test_gemini25_gets_temperature_not_thinking_level(self):
+        import os
+        os.environ.update(GEMINI_API_KEY="k", GEMINI_MODEL="gemini-2.5-flash")
+        seen = self.sent_config()
+        self.assertNotIn("thinking_config", seen["config"])
+        self.assertEqual(seen["config"]["temperature"], 0.2)
+
 class EtfTest(unittest.TestCase):
     def test_classify_order_and_exclusions(self):
         cases = {

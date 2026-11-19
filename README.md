@@ -104,10 +104,11 @@ AI가 켜지면 3줄 요약·뉴스 묶음·매크로 한 줄을 Gemini(기본 `
 - **공개 서버**: Vertex AI. `deploy/gce/workers-terminal.service`의 `GOOGLE_GENAI_USE_VERTEXAI`·`GOOGLE_CLOUD_PROJECT`로 켜고,
   키 없이 VM 서비스 계정 `workers-terminal-ai`(역할 `aiplatform.user`만)로 부릅니다. 요금은 GCP 결제 계정.
 - **맥 개발 서버**: 기본은 꺼짐(공개 서버와 겹쳐 두 번 부르지 않게). 시험할 땐 `.env`에 `GEMINI_API_KEY`나 Vertex 값을 잠깐 넣습니다.
-- 부르는 횟수: 정기 브리핑 하루 3번 + 급변 때 + 해외 기사(30분마다 보되 **후보에 새 기사가 있을 때만**).
+- 부르는 횟수: 정기 브리핑 하루 3번 + 급변 때 + 해외 기사(30분마다 보되 **후보에 새 기사가 있을 때만**, 지난 결과가 7건 밑으로 줄었을 때도).
+- 모델이 Gemini 3이면 생각 단계(`GEMINI_THINKING`, 기본 low)만 정하고 temperature는 기본값(Google 권고). 2.x 모델이면 temperature 0.2.
 - 화면 표시(앱인토스 생성형 AI 표시): 브리핑 'AI 요약', 핵심 이슈 'AI 요약', 해외 기사 'AI 번역' 표시와 맨 아래 안내 문구.
 
-해외 핵심 기사는 AI가 후보 25건 중 10건을 골라 한국어 제목·한 줄 요약·'왜 중요한지'를 붙입니다. AI가 꺼져 있으면 영어 원문 그대로 나오고, 실패하면 지난번 AI 결과를 이어 씁니다.
+해외 핵심 기사는 AI가 후보 25건 중 10건을 골라 한국어 제목·한 줄 요약·'왜 중요한지'를 붙입니다. AI가 꺼져 있으면 영어 원문 그대로 나오고, 실패하면 지난번 AI 결과(아직 후보에 있는 기사)를 이어 씁니다.
 
 해외 기사는 제목과 언론사가 RSS로 낸 요약만 씁니다. 본문은 가져오지 않고, 카드를 누르면 원문으로 갑니다. 블룸버그·FT·WSJ·마켓워치는 대부분 유료라 넣지 않고, CNBC Pro 주소와 'Buy it now'·'애널리스트 콜' 같은 유료·투자 권유형 제목도 뺍니다. 로이터·AP·야후 파이낸스는 공개 RSS가 없어 구글 뉴스 검색으로 받습니다.
 
@@ -185,10 +186,11 @@ tests/                네트워크 없이 도는 로직 시험
 ## 공개 서버 · 앱인토스
 
 - **공개 서버**: GCE `workers-terminal`(서울 e2-micro). 관리는 `scripts/cloud.sh`(setup·deploy·env·tunnel·status·log·ssh).
-  커밋한 것만 올라간다(`git archive HEAD`). 접속은 IAP SSH만, 공개 주소는 Cloudflare Tunnel(들어오는 포트 안 엶).
+  커밋한 것만 올라간다(`git archive HEAD`를 새 폴더에 풀어 통째로 바꿔 끼움 → 지운 파일이 서버에 남지 않음. `.env`·`data/cache`는 옮기고, 직전 코드는 `app.old`).
+  접속은 IAP SSH만, 공개 주소는 Cloudflare Tunnel(들어오는 포트 안 엶).
   공개 주소 **https://workersterminal.com** (Cloudflare 등록 2026-11-20, 자동 갱신). 터널 `workers-terminal`
   → `http://localhost:8787`, 토큰은 `.env`의 `CLOUDFLARE_TUNNEL_TOKEN`(서버엔 `/etc/workers-tunnel/env`).
-  키는 `.env`에서 ECOS_KEY·GEMINI_*만 골라 서버에 넣는다(`scripts/cloud.sh env`).
+  키는 `.env`에서 ECOS_KEY·GEMINI_*·TERMINAL_ORIGINS만 골라 서버에 넣는다(`scripts/cloud.sh env`).
 - **앱인토스 미니앱**: `toss/` (웹뷰, SDK 3.x). 화면은 web/의 휴대폰 화면 그대로이고 묶을 때 토스 모드만 켠다 → `toss/README.md`
 - 개인정보처리방침: `web/privacy.html`
 

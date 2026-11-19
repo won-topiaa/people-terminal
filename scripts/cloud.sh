@@ -4,7 +4,7 @@
 #
 #   scripts/cloud.sh setup     처음 한 번: 코드 올리기 + 파이썬·의존성·서비스 설치
 #   scripts/cloud.sh deploy    코드 올리기(커밋한 것만). requirements.txt가 바뀌었으면 의존성도
-#   scripts/cloud.sh env       .env의 키(ECOS_KEY·GEMINI_*)만 골라 서버에 넣고 다시 켬
+#   scripts/cloud.sh env       .env의 키(ECOS_KEY·GEMINI_*·TERMINAL_ORIGINS)만 골라 서버에 넣고 다시 켬
 #   scripts/cloud.sh tunnel    .env의 CLOUDFLARE_TUNNEL_TOKEN으로 Cloudflare Tunnel 설치·실행
 #   scripts/cloud.sh status    서비스 상태·마지막 갱신 시각·메모리
 #   scripts/cloud.sh log [줄]  서버 기록
@@ -17,6 +17,9 @@ VM=workers-terminal
 ZONE=asia-northeast3-a
 APP=/opt/workers-terminal
 cd "$ROOT"
+# 올릴 묶음·키 파일은 이 폴더에만 만들고, 중간에 실패해도 끝날 때 지운다(키가 $TMPDIR에 남지 않게)
+TMPD=$(mktemp -d)
+trap 'rm -rf "$TMPD"' EXIT
 
 ssh_() { "$G" compute ssh "$VM" --zone "$ZONE" --project "$GCP" --tunnel-through-iap --quiet --command "$1"; }
 scp_() { "$G" compute scp --zone "$ZONE" --project "$GCP" --tunnel-through-iap --quiet "$@"; }
@@ -26,12 +29,10 @@ health() {
 
 upload_code() {
   [ -z "$(git status --porcelain -- . ':!data/semi')" ] || echo "주의: 커밋하지 않은 변경은 올라가지 않습니다(git archive HEAD)."
-  local tgz; tgz=$(mktemp -t workers-terminal).tgz
-  git archive --format=tar.gz -o "$tgz" HEAD
-  scp_ "$tgz" "$VM:/tmp/app.tgz"
-  rm -f "$tgz"
-  # 덮어 풀기: data/cache(마지막 브리핑·급변 표시)와 .env는 그대로 남는다
-  ssh_ "sudo mkdir -p $APP/app && sudo tar -xzf /tmp/app.tgz -C $APP/app && rm -f /tmp/app.tgz"
+  git archive --format=tar.gz -o "$TMPD/app.tgz" HEAD
+  scp_ "$TMPD/app.tgz" "$VM:/tmp/app.tgz"
+  # 새 폴더에 풀고 통째로 바꿔 끼운다(지운 파일이 남지 않게). .env·data/cache는 unpack.sh가 옮긴다
+  ssh_ "sudo rm -rf $APP/app.new && sudo mkdir -p $APP/app.new && sudo tar -xzf /tmp/app.tgz -C $APP/app.new && rm -f /tmp/app.tgz && sudo bash $APP/app.new/deploy/gce/unpack.sh"
   echo "올림: $(git log --oneline -1)"
 }
 
@@ -53,18 +54,18 @@ deploy)
   health
   ;;
 env)
-  tmp=$(mktemp); chmod 600 "$tmp"
-  grep -E '^(ECOS_KEY|GEMINI_API_KEY|GEMINI_MODEL|TERMINAL_ORIGINS)=' .env > "$tmp" || true
+  tmp="$TMPD/app.env"; (umask 077; : > "$tmp")
+  grep -E '^(ECOS_KEY|GEMINI_API_KEY|GEMINI_MODEL|GEMINI_THINKING|TERMINAL_ORIGINS)=' .env > "$tmp" || true
   echo "서버에 넣는 키: $(cut -d= -f1 "$tmp" | tr '\n' ' ')"
-  scp_ "$tmp" "$VM:/tmp/app.env"; rm -f "$tmp"
+  scp_ "$tmp" "$VM:/tmp/app.env"
   ssh_ "sudo install -o root -g terminal -m 640 /tmp/app.env $APP/app/.env && rm -f /tmp/app.env && sudo systemctl restart workers-terminal"
   health
   ;;
 tunnel)
   grep -qE '^CLOUDFLARE_TUNNEL_TOKEN=.+' .env || { echo ".env에 CLOUDFLARE_TUNNEL_TOKEN이 없습니다(README의 '공개 서버' 참고)"; exit 1; }
-  tmp=$(mktemp); chmod 600 "$tmp"
+  tmp="$TMPD/tunnel.token"; (umask 077; : > "$tmp")
   grep -E '^CLOUDFLARE_TUNNEL_TOKEN=' .env | head -1 | cut -d= -f2- > "$tmp"
-  scp_ "$tmp" "$VM:/tmp/workers-tunnel.token"; rm -f "$tmp"
+  scp_ "$tmp" "$VM:/tmp/workers-tunnel.token"
   ssh_ "sudo bash $APP/app/deploy/gce/tunnel.sh"
   ;;
 status)

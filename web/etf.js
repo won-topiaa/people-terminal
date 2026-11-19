@@ -52,19 +52,32 @@ function setPeriod(p) {
   render();
 }
 
+let retryTimer = null;
 async function load(first) {
+  clearTimeout(retryTimer);
   let data = null;
   try {
     const r = await fetch(`${API}api/etf`, { cache: "no-store" });
     if (r.ok) { data = await r.json(); LIVE = true; }
-  } catch (_) { /* 정적 호스팅이면 아래로 */ }
-  if (!data) {
+  } catch (_) { /* 연결이 잠깐 끊겼거나 정적 호스팅 */ }
+  // 서버에서 받은 적이 있으면 잠깐 끊긴 것: 보던 화면을 두고 다음 1분 갱신에 다시(예전 파일로 넘어가 갱신이 멈추지 않게)
+  if (!data && LIVE) return;
+  // 정적 호스팅이면 data/etf.json 한 장. 토스 묶음엔 그 파일이 없다
+  if (!data && !TOSS) {
     try {
       const r = await fetch("data/etf.json", { cache: "no-store" });
       if (r.ok) { data = await r.json(); LIVE = false; }
     } catch (_) { /* 아래에서 알림 */ }
   }
-  if (!data || !data.sectors) { $("#stamp").textContent = "데이터를 불러오지 못했습니다."; return; }
+  if (!data || !data.sectors) {
+    // 첫 연결부터 실패: 15초 뒤 다시. 토스에선 #stamp(머리줄)가 숨어 있어 목록 자리에 알린다
+    if (!ETF) {
+      $("#stamp").textContent = "데이터를 불러오지 못했습니다.";
+      $("#sectors").replaceChildren(h("li", { class: "muted small", style: "list-style:none;padding:16px 4px", text: "연결이 안 됩니다. 잠시 뒤 다시 시도합니다." }));
+    }
+    retryTimer = setTimeout(() => load(first), 15000);
+    return;
+  }
   ETF = data;
   const at = new Date(data.at);
   const day = at.toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Seoul" });

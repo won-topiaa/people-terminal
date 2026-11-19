@@ -5,7 +5,8 @@
 - 순서는 규칙으로 정한다: 여러 곳이 함께 다룬 기사 > 시장 낱말이 많은 기사 > 최근 기사. 한 언론사는 최대 4건.
 - AI가 켜져 있으면(terminal/ai.py) 후보 가운데 한국 투자자에게 중요한 순서로 고르고 한국어 제목·한 줄 요약을 붙인다.
   후보에 새 기사가 없으면 AI를 다시 부르지 않고 지난번 결과를 그대로 쓴다(요금 절약).
-  AI가 꺼져 있거나 실패하면 지난번 AI 결과(아직 후보에 있는 기사만), 그것도 없으면 영어 원문을 보여 준다.
+  다만 지난번 고른 기사가 24시간을 넘겨 빠져 CARRY_MIN건보다 적게 남으면 다시 고른다(목록이 줄기만 하지 않게).
+  AI가 실패하면 지난번 AI 결과(아직 후보에 있는 기사만), 그것도 없으면 영어 원문. AI를 끄면 바로 영어 원문.
 """
 from __future__ import annotations
 
@@ -285,6 +286,10 @@ def ai_pick(cands: list[dict], limit: int = LIMIT) -> list[dict] | None:
     return out if len(out) >= 3 else None
 
 
+# 새 기사가 없어도 지난 AI 결과가 이보다 적게 남으면 다시 고른다(그 전엔 3건까지 줄어든 채로 있었다)
+CARRY_MIN = 7
+
+
 def _carry(prev: dict | None, links: set[str]) -> list[dict] | None:
     """지난번 AI 결과 가운데 이번 후보에도 있는 기사. 3건이 안 되면 None."""
     if not prev or prev.get("by") != "ai":
@@ -294,15 +299,16 @@ def _carry(prev: dict | None, links: set[str]) -> list[dict] | None:
 
 
 def world_top(now: datetime, use_ai: bool = True, prev: dict | None = None) -> dict:
-    """prev = 직전 결과. 후보 링크가 모두 지난번 AI에 보낸 것이면 AI를 부르지 않는다."""
+    """prev = 직전 결과. 후보 링크가 모두 지난번 AI에 보낸 것이고 지난 결과가 충분히 남아 있으면 AI를 부르지 않는다."""
     items, errors = fetch_all()
     cands = rank(items, now, limit=25)
     links = {c["link"] for c in cands}
     seen = set((prev or {}).get("ai_links") or [])
     picked, ai_links, ai_at = None, None, None
     if use_ai and ai.enabled() and cands:
-        if prev and links <= seen and (picked := _carry(prev, links)):
-            ai_links, ai_at = sorted(seen), prev.get("ai_at")  # 새 기사 없음 → 지난번 그대로
+        kept = _carry(prev, links) if prev and links <= seen else None
+        if kept and len(kept) >= min(CARRY_MIN, len(prev.get("articles") or [])):
+            picked, ai_links, ai_at = kept, sorted(seen), prev.get("ai_at")  # 새 기사 없음 → 지난번 그대로
         else:
             try:
                 picked = ai_pick(cands)

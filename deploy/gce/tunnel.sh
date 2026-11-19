@@ -13,7 +13,8 @@ if ! command -v cloudflared >/dev/null; then
     if apt-get update -qq && apt-get install -y -qq cloudflared >/dev/null; then break; fi
   done
 fi
-command -v cloudflared >/dev/null || { echo "cloudflared 설치 실패"; exit 1; }
+# 둘 다 실패하면 깨진 저장소 줄을 지운다(남겨 두면 다음 배포의 apt-get update가 실패해 배포가 멈춘다)
+command -v cloudflared >/dev/null || { rm -f /etc/apt/sources.list.d/cloudflared.list; echo "cloudflared 설치 실패"; exit 1; }
 install -d -m 700 /etc/workers-tunnel
 umask 077
 printf 'TUNNEL_TOKEN=%s\n' "$(tr -d '\r\n' < "$SRC")" > /etc/workers-tunnel/env

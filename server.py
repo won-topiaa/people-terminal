@@ -152,10 +152,12 @@ app = FastAPI(title="worker's terminal", lifespan=lifespan)
 
 # 토스 미니앱은 화면이 토스 주소(https://<appName>.apps.tossmini.com)에서 열려 우리 API를 다른 출처로 부른다.
 # 실서비스·콘솔 QR 시험(private-apps)과 SDK 3.0.x 주소(web·private-web)만 허용한다. 읽기(GET)만 있다.
+# 헤더는 캐시 끄기 두 개만: 웹뷰(WebKit)가 cache:'no-store' 요청에 붙여 사전 확인(preflight)을 보내도 막히지 않게
 TOSS_APP = "workers-terminal"  # 앱인토스 콘솔의 appName(한 번 정하면 못 바꾼다) — toss/apps-in-toss.config.ts와 같게
 ORIGINS = [f"https://{TOSS_APP}.{host}.tossmini.com" for host in ("apps", "private-apps", "web", "private-web")]
 ORIGINS += ["http://localhost:5174"] + [o.strip() for o in os.environ.get("TERMINAL_ORIGINS", "").split(",") if o.strip()]
-app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["GET"], allow_headers=[], max_age=600)
+app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["GET"],
+                   allow_headers=["Cache-Control", "Pragma"], max_age=600)
 
 
 @app.get("/api/terminal")

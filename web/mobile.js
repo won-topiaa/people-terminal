@@ -199,7 +199,7 @@ function renderMobile(d, auto = false) {
   const title = mTab === "today"
     ? h("div", { class: "m-hello" }, h("h1", { text: d ? (M_HELLO[d.mode] || "브리핑") : "불러오는 중" }), h("p", { text: day }))
     : h("div", { class: "m-hello" }, h("h1", { text: { watch: "관심", market: "시장", news: mustTitle(d) }[mTab] }));
-  const body = !d ? [h("p", { class: "m-empty", text: "데이터를 모으는 중입니다." })]
+  const body = !d ? [h("p", { class: "m-empty", text: LOAD_MSG || "데이터를 모으는 중입니다." })]
     : mTab === "watch" ? mWatch() : mTab === "market" ? mMarket(d) : mTab === "news" ? mNews(d) : mToday(d);
   root.replaceChildren(head, title, h("main", { class: "m-body" }, ...body, h("p", { class: "m-note", text: aiUsed(d) ? `${M_NOTE} ${AI_NOTE}` : M_NOTE })),
     h("nav", { class: "m-nav", "aria-label": "탭" }, M_TABS.map(([k, label, ic]) => h("button", { type: "button",

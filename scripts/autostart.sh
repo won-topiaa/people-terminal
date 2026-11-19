@@ -55,7 +55,11 @@ install)
 </plist>
 EOF
   plutil -lint "$PLIST" >/dev/null
-  launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+  # bootout은 끝나기 전에 돌아온다. 바로 bootstrap하면 'Bootstrap failed: 5'가 나서, 내려갈 때까지(최대 10초) 기다린다
+  if launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
+    launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+    for _ in $(seq 1 20); do launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1 || break; sleep 0.5; done
+  fi
   launchctl bootstrap "$DOMAIN" "$PLIST"
   echo "등록함: $PLIST"
   health

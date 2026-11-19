@@ -5,6 +5,8 @@ const $ = (s) => document.querySelector(s);
 // 토스 미니앱으로 묶으면 toss-config.js가 먼저 PT_TOSS·PT_API를 정한다(웹에선 둘 다 없음 → 같은 서버의 api/)
 const TOSS = !!window.PT_TOSS;
 const API = window.PT_API || "";
+// 첫 데이터를 못 받았을 때 휴대폰 화면에 보일 안내(app.js가 정하고 mobile.js가 읽는다)
+let LOAD_MSG = "";
 
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);

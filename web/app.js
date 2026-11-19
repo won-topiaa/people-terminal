@@ -463,14 +463,21 @@ async function load() {
   } catch (_) { /* 연결이 잠깐 끊겼거나 정적 호스팅 */ }
   // 서버에서 한 번이라도 받았다면 잠깐 끊긴 것: 보던 화면을 두고 다음 1분 갱신에 다시 묻는다(예전 파일로 넘어가 갱신이 멈추지 않게)
   if (LIVE) return;
-  try {
-    const r = await fetch("data/terminal.json", { cache: "no-store" });
-    if (!r.ok) throw new Error(r.status);
-    LIVE = false;
-    render(await r.json());
-  } catch (e) {
-    $("#stamp").textContent = "데이터를 불러오지 못했습니다.";
+  // 정적 호스팅이면 data/terminal.json 한 장. 토스 묶음엔 그 파일이 없어 바로 아래로
+  if (!TOSS) {
+    try {
+      const r = await fetch("data/terminal.json", { cache: "no-store" });
+      if (r.ok) { LIVE = false; return render(await r.json()); }
+    } catch (_) { /* 아래에서 알림 */ }
   }
+  // 첫 연결부터 실패(배포·터널 재시작 중, 휴대폰이 잠깐 오프라인): 멈춘 화면으로 두지 않고 15초 뒤 다시 묻는다.
+  // 토스에선 #stamp가 숨어 있어 휴대폰 화면에도 알린다
+  if (!DATA) {
+    $("#stamp").textContent = "데이터를 불러오지 못했습니다.";
+    LOAD_MSG = "연결이 안 됩니다. 잠시 뒤 다시 시도합니다.";
+    if (typeof renderMobile === "function") renderMobile(null);
+  }
+  retryTimer = setTimeout(load, 15000);
 }
 
 // ---------- 메뉴: 누른 칸으로 가고 그 칸 테두리만 강조. 왼쪽 메뉴는 누른 것이 켜진 채로 남는다.
