@@ -70,7 +70,7 @@ def tick(now: datetime) -> None:
     if not brief or brief.get("slot") != B.current_slot(now) or brief.get("mode") != mode:
         reason = "정기"
     elif mode == "LIVE" and new_marks:
-        reason = f"{now.strftime('%H:%M')} 긴급 업데이트 · " + " · ".join(new_marks.values())
+        reason = "긴급 · " + " · ".join(new_marks.values())
     if reason:
         b = B.make_briefing(mode, market, state["items"], now, reason)
         state["brief"] = b

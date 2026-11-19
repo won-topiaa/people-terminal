@@ -70,7 +70,7 @@ function spark(values) {
 // ---------- ① 시장 날씨
 function renderWeather(d) {
   const b = d.briefing, t = b.temperature || {};
-  $("#modeBadge").textContent = d.mode_label;
+  $("#modeBadge").textContent = `${d.mode_label} ${hm(b.at)}`;
   const urgent = b.reason && b.reason !== "정기";
   $("#urgent").hidden = !urgent;
   if (urgent) $("#urgent").textContent = b.reason;
@@ -79,10 +79,10 @@ function renderWeather(d) {
   $("#tempBand").textContent = t.label && t.label !== b.label ? `시장 온도 · ${t.label}` : "시장 온도";
   $("#thermoMark").style.left = `${t.score ?? 50}%`;
   $("#lines").replaceChildren(...b.lines.map((l) => h("li", null, h("span", { text: l }))));
-  const kind = b.mode === "MORNING" ? "출근" : b.mode === "LIVE" ? "장중" : "퇴근";
-  $("#byline").textContent = `${hm(b.at)} ${urgent ? "긴급" : kind} 브리핑${b.by === "ai" ? " · AI 요약" : ""}`;
+  $("#byline").hidden = b.by !== "ai";
+  $("#byline").textContent = "AI 요약";
   $("#tempComps").replaceChildren(...(t.components || []).map((c) =>
-    h("li", null, h("span", null, c.name, h("br"), h("span", { class: "muted small", text: c.note })), h("span", { class: "num muted", text: c.value }), h("span", { class: "num", text: c.score }))));
+    h("li", null, h("span", null, c.name, c.note ? [h("br"), h("span", { class: "muted small", text: c.note })] : null), h("span", { class: "num muted", text: c.value }), h("span", { class: "num", text: c.score }))));
   const order = ["MORNING", "LIVE", "EVENING"], at = order.indexOf(d.mode);
   document.querySelectorAll("#line li").forEach((li, i) => {
     li.classList.toggle("on", i === at);
@@ -91,11 +91,11 @@ function renderWeather(d) {
 }
 
 // ---------- 지수
-const GLOSS = { ".VIX": "시장 공포지수" };
+const GLOSS = { ".VIX": "공포지수" };
 function renderIndices(d) {
   $("#indices").replaceChildren(...d.indices.map((q) =>
     link(q.url, { class: "idx" },
-      h("div", { class: "name" }, q.name, GLOSS[q.key] ? h("span", { class: "gloss", text: `= ${GLOSS[q.key]}` }) : null),
+      h("div", { class: "name" }, q.name, GLOSS[q.key] ? h("span", { class: "gloss", text: GLOSS[q.key] }) : null),
       h("div", { class: "val num", text: fmt(q.value) }),
       h("div", { class: `chg ${tone(q.change_pct)}` }, pct(q.change_pct), q.status === "OPEN" ? h("span", { class: "open", text: "거래 중" }) : null))));
 }
@@ -110,7 +110,7 @@ function renderMacro(d) {
       h("div", { class: `chg ${c}`, text: q.change_text }),
       spark(q.spark),
       q.today ? h("p", { class: "today", text: q.today }) : null,
-      h("details", null, h("summary", { text: "오르면 어떻게 되나요?" }), h("p", { text: q.tip })));
+      h("details", null, h("summary", { text: "오르면?" }), h("p", { text: q.tip })));
   }));
 }
 
@@ -138,17 +138,17 @@ function renderFlows(d) {
       const w = (Math.abs(v || 0) / max) * 50;
       const side = v >= 0 ? `left:50%;width:${w}%` : `left:${50 - w}%;width:${w}%`;
       return [h("div", { class: "fl-row" }, h("span", { text: label }), h("div", { class: "fl-bar" }, h("span", { class: tone(v), style: side }))),
-        h("div", { class: "fl-row" }, h("span"), h("span", { class: `fl-val ${tone(v)}`, text: `${eok(v)} 원` }))];
+        h("div", { class: "fl-row" }, h("span"), h("span", { class: `fl-val ${tone(v)}`, text: eok(v) }))];
     };
     const tot = (f.rise + f.fall + f.steady) || 1;
     return h("div", { class: "fl" },
-      h("h3", null, name, " ", h("span", { class: "muted", text: `${f.date || ""} 순매수` })),
+      h("h3", null, name, " ", h("span", { class: "muted", text: (f.date || "").slice(5).replace("-", "/") })),
       bar("외국인", f.foreign), bar("기관", f.institution), bar("개인", f.individual),
       h("div", { class: "breadth", role: "img", "aria-label": `오른 종목 ${f.rise}개, 보합 ${f.steady}개, 내린 종목 ${f.fall}개` },
         h("span", { class: "b-up", style: `width:${(f.rise / tot) * 100}%` }),
         h("span", { class: "b-flat", style: `width:${(f.steady / tot) * 100}%` }),
         h("span", { class: "b-down", style: `width:${(f.fall / tot) * 100}%` })),
-      h("div", { class: "breadth-cap" }, h("span", { class: "up", text: `오름 ${f.rise}` }), h("span", { text: `보합 ${f.steady}` }), h("span", { class: "down", text: `내림 ${f.fall}` })));
+      h("div", { class: "breadth-cap" }, h("span", { class: "up", text: `상승 ${f.rise}` }), h("span", { text: `보합 ${f.steady}` }), h("span", { class: "down", text: `하락 ${f.fall}` })));
   }));
 }
 
@@ -162,7 +162,7 @@ function renderNews(d) {
       c.summary ? h("p", { class: "sum", text: c.summary }) : null,
       !c.summary && rest.length ? h("ul", { class: "rel" }, rest.map((a) => h("li", null, "· ", link(a.link, null, a.title), ` (${a.source})`))) : null,
       c.tags && c.tags.length ? h("div", { class: "tags" }, c.tags.map((t) => h("span", { class: "tag", text: t }))) : null,
-      h("div", { class: "meta", text: `기사 ${c.count}건 · ${(c.sources || []).slice(0, 3).join(", ")}${(c.sources || []).length > 3 ? " 외" : ""}` }));
+      h("div", { class: "meta", text: `기사 ${c.count}건` }));
   }));
 }
 
@@ -170,7 +170,7 @@ function renderNews(d) {
 function when(e) {
   const [y, m, d] = e.date.split("-").map(Number);
   const day = DAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
-  return `${m}월 ${d}일(${day}) ${e.time_kst || ""}`.trim();
+  return `${m}/${d}(${day}) ${e.time_kst || ""}`.trim();
 }
 function renderCheckpoints(d) {
   const cps = d.checkpoints || [];
@@ -179,9 +179,8 @@ function renderCheckpoints(d) {
       h("div", { class: `dday ${e.d_day <= 3 ? "soon" : ""}`, text: e.d_day === 0 ? "D-day" : `D-${e.d_day}` }),
       h("div", null,
         h("div", { class: "when", text: when(e) }),
-        h("h3", { text: e.title }),
-        h("p", { text: e.why }),
-        link(e.source, null, "출처")))) : [h("li", { class: "muted small", text: "30일 안에 큰 일정이 없습니다." })]));
+        h("h3", null, link(e.source, null, e.title)),
+        h("p", { text: e.why })))) : [h("li", { class: "muted small", text: "일정 없음" })]));
   const next = cps[0], pill = $("#nextCp");
   pill.hidden = !next;
   if (next) pill.replaceChildren(h("span", { class: `dday ${next.d_day <= 3 ? "soon" : ""}`, text: next.d_day === 0 ? "D-day" : `D-${next.d_day}` }), h("span", { text: `${next.title} · ${when(next)}` }));
@@ -189,13 +188,13 @@ function renderCheckpoints(d) {
 
 function renderFoot(d) {
   const u = d.updated || {};
-  $("#updated").textContent = `시세 ${hm(u.quotes)} · 뉴스 ${hm(u.news)} · 브리핑 ${hm(u.briefing)} 기준`;
-  $("#sources").replaceChildren("출처: ", ...d.sources.flatMap((s, i) => [i ? " · " : "", link(s.url, null, s.name), ` (${s.what})`]));
+  $("#updated").textContent = `시세 ${hm(u.quotes)} · 뉴스 ${hm(u.news)} · 브리핑 ${hm(u.briefing)}`;
+  $("#sources").replaceChildren("출처 ", ...d.sources.flatMap((s, i) => [i ? " · " : "", link(s.url, null, s.name)]));
   $("#errors").hidden = !(d.errors && d.errors.length);
-  $("#errors").textContent = (d.errors || []).length ? `일부 출처를 못 읽었습니다: ${d.errors.join(" / ")}` : "";
+  $("#errors").textContent = (d.errors || []).length ? `못 읽은 출처: ${d.errors.join(" / ")}` : "";
   const now = new Date(d.now);
   const md = now.toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Seoul" });
-  $("#stamp").replaceChildren(`${md} ${hm(d.now)} 기준`, LIVE ? h("span", { class: "live", text: " · 1분마다 갱신" }) : "");
+  $("#stamp").replaceChildren(`${md} ${hm(d.now)}`, LIVE ? h("span", { class: "live", title: "1분마다 갱신", "aria-label": "1분마다 갱신" }) : "");
 }
 
 function render(d) {
@@ -208,7 +207,7 @@ async function load() {
   try {
     const r = await fetch("api/terminal", { cache: "no-store" });
     if (r.ok) { LIVE = true; return render(await r.json()); }
-    if (r.status === 503) { $("#stamp").textContent = "첫 데이터를 모으는 중입니다"; setTimeout(load, 10000); return; }
+    if (r.status === 503) { $("#stamp").textContent = "데이터 모으는 중"; setTimeout(load, 10000); return; }
   } catch (_) { /* 정적 호스팅이면 아래로 */ }
   try {
     const r = await fetch("data/terminal.json", { cache: "no-store" });

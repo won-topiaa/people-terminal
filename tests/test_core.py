@@ -65,11 +65,12 @@ class TemperatureTest(unittest.TestCase):
         self.assertLessEqual(cold["score"], 20)
         for c in t["components"] + cold["components"]:
             self.assertTrue(0 <= c["score"] <= 100)
+        self.assertEqual(cold["components"][-1]["value"], "-1조 2,000억")  # 순매도는 부호를 붙인다
 
     def test_eok(self):
-        self.assertEqual(B.eok(4926), "4,926억 원")
-        self.assertEqual(B.eok(-12345), "1조 2,345억 원")
-        self.assertEqual(B.eok(20000), "2조 원")
+        self.assertEqual(B.eok(4926), "4,926억")
+        self.assertEqual(B.eok(-12345), "1조 2,345억")
+        self.assertEqual(B.eok(20000), "2조")
 
 
 class NewsTest(unittest.TestCase):

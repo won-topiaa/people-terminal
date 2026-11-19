@@ -27,24 +27,24 @@
   <div class="main-col">
     <section class="card weather" aria-labelledby="weatherLabel">
       <div class="weather-head">
-        <span class="mode-badge" id="modeBadge">브리핑 준비 중</span>
+        <span class="mode-badge" id="modeBadge">준비 중</span>
         <span class="urgent" id="urgent" hidden></span>
       </div>
       <div class="temp">
         <div class="temp-num"><span id="tempScore">--</span><small>/100</small></div>
         <div class="temp-body">
-          <h1 id="weatherLabel">시장 날씨를 읽는 중</h1>
+          <h1 id="weatherLabel">불러오는 중</h1>
           <p id="tempBand" class="muted">시장 온도</p>
         </div>
       </div>
       <div class="thermo" aria-hidden="true">
         <div class="thermo-bar"><span class="thermo-mark" id="thermoMark"></span></div>
-        <div class="thermo-scale"><span>0 공포</span><span>50</span><span>과열 100</span></div>
+        <div class="thermo-scale"><span>공포</span><span>50</span><span>과열</span></div>
       </div>
       <ol class="lines" id="lines"></ol>
       <p class="byline" id="byline"></p>
       <details class="why">
-        <summary>온도는 이렇게 계산했습니다</summary>
+        <summary>온도 계산법</summary>
         <ul id="tempComps"></ul>
       </details>
     </section>
@@ -54,13 +54,13 @@
     </section>
 
     <section aria-labelledby="macroTitle">
-      <h2 class="sec" id="macroTitle">4대 매크로</h2>
+      <h2 class="sec" id="macroTitle">매크로</h2>
       <div class="macro" id="macro"></div>
     </section>
 
     <section class="card" aria-labelledby="heatTitle">
       <div class="sec-row">
-        <h2 class="sec" id="heatTitle">대장주 히트맵</h2>
+        <h2 class="sec" id="heatTitle">대장주</h2>
         <div class="tabs" role="tablist" aria-label="시장">
           <button type="button" role="tab" id="tabKR" data-heat="KR">국내</button>
           <button type="button" role="tab" id="tabUS" data-heat="US">미국</button>
@@ -70,19 +70,19 @@
     </section>
 
     <section class="card" aria-labelledby="flowTitle">
-      <h2 class="sec" id="flowTitle">누가 사고 팔았나</h2>
+      <h2 class="sec" id="flowTitle">수급</h2>
       <div class="flows" id="flows"></div>
     </section>
 
     <section aria-labelledby="newsTitle">
-      <h2 class="sec" id="newsTitle">오늘의 핵심 이슈</h2>
+      <h2 class="sec" id="newsTitle">핵심 이슈</h2>
       <div class="news" id="news"></div>
     </section>
   </div>
 
   <aside class="side-col" id="checkpoints" aria-labelledby="cpTitle">
     <section class="card cp">
-      <h2 class="sec" id="cpTitle">오늘의 체크포인트</h2>
+      <h2 class="sec" id="cpTitle">주요 일정</h2>
       <ol class="cp-list" id="cpList"></ol>
     </section>
   </aside>
@@ -90,7 +90,7 @@
 
 <footer class="wrap foot">
   <p id="updated" class="muted small"></p>
-  <p class="muted small">투자 권유가 아닌 시장 해설입니다.</p>
+  <p class="muted small">투자 권유가 아닙니다.</p>
   <p id="sources" class="muted small"></p>
   <p id="errors" class="small warn" hidden></p>
 </footer>

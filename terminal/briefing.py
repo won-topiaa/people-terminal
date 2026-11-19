@@ -20,7 +20,7 @@ log = logging.getLogger("terminal.briefing")
 
 MODES = {
     "MORNING": {"label": "출근 브리핑", "sub": "미 증시 마감"},
-    "LIVE": {"label": "장중 LIVE", "sub": "국내 증시 진행 중"},
+    "LIVE": {"label": "장중 브리핑", "sub": "국내 증시 진행 중"},
     "EVENING": {"label": "퇴근 브리핑", "sub": "국내 증시 마감"},
 }
 # 정기 브리핑 시각(KST). 출근 06:30 · 점심 12:00 · 퇴근 15:50
@@ -63,11 +63,11 @@ def pct(v: float | None) -> str:
 
 
 def eok(v: float | None) -> str:
-    """억 원 단위 숫자를 '1조 2,345억 원'처럼."""
+    """억 원 단위 숫자를 '1조 2,345억'처럼."""
     if v is None:
         return "-"
     a = abs(round(v))
-    s = f"{a // 10000}조 {a % 10000:,}억 원" if a >= 10000 else f"{a:,}억 원"
+    s = f"{a // 10000}조 {a % 10000:,}억" if a >= 10000 else f"{a:,}억"
     return s.replace(" 0억", "")
 
 
@@ -123,20 +123,19 @@ def temperature(market: dict) -> dict:
     comps = []
     vix = find(market["indices"], ".VIX")
     if vix and vix.get("value") is not None:
-        comps.append({"name": "VIX 공포지수", "score": _clamp((35 - vix["value"]) / 23 * 100),
-                      "value": f"{vix['value']:.1f}", "note": "12 이하면 100점, 35 이상이면 0점"})
-    for key, name, scale in (("KOSPI", "코스피 20일 평균 대비", 5), (".INX", "S&P 500 20일 평균 대비", 7)):
+        comps.append({"name": "VIX", "score": _clamp((35 - vix["value"]) / 23 * 100),
+                      "value": f"{vix['value']:.1f}", "note": "12 이하 100점, 35 이상 0점"})
+    for key, name, scale in (("KOSPI", "코스피 vs 20일 평균", 5), (".INX", "S&P 500 vs 20일 평균", 7)):
         m = _momentum(find(market["indices"], key), scale)
         if m:
-            comps.append({"name": name, "score": m[0], "value": f"{m[1]:+.1f}%",
-                          "note": "평균보다 높을수록 뜨거움"})
+            comps.append({"name": name, "score": m[0], "value": f"{m[1]:+.1f}%", "note": ""})
     fl = find(market["flows"], "KOSPI")
     if fl and (fl["rise"] + fl["fall"]):
-        comps.append({"name": "코스피 오른 종목 비율", "score": fl["rise"] / (fl["rise"] + fl["fall"]) * 100,
-                      "value": f"{fl['rise']}개 / {fl['fall']}개", "note": "오른 종목 ÷ (오른 + 내린 종목)"})
+        comps.append({"name": "코스피 상승 종목 비율", "score": fl["rise"] / (fl["rise"] + fl["fall"]) * 100,
+                      "value": f"{fl['rise']} / {fl['fall']}", "note": "상승 ÷ (상승 + 하락)"})
     if fl and fl.get("foreign") is not None:
-        comps.append({"name": "코스피 외국인 순매수", "score": _clamp(50 + fl["foreign"] / 10000 * 50),
-                      "value": eok(fl["foreign"]), "note": "±1조 원이면 100점·0점"})
+        comps.append({"name": "외국인 순매수", "score": _clamp(50 + fl["foreign"] / 10000 * 50),
+                      "value": ("-" if fl["foreign"] < 0 else "+") + eok(fl["foreign"]), "note": "+1조 100점, -1조 0점"})
     if not comps:
         return {"score": None, "label": "데이터 없음", "components": []}
     for c in comps:
@@ -148,10 +147,10 @@ def temperature(market: dict) -> dict:
 # ---------------------------------------------------------------- 매크로 한 줄
 
 TIPS = {
-    "usdkrw": "오르면(원화 약세) 외국인 돈이 빠지기 쉬워 코스피엔 부담, 수출주엔 도움이 됩니다.",
-    "us10y": "오르면 기술·성장주 몸값에 부담이고, 내리면 숨통이 트입니다.",
-    "wti": "오르면 물가·금리 걱정이 커지고 항공·화학주 비용이 늘어납니다. 정유주엔 도움이 됩니다.",
-    "btc": "위험을 즐기는 분위기를 보여 주는 체온계입니다. 크게 빠지면 투자 심리도 움츠러들기 쉽습니다.",
+    "usdkrw": "원화 약세. 외국인 매도가 늘기 쉽고, 수출주엔 유리합니다.",
+    "us10y": "기술·성장주에 부담입니다.",
+    "wti": "물가·금리 부담이 커집니다. 정유주엔 유리합니다.",
+    "btc": "위험을 즐기는 분위기라는 뜻입니다.",
 }
 
 
@@ -159,24 +158,24 @@ def macro_today(q: dict) -> str:
     k, p, c = q["key"], q.get("change_pct") or 0, q.get("change") or 0
     if k == "usdkrw":
         if p >= 0.3:
-            return "원화가 약해졌습니다. 외국인 매도 압력이 커질 수 있습니다."
+            return "원화가 약해졌습니다."
         if p <= -0.3:
-            return "원화가 강해졌습니다. 외국인 돈이 들어오기 좋은 환경입니다."
+            return "원화가 강해졌습니다."
     if k == "us10y":
         if c >= 0.05:
-            return "금리가 올라 기술주에 부담이 될 수 있습니다."
+            return "기술주에 부담입니다."
         if c <= -0.05:
-            return "금리가 내려 성장주에 숨통이 트였습니다."
+            return "성장주에 숨통입니다."
     if k == "wti":
         if p >= 2:
-            return "유가가 크게 올랐습니다. 물가 걱정이 커질 수 있습니다."
+            return "물가 걱정이 커집니다."
         if p <= -2:
-            return "유가가 크게 내렸습니다. 물가 부담은 줄었습니다."
+            return "물가 부담이 줄었습니다."
     if k == "btc":
         if p >= 3:
-            return "코인 시장에 위험 선호가 살아났습니다."
+            return "위험 선호가 살아났습니다."
         if p <= -3:
-            return "코인 시장이 움츠러들었습니다. 위험을 피하려는 분위기입니다."
+            return "위험을 피하는 분위기입니다."
     return ""
 
 
@@ -195,13 +194,13 @@ def _leaders_line(rows: list[dict], label: str) -> str | None:
         return None
     s = f"{label} {n}개 중 {len(up)}개 상승"
     if up:
-        s += " · 강세 " + ", ".join(f"{r['name']} {pct(r['change_pct'])}" for r in up[:2])
+        s += f", {up[0]['name']} {pct(up[0]['change_pct'])}"
     if down:
-        s += f" · 약세 {down[0]['name']} {pct(down[0]['change_pct'])}"
+        s += f", {down[0]['name']} {pct(down[0]['change_pct'])}"
     return s + "."
 
 
-def _flow_line(fl: dict | None, live: bool) -> str | None:
+def _flow_line(fl: dict | None) -> str | None:
     if not fl or fl.get("foreign") is None:
         return None
     who = {"외국인": fl["foreign"], "기관": fl["institution"], "개인": fl["individual"]}
@@ -210,12 +209,12 @@ def _flow_line(fl: dict | None, live: bool) -> str | None:
     sell = sorted((k for k in who if who[k] < 0), key=lambda k: who[k])
     parts = []
     if buy:
-        parts.append("·".join(f"{k} {eok(who[k])}" for k in buy) + " 순매수")
+        parts.append(f"{buy[0]} {eok(who[buy[0]])} 순매수")
     if sell:
-        parts.append("·".join(f"{k} {eok(-who[k])}" for k in sell) + " 순매도")
+        parts.append(f"{sell[0]} {eok(-who[sell[0]])} 순매도")
     if not parts:
         return None
-    return f"{'잠정 ' if live else ''}수급: " + ", ".join(parts) + "."
+    return ", ".join(parts) + "."
 
 
 def _index_line(market: dict, keys: list[str], verb: str) -> str | None:
@@ -223,7 +222,7 @@ def _index_line(market: dict, keys: list[str], verb: str) -> str | None:
     for k in keys:
         q = find(market["indices"], k)
         if q and q.get("value") is not None:
-            parts.append(f"{q['name']} {q['value']:,.2f}({pct(q.get('change_pct'))})")
+            parts.append(f"{q['name']} {pct(q.get('change_pct'))}")
     if not parts:
         return None
     avg = [find(market["indices"], k).get("change_pct") or 0 for k in keys if find(market["indices"], k)]
@@ -234,15 +233,15 @@ def _index_line(market: dict, keys: list[str], verb: str) -> str | None:
 def rule_lines(mode: str, market: dict, clusters: list[dict]) -> list[str]:
     """1줄 지수 결과, 2줄 수급(미국장이면 대형주), 3줄 원인이 담긴 가장 큰 뉴스. 빈 줄은 다음 후보로 채운다."""
     fl = find(market["flows"], "KOSPI")
-    top = f"가장 많이 다룬 뉴스는 '{clusters[0]['headline']}'입니다." if clusters else None
+    top = f"핵심 이슈: {clusters[0]['headline']}" if clusters else None
     if mode == "MORNING":
         first = [_index_line(market, [".INX", ".IXIC"], " 마감" if _us_closed(market) else " 중"),
                  _leaders_line(market["leaders"].get("US", []), "미국 대형주"), top]
         spare = [_macro_line(market)]
     else:
         first = [_index_line(market, ["KOSPI", "KOSDAQ"], " 중" if mode == "LIVE" else " 마감"),
-                 _flow_line(fl, live=mode == "LIVE"), top]
-        spare = [_leaders_line(market["leaders"].get("KR", []), "코스피 대장주")]
+                 _flow_line(fl), top]
+        spare = [_leaders_line(market["leaders"].get("KR", []), "대장주")]
     return [x for x in first + spare if x][:3]
 
 
@@ -276,19 +275,19 @@ def rule_label(score: int | None, mode: str, market: dict, clusters: list[dict])
 
 class MacroComment(BaseModel):
     key: str = Field(description="usdkrw, us10y, wti, btc 중 하나")
-    easy_comment: str = Field(description="오늘 이 수치의 움직임이 증시에 주는 의미를 초보자 눈높이 한 문장(40자 안팎)으로. 움직임이 작아 할 말이 없으면 빈 문자열")
+    easy_comment: str = Field(description="오늘 이 수치의 움직임이 증시에 주는 의미를 초보자 눈높이 한 문장(25자 이내)으로. 움직임이 작아 할 말이 없으면 빈 문자열")
 
 
 class NewsCluster(BaseModel):
     headline: str = Field(description="같은 이슈 기사들을 하나로 묶은 대표 헤드라인")
-    summary: str = Field(description="핵심 내용 1~2문장 요약. 주어진 제목에 없는 사실은 쓰지 않는다")
+    summary: str = Field(description="핵심 내용 한 문장(40자 이내) 요약. 주어진 제목에 없는 사실은 쓰지 않는다")
     related_tags: List[str] = Field(description="관련 섹터·종목 태그 1~3개 (예: ['#반도체', '#엔비디아'])")
     article_ids: List[int] = Field(description="이 이슈에 속한 기사 번호들")
 
 
 class CommuterBriefing(BaseModel):
     weather_label: str = Field(description="직관적인 시장 상태 라벨 10자 이내 (예: '숨고르기 장세', '반도체 훈풍')")
-    three_line_summary: List[str] = Field(description="출퇴근길 3줄 핵심 브리핑. 각 줄에 원인과 결과를 함께, 60자 안팎")
+    three_line_summary: List[str] = Field(description="출퇴근길 3줄 핵심 브리핑. 각 줄에 원인과 결과를 함께, 40자 이내")
     macro_comments: List[MacroComment]
     top_news: List[NewsCluster] = Field(description="중요한 이슈 3~5개")
 
@@ -329,7 +328,7 @@ def ai_briefing(mode: str, market: dict, temp: dict, items: list[dict]) -> Commu
 2. 숫자는 아래 데이터에 있는 것만 씁니다. 지어내지 않습니다. 뉴스 제목에 없는 사실도 쓰지 않습니다.
 3. 매수·매도 권유, 목표가, '지금 사라/팔아라' 같은 표현은 쓰지 않습니다.
 4. 중복되는 헤드라인은 하나의 이슈로 묶어 중요한 순서로 3~5개를 고르고, 각 이슈의 기사 번호를 article_ids에 적습니다.
-5. 문장은 합니다체로 씁니다.
+5. 문장은 합니다체로, 최대한 짧게 씁니다. 꾸밈말과 빈말은 뺍니다.
 
 {_facts(mode, market, temp, items)}
 """

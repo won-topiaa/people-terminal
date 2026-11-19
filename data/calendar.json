@@ -5,8 +5,8 @@
     {
       "date": "2026-11-26",
       "time_kst": "오전",
-      "title": "한국은행 금통위 기준금리 결정",
-      "why": "올해 마지막 금리 결정입니다. 대출이자와 원/달러 환율, 국내 증시 분위기를 함께 움직입니다.",
+      "title": "금통위 금리 결정",
+      "why": "올해 마지막 금리 결정입니다.",
       "country": "KR",
       "stars": 3,
       "source": "https://www.bok.or.kr",
@@ -15,8 +15,8 @@
     {
       "date": "2026-12-04",
       "time_kst": "22:30",
-      "title": "미국 11월 고용보고서",
-      "why": "일자리가 너무 강하면 금리 인하 기대가 줄고, 너무 약하면 경기 걱정이 커집니다.",
+      "title": "미 고용보고서",
+      "why": "강하면 금리 인하 기대가 줄고, 약하면 경기 걱정이 커집니다.",
       "country": "US",
       "stars": 3,
       "source": "https://www.bls.gov/schedule/news_release/empSit.htm",
@@ -25,8 +25,8 @@
     {
       "date": "2026-12-10",
       "time_kst": "04:00",
-      "title": "FOMC 금리 결정 · 점도표",
-      "why": "미국 기준금리와 내년 금리 경로(점도표)가 나옵니다. 전 세계 주식 몸값이 흔들리는 날입니다.",
+      "title": "FOMC 금리 결정",
+      "why": "미 기준금리와 내년 금리 전망(점도표)이 나옵니다.",
       "country": "US",
       "stars": 3,
       "source": "https://www.federalreserve.gov/newsevents/2026-december.htm",
@@ -35,8 +35,8 @@
     {
       "date": "2026-12-10",
       "time_kst": "22:30",
-      "title": "미국 11월 소비자물가(CPI)",
-      "why": "물가가 예상보다 높으면 금리 부담이 커져 기술주가 약해지기 쉽습니다.",
+      "title": "미 소비자물가(CPI)",
+      "why": "높게 나오면 기술주에 부담입니다.",
       "country": "US",
       "stars": 3,
       "source": "https://www.bls.gov/schedule/news_release/cpi.htm",

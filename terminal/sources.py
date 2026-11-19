@@ -289,9 +289,9 @@ def collect_market() -> dict:
         _safe(world_index, ".VIX", "VIX", "시장 공포지수", errors=errors, label="VIX"),
     ]
     macro = [
-        _safe(market_index, "exchange", "FX_USDKRW", "usdkrw", "원/달러 환율", "원", errors=errors, label="환율"),
-        _safe(market_index, "bond", "US10YT=RR", "us10y", "미국 10년물 국채금리", "%", errors=errors, label="미 10년물"),
-        _safe(market_index, "energy", "CLcv1", "wti", "WTI 유가", "달러", errors=errors, label="WTI"),
+        _safe(market_index, "exchange", "FX_USDKRW", "usdkrw", "환율", "원", errors=errors, label="환율"),
+        _safe(market_index, "bond", "US10YT=RR", "us10y", "미 국채 10년", "%", errors=errors, label="미 10년물"),
+        _safe(market_index, "energy", "CLcv1", "wti", "유가(WTI)", "달러", errors=errors, label="WTI"),
         _safe(bitcoin, errors=errors, label="비트코인"),
     ]
     flows = [
