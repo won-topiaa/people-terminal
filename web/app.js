@@ -144,6 +144,7 @@ async function refreshWatch() {
     } catch (_) { /* 다음 갱신 때 다시 */ }
   }
   renderWatch();
+  if (typeof renderDisguise === "function") renderDisguise(DATA);
 }
 function renderWatch() {
   $("#watchAdd").hidden = WATCH.length >= WMAX;
@@ -362,6 +363,7 @@ function render(d) {
   if (!heatMarket) heatMarket = d.heatmap_default || "KR";
   renderBrief(d); renderFG(d); renderSemi(d); renderMarket(d); refreshWatch(); renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
   renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
+  if (typeof renderDisguise === "function") renderDisguise(d);  // 회사용 위장 화면(disguise.js)
   if (!render.done) {  // 첫 화면: 주소의 #칸 이름이 있으면 그 칸, 없으면 브리핑을 고른 상태로
     render.done = true;
     if (!pickPanel(location.hash.slice(1), true)) {

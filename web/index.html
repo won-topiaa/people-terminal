@@ -6,12 +6,14 @@
 <title>worker's terminal</title>
 <meta name="description" content="출퇴근 3분 브리핑 주식 터미널: 오늘 시장이 왜 움직였고 무엇을 봐야 하는지 한 화면에.">
 <script>try{var t=localStorage.getItem("pt.theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t;}catch(e){}</script>
+<script>try{var m=localStorage.getItem("pt.disguise");var n={sheet:"업무현황.xlsx",slides:"업무보고.pptx",mail:"받은편지함 - 메일"}[m];if(n){document.documentElement.classList.add("disguise-on");document.title=n;}}catch(e){}</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#0B1220">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="disguise.css">
 </head>
 <body>
 <div class="app">
@@ -59,6 +61,10 @@
         <li data-mode="EVENING"><span class="stop"></span><b>퇴근</b><small>15:50</small></li>
       </ol>
       <p class="clock" id="stamp">불러오는 중</p>
+      <div class="dz-pick">
+        <button type="button" class="icon-btn" id="disguiseBtn" aria-label="회사용 화면" title="회사용 화면 ( ` 키)" aria-haspopup="menu" aria-expanded="false" data-icon="briefcase"></button>
+        <div class="dmenu" id="disguiseMenu" role="menu" hidden></div>
+      </div>
       <button type="button" class="icon-btn" id="themeBtn"></button>
     </header>
 
@@ -221,6 +227,9 @@
   </div>
 </div>
 
+<!-- 회사용 위장 화면(스프레드시트·슬라이드·메일). disguise.js가 채운다 -->
+<div id="disguise"></div>
+
 <!-- 아래 탭 (휴대폰) -->
 <nav class="tabbar" aria-label="빠른 이동">
   <a href="#brief" data-icon="thermo" data-for="brief">브리핑</a>
@@ -232,5 +241,6 @@
 
 <script src="common.js"></script>
 <script src="app.js"></script>
+<script src="disguise.js"></script>
 </body>
 </html>

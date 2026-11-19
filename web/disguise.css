@@ -1,0 +1,120 @@
+/* 회사용 위장 화면: 흔한 사무용 프로그램의 일반적인 모양(상표·로고 없음). 테마와 상관없이 늘 밝은 화면. */
+
+html.disguise-on .app, html.disguise-on .tabbar { display: none !important; }
+html.disguise-on body { overflow: hidden; background: #fff; }
+#disguise { display: none; }
+html.disguise-on #disguise {
+  position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column;
+  background: #fff; color: #222; color-scheme: light;
+  font: 12px/1.45 "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums; -webkit-font-smoothing: auto;
+}
+#disguise button { font: inherit; color: inherit; cursor: default; }
+.dz-app { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.dz-up { color: #c00000; }
+.dz-down { color: #0b5394; }
+.dz-link { color: #0563c1; text-decoration: underline; }
+.dz-muted { color: #777; }
+
+/* 공통: 제목 줄 · 메뉴 줄 · 도구 줄 · 상태 줄 */
+.dz-titlebar { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; background: #f3f3f3; border-bottom: 1px solid #e1e1e1; }
+.dz-file { font-size: 12px; }
+.dz-saved { margin-left: auto; color: #888; font-size: 11px; }
+.dz-menus { display: flex; gap: 2px; height: 30px; align-items: stretch; padding: 0 8px; background: #fff; border-bottom: 1px solid #e1e1e1; }
+.dz-menu { display: flex; align-items: center; padding: 0 10px; border: 0; background: none; font-size: 12px; color: #333; }
+button.dz-menu:hover { background: #ececec; }
+.dz-tools { display: flex; align-items: center; gap: 12px; height: 34px; padding: 0 12px; background: #fafafa; border-bottom: 1px solid #e1e1e1; color: #555; font-size: 12px; overflow: hidden; white-space: nowrap; }
+.dz-status { display: flex; gap: 24px; justify-content: space-between; height: 24px; align-items: center; padding: 0 12px; background: #f3f3f3; border-top: 1px solid #dadada; color: #555; font-size: 11px; }
+.dz-drop { position: fixed; z-index: 110; display: grid; min-width: 170px; padding: 4px; background: #fff; border: 1px solid #c8c8c8; box-shadow: 0 6px 18px rgb(0 0 0 / 0.18); }
+.dz-drop button { padding: 6px 12px; border: 0; background: none; text-align: left; font-size: 12px; }
+.dz-drop button:hover, .dz-drop button.on { background: #e8e8e8; }
+
+/* 표(슬라이드·메일 안) */
+.dz-table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.dz-table caption { caption-side: bottom; padding-top: 6px; text-align: right; color: #777; font-size: 11px; }
+.dz-table th, .dz-table td { padding: 5px 8px; border: 1px solid #cfcfcf; text-align: left; vertical-align: top; }
+.dz-table th { background: #f2f2f2; font-weight: 700; }
+
+/* ---------- 스프레드시트 */
+.dz-sheet .dz-titlebar { border-top: 3px solid #217346; }
+.dz-fbar { display: flex; align-items: center; height: 26px; border-bottom: 1px solid #d4d4d4; background: #fff; }
+.dz-name { width: 90px; padding: 0 8px; border-right: 1px solid #d4d4d4; height: 100%; display: flex; align-items: center; }
+.dz-fx { width: 34px; text-align: center; color: #777; font-style: italic; border-right: 1px solid #d4d4d4; }
+.dz-formula { flex: 1; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dz-gridwrap { flex: 1; min-height: 0; overflow: auto; background: #fff; }
+.dz-grid { border-collapse: collapse; table-layout: fixed; font-size: 12px; }
+.dz-grid th { position: sticky; top: 0; z-index: 2; height: 20px; background: #f3f3f3; border: 1px solid #d4d4d4; color: #444; font-weight: 400; text-align: center; }
+.dz-grid tbody th { position: sticky; left: 0; z-index: 1; width: 42px; }
+.dz-grid .dz-corner { left: 0; z-index: 3; }
+.dz-grid th.on { background: #d8e4dc; color: #1a5c38; font-weight: 700; }
+.dz-grid td { height: 20px; padding: 0 4px; border: 1px solid #e3e3e3; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+.dz-grid td.dz-title { overflow: visible; font-size: 14px; font-weight: 700; position: relative; z-index: 1; }
+.dz-grid td.dz-head { background: #f2f2f2; font-weight: 700; }
+.dz-grid td.dz-sel { outline: 2px solid #217346; outline-offset: -2px; }
+.dz-tabs { display: flex; align-items: stretch; height: 28px; padding: 0 8px; gap: 2px; background: #f3f3f3; border-top: 1px solid #d4d4d4; overflow-x: auto; }
+.dz-tabs button { padding: 0 16px; border: 0; border-bottom: 2px solid transparent; background: none; font-size: 12px; color: #444; }
+.dz-tabs button.on { background: #fff; color: #217346; font-weight: 700; border-bottom-color: #217346; }
+.dz-tabnav { display: flex; align-items: center; padding: 0 8px; color: #999; font-size: 9px; }
+.dz-plus { display: flex; align-items: center; padding: 0 10px; color: #777; font-size: 15px; }
+
+/* ---------- 슬라이드 */
+.dz-slides .dz-titlebar { border-top: 3px solid #c4502b; }
+.dz-slides .dz-body { flex: 1; min-height: 0; display: flex; background: #e9e9e9; }
+.dz-thumbs { width: 190px; flex: none; overflow-y: auto; padding: 10px 8px; background: #f3f3f3; border-right: 1px solid #d4d4d4; display: grid; align-content: start; gap: 10px; }
+.dz-thumbs button { display: grid; grid-template-columns: 18px 1fr; gap: 6px; padding: 0; border: 0; background: none; text-align: left; }
+.dz-num { font-size: 11px; color: #666; text-align: right; padding-top: 2px; }
+.dz-mini { display: flex; flex-direction: column; gap: 4px; aspect-ratio: 16 / 9; padding: 8px; background: #fff; border: 1px solid #cfcfcf; overflow: hidden; }
+.dz-mini b { font-size: 8px; line-height: 1.2; }
+.dz-mini i { display: block; height: 3px; background: #e2e2e2; }
+.dz-mini i:nth-child(3) { width: 80%; } .dz-mini i:nth-child(4) { width: 60%; }
+.dz-thumbs button.on .dz-mini { outline: 2px solid #c4502b; outline-offset: 1px; }
+.dz-stage { flex: 1; min-width: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px; }
+.dz-canvas { container-type: inline-size; width: min(100%, 980px); aspect-ratio: 16 / 9; flex: none; padding: 5cqw 6cqw; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.2); overflow: hidden; }
+.dz-canvas h2 { margin: 0 0 3cqw; font-size: 3.4cqw; font-weight: 700; color: #262626; border-bottom: 0.3cqw solid #c4502b; padding-bottom: 1cqw; }
+.dz-canvas .dz-table { font-size: 1.5cqw; }
+.dz-canvas .dz-table th, .dz-canvas .dz-table td { padding: 0.6cqw 1cqw; }
+.dz-cover { height: 100%; display: flex; flex-direction: column; justify-content: center; }
+.dz-cover h1 { margin: 0 0 2cqw; font-size: 5.6cqw; font-weight: 700; color: #262626; }
+.dz-cover p { margin: 0.6cqw 0; font-size: 2cqw; }
+.dz-bullets { margin: 0; padding-left: 3cqw; display: grid; gap: 1.6cqw; font-size: 2cqw; line-height: 1.45; }
+.dz-notes { width: min(100%, 980px); min-height: 70px; padding: 10px 12px; background: #fff; border: 1px solid #d4d4d4; color: #555; white-space: pre-line; flex: none; }
+
+/* ---------- 메일 */
+.dz-mailbar { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 14px; background: #1d5fae; color: #fff; }
+.dz-mailbar b { font-size: 14px; }
+.dz-search { flex: 1; max-width: 460px; margin-left: 24px; padding: 6px 12px; border-radius: 4px; background: rgb(255 255 255 / 0.2); color: rgb(255 255 255 / 0.85); }
+.dz-mailbar .dz-menu { margin-left: auto; color: #fff; height: 30px; border-radius: 4px; }
+.dz-mailbar .dz-menu:hover { background: rgb(255 255 255 / 0.18); }
+.dz-newmail { padding: 6px 12px; border-radius: 4px; background: #fff; color: #1d5fae; font-weight: 700; }
+.dz-mail .dz-body { flex: 1; min-height: 0; display: flex; }
+.dz-folders { width: 190px; flex: none; padding: 10px 0; background: #f5f6f8; border-right: 1px solid #dde1e6; }
+.dz-folders div { display: flex; justify-content: space-between; padding: 7px 18px; font-size: 13px; color: #333; }
+.dz-folders div.on { background: #dde8f6; font-weight: 700; }
+.dz-folders b { color: #1d5fae; }
+.dz-list { width: 340px; flex: none; overflow-y: auto; border-right: 1px solid #dde1e6; }
+.dz-list button { display: grid; gap: 2px; width: 100%; padding: 10px 14px; border: 0; border-bottom: 1px solid #edf0f3; background: #fff; text-align: left; }
+.dz-list button.on { background: #e8f0fb; }
+.dz-list button.unread { border-left: 3px solid #1d5fae; padding-left: 11px; }
+.dz-list button.unread .dz-subj { font-weight: 700; }
+.dz-from { display: flex; justify-content: space-between; font-size: 13px; }
+.dz-from small { color: #777; font-weight: 400; }
+.dz-subj { font-size: 12.5px; color: #222; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dz-prev { font-size: 12px; color: #777; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dz-reader { flex: 1; min-width: 0; overflow-y: auto; padding: 20px 28px; }
+.dz-reader h1 { margin: 0 0 10px; font-size: 18px; font-weight: 700; }
+.dz-meta { display: flex; gap: 12px; align-items: baseline; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid #e3e6ea; color: #555; }
+.dz-meta b { color: #222; }
+.dz-reader p { margin: 0 0 12px; font-size: 13px; }
+
+/* ---------- 터미널 쪽: 위쪽 막대의 가방 버튼과 고르는 메뉴 */
+.dz-pick { position: relative; display: none; }
+@media (min-width: 820px) { .dz-pick { display: block; } }
+.dmenu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 50; width: 230px; padding: 6px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 10px; box-shadow: var(--shadow); }
+.dmenu-t { margin: 4px 8px 6px; font-size: 11.5px; font-weight: 800; color: var(--muted); }
+.dmenu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 7px; background: none; text-align: left; cursor: pointer; }
+.dmenu button:hover { background: var(--hover); }
+.dmenu button span { display: flex; flex-direction: column; }
+.dmenu button b { font-size: 13px; }
+.dmenu button small { font-size: 11px; color: var(--muted); }
+.dmenu-k { margin: 6px 8px 4px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
+.dmenu-k kbd { padding: 0 5px; border: 1px solid var(--line-2); border-radius: 4px; font: 600 11px var(--font); }
