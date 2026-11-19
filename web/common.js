@@ -117,8 +117,8 @@ function initTheme(btn) {
   paint();
 }
 
-// ---------- 종목 검색 칸 하나를 살린다(위쪽 검색창, 관심 종목 칸). 고르면 onPick(종목)
-function bindSearch(input, list, onPick) {
+// ---------- 검색 칸 하나를 살린다(위쪽 검색창, 관심 칸). local(q)가 주는 지표를 먼저, 그 아래 서버 종목 검색. 고르면 onPick(항목)
+function bindSearch(input, list, onPick, local) {
   let timer = null, seq = 0, items = [];
   const clear = () => { items = []; list.replaceChildren(); list.hidden = true; };
   const pick = (it) => { onPick(it); input.value = ""; clear(); };
@@ -134,14 +134,16 @@ function bindSearch(input, list, onPick) {
     clearTimeout(timer);
     const q = input.value.trim();
     if (!q) { clear(); return; }
+    const loc = local ? local(q) : [];
+    if (loc.length) show(loc);
     timer = setTimeout(async () => {
       const my = ++seq;
       let arr = [];
       try {
         const r = await fetch(`api/search?q=${encodeURIComponent(q)}`);
         if (r.ok) arr = await r.json();
-      } catch (_) { /* '결과 없음' */ }
-      if (my === seq && input.value.trim()) show(arr);  // 늦게 온 옛 결과는 버린다
+      } catch (_) { /* 서버가 없으면 지표만 */ }
+      if (my === seq && input.value.trim()) show([...loc, ...arr].slice(0, 12));  // 늦게 온 옛 결과는 버린다
     }, 200);
   });
   input.addEventListener("keydown", (e) => {

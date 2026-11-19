@@ -122,24 +122,83 @@ function renderMarket(d) {
     band("금리·유가·코인"), ...other.map(qrow));
 }
 
-// ---------- 관심 종목: 목록은 이 브라우저에만(localStorage). 검색·시세는 서버가 있을 때만.
-const WKEY = "pt.watch.v1", WMAX = 5;
+// ---------- 관심: 종목과 지표를 함께. 목록은 이 브라우저에만(localStorage). 종목 검색·시세는 서버가 있을 때만.
+const WKEY = "pt.watch.v1", WMAX = 10;
+// 관심에 넣을 수 있는 지표: [id, 이름, 묶음, 검색에 걸리는 말]. 값은 그때그때 DATA에서 꺼낸다(indView).
+const IND = [
+  ["KOSPI", "코스피", "지수", "kospi 국내 증시"], ["KOSDAQ", "코스닥", "지수", "kosdaq 국내 증시"],
+  [".INX", "S&P 500", "지수", "s&p 미국 증시"], [".IXIC", "나스닥", "지수", "nasdaq 미국 증시"], [".DJI", "다우", "지수", "dow 미국 증시"],
+  [".VIX", "VIX", "지수", "vix 공포 변동성"],
+  ["usd", "달러 환율", "환율", "usd 원달러"], ["jpy", "엔 환율(100엔)", "환율", "jpy 엔화"], ["eur", "유로 환율", "환율", "eur 유로화"], ["cny", "위안 환율", "환율", "cny 위안화"],
+  ["us10y", "미 국채 10년", "금리", "미국 금리 채권"], ["base", "기준금리", "금리", "한국은행 금통위"], ["deposit", "예금 금리", "금리", "정기예금"],
+  ["mortgage", "주담대 금리", "금리", "주택담보대출 대출"], ["credit", "신용대출 금리", "금리", "대출"], ["ktb3y", "국고채 3년", "금리", "채권"],
+  ["cpi", "소비자물가", "물가", "cpi 인플레이션"], ["living", "생활물가", "물가", "인플레이션"], ["core", "근원물가", "물가", "인플레이션"],
+  ["wti", "유가(WTI)", "원자재", "기름 원유"], ["btc", "비트코인", "코인", "btc 암호화폐 가상자산"],
+  ["fg_cnn", "공포탐욕지수(CNN)", "심리", "공포 탐욕 cnn"], ["fg_spx", "실질 공포탐욕 S&P 500", "심리", "공포 탐욕 실질"],
+  ["fg_ndx", "실질 공포탐욕 나스닥 100", "심리", "공포 탐욕 실질"], ["semi", "반도체 공포탐욕지수", "심리", "공포 탐욕 반도체"],
+  ["semi_us", "반도체 공포탐욕(미국)", "심리", "공포 탐욕 반도체 sox"], ["semi_kr", "반도체 공포탐욕(국내)", "심리", "공포 탐욕 반도체"],
+  ["temp", "시장 온도", "심리", "온도 브리핑"], ["apt", "서울 아파트 공포탐욕", "심리", "공포 탐욕 아파트 부동산 집"],
+];
+const IND_BY = Object.fromEntries(IND.map(([id, name, group, alias]) => [id, { id, name, group, alias }]));
+const IND_POPULAR = ["usd", "fg_cnn", "semi", "base", "btc", "us10y", "cpi", "apt"];
+const indItem = (id) => ({ kind: "ind", code: `ind:${id}`, name: IND_BY[id].name, market: `지표 · ${IND_BY[id].group}` });
+function searchInd(q) {
+  const s = q.trim().toLowerCase();
+  if (!s) return [];
+  return IND.filter(([, name, group, alias]) => `${name} ${group} ${alias}`.toLowerCase().includes(s)).slice(0, 6).map(([id]) => indItem(id));
+}
+function indView(id, d) {
+  const none = { value: "-", chg: "", tone: "flat", spark: null, url: null };
+  if (!d) return none;
+  const L = d.life || {};
+  const q = d.indices.find((x) => x.key === id);
+  if (q) return { value: fmt(q.value), chg: pct(q.change_pct), tone: tone(q.change_pct), spark: q.spark, url: q.url };
+  const fxKey = { usd: "usdkrw", jpy: "jpy", eur: "eur", cny: "cny" }[id];
+  if (fxKey) {
+    const x = (L.fx || []).find((f) => f.key === fxKey);
+    return x ? { value: `${fmt(x.value, x.value < 300 ? 2 : 1)}원`, chg: pct(x.change_pct), tone: tone(x.change_pct), spark: x.spark, url: x.url } : none;
+  }
+  const m = d.macro.find((x) => x.key === id);
+  if (m) return { value: m.value_text, chg: m.key === "us10y" ? m.change_text : pct(m.change_pct), tone: tone(m.key === "us10y" ? m.change : m.change_pct), spark: m.spark, url: m.url };
+  const r = L.rates;
+  if (id === "base") return r ? { value: `${r.base.value.toFixed(2)}%`, chg: r.next_mpc ? `금통위 D-${r.next_mpc.d_day}` : "", tone: "flat" } : none;
+  const ri = r && r.items.find((x) => x.key === id);
+  if (ri) { const dd = id === "ktb3y" ? 3 : 2; return { value: `${ri.value.toFixed(dd)}%`, chg: pp(ri.change, dd), tone: tone(ri.change) }; }
+  const P = L.prices, pi = P && { cpi: P.cpi, living: P.items[0], core: P.items[1] }[id];
+  if (pi) return { value: `${pi.value.toFixed(1)}%`, chg: pp(pi.change, 1), tone: tone(pi.change), spark: pi.spark };
+  const F = L.fear_greed, fi = F && { fg_cnn: F.cnn, fg_spx: F.rfg[0], fg_ndx: F.rfg[1] }[id];
+  if (fi) return { value: String(fi.score), chg: fi.band, tone: TEMP_TONE[fi.band] || "flat", spark: fi.spark, url: F.url };
+  const SM = L.semi, si = SM && { semi: SM, semi_us: SM.markets[0], semi_kr: SM.markets[1] }[id];
+  if (si) return { value: String(si.score), chg: si.band, tone: TEMP_TONE[si.band] || "flat", spark: si.spark, url: si.url };
+  if (id === "temp") { const b = d.briefing || {}, t = b.temperature || {}; return { value: String(t.score ?? "-"), chg: b.label || "", tone: TEMP_TONE[b.label] || "flat" }; }
+  if (id === "apt" && L.house) { const s = L.house.seoul; return { value: String(Math.round(s.score)), chg: s.band, tone: APT_TONE[s.band_key] || "flat", url: L.house.url }; }
+  return none;
+}
+// 종목이든 지표든 화면에 그릴 한 줄
+function watchView(w) {
+  if (w.kind === "ind") return { name: w.name, sub: w.market, ...indView(w.code.slice(4), DATA) };
+  const q = watchQuotes[w.code] || {};
+  return { name: q.name || w.name, sub: w.market || "", value: q.price_text || "-", chg: pct(q.change_pct), tone: tone(q.change_pct), spark: q.spark, url: q.url };
+}
 function loadWatch() {
   try {
     const v = JSON.parse(localStorage.getItem(WKEY) || "[]");
-    return Array.isArray(v) ? v.filter((x) => x && typeof x.code === "string" && typeof x.name === "string").slice(0, WMAX) : [];
+    return Array.isArray(v) ? v.filter((x) => x && typeof x.code === "string" && typeof x.name === "string"
+      && (x.kind !== "ind" || IND_BY[x.code.slice(4)])).slice(0, WMAX) : [];
   } catch (_) { return []; }
 }
 function saveWatch() { try { localStorage.setItem(WKEY, JSON.stringify(WATCH)); } catch (_) { /* 이번 화면에선 쓴다 */ } }
 let WATCH = loadWatch(), watchQuotes = {}, msgTimer = null;
+const isWatched = (code) => WATCH.some((w) => w.code === code);
 
 async function refreshWatch() {
-  $("#watch").hidden = !LIVE;
-  $("#topSearch").hidden = !LIVE;
-  if (!LIVE) return;
-  if (WATCH.length) {
+  // 지표는 서버 없이도 되니 관심 칸·검색창은 늘 보인다(종목 검색·시세만 서버가 있을 때)
+  $("#watch").hidden = false;
+  $("#topSearch").hidden = false;
+  const stocks = WATCH.filter((w) => w.kind !== "ind");
+  if (LIVE && stocks.length) {
     try {
-      const r = await fetch(`api/quotes?codes=${encodeURIComponent(WATCH.map((w) => w.code).join(","))}`, { cache: "no-store" });
+      const r = await fetch(`api/quotes?codes=${encodeURIComponent(stocks.map((w) => w.code).join(","))}`, { cache: "no-store" });
       if (r.ok) for (const q of await r.json()) watchQuotes[q.code] = q;
     } catch (_) { /* 다음 갱신 때 다시 */ }
   }
@@ -147,19 +206,25 @@ async function refreshWatch() {
   if (typeof renderDisguise === "function") renderDisguise(DATA);
   if (typeof renderMobile === "function") renderMobile(DATA);
 }
+// 자주 찾는 지표 칩(아직 안 넣은 것만)
+function indChips(onAdd) {
+  return IND_POPULAR.filter((id) => !isWatched(`ind:${id}`)).slice(0, 6)
+    .map((id) => h("button", { type: "button", class: "ind-chip", onclick: () => onAdd(indItem(id)) }, `+ ${IND_BY[id].name}`));
+}
 function renderWatch() {
   $("#watchAdd").hidden = WATCH.length >= WMAX;
   if (!WATCH.length) toggleWatchSearch(true, false);
+  $("#watchChips").replaceChildren(...indChips(addWatch));
   $("#watchTbl").replaceChildren(...(WATCH.length
-    ? [h("div", { class: "tr head" }, h("span"), h("span", { text: "현재가" }), h("span", { text: "등락" }), h("span", { text: "30일" }), h("span")),
+    ? [h("div", { class: "tr head" }, h("span"), h("span", { text: "값" }), h("span", { text: "등락" }), h("span", { text: "30일" }), h("span")),
       ...WATCH.map((w) => {
-        const q = watchQuotes[w.code] || {};
+        const v = watchView(w);
         return h("div", { class: "tr hov" },
-          link(q.url, { class: "nm" }, h("b", { text: q.name || w.name }), h("small", { text: w.market || "" })),
-          cell("v", q.price_text || "-"), cell(`c ${tone(q.change_pct)}`, pct(q.change_pct)), spark(q.spark),
+          link(v.url, { class: "nm" }, h("b", { text: v.name }), h("small", { text: v.sub })),
+          cell("v", v.value), cell(`c ${v.tone}`, v.chg), spark(v.spark),
           h("button", { type: "button", class: "del", "aria-label": `${w.name} 빼기`, onclick: () => removeWatch(w.code) }, icon("x")));
       })]
-    : [h("p", { class: "empty-note", text: "종목을 검색해 넣으세요. 5개까지." })]));
+    : [h("p", { class: "empty-note", text: "종목이나 지표를 찾아 넣으세요. 10개까지." })]));
 }
 function note(text) {
   $("#watchMsg").textContent = text;
@@ -167,9 +232,9 @@ function note(text) {
   msgTimer = setTimeout(() => { $("#watchMsg").textContent = ""; }, 3000);
 }
 function addWatch(it) {
-  if (WATCH.some((w) => w.code === it.code)) { note("이미 있습니다"); return; }
-  if (WATCH.length >= WMAX) { note("5개까지 넣을 수 있습니다"); return; }
-  WATCH.push({ code: it.code, name: it.name, market: it.market || "" });
+  if (isWatched(it.code)) { note("이미 있습니다"); return; }
+  if (WATCH.length >= WMAX) { note(`${WMAX}개까지 넣을 수 있습니다`); return; }
+  WATCH.push(it.kind === "ind" ? { kind: "ind", code: it.code, name: it.name, market: it.market } : { code: it.code, name: it.name, market: it.market || "" });
   saveWatch();
   toggleWatchSearch(false);
   refreshWatch();
@@ -178,8 +243,10 @@ function removeWatch(code) {
   WATCH = WATCH.filter((x) => x.code !== code);
   saveWatch();
   renderWatch();
+  if (typeof renderDisguise === "function") renderDisguise(DATA);
   if (typeof renderMobile === "function") renderMobile(DATA);
 }
+const toggleInd = (id) => (isWatched(`ind:${id}`) ? removeWatch(`ind:${id}`) : addWatch(indItem(id)));
 function toggleWatchSearch(open, focus = true) {
   if (!open && !WATCH.length) return;  // 비어 있으면 검색 칸은 늘 연다
   $("#watchSearch").hidden = !open;
@@ -278,8 +345,10 @@ function renderFlows(d) {
   }));
 }
 
-// ---------- 핵심 이슈 (국내 뉴스 묶음)
+// ---------- 꼭 볼 뉴스 (국내 뉴스 묶음). 칸 이름은 시간대에 맞춰: 출근하면서 · 장중에 · 퇴근하면서 꼭 보자
+const MUST = { MORNING: "출근하면서 꼭 보자", LIVE: "장중에 꼭 보자", EVENING: "퇴근하면서 꼭 보자" };
 function renderNews(d) {
+  $("#newsT").lastChild.textContent = MUST[d.mode] || "꼭 볼 뉴스";
   const cs = d.briefing.clusters || [];
   $("#newsList").replaceChildren(...cs.map((c) => {
     const [lead, ...rest] = c.articles || [];
@@ -430,8 +499,8 @@ function watchSections() {
 
 mountIcons();
 initTheme($("#themeBtn"));
-bindSearch($("#q"), $("#qResults"), (it) => { addWatch(it); $("#watch").scrollIntoView({ block: "start" }); });
-bindSearch($("#watchInput"), $("#watchResults"), addWatch);
+bindSearch($("#q"), $("#qResults"), (it) => { addWatch(it); pickPanel("watch"); }, searchInd);
+bindSearch($("#watchInput"), $("#watchResults"), addWatch, searchInd);
 $("#watchAdd").addEventListener("click", () => toggleWatchSearch($("#watchSearch").hidden));
 document.addEventListener("keydown", (e) => {
   if (e.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && !$("#topSearch").hidden

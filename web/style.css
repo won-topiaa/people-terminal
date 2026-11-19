@@ -272,6 +272,10 @@ a.nm:hover b { text-decoration: underline; }
 .del:hover { background: var(--band); color: var(--ink); }
 .inline-search { position: relative; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .inline-search .results { margin-top: 6px; }
+.ind-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ind-chips:empty { display: none; }
+.ind-chip { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink-2); font-size: 12px; font-weight: 600; cursor: pointer; }
+.ind-chip:hover { border-color: var(--accent); color: var(--accent); }
 
 /* 추세선 */
 .spark { position: relative; height: 36px; }

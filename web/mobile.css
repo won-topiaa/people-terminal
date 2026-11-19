@@ -92,6 +92,17 @@
 .m-rv { font-weight: 700; white-space: nowrap; }
 .m-row > :last-child { text-align: right; }
 .m-row > .m-band { justify-self: end; }
+.m-favrow { display: grid; grid-template-columns: minmax(0, 1fr) 36px; align-items: center; gap: 6px; border-top: 1px solid var(--m-line); }
+.m-list > .m-favrow:first-child { border-top: 0; }
+.m-favrow .m-row { border-top: 0; }
+.m-star { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--m-sub) !important; cursor: pointer; }
+.m-star .ic { width: 18px; height: 18px; }
+.m-star.on { color: #f5a524 !important; }
+.m-star.on .ic { fill: currentColor; }
+.m-indchips { display: grid; gap: 8px; padding: 2px 2px 4px; }
+.m-indchips small { color: var(--m-sub); font-size: 12.5px; font-weight: 600; }
+.m-indchips div { display: flex; flex-wrap: wrap; gap: 8px; }
+#m .ind-chip { height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--m-card); color: var(--m-ink) !important; font-size: 13.5px; font-weight: 600; cursor: pointer; }
 .m-cta { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 50px; border: 0; border-radius: 16px; background: var(--m-card2); font-weight: 700; cursor: pointer; }
 .m-issues { list-style: none; counter-reset: i; display: grid; margin: 0; padding: 0; }
 .m-issues li { counter-increment: i; display: grid; grid-template-columns: 22px 1fr; gap: 8px; padding: 11px 0; border-top: 1px solid var(--m-line); font-size: 15.5px; font-weight: 600; line-height: 1.45; }

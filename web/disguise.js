@@ -105,8 +105,8 @@ function sections(d) {
 
   const wl = [];
   (typeof WATCH !== "undefined" ? WATCH : []).forEach((w) => {
-    const q = (typeof watchQuotes !== "undefined" ? watchQuotes : {})[w.code] || {};
-    wl.push([c("관심 종목"), c(q.name || w.name, "", q.url || ""), c(q.price_text || "-"), c(pct(q.change_pct), tone(q.change_pct))]);
+    const v = watchView(w);
+    wl.push([c(w.kind === "ind" ? "관심 지표" : "관심 종목"), c(v.name, "", v.url || ""), c(v.value), c(v.chg, v.tone)]);
   });
   const e = d.etf || {};
   (e.up || []).forEach((s) => wl.push([c("오른 섹터"), c(`${s.name} (${s.lead.name})`), c(""), c(pct(s.today), tone(s.today))]));

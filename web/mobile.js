@@ -1,6 +1,6 @@
 "use strict";
 // 휴대폰(폭 640px 이하) 전용 화면. 출퇴근길·짧은 틈에 1분 안에 읽을 것만 보여 준다.
-//   오늘 = 브리핑(시장 온도·3줄) · 핵심 지수 4개 · 환율·금리 칩 · 심리 3개 · 관심 종목 · 이슈 3개 · 다음 일정
+//   오늘 = 브리핑(시장 온도·3줄) · 핵심 지수 4개 · 환율·금리 칩 · 심리 3개 · 관심(종목·지표) · 꼭 볼 이슈 3개 · 다음 일정
 //   관심 · 시장 · 뉴스 탭은 떠 있는 알약 메뉴로. 전부 보고 싶으면 '전체 터미널 보기'(지금의 전체 판).
 // 디자인은 designbookmark.com을 참고: 무채색 바탕, 큰 둥근 카드, 알약 칩, 화면 아래 떠 있는 알약 메뉴.
 // app.js의 DATA · LIVE · WATCH · watchQuotes · addWatch · removeWatch · TEMP_TONE · md · mon · pp · when 을 같이 쓴다.
@@ -9,15 +9,24 @@ let mTab = "today";
 const mChip = { market: "all", news: "kr" };
 const M_TABS = [["today", "오늘", "thermo"], ["watch", "관심", "star"], ["market", "시장", "chart"], ["news", "뉴스", "news"]];
 const M_HELLO = { MORNING: "출근길 브리핑", LIVE: "장중 브리핑", EVENING: "퇴근길 브리핑" };
+// 뉴스 이름은 시간대에 맞춰서
+const M_MUST = { MORNING: "출근하면서 꼭 보자", LIVE: "장중에 꼭 보자", EVENING: "퇴근하면서 꼭 보자" };
+const mustTitle = (d) => (d && M_MUST[d.mode]) || "꼭 볼 뉴스";
 
 const mChg = (v, text) => h("span", { class: `m-chg ${tone(v)}`, text: text ?? pct(v) });
 const mBand = (label) => h("span", { class: `m-band ${TEMP_TONE[label] || "flat"}`, text: label || "-" });
 const mHead = (title, more) => h("div", { class: "m-h" }, h("h2", { text: title }), more || null);
 const mMore = (label, tab) => h("button", { type: "button", class: "m-more", onclick: () => mGo(tab) }, label, icon("chevR"));
-function mRow(name, sub, value, chg, url) {
+function mRow(name, sub, value, chg, url, fav) {
   const kids = [h("span", { class: "m-rn" }, h("b", { text: name }), sub ? h("small", { text: sub }) : null), h("span", { class: "m-rv", text: value }), chg || h("span")];
-  return url ? link(url, { class: "m-row" }, ...kids) : h("div", { class: "m-row" }, ...kids);
+  const row = url ? link(url, { class: "m-row" }, ...kids) : h("div", { class: "m-row" }, ...kids);
+  if (!fav) return row;
+  // ☆ 누르면 관심에 넣고 빼기(지표)
+  const on = isWatched(`ind:${fav}`);
+  return h("div", { class: "m-favrow" }, row, h("button", { type: "button", class: `m-star${on ? " on" : ""}`, "aria-pressed": String(on),
+    "aria-label": `${IND_BY[fav] ? IND_BY[fav].name : name} 관심${on ? "에서 빼기" : "에 넣기"}`, onclick: () => toggleInd(fav) }, icon("star")));
 }
+const mWatchRow = (w) => { const v = watchView(w); return mRow(v.name, v.sub, v.value, h("span", { class: `m-chg ${v.tone}`, text: v.chg }), v.url); };
 function mChips(kind, items) {
   return h("div", { class: "m-chips", role: "tablist" }, items.map(([k, label]) => h("button", { type: "button", role: "tab",
     "aria-selected": String(mChip[kind] === k), onclick: () => { mChip[kind] = k; renderMobile(DATA); } }, label)));
@@ -55,16 +64,12 @@ function mToday(d) {
     h("div", { class: "m-gauges" }, gauges.map(([a, s, x]) => h("div", { class: "m-g" },
       h("span", { class: "m-gn", text: x.score }), mBand(x.band), h("small", null, h("b", { text: a }), ` ${s}`))))));
 
-  if (LIVE) {
-    out.push(h("article", { class: "m-card" }, mHead("관심 종목", mMore(WATCH.length ? "편집" : "추가", "watch")),
-      WATCH.length ? h("div", { class: "m-list" }, WATCH.map((w) => {
-        const q = watchQuotes[w.code] || {};
-        return mRow(q.name || w.name, w.market, q.price_text || "-", mChg(q.change_pct), q.url);
-      })) : h("button", { type: "button", class: "m-cta", onclick: () => mGo("watch") }, icon("star"), "관심 종목 추가하기")));
-  }
+  out.push(h("article", { class: "m-card" }, mHead("관심", mMore(WATCH.length ? "편집" : "추가", "watch")),
+    WATCH.length ? h("div", { class: "m-list" }, WATCH.map(mWatchRow))
+      : h("button", { type: "button", class: "m-cta", onclick: () => mGo("watch") }, icon("star"), "종목·지표를 관심에 넣기")));
 
   const issues = (b.clusters || []).slice(0, 3);
-  if (issues.length) out.push(h("article", { class: "m-card" }, mHead("오늘의 이슈", mMore("뉴스", "news")),
+  if (issues.length) out.push(h("article", { class: "m-card" }, mHead(mustTitle(d), mMore("뉴스", "news")),
     h("ol", { class: "m-issues" }, issues.map((c) => h("li", null, link(((c.articles || [])[0] || {}).link, null, c.headline))))));
 
   const next = (d.checkpoints || [])[0];
@@ -79,21 +84,22 @@ function mToday(d) {
 // ---------------------------------------------------------------- 관심
 
 function mWatch() {
-  if (!LIVE) return [h("p", { class: "m-empty", text: "관심 종목은 서버에서 열었을 때만 쓸 수 있습니다." })];
-  const input = h("input", { type: "search", placeholder: "종목 검색 (예: 삼성전자, 엔비디아)", autocomplete: "off", "aria-label": "종목 검색" });
+  const input = h("input", { type: "search", placeholder: LIVE ? "종목·지표 검색 (예: 삼성전자, 환율)" : "지표 검색 (예: 환율, 공포탐욕)", autocomplete: "off", "aria-label": "종목·지표 검색" });
   const results = h("ul", { class: "m-results", hidden: true });
-  bindSearch(input, results, (it) => { input.blur(); addWatch(it); });
+  bindSearch(input, results, (it) => { input.blur(); addWatch(it); }, searchInd);
+  const chips = indChips((it) => addWatch(it));
   return [
     h("div", { class: "m-search" }, icon("search"), input),
     results,
+    chips.length ? h("div", { class: "m-indchips" }, h("small", { text: "자주 찾는 지표" }), h("div", null, chips)) : null,
     WATCH.length ? h("article", { class: "m-card" }, h("div", { class: "m-list" }, WATCH.map((w) => {
-      const q = watchQuotes[w.code] || {};
+      const v = watchView(w);
       return h("div", { class: "m-wrow" },
-        link(q.url, { class: "m-rn" }, h("b", { text: q.name || w.name }), h("small", { text: w.market || "" })),
-        spark(q.spark),
-        h("span", { class: "m-wv" }, h("b", { text: q.price_text || "-" }), mChg(q.change_pct)),
+        link(v.url, { class: "m-rn" }, h("b", { text: v.name }), h("small", { text: v.sub })),
+        spark(v.spark),
+        h("span", { class: "m-wv" }, h("b", { text: v.value }), h("span", { class: `m-chg ${v.tone}`, text: v.chg })),
         h("button", { type: "button", class: "m-del", "aria-label": `${w.name} 빼기`, onclick: () => removeWatch(w.code) }, icon("x")));
-    }))) : h("p", { class: "m-empty", text: "위에서 종목을 찾아 넣으세요. 5개까지 이 기기에 저장됩니다." }),
+    }))) : h("p", { class: "m-empty", text: `종목이나 지표를 찾아 넣으세요. ${WMAX}개까지 이 기기에 저장됩니다. 시장 탭의 ☆로도 넣을 수 있습니다.` }),
   ];
 }
 
@@ -103,18 +109,20 @@ function mMarket(d) {
   const L = d.life || {}, c = mChip.market, show = (k) => c === "all" || c === k, out = [];
   out.push(mChips("market", [["all", "전체"], ["idx", "지수"], ["fx", "환율·금리"], ["mood", "심리"], ["sector", "섹터"], ["life", "생활"]]));
   if (show("idx")) out.push(h("article", { class: "m-card" }, mHead("지수"),
-    h("div", { class: "m-list" }, d.indices.map((q) => mRow(q.name, q.key === ".VIX" ? "공포지수" : "", fmt(q.value), mChg(q.change_pct), q.url)))));
+    h("div", { class: "m-list" }, d.indices.map((q) => mRow(q.name, q.key === ".VIX" ? "공포지수" : "", fmt(q.value), mChg(q.change_pct), q.url, q.key)))));
   if (show("fx")) out.push(h("article", { class: "m-card" }, mHead("환율 · 금리 · 유가 · 코인"),
     h("div", { class: "m-list" },
-      ...(L.fx || []).map((q) => mRow(q.name, "원", fmt(q.value, q.value < 300 ? 2 : 1), mChg(q.change_pct), q.url)),
+      ...(L.fx || []).map((q) => mRow(q.name, "원", fmt(q.value, q.value < 300 ? 2 : 1), mChg(q.change_pct), q.url, q.key === "usdkrw" ? "usd" : q.key)),
       ...d.macro.filter((q) => q.key !== "usdkrw").map((q) => mRow(q.name, "", q.value_text,
-        mChg(q.key === "us10y" ? q.change : q.change_pct, q.key === "us10y" ? q.change_text : null), q.url)))));
+        mChg(q.key === "us10y" ? q.change : q.change_pct, q.key === "us10y" ? q.change_text : null), q.url, q.key)))));
   if (show("mood")) {
     const fg = L.fear_greed, sm = L.semi, rows = [];
-    if (fg) rows.push(mRow("공포탐욕지수", "CNN", String(fg.cnn.score), mBand(fg.cnn.band)), ...fg.rfg.map((x) => mRow("실질 공포탐욕", x.name, String(x.score), mBand(x.band))));
-    if (sm) rows.push(mRow("반도체 공포탐욕", "합계", String(sm.score), mBand(sm.band)), ...sm.markets.map((m) => mRow("반도체 공포탐욕", m.key === "US" ? "미국" : "국내", String(m.score), mBand(m.band))));
+    if (fg) rows.push(mRow("공포탐욕지수", "CNN", String(fg.cnn.score), mBand(fg.cnn.band), null, "fg_cnn"),
+      ...fg.rfg.map((x, k) => mRow("실질 공포탐욕", x.name, String(x.score), mBand(x.band), null, k ? "fg_ndx" : "fg_spx")));
+    if (sm) rows.push(mRow("반도체 공포탐욕", "합계", String(sm.score), mBand(sm.band), null, "semi"),
+      ...sm.markets.map((m) => mRow("반도체 공포탐욕", m.key === "US" ? "미국" : "국내", String(m.score), mBand(m.band), null, m.key === "US" ? "semi_us" : "semi_kr")));
     const t = (d.briefing || {}).temperature || {};
-    rows.push(mRow("시장 온도", "이 터미널", String(t.score ?? "-"), mBand(d.briefing.label)));
+    rows.push(mRow("시장 온도", "이 터미널", String(t.score ?? "-"), mBand(d.briefing.label), null, "temp"));
     out.push(h("article", { class: "m-card" }, mHead("투자 심리"), h("div", { class: "m-list" }, rows)));
   }
   if (show("sector")) {
@@ -128,11 +136,11 @@ function mMarket(d) {
     const rows = [];
     if (L.rates) {
       const r = L.rates;
-      rows.push(mRow("기준금리", r.next_mpc ? `다음 금통위 ${md(r.next_mpc.date)}` : "", `${r.base.value.toFixed(2)}%`, h("span")));
-      r.items.filter((x) => ["deposit", "mortgage"].includes(x.key)).forEach((x) => rows.push(mRow(x.name, mon(x.as_of), `${x.value.toFixed(2)}%`, mChg(x.change, pp(x.change)))));
+      rows.push(mRow("기준금리", r.next_mpc ? `다음 금통위 ${md(r.next_mpc.date)}` : "", `${r.base.value.toFixed(2)}%`, h("span"), null, "base"));
+      r.items.filter((x) => ["deposit", "mortgage"].includes(x.key)).forEach((x) => rows.push(mRow(x.name, mon(x.as_of), `${x.value.toFixed(2)}%`, mChg(x.change, pp(x.change)), null, x.key)));
     }
-    if (L.prices) rows.push(mRow("소비자물가", `${mon(L.prices.cpi.as_of)} · 1년 전보다`, `${L.prices.cpi.value.toFixed(1)}%`, mChg(L.prices.cpi.change, pp(L.prices.cpi.change, 1))));
-    if (L.house) rows.push(mRow("서울 아파트 공포탐욕", mon(L.house.month), String(Math.round(L.house.seoul.score)), mBand(L.house.seoul.band), L.house.url));
+    if (L.prices) rows.push(mRow("소비자물가", `${mon(L.prices.cpi.as_of)} · 1년 전보다`, `${L.prices.cpi.value.toFixed(1)}%`, mChg(L.prices.cpi.change, pp(L.prices.cpi.change, 1)), null, "cpi"));
+    if (L.house) rows.push(mRow("서울 아파트 공포탐욕", mon(L.house.month), String(Math.round(L.house.seoul.score)), mBand(L.house.seoul.band), L.house.url, "apt"));
     out.push(h("article", { class: "m-card" }, mHead("생활 경제"), h("div", { class: "m-list" }, rows)));
   }
   out.push(h("button", { type: "button", class: "m-full", onclick: () => mFull(true) }, "전체 터미널 보기", icon("chevR")));
@@ -181,7 +189,7 @@ function renderMobile(d) {
     theme);
   const title = mTab === "today"
     ? h("div", { class: "m-hello" }, h("h1", { text: d ? (M_HELLO[d.mode] || "브리핑") : "불러오는 중" }), h("p", { text: day }))
-    : h("div", { class: "m-hello" }, h("h1", { text: { watch: "관심 종목", market: "시장", news: "뉴스" }[mTab] }));
+    : h("div", { class: "m-hello" }, h("h1", { text: { watch: "관심", market: "시장", news: mustTitle(d) }[mTab] }));
   const body = !d ? [h("p", { class: "m-empty", text: "데이터를 모으는 중입니다." })]
     : mTab === "watch" ? mWatch() : mTab === "market" ? mMarket(d) : mTab === "news" ? mNews(d) : mToday(d);
   root.replaceChildren(head, title, h("main", { class: "m-body" }, ...body),

@@ -24,7 +24,7 @@
     <p class="rail-sec">내 터미널</p>
     <div class="nav">
       <a href="#brief" data-icon="thermo" data-for="brief">브리핑</a>
-      <a href="#watch" data-icon="star" data-for="watch">관심 종목</a>
+      <a href="#watch" data-icon="star" data-for="watch">관심</a>
     </div>
     <p class="rail-sec">시장</p>
     <div class="nav">
@@ -41,7 +41,7 @@
     <p class="rail-sec">뉴스·일정</p>
     <div class="nav">
       <a href="#world" data-icon="globe" data-for="world">해외 핵심 기사</a>
-      <a href="#news" data-icon="news" data-for="news">핵심 이슈</a>
+      <a href="#news" data-icon="news" data-for="news">꼭 볼 뉴스</a>
       <a href="#cal" data-icon="calendar" data-for="cal">주요 일정</a>
     </div>
     <p class="rail-foot">투자 권유가 아닙니다.</p>
@@ -52,7 +52,7 @@
       <a class="brand brand-m" href="./"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" width="28" height="28"><rect width="32" height="32" rx="8" fill="#0B1220"/><path d="M7 11 L12 16 L7 21" fill="none" stroke="#35C48F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="15" y="17" width="3" height="5" rx="1" fill="#E8EDF4" opacity="0.5"/><rect x="19.5" y="13" width="3" height="9" rx="1" fill="#E8EDF4" opacity="0.78"/><rect x="24" y="8.5" width="3" height="13.5" rx="1" fill="#35C48F"/></svg></span><span>worker's terminal</span></a>
       <div class="search" id="topSearch" hidden>
         <span class="lead" data-icon="search"></span>
-        <input id="q" type="search" placeholder="종목 검색 → 관심 종목에 추가" autocomplete="off" aria-label="종목 검색">
+        <input id="q" type="search" placeholder="종목·지표 검색 → 관심에 추가" autocomplete="off" aria-label="종목 검색">
         <kbd aria-hidden="true">/</kbd>
         <ul class="results" id="qResults" hidden></ul>
       </div>
@@ -132,7 +132,7 @@
         </section>
       </div>
 
-      <!-- 가운데 열: 공포탐욕지수 · 관심 종목 · 해외 핵심 기사 · 핵심 이슈 -->
+      <!-- 가운데 열: 공포탐욕지수 · 반도체 · 관심 · 해외 핵심 기사 · 핵심 이슈 -->
       <div class="col col-b">
         <a class="panel panel-link o2" id="fg" href="https://won-topiaa.github.io/Real-Fear-Greed-Index/" target="_blank" rel="noopener noreferrer" aria-labelledby="fgT" hidden>
           <div class="ph"><h2 id="fgT" data-icon="gauge">공포탐욕지수</h2><div class="act"><span class="muted small" id="fgWhen"></span><span class="ext" data-icon="external"></span></div></div>
@@ -155,15 +155,16 @@
 
         <section class="panel o5" id="watch" aria-labelledby="watchT" hidden>
           <div class="ph">
-            <h2 id="watchT" data-icon="star">관심 종목</h2>
+            <h2 id="watchT" data-icon="star">관심</h2>
             <div class="act">
               <span class="muted small" id="watchMsg" aria-live="polite"></span>
               <button type="button" class="text-btn" id="watchAdd" aria-expanded="false" aria-controls="watchSearch">+ 추가</button>
             </div>
           </div>
           <div class="inline-search" id="watchSearch" hidden>
-            <input id="watchInput" type="search" placeholder="종목 이름 (예: 삼성전자, 엔비디아)" autocomplete="off" aria-label="종목 검색">
+            <input id="watchInput" type="search" placeholder="종목·지표 (예: 삼성전자, 환율, 공포탐욕)" autocomplete="off" aria-label="종목·지표 검색">
             <ul class="results" id="watchResults" hidden></ul>
+            <div class="ind-chips" id="watchChips" aria-label="자주 찾는 지표"></div>
           </div>
           <div class="tbl w" id="watchTbl"></div>
         </section>
