@@ -1,5 +1,5 @@
 "use strict";
-// people terminal 첫 화면. 서버(/api/terminal)가 있으면 1분마다 다시 받고, 없으면(정적 호스팅) data/terminal.json 한 장.
+// worker's terminal 첫 화면. 서버(/api/terminal)가 있으면 1분마다 다시 받고, 없으면(정적 호스팅) data/terminal.json 한 장.
 // 틀: PC = 왼쪽 메뉴 + 3열 위젯 판(Koyfin식 묶음 표), 휴대폰 = 한 줄로 쌓고 아래 탭.
 
 const DAYS = ["일", "월", "화", "수", "목", "금", "토"];

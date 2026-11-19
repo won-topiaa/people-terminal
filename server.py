@@ -57,7 +57,6 @@ def tick(now: datetime) -> None:
     if not market["indices"] and state["market"]:
         log.warning("시세를 하나도 못 받음, 직전 값 유지: %s", market["errors"])
         return
-    state["market"] = market
     mode = B.mode_for(now, build.kr_last_trade_day(market))
 
     state["life"] = L.collect(now.date())  # 각 항목은 자기 주기로만 다시 받는다
@@ -105,6 +104,8 @@ def tick(now: datetime) -> None:
         state["brief"] = b
         _save_brief(b)
         log.info("브리핑 생성(%s, %s): %s", b["by"], reason, b["label"])
+    # 시세는 맨 끝에 바꾼다. 첫 수집이 다 끝나야 /api/terminal이 열려(그 전엔 503) 빈 칸이 잠깐 보이지 않는다.
+    state["market"] = market
 
 
 async def loop() -> None:
@@ -124,7 +125,7 @@ async def lifespan(_: FastAPI):
     task.cancel()
 
 
-app = FastAPI(title="people terminal", lifespan=lifespan)
+app = FastAPI(title="worker's terminal", lifespan=lifespan)
 
 
 @app.get("/api/terminal")
