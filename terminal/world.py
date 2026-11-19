@@ -1,0 +1,288 @@
+"""해외 언론 핵심 기사.
+
+- Bloomberg·FT·CNBC·MarketWatch는 언론사가 공개한 RSS, 로이터는 구글 뉴스 검색 RSS로 받는다.
+- 제목과 RSS 요약(언론사가 배포용으로 낸 한두 문장)만 쓰고 본문은 가져오지 않는다. 카드를 누르면 원문으로 간다.
+- 순서는 규칙으로 정한다: 여러 곳이 함께 다룬 기사 > 시장 낱말이 많은 기사 > 최근 기사. 한 언론사는 최대 4건.
+- GEMINI_API_KEY가 있으면 AI가 후보 가운데 한국 투자자에게 중요한 순서로 고르고 한국어 제목·한 줄 요약을 붙인다.
+  키가 없거나 실패하면 영어 원문 그대로 보여 준다.
+"""
+from __future__ import annotations
+
+import html
+import logging
+import re
+import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from email.utils import parsedate_to_datetime
+from typing import List
+
+from pydantic import BaseModel, Field
+
+from . import ai
+from .sources import KST, _S
+
+log = logging.getLogger("terminal.world")
+
+FEEDS = [
+    ("Bloomberg", "https://feeds.bloomberg.com/markets/news.rss"),
+    ("Bloomberg", "https://feeds.bloomberg.com/economics/news.rss"),
+    ("Bloomberg", "https://feeds.bloomberg.com/technology/news.rss"),
+    ("Financial Times", "https://www.ft.com/markets?format=rss"),
+    ("CNBC", "https://www.cnbc.com/id/100003114/device/rss/rss.html"),
+    ("CNBC", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258"),
+    ("MarketWatch", "https://feeds.content.dowjones.io/public/rss/mw_topstories"),
+    ("Reuters", "https://news.google.com/rss/search?q=site:reuters.com+(stocks+OR+markets+OR+economy+OR+fed)"
+                "+when:1d&hl=en-US&gl=US&ceid=US:en"),
+]
+# 같은 기사를 여러 곳이 썼을 때 대표로 보여 줄 순서
+PRIORITY = {"Bloomberg": 3, "Reuters": 3, "Financial Times": 2, "CNBC": 1, "MarketWatch": 1}
+PER_FEED = 25
+HOURS = 24
+LIMIT = 10
+PER_SOURCE = 4
+
+# 시장 낱말과 무게. 제목에 있으면 그대로, 요약에만 있으면 절반.
+TERMS = {
+    "fed": 2, "powell": 2, "rate cut": 2, "rate cuts": 2, "rates": 1, "inflation": 2, "cpi": 2, "payrolls": 2,
+    "jobs report": 2, "unemployment": 1, "gdp": 1, "recession": 2, "treasury": 2, "treasuries": 2, "yield": 2,
+    "yields": 2, "bond": 1, "bonds": 1, "dollar": 1, "yen": 1, "yuan": 1, "ecb": 1, "boj": 1,
+    "central bank": 1, "tariff": 2, "tariffs": 2, "trade war": 2, "sanctions": 1,
+    "stocks": 2, "stock": 1, "shares": 1, "equities": 2, "s&p": 2, "s&p 500": 2, "nasdaq": 2, "dow": 1,
+    "wall street": 2, "selloff": 2, "sell-off": 2, "rally": 1, "rout": 2, "ipo": 1, "earnings": 2,
+    "oil": 2, "crude": 2, "opec": 2, "gold": 1, "bitcoin": 2, "crypto": 1,
+    "ai": 1, "chip": 2, "chips": 2, "chipmaker": 2, "chipmakers": 2, "semiconductor": 2, "semiconductors": 2,
+    "nvidia": 3, "tsmc": 2, "apple": 1, "microsoft": 1, "alphabet": 1, "amazon": 1, "meta": 1, "tesla": 1,
+    "openai": 1, "anthropic": 1,
+    "korea": 3, "korean": 3, "kospi": 3, "samsung": 3, "hynix": 3, "hyundai": 2,
+    "china": 1, "chinese": 1, "japan": 1, "asia": 1, "asian": 1,
+}
+_TERM_RE = {t: re.compile(r"(?<![a-z0-9])" + re.escape(t) + r"(?![a-z0-9])") for t in TERMS}
+
+STOP = set("""
+the and for with from over after into amid its his her their says said will new more than that this are was were
+has have had how why what who whom which when where while about against between under above below again just
+not but all any can could may might would should one two first last year years week weeks day days per amid
+as at by in of on or to up out off is it be an
+""".split())
+
+
+# ---------------------------------------------------------------- 받기
+
+def _clean(text: str | None) -> str:
+    t = html.unescape(re.sub(r"<[^>]+>", " ", text or ""))
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _summary(desc: str) -> str | None:
+    """RSS 요약. 잘린 문장은 앞 문장까지, 문장이 하나뿐이면 말줄임표."""
+    d = _clean(desc)
+    if len(d) < 20:
+        return None
+    if len(d) > 220:
+        d = d[:220]
+    if d[-1] in ".!?\"”’":
+        return d
+    cut = max(d.rfind(". "), d.rfind("? "), d.rfind("! "))
+    return d[: cut + 1] if cut >= 60 else d.rsplit(" ", 1)[0] + "…"
+
+
+def parse_feed(source: str, xml_bytes: bytes) -> list[dict]:
+    root = ET.fromstring(xml_bytes)
+    out = []
+    for it in root.findall("./channel/item")[:PER_FEED]:
+        title = _clean(it.findtext("title"))
+        src = it.find("source")
+        outlet = (src.text or "").strip() if src is not None else ""
+        if outlet and title.endswith(" - " + outlet):
+            title = title[: -(len(outlet) + 3)].strip()
+        if not title:
+            continue
+        try:
+            published = parsedate_to_datetime(it.findtext("pubDate")).astimezone(KST)
+        except (TypeError, ValueError):
+            published = None
+        # 구글 뉴스 요약은 기사 링크 목록이라 쓰지 않는다
+        summary = None if "news.google.com" in (it.findtext("link") or "") else _summary(it.findtext("description"))
+        out.append({"source": source, "title": title, "summary": summary,
+                    "link": (it.findtext("link") or "").strip(), "published": published})
+    return out
+
+
+def _fetch(feed: tuple[str, str]) -> list[dict]:
+    source, url = feed
+    r = _S.get(url, timeout=10)
+    r.raise_for_status()
+    return parse_feed(source, r.content)
+
+
+def fetch_all() -> tuple[list[dict], list[str]]:
+    items, errors = [], []
+    with ThreadPoolExecutor(max_workers=len(FEEDS)) as ex:
+        for feed, res in zip(FEEDS, ex.map(_safe_fetch, FEEDS)):
+            if isinstance(res, Exception):
+                errors.append(f"{feed[0]}: {type(res).__name__}")
+            else:
+                items.extend(res)
+    return items, errors
+
+
+def _safe_fetch(feed):
+    try:
+        return _fetch(feed)
+    except Exception as e:  # 한 곳이 막혀도 나머지는 보여 준다
+        return e
+
+
+# ---------------------------------------------------------------- 고르기
+
+SHORT = {"xi", "ai", "uk", "eu"}  # 두 글자지만 뜻이 분명한 낱말
+
+
+def tokens(title: str) -> set[str]:
+    out = set()
+    for w in re.findall(r"[a-z0-9$&]+", title.lower().replace("’", "'")):
+        w = w.strip("$")
+        if (len(w) < 3 and w not in SHORT) or w in STOP:
+            continue
+        if len(w) > 4 and w.endswith("s") and not w.endswith("ss"):
+            w = w[:-1]
+        out.add(w)
+    return out
+
+
+def relevance(item: dict) -> float:
+    t, s = item["title"].lower(), (item.get("summary") or "").lower()
+    score = 0.0
+    for term, w in TERMS.items():
+        if _TERM_RE[term].search(t):
+            score += w
+        elif _TERM_RE[term].search(s):
+            score += w / 2
+    return min(score, 8.0)
+
+
+# 고른 기사끼리 주제가 겹치는지 볼 때 빼는 흔한 낱말
+GENERIC = {"stock", "market", "share", "investor", "price", "rate", "wall", "street", "earning", "global", "trade",
+           "economy", "bank", "us", "ai", "billion", "million", "record", "top"}
+
+
+def _same_topic(a: set[str], b: set[str]) -> bool:
+    return len((a & b) - GENERIC) >= 2
+
+
+def _same(a: set[str], b: set[str]) -> bool:
+    common = len(a & b)
+    jac = common / max(1, len(a | b))
+    return (common >= 3 and jac >= 0.2) or (common >= 2 and jac >= 0.4)
+
+
+def rank(items: list[dict], now: datetime, limit: int = LIMIT) -> list[dict]:
+    """같은 기사끼리 묶고 점수 순으로. 한 언론사는 PER_SOURCE건까지."""
+    fresh, seen = [], set()
+    for it in items:
+        key = re.sub(r"\W", "", it["title"].lower())
+        age = (now - it["published"]).total_seconds() / 3600 if it.get("published") else HOURS
+        if key in seen or age >= HOURS or age < -1:
+            continue
+        seen.add(key)
+        fresh.append({**it, "_tok": tokens(it["title"]), "_rel": relevance(it), "_age": max(age, 0)})
+
+    # 묶음의 첫 기사(최신)와만 견준다. 아무 기사하고나 견주면 '연준 회의록 → 월러 발언 → 영국 물가'처럼 꼬리를 문다.
+    fresh.sort(key=lambda x: x["_age"])
+    groups: list[list[dict]] = []
+    for it in fresh:
+        for g in groups:
+            if _same(it["_tok"], g[0]["_tok"]):
+                g.append(it)
+                break
+        else:
+            groups.append([it])
+
+    scored = []
+    for g in groups:
+        outlets = {x["source"] for x in g}
+        rel = max(x["_rel"] for x in g)
+        if rel == 0 and len(outlets) == 1:
+            continue  # 시장과 상관없어 보이는 단독 기사
+        newest = min(x["_age"] for x in g)
+        # 대표 기사: 묶음 안 다른 제목들과 가장 많이 겹치는 것(가운데 기사), 같으면 언론사 순서
+        lead = max(g, key=lambda x: (sum(len(x["_tok"] & y["_tok"]) for y in g if y is not x),
+                                     PRIORITY.get(x["source"], 0), bool(x["summary"]), -x["_age"]))
+        score = 3 * (len(outlets) - 1) + rel + (2 if newest <= 6 else 1 if newest <= 12 else 0) \
+            + PRIORITY.get(lead["source"], 0) * 0.5
+        scored.append((score, lead, sorted(outlets - {lead["source"]})))
+
+    out, per, taken = [], {}, []
+    for score, lead, also in sorted(scored, key=lambda x: -x[0]):
+        if per.get(lead["source"], 0) >= PER_SOURCE or any(_same_topic(lead["_tok"], t) for t in taken):
+            continue
+        per[lead["source"]] = per.get(lead["source"], 0) + 1
+        taken.append(lead["_tok"])
+        out.append({"id": len(out), "source": lead["source"], "title": lead["title"], "summary": lead["summary"],
+                    "link": lead["link"], "published": lead["published"].isoformat(timespec="minutes")
+                    if lead.get("published") else None, "also": also, "score": round(score, 1)})
+        if len(out) >= limit:
+            break
+    return out
+
+
+# ---------------------------------------------------------------- AI: 고르고 한국어로
+
+class WorldPick(BaseModel):
+    id: int = Field(description="후보 기사 번호")
+    title_ko: str = Field(description="한국어 제목. 35자 이내. 원문 제목에 없는 사실은 쓰지 않는다")
+    summary_ko: str = Field(description="한국어 한 문장 요약(50자 이내, 합니다체). 주어진 제목·요약에 있는 내용만")
+    why_ko: str = Field(description="한국 증시·투자자에게 왜 중요한지 한 줄(25자 이내). 확실하지 않으면 빈 문자열")
+
+
+class WorldBriefing(BaseModel):
+    picks: List[WorldPick] = Field(description="중요한 순서로 최대 10개. 같은 사건은 하나만")
+
+
+def ai_pick(cands: list[dict], limit: int = LIMIT) -> list[dict] | None:
+    if not ai.enabled() or not cands:
+        return None
+    lines = [f"[{c['id']}] ({c['source']}) {c['title']}" + (f" — {c['summary']}" if c["summary"] else "") for c in cands]
+    prompt = f"""당신은 한국 직장인을 위한 해외 증시 뉴스 에디터입니다.
+아래 해외 언론 기사 후보 중 한국 투자자가 출퇴근길에 꼭 알아야 할 기사를 중요한 순서로 최대 {limit}개 고르고,
+한국어 제목과 한 문장 요약을 붙이세요.
+
+[원칙]
+1. 주어진 제목·요약에 있는 내용만 씁니다. 숫자·사실을 지어내지 않습니다.
+2. 매수·매도 권유나 전망 단정은 쓰지 않습니다.
+3. 회사·인물 이름은 한국 언론에서 흔히 쓰는 표기로 옮깁니다(예: Nvidia → 엔비디아).
+4. 최대한 짧게 씁니다.
+
+[후보]
+""" + "\n".join(lines)
+    b = ai.structured(prompt, WorldBriefing)
+    if not b:
+        return None
+    by_id = {c["id"]: c for c in cands}
+    out, used = [], set()
+    for p in b.picks:
+        c = by_id.get(p.id)
+        if not c or p.id in used or not p.title_ko.strip():
+            continue  # 없는 번호·겹친 번호는 버린다
+        used.add(p.id)
+        out.append({**c, "title_ko": p.title_ko.strip(), "summary_ko": p.summary_ko.strip() or None,
+                    "why_ko": p.why_ko.strip() or None})
+        if len(out) >= limit:
+            break
+    return out if len(out) >= 3 else None
+
+
+def world_top(now: datetime, use_ai: bool = True) -> dict:
+    items, errors = fetch_all()
+    cands = rank(items, now, limit=25)
+    picked = None
+    if use_ai:
+        try:
+            picked = ai_pick(cands)
+        except Exception as e:  # 모델 장애·쿼터 초과 때도 원문 목록은 나간다
+            log.warning("해외 기사 AI 실패, 원문 사용: %s", e)
+            errors.append(f"AI: {type(e).__name__}")
+    articles = picked or cands[:LIMIT]
+    return {"at": now.isoformat(timespec="seconds"), "by": "ai" if picked else "rules",
+            "articles": articles, "errors": errors}

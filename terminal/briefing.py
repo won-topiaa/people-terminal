@@ -8,12 +8,12 @@
 from __future__ import annotations
 
 import logging
-import os
 from datetime import datetime, time, timedelta
 from typing import List
 
 from pydantic import BaseModel, Field
 
+from . import ai
 from . import news as newsmod
 
 log = logging.getLogger("terminal.briefing")
@@ -315,11 +315,8 @@ def _facts(mode: str, market: dict, temp: dict, items: list[dict]) -> str:
 
 
 def ai_briefing(mode: str, market: dict, temp: dict, items: list[dict]) -> CommuterBriefing | None:
-    key = os.environ.get("GEMINI_API_KEY")
-    if not key:
+    if not ai.enabled():
         return None
-    from google import genai  # 키가 있을 때만 불러온다
-
     prompt = f"""당신은 출퇴근길 직장인이 시장 상황을 3분 만에 이해하도록 돕는 금융 브리핑 에디터입니다.
 현재 모드는 [{mode}]입니다. 아래 시세·수급·뉴스만 근거로 지정된 스키마에 맞춰 브리핑을 쓰세요.
 
@@ -332,16 +329,7 @@ def ai_briefing(mode: str, market: dict, temp: dict, items: list[dict]) -> Commu
 
 {_facts(mode, market, temp, items)}
 """
-    client = genai.Client(api_key=key)
-    resp = client.models.generate_content(
-        model=os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"),
-        contents=prompt,
-        config={"response_mime_type": "application/json", "response_schema": CommuterBriefing, "temperature": 0.2},
-    )
-    parsed = resp.parsed
-    if isinstance(parsed, CommuterBriefing):
-        return parsed
-    return CommuterBriefing.model_validate_json(resp.text)
+    return ai.structured(prompt, CommuterBriefing)
 
 
 def _ai_clusters(b: CommuterBriefing, items: list[dict]) -> list[dict]:
@@ -387,7 +375,7 @@ def make_briefing(mode: str, market: dict, items: list[dict], now: datetime, rea
         if len(lines) == 3:
             result["lines"] = lines
             result["by"] = "ai"
-            result["model"] = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+            result["model"] = ai.model_name()
             if b.weather_label.strip():
                 result["label"] = b.weather_label.strip()[:16]
             for m in b.macro_comments:

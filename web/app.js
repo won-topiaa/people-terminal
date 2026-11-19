@@ -166,6 +166,53 @@ function renderNews(d) {
   }));
 }
 
+// ---------- 해외 핵심 기사: 옆으로 넘겨 읽기
+let worldSig = "";
+function ago(iso, nowIso) {
+  if (!iso) return "";
+  const m = Math.max(0, Math.round((new Date(nowIso) - new Date(iso)) / 60000));
+  return m < 60 ? `${m}분 전` : `${Math.floor(m / 60)}시간 전`;
+}
+function renderWorld(d) {
+  const arts = (d.world || {}).articles || [];
+  $("#worldSec").hidden = !arts.length;
+  const sig = arts.map((a) => a.link + (a.title_ko || "")).join("|");
+  if (sig === worldSig) {  // 같은 목록이면 다시 그리지 않는다(읽던 자리 그대로). 'N분 전'만 고친다.
+    document.querySelectorAll("#stories .st-time").forEach((el) => { el.textContent = ago(el.dataset.at, d.now); });
+    return;
+  }
+  worldSig = sig;
+  const track = $("#stories");
+  track.replaceChildren(...arts.map((a) => link(a.link, { class: "story" },
+    h("div", { class: "st-top" },
+      h("span", { class: "st-src", text: a.source }),
+      h("span", { class: "st-time", "data-at": a.published || "", text: ago(a.published, d.now) }),
+      a.also && a.also.length ? h("span", { class: "st-also", title: `${a.also.join(", ")}도 보도`, text: `${a.also.length + 1}곳 보도` }) : null),
+    h("h3", { lang: a.title_ko ? null : "en", text: a.title_ko || a.title }),
+    a.title_ko ? h("p", { class: "st-orig", lang: "en", text: a.title }) : null,
+    a.summary_ko || a.summary ? h("p", { class: "st-sum", lang: a.summary_ko ? null : "en", text: a.summary_ko || a.summary }) : null,
+    a.why_ko ? h("p", { class: "st-why", text: a.why_ko }) : null,
+    h("span", { class: "st-go", text: "원문 ↗" }))));
+  track.scrollLeft = 0;
+  syncStories();
+}
+function storyStep() {
+  const track = $("#stories"), c = track.firstElementChild;
+  return c ? c.getBoundingClientRect().width + (parseFloat(getComputedStyle(track).columnGap) || 0) : track.clientWidth;
+}
+function syncStories() {
+  const track = $("#stories"), n = track.children.length;
+  const end = track.scrollLeft + track.clientWidth >= track.scrollWidth - 2;
+  const i = end ? n : Math.min(n, Math.round(track.scrollLeft / storyStep()) + 1);
+  $("#stCount").textContent = n ? `${i}/${n}` : "";
+  $("#stPrev").disabled = track.scrollLeft <= 2;
+  $("#stNext").disabled = end;
+}
+function goStory(dir) {
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  $("#stories").scrollBy({ left: dir * storyStep(), behavior: still ? "auto" : "smooth" });
+}
+
 // ---------- ④ 체크포인트
 function when(e) {
   const [y, m, d] = e.date.split("-").map(Number);
@@ -200,7 +247,7 @@ function renderFoot(d) {
 function render(d) {
   DATA = d;
   if (!heatMarket) heatMarket = d.heatmap_default || "KR";
-  renderWeather(d); renderIndices(d); renderMacro(d); renderHeat(); renderFlows(d); renderNews(d); renderCheckpoints(d); renderFoot(d);
+  renderWeather(d); renderIndices(d); renderMacro(d); renderHeat(); renderFlows(d); renderWorld(d); renderNews(d); renderCheckpoints(d); renderFoot(d);
 }
 
 async function load() {
@@ -219,6 +266,13 @@ async function load() {
   }
 }
 
+$("#stPrev").addEventListener("click", () => goStory(-1));
+$("#stNext").addEventListener("click", () => goStory(1));
+$("#stories").addEventListener("scroll", () => requestAnimationFrame(syncStories), { passive: true });
+$("#stories").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); goStory(e.key === "ArrowRight" ? 1 : -1); }
+});
+window.addEventListener("resize", syncStories);
 for (const m of ["KR", "US"]) $(`#tab${m}`).addEventListener("click", () => { heatMarket = m; if (DATA) renderHeat(); });
 load();
 setInterval(() => { if (LIVE && document.visibilityState === "visible") load(); }, 60000);

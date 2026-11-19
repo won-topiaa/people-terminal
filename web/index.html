@@ -74,6 +74,18 @@
       <div class="flows" id="flows"></div>
     </section>
 
+    <section id="worldSec" aria-labelledby="worldTitle" hidden>
+      <div class="sec-row">
+        <h2 class="sec" id="worldTitle">해외 핵심 기사</h2>
+        <div class="st-nav">
+          <span class="st-count" id="stCount" aria-live="polite"></span>
+          <button type="button" class="st-btn" id="stPrev" aria-label="이전 기사"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button type="button" class="st-btn" id="stNext" aria-label="다음 기사"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </div>
+      </div>
+      <div class="stories" id="stories" tabindex="0" role="region" aria-roledescription="carousel" aria-label="해외 핵심 기사"></div>
+    </section>
+
     <section aria-labelledby="newsTitle">
       <h2 class="sec" id="newsTitle">핵심 이슈</h2>
       <div class="news" id="news"></div>

@@ -14,6 +14,7 @@ from datetime import datetime
 
 from . import briefing as B
 from . import sources as S
+from . import world as W
 
 
 def kr_last_trade_day(market: dict) -> str | None:
@@ -21,7 +22,8 @@ def kr_last_trade_day(market: dict) -> str | None:
     return (q or {}).get("as_of", "")[:10] or None
 
 
-def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_at: str | None) -> dict:
+def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_at: str | None,
+             world: dict | None = None) -> dict:
     """1분 시세 + 30분 뉴스 + 정기·긴급 브리핑을 화면용 한 덩어리로."""
     mode = B.mode_for(now, kr_last_trade_day(market))
     macro = []
@@ -30,6 +32,7 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
                       "tip": B.TIPS.get(q["key"], ""),
                       # 규칙 한 줄은 지금 숫자로 다시 쓴다(저장된 브리핑의 옛 문장이 남지 않게). AI 문장만 브리핑 시점 것을 쓴다.
                       "today": (brief.get("by") == "ai" and brief["macro_comments"].get(q["key"])) or B.macro_today(q)})
+    world = world or {"at": None, "by": "rules", "articles": [], "errors": []}
     order = [".INX", ".IXIC", ".VIX", "KOSPI", "KOSDAQ"] if mode == "MORNING" else ["KOSPI", "KOSDAQ", ".INX", ".IXIC", ".VIX"]
     indices = sorted(market["indices"], key=lambda q: order.index(q["key"]) if q["key"] in order else 99)
     return {
@@ -43,13 +46,15 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         "flows": market["flows"],
         "leaders": market["leaders"],
         "heatmap_default": "US" if mode == "MORNING" else "KR",
+        "world": {"by": world["by"], "articles": world["articles"]},
         "checkpoints": S.checkpoints(now.date()),
-        "updated": {"quotes": market["fetched_at"], "news": news_at, "briefing": brief["at"]},
-        "errors": market.get("errors", []),
+        "updated": {"quotes": market["fetched_at"], "news": news_at, "briefing": brief["at"], "world": world["at"]},
+        "errors": market.get("errors", []) + [f"해외 {e}" for e in world.get("errors", [])],
         "sources": [
             {"name": "네이버 증권", "what": "지수·환율·금리·유가·수급·시총 상위", "url": "https://m.stock.naver.com"},
             {"name": "업비트", "what": "비트코인 원화 시세", "url": "https://upbit.com"},
             {"name": "구글 뉴스", "what": "증시 헤드라인", "url": "https://news.google.com"},
+            {"name": "Bloomberg·FT·CNBC·MarketWatch·Reuters", "what": "해외 기사 RSS(제목·요약만)", "url": None},
         ],
     }
 
@@ -62,7 +67,8 @@ def build_once(use_ai: bool = True) -> dict:
     if not use_ai:
         os.environ.pop("GEMINI_API_KEY", None)
     brief = B.make_briefing(mode, market, items, now, reason="정기")
-    return assemble(market, items, brief, now, now.isoformat(timespec="seconds"))
+    world = W.world_top(now, use_ai=use_ai)
+    return assemble(market, items, brief, now, now.isoformat(timespec="seconds"), world)
 
 
 def main() -> None:

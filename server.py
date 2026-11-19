@@ -4,7 +4,7 @@
 
 갱신 주기는 기획서(docs/PLAN.md 4장) 그대로다.
 - 지수·환율·히트맵·수급: 1분마다. 접속자가 몇 명이든 바깥 API는 서버만 부른다.
-- 뉴스: 30분마다(브리핑 모드가 바뀌면 바로).
+- 뉴스: 30분마다(브리핑 모드가 바뀌면 바로). 해외 핵심 기사도 30분마다.
 - AI 3줄 브리핑·시장 날씨: 06:30 · 12:00 · 15:50 정기 + 장중 급변 때(코스피·코스닥 ±1.5%, 외국인 5,000억 원).
 """
 from __future__ import annotations
@@ -22,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from terminal import briefing as B
 from terminal import build
 from terminal import sources as S
+from terminal import world as W
 
 log = logging.getLogger("terminal.server")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -30,7 +31,7 @@ QUOTES_EVERY = 60
 NEWS_EVERY = 30 * 60
 STORE = S.ROOT / "data" / "cache" / "briefing.json"  # 서버를 다시 켜도 마지막 브리핑을 이어 쓴다
 
-state: dict = {"market": None, "items": [], "news_at": None, "news_mode": None, "brief": None, "fired": set()}
+state: dict = {"market": None, "items": [], "news_at": None, "news_mode": None, "brief": None, "fired": set(), "world": None}
 
 
 def _load_brief() -> None:
@@ -60,6 +61,16 @@ def tick(now: datetime) -> None:
             state["news_at"], state["news_mode"] = now.isoformat(timespec="seconds"), mode
         except Exception as e:
             log.warning("뉴스 수집 실패, 직전 뉴스 유지: %s", e)
+
+    w = state["world"]
+    if not w or (now - datetime.fromisoformat(w["at"])).total_seconds() >= NEWS_EVERY:
+        try:
+            fresh = W.world_top(now)
+            if fresh["articles"] or not w:
+                state["world"] = fresh
+            log.info("해외 기사 %d건(%s) %s", len(fresh["articles"]), fresh["by"], fresh["errors"] or "")
+        except Exception as e:
+            log.warning("해외 기사 수집 실패, 직전 목록 유지: %s", e)
 
     marks = B.surge_marks(market, now.date().isoformat())
     new_marks = {k: v for k, v in marks.items() if k not in state["fired"]}
@@ -102,7 +113,8 @@ app = FastAPI(title="people terminal", lifespan=lifespan)
 def terminal() -> JSONResponse:
     if not state["market"] or not state["brief"]:
         return JSONResponse({"error": "첫 데이터를 모으는 중입니다. 잠시 뒤 다시 열어 주세요."}, status_code=503)
-    data = build.assemble(state["market"], state["items"], state["brief"], S.now_kst(), state["news_at"])
+    data = build.assemble(state["market"], state["items"], state["brief"], S.now_kst(), state["news_at"],
+                          state["world"])
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
 
@@ -110,7 +122,8 @@ def terminal() -> JSONResponse:
 def health() -> dict:
     m = state["market"] or {}
     return {"quotes": m.get("fetched_at"), "news": state["news_at"],
-            "briefing": (state["brief"] or {}).get("at"), "errors": m.get("errors", [])}
+            "briefing": (state["brief"] or {}).get("at"), "world": (state["world"] or {}).get("at"),
+            "errors": m.get("errors", [])}
 
 
 app.mount("/", StaticFiles(directory=S.ROOT / "web", html=True), name="web")

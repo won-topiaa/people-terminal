@@ -4,6 +4,7 @@ from datetime import datetime
 
 from terminal import briefing as B
 from terminal import news as N
+from terminal import world as W
 from terminal.sources import KST
 
 
@@ -89,6 +90,59 @@ class NewsTest(unittest.TestCase):
     def test_ascii_tags_need_word_edges(self):
         self.assertEqual(N.tags_for(["Rain check for retail"]), [])
         self.assertIn("#AI", N.tags_for(["AI 반도체 랠리"]))
+
+
+class WorldTest(unittest.TestCase):
+    def setUp(self):
+        self.now = at("2026-11-19T12:00")
+
+    def art(self, source, title, hours=1, summary=None):
+        from datetime import timedelta
+        return {"source": source, "title": title, "summary": summary, "link": f"https://x/{title}",
+                "published": self.now - timedelta(hours=hours)}
+
+    def test_story_many_outlets_ranks_first_and_off_topic_dropped(self):
+        items = [
+            self.art("CNBC", "Gold edges up as dollar softens", 1),
+            self.art("Bloomberg", "Anthropic IPO Raises $107 Billion to Top SpaceX Record Debut", 3),
+            self.art("CNBC", "Anthropic IPO raises over $81 billion in largest offering on record, topping SpaceX", 2),
+            self.art("Financial Times", "Anthropic raises $81bn in record IPO", 4),
+            self.art("Bloomberg", "Google Removes 19,000 YouTube Channels", 1),   # 시장 낱말 없음
+            self.art("Reuters", "Old story about stocks", 30),                     # 하루 지남
+        ]
+        out = W.rank(items, self.now)
+        self.assertTrue(out[0]["title"].startswith("Anthropic"))
+        self.assertEqual(sorted([out[0]["source"]] + out[0]["also"]), ["Bloomberg", "CNBC", "Financial Times"])
+        titles = [a["title"] for a in out]
+        self.assertNotIn("Google Removes 19,000 YouTube Channels", titles)
+        self.assertNotIn("Old story about stocks", titles)
+
+    def test_no_chaining_between_different_stories(self):
+        items = [
+            self.art("Bloomberg", "Fed Minutes Show Almost All Officials Expect More Rate Hikes", 1),
+            self.art("CNBC", "Fed officials expect more rate hikes, minutes show", 2),
+            self.art("Reuters", "UK inflation rises to one-year high but markets trim rate hike bets", 3),
+            self.art("Reuters", "Bank of Japan governor says central bank should keep raising rates", 4),
+        ]
+        out = W.rank(items, self.now)
+        lead = next(a for a in out if a["title"].startswith("Fed"))
+        self.assertEqual(lead["also"], ["CNBC"] if lead["source"] == "Bloomberg" else ["Bloomberg"])
+        self.assertTrue(any(a["title"].startswith("UK inflation") for a in out))
+
+    def test_feed_parsing_strips_outlet_and_trims_summary(self):
+        xml = (b'<rss><channel><item><title>Stocks rally - Reuters</title><source>Reuters</source>'
+               b'<link>https://news.google.com/rss/articles/abc</link><description>&lt;a href="x"&gt;link&lt;/a&gt;</description>'
+               b'<pubDate>Thu, 19 Nov 2026 01:00:00 GMT</pubDate></item></channel></rss>')
+        it = W.parse_feed("Reuters", xml)[0]
+        self.assertEqual(it["title"], "Stocks rally")
+        self.assertIsNone(it["summary"])  # 구글 뉴스 요약은 링크 목록이라 버린다
+        cut = W._summary("Oil climbed as traders assessed the outlook for the conflict. " + "x " * 120)
+        self.assertTrue(cut.endswith("conflict."))
+
+    def test_ai_off_without_key(self):
+        import os
+        os.environ.pop("GEMINI_API_KEY", None)
+        self.assertIsNone(W.ai_pick([{"id": 0, "source": "CNBC", "title": "t", "summary": None}]))
 
 
 if __name__ == "__main__":
