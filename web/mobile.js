@@ -140,7 +140,7 @@ function mMarket(d) {
       r.items.filter((x) => ["deposit", "mortgage"].includes(x.key)).forEach((x) => rows.push(mRow(x.name, mon(x.as_of), `${x.value.toFixed(2)}%`, mChg(x.change, pp(x.change)), null, x.key)));
     }
     if (L.prices) rows.push(mRow("소비자물가", `${mon(L.prices.cpi.as_of)} · 1년 전보다`, `${L.prices.cpi.value.toFixed(1)}%`, mChg(L.prices.cpi.change, pp(L.prices.cpi.change, 1)), null, "cpi"));
-    if (L.house) rows.push(mRow("서울 아파트 공포탐욕", mon(L.house.month), String(Math.round(L.house.seoul.score)), mBand(L.house.seoul.band), L.house.url, "apt"));
+    if (L.house && !TOSS) rows.push(mRow("서울 아파트 공포탐욕", mon(L.house.month), String(Math.round(L.house.seoul.score)), mBand(L.house.seoul.band), L.house.url, "apt"));
     out.push(h("article", { class: "m-card" }, mHead("생활 경제"), h("div", { class: "m-list" }, rows)));
   }
   out.push(h("button", { type: "button", class: "m-fullbtn", onclick: () => mFull(true) }, "전체 터미널 보기", icon("chevR")));
@@ -165,6 +165,8 @@ function mNews(d) {
 }
 
 // ---------------------------------------------------------------- 틀 · 그리기
+
+const M_NOTE = "정보 제공용이며 투자 권유가 아닙니다. 시세는 늦을 수 있습니다.";
 
 function mGo(tab) {
   mTab = tab;
@@ -196,7 +198,7 @@ function renderMobile(d, auto = false) {
     : h("div", { class: "m-hello" }, h("h1", { text: { watch: "관심", market: "시장", news: mustTitle(d) }[mTab] }));
   const body = !d ? [h("p", { class: "m-empty", text: "데이터를 모으는 중입니다." })]
     : mTab === "watch" ? mWatch() : mTab === "market" ? mMarket(d) : mTab === "news" ? mNews(d) : mToday(d);
-  root.replaceChildren(head, title, h("main", { class: "m-body" }, ...body),
+  root.replaceChildren(head, title, h("main", { class: "m-body" }, ...body, h("p", { class: "m-note", text: M_NOTE })),
     h("nav", { class: "m-nav", "aria-label": "탭" }, M_TABS.map(([k, label, ic]) => h("button", { type: "button",
       class: k === mTab ? "on" : null, "aria-current": k === mTab ? "page" : null, onclick: () => mGo(k) }, icon(ic), h("span", { text: label })))));
   initTheme(theme);

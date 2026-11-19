@@ -176,6 +176,14 @@ tests/                네트워크 없이 도는 로직 시험
 
 `web/data/`와 `data/cache/`의 수집 결과는 저장소에 올리지 않습니다.
 
+## 공개 서버 · 앱인토스
+
+- **공개 서버**: GCE `workers-terminal`(서울 e2-micro). 관리는 `scripts/cloud.sh`(setup·deploy·env·tunnel·status·log·ssh).
+  커밋한 것만 올라간다(`git archive HEAD`). 접속은 IAP SSH만, 공개 주소는 Cloudflare Tunnel(들어오는 포트 안 엶).
+  키는 `.env`에서 ECOS_KEY·GEMINI_*만 골라 서버에 넣는다(`scripts/cloud.sh env`).
+- **앱인토스 미니앱**: `toss/` (웹뷰, SDK 3.x). 화면은 web/의 휴대폰 화면 그대로이고 묶을 때 토스 모드만 켠다 → `toss/README.md`
+- 개인정보처리방침: `web/privacy.html`
+
 ## 다음 할 일
 
 - 서버에 올려 상시 운영 (지금은 맥에서 launchd로 늘 켜 둠 — 이 맥에서만 열림, 맥이 잠자기면 그동안 멈춤)

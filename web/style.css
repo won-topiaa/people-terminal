@@ -421,6 +421,7 @@ a.nm:hover b { text-decoration: underline; }
 .etf-t td a { text-decoration: none; }
 .etf-t td a:hover { text-decoration: underline; }
 .etf-t td.on { font-weight: 800; }
+@media (max-width: 480px) { .etf-t .per:not(.on) { display: none; } .etf-t td:first-child { min-width: 0; } }
 .vbar { display: block; height: 3px; margin-top: 3px; border-radius: 2px; background: var(--band); }
 .vbar span { display: block; height: 100%; border-radius: 2px; background: var(--warn); }
 @media (max-width: 480px) {
@@ -432,3 +433,7 @@ a.nm:hover b { text-decoration: underline; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* 토스 미니앱의 ETF 섹터 쪽: 이름·뒤로가기는 토스 내비게이션 바가 맡는다(우리 것과 겹치면 안 됨) */
+html.toss .topbar.solo, html.toss .page > .back { display: none !important; }
+

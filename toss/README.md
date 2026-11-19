@@ -1,0 +1,64 @@
+# worker's terminal — 앱인토스 미니앱 (웹뷰, SDK 3.x)
+
+화면은 `web/`의 **휴대폰 화면 그대로**다. 새로 짜지 않고, 묶을 때 '토스 모드'만 켠다.
+시세·뉴스는 공개 서버(`https://workersterminal.com/api/…`)에서 받는다.
+
+## 묶는 방법
+
+```bash
+cd toss
+npm install
+npm run build
+```
+
+- `npm run build` = `vite build`(토스 SDK 다리 `src/bridge.js` → `dist/bridge.js`)
+  → `scripts/bundle-web.mjs`(web/ 화면 복사 + 토스 모드) → `ait build`(`workers-terminal.ait`)
+- 서버 주소는 `TOSS_API`(기본 `https://workersterminal.com/`). 끝에 `/`를 붙인다.
+- 로컬 시험: `npm run dev` → http://localhost:5174 (로컬 서버 http://localhost:8787 을 부른다.
+  토스 SDK는 토스 앱 밖이라 "웹뷰 환경이 아니에요" 오류를 한 번 내는데 정상이다)
+- SDK 3.x에는 샌드박스 앱이 없다. 실기기 시험은 콘솔에 올린 뒤 QR(`intoss-private://…`)로 한다.
+
+## 올리기
+
+```bash
+npx ait deploy -m "메모"
+```
+
+- `ait`는 전역이 아니다. 반드시 `npx ait`.
+- 키는 `~/.ait/credentials`의 저장된 프로필을 쓴다. 키를 바꿀 땐 `npx ait token remove` 먼저.
+- 콘솔에 올린 뒤 **토스 앱에서 QR로 한 번 이상 열어 봐야** 검토 요청을 할 수 있다. 검토는 영업일 3~7일.
+
+## 토스 모드가 바꾸는 것 (출시 기준 때문)
+
+| 바뀌는 것 | 이유 |
+|---|---|
+| 휴대폰 화면만(PC 판·전체 보기·간단히 보기 버튼 숨김) | 토스 뒤로가기와 자체 뒤로가기를 함께 보이면 안 됨 |
+| 우리 머리줄(로고·이름·시계·테마 버튼) 숨김 | 이름·로고는 토스 내비게이션 바가 보여 줌. 자체 로고 추가 불가 |
+| ETF 섹터 쪽의 `← 터미널` 숨김 | 위와 같음(뒤로가기는 토스 바) |
+| 밝은 화면 고정 | 미니앱은 라이트 모드 기준 |
+| 아파트 공포탐욕지수 칸·지표 뺌 | 부동산(시세 조회 포함) 앱 입점 한시 제한 |
+| 바깥 링크는 `openURL` | 웹뷰에서 새 창 링크가 막히거나 미니앱을 덮어씀 |
+| 회사용 위장 화면 안 묶음 | 토스 안에선 쓸 일 없음 |
+| 모든 탭 맨 아래 "정보 제공용이며 투자 권유가 아닙니다" | 투자 정보 앱(이평선 레이더와 같게). 웹에도 있음 |
+
+종목 추천·매수/매도 신호·투자 전략 안내는 원래 없다(서비스 오픈 정책 3-6 투자 자문 금지).
+AI 브리핑을 켜면(GEMINI_API_KEY) 생성형 AI 고지·표시 의무가 생기므로, 켜기 전에 화면 문구부터 넣을 것.
+
+## 서버 쪽 전제
+
+- 공개 서버: GCE `workers-terminal`(서울), `scripts/cloud.sh` (저장소 README의 '공개 서버')
+- CORS: `server.py`의 `TOSS_APP`(= `apps-in-toss.config.ts`의 `appName`)으로
+  `https://workers-terminal.{apps,private-apps,web,private-web}.tossmini.com`만 허용한다.
+- HTTPS만 된다(토스 앱이 HTTP API를 막는다).
+
+## 콘솔 등록 정보
+
+| 항목 | 값 |
+|---|---|
+| appName | `workers-terminal` — **한 번 정하면 못 바꾼다.** 여기·`server.py` `TOSS_APP`과 같아야 함 |
+| 앱 이름 | worker's terminal |
+| 앱 로고 | `store/icon-600.png` (600×600 PNG, 배경색 있음, 모서리 직각) |
+| 개인정보처리방침 | `https://workersterminal.com/privacy.html` |
+| 문의 | 원토피아 · wontopiaaa@gmail.com |
+| 스크린샷 | 선택(세로 636×1048 3장 이상, 가로 1504×741 1장 이상) |
+| 약관 체크박스 | 2개 모두 |

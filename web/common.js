@@ -2,6 +2,9 @@
 // 첫 화면(app.js)과 ETF 섹터(etf.js)가 같이 쓰는 도우미. textContent로만 글을 넣는다.
 
 const $ = (s) => document.querySelector(s);
+// 토스 미니앱으로 묶으면 toss-config.js가 먼저 PT_TOSS·PT_API를 정한다(웹에선 둘 다 없음 → 같은 서버의 api/)
+const TOSS = !!window.PT_TOSS;
+const API = window.PT_API || "";
 
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
@@ -42,6 +45,14 @@ function link(href, attrs, ...kids) {
   if (isPage(href)) return h("a", { href, ...attrs }, ...kids);
   return h("span", attrs, ...kids);
 }
+// 토스 안에선 바깥 사이트를 토스 방식(openURL)으로 연다(웹뷰에선 새 창 링크가 막히거나 미니앱을 덮어쓴다)
+if (TOSS) document.addEventListener("click", (e) => {
+  const a = e.target.closest && e.target.closest("a[href]");
+  if (!a || !isWeb(a.getAttribute("href"))) return;
+  e.preventDefault();
+  const url = a.getAttribute("href"), open = window.TossBridge && window.TossBridge.openURL;
+  Promise.resolve(open ? open(url) : window.open(url, "_blank", "noopener")).catch(() => {});
+}, true);
 
 // ---------- 스파크라인: 30일 흐름, 점선은 30일 전 값
 function spark(values) {
@@ -144,7 +155,7 @@ function bindSearch(input, list, onPick, local) {
       const my = ++seq;
       let arr = [];
       try {
-        const r = await fetch(`api/search?q=${encodeURIComponent(q)}`);
+        const r = await fetch(`${API}api/search?q=${encodeURIComponent(q)}`);
         if (r.ok) arr = await r.json();
       } catch (_) { /* 서버가 없으면 지표만 */ }
       if (my === seq && input.value.trim()) show([...loc, ...arr].slice(0, 12));  // 늦게 온 옛 결과는 버린다

@@ -13,10 +13,13 @@ function bar(v, max) {
 
 function table(s, vmax) {
   return h("div", { class: "sx-body" }, h("table", { class: "etf-t" },
-    h("thead", null, h("tr", null, ["ETF", "오늘", "1개월", "3개월", "변동성"].map((t) => h("th", { scope: "col", text: t })))),
+    // 기간 칸(per)은 휴대폰 폭에선 위에서 고른 기간 하나만 보인다(style.css) — 변동성까지 한 화면에
+    h("thead", null, h("tr", null, h("th", { scope: "col", text: "ETF" }),
+      [["today", "오늘"], ["m1", "1개월"], ["m3", "3개월"]].map(([k, t]) => h("th", { scope: "col", class: `per${k === period ? " on" : ""}`, text: t })),
+      h("th", { scope: "col", text: "변동성" }))),
     h("tbody", null, s.etfs.map((e) => h("tr", null,
       h("td", null, link(e.url, null, e.name)),
-      ["today", "m1", "m3"].map((k) => h("td", { class: `num ${tone(e[k])}${k === period ? " on" : ""}`, text: pct(e[k]) })),
+      ["today", "m1", "m3"].map((k) => h("td", { class: `num per ${tone(e[k])}${k === period ? " on" : ""}`, text: pct(e[k]) })),
       h("td", { class: "num vol" }, e.vol == null ? "-" : [`±${e.vol.toFixed(2)}%`,
         h("span", { class: "vbar", "aria-hidden": "true" }, h("span", { style: `width:${Math.min(e.vol / vmax, 1) * 100}%` }))]))))));
 }
@@ -52,7 +55,7 @@ function setPeriod(p) {
 async function load(first) {
   let data = null;
   try {
-    const r = await fetch("api/etf", { cache: "no-store" });
+    const r = await fetch(`${API}api/etf`, { cache: "no-store" });
     if (r.ok) { data = await r.json(); LIVE = true; }
   } catch (_) { /* 정적 호스팅이면 아래로 */ }
   if (!data) {

@@ -156,3 +156,15 @@
 .m-back { position: fixed; left: 50%; bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 45; transform: translateX(-50%); align-items: center; gap: 4px;
   height: 44px; padding: 0 18px 0 12px; border: 0; border-radius: 999px; background: var(--ink); color: var(--bg); font: 600 14px var(--font); box-shadow: 0 6px 20px rgb(0 0 0 / 0.25); cursor: pointer; }
 .m-back .ic { width: 18px; height: 18px; }
+
+/* 투자 권유 아님 안내(모든 탭 맨 아래) */
+.m-note { margin: 18px 4px 0; font-size: 11.5px; line-height: 1.5; color: var(--m-sub); text-align: center; }
+
+/* ---------- 토스 미니앱(html.toss, toss/가 묶을 때 toss-config.js가 켬)
+   휴대폰 화면만 보인다. 이름·로고·뒤로가기는 토스 내비게이션 바가 맡아서 우리 머리줄·전체 보기·간단히 보기 버튼은 숨긴다.
+   토스 미니앱은 밝은 화면 기준이고, 아래 여백은 토스가 알려 주는 안전 영역(--toss-bottom)을 쓴다. */
+html.toss .app, html.toss .tabbar, html.toss .m-back, html.toss .m-fullbtn, html.toss .m-top, html.toss #disguise { display: none !important; }
+html.toss #m { display: block !important; max-width: 560px; margin: 0 auto; padding-top: 8px;
+  padding-bottom: calc(104px + max(env(safe-area-inset-bottom), var(--toss-bottom, 0px))); }
+html.toss .m-nav { bottom: calc(14px + max(env(safe-area-inset-bottom), var(--toss-bottom, 0px))); }
+

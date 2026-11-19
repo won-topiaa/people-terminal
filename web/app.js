@@ -138,9 +138,9 @@ const IND = [
   ["fg_ndx", "실질 공포탐욕 나스닥 100", "심리", "공포 탐욕 실질"], ["semi", "반도체 공포탐욕지수", "심리", "공포 탐욕 반도체"],
   ["semi_us", "반도체 공포탐욕(미국)", "심리", "공포 탐욕 반도체 sox"], ["semi_kr", "반도체 공포탐욕(국내)", "심리", "공포 탐욕 반도체"],
   ["temp", "시장 온도", "심리", "온도 브리핑"], ["apt", "서울 아파트 공포탐욕", "심리", "공포 탐욕 아파트 부동산 집"],
-];
+].filter(([id]) => !(TOSS && id === "apt"));  // 토스는 부동산 앱 입점 제한이라 아파트 지표를 뺀다
 const IND_BY = Object.fromEntries(IND.map(([id, name, group, alias]) => [id, { id, name, group, alias }]));
-const IND_POPULAR = ["usd", "fg_cnn", "semi", "base", "btc", "us10y", "cpi", "apt"];
+const IND_POPULAR = ["usd", "fg_cnn", "semi", "base", "btc", "us10y", "cpi", "apt"].filter((id) => IND_BY[id]);
 const indItem = (id) => ({ kind: "ind", code: `ind:${id}`, name: IND_BY[id].name, market: `지표 · ${IND_BY[id].group}` });
 function searchInd(q) {
   const s = q.trim().toLowerCase();
@@ -198,7 +198,7 @@ async function refreshWatch(auto = false) {
   const stocks = WATCH.filter((w) => w.kind !== "ind");
   if (LIVE && stocks.length) {
     try {
-      const r = await fetch(`api/quotes?codes=${encodeURIComponent(stocks.map((w) => w.code).join(","))}`, { cache: "no-store" });
+      const r = await fetch(`${API}api/quotes?codes=${encodeURIComponent(stocks.map((w) => w.code).join(","))}`, { cache: "no-store" });
       if (r.ok) for (const q of await r.json()) watchQuotes[q.code] = q;
     } catch (_) { /* 다음 갱신 때 다시 */ }
   }
@@ -453,7 +453,7 @@ let retryTimer = null;
 async function load() {
   clearTimeout(retryTimer);  // 다시 시도 타이머는 하나만(503이 이어질 때 1분 갱신과 겹쳐 쌓이지 않게)
   try {
-    const r = await fetch("api/terminal", { cache: "no-store" });
+    const r = await fetch(`${API}api/terminal`, { cache: "no-store" });
     if (r.ok) { LIVE = true; return render(await r.json()); }
     if (r.status === 503) { if (!DATA) $("#stamp").textContent = "데이터 모으는 중"; retryTimer = setTimeout(load, 10000); return; }
   } catch (_) { /* 연결이 잠깐 끊겼거나 정적 호스팅 */ }

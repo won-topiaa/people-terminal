@@ -14,10 +14,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from contextlib import asynccontextmanager
 from datetime import datetime
 
 from fastapi import FastAPI, Query
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -146,6 +148,13 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="worker's terminal", lifespan=lifespan)
+
+# 토스 미니앱은 화면이 토스 주소(https://<appName>.apps.tossmini.com)에서 열려 우리 API를 다른 출처로 부른다.
+# 실서비스·콘솔 QR 시험(private-apps)과 SDK 3.0.x 주소(web·private-web)만 허용한다. 읽기(GET)만 있다.
+TOSS_APP = "workers-terminal"  # 앱인토스 콘솔의 appName(한 번 정하면 못 바꾼다) — toss/apps-in-toss.config.ts와 같게
+ORIGINS = [f"https://{TOSS_APP}.{host}.tossmini.com" for host in ("apps", "private-apps", "web", "private-web")]
+ORIGINS += ["http://localhost:5174"] + [o.strip() for o in os.environ.get("TERMINAL_ORIGINS", "").split(",") if o.strip()]
+app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["GET"], allow_headers=[], max_age=600)
 
 
 @app.get("/api/terminal")

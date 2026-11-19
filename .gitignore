@@ -6,3 +6,8 @@ __pycache__/
 # 수집 결과(네이버·업비트·구글 뉴스 원본에서 나온 값)는 올리지 않는다
 web/data/
 data/cache/
+
+# 토스 미니앱 묶음
+toss/node_modules/
+toss/dist/
+toss/*.ait
