@@ -29,7 +29,7 @@ function mRow(name, sub, value, chg, url, fav) {
 const mWatchRow = (w) => { const v = watchView(w); return mRow(v.name, v.sub, v.value, h("span", { class: `m-chg ${v.tone}`, text: v.chg }), v.url); };
 function mChips(kind, items) {
   return h("div", { class: "m-chips", role: "tablist" }, items.map(([k, label]) => h("button", { type: "button", role: "tab",
-    "aria-selected": String(mChip[kind] === k), onclick: () => { mChip[kind] = k; renderMobile(DATA); } }, label)));
+    "aria-selected": String(mChip[kind] === k), onclick: () => { mChip[kind] = k; renderMobile(DATA, true); } }, label)));
 }
 
 // ---------------------------------------------------------------- 오늘
@@ -167,20 +167,23 @@ function mNews(d) {
 // ---------------------------------------------------------------- 틀 · 그리기
 
 function mGo(tab) {
+  // 검색 칸에 커서가 남아 있으면(아이폰은 버튼을 눌러도 남는다) 다시 그리기를 건너뛰어 탭이 안 바뀌었다 → 먼저 빼고 강제로 그린다
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   mTab = tab;
-  renderMobile(DATA);
-  window.scrollTo(0, 0);
+  renderMobile(DATA, true);
+  window.scrollTo({ top: 0, behavior: "instant" });  // 천천히 미끄러지면 탭이 안 바뀐 것처럼 보인다
 }
 function mFull(on) {
   document.documentElement.classList.toggle("m-full", on);
-  window.scrollTo(0, 0);
+  if (on && typeof showTab === "function") showTab(document.querySelector(".tabbar a"));  // 전체 보기는 '브리핑' 탭부터
+  window.scrollTo({ top: 0, behavior: "instant" });
 }
 
-function renderMobile(d) {
+function renderMobile(d, force) {
   const root = $("#m");
   if (!root) return;
-  // 검색 칸에 입력 중이면 1분 갱신으로 칸이 사라지지 않게 이번엔 건너뛴다
-  if (document.activeElement && root.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
+  // 검색 칸에 입력 중이면 1분 갱신으로 칸이 사라지지 않게 이번엔 건너뛴다(탭을 누른 때는 force로 그린다)
+  if (!force && document.activeElement && root.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
   const day = d ? when({ date: d.now.slice(0, 10), time_kst: "" }) : "";
   const theme = h("button", { type: "button", class: "m-icon" });
   const head = h("header", { class: "m-top" },

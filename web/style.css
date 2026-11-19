@@ -376,6 +376,8 @@ a.nm:hover b { text-decoration: underline; }
 /* 아래 탭 (휴대폰) */
 .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(5, 1fr); padding-bottom: env(safe-area-inset-bottom); background: color-mix(in srgb, var(--rail) 92%, transparent); backdrop-filter: saturate(1.4) blur(10px); -webkit-backdrop-filter: saturate(1.4) blur(10px); border-top: 1px solid var(--line); }
 @media (min-width: 820px) { .tabbar { display: none; } }
+/* 아래 탭이 보이는 폭에서는 고른 탭의 칸만 */
+@media (max-width: 819px) { .panel.tab-off { display: none !important; } }
 .tabbar a { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0 7px; color: var(--muted); font-size: 10.5px; font-weight: 600; text-decoration: none; }
 .tabbar a .ic { width: 20px; height: 20px; }
 .tabbar a.on { color: var(--accent); }

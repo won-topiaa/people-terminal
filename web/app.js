@@ -480,22 +480,20 @@ function pickPanel(id, scroll = true) {
   history.replaceState(null, "", `#${id}`);
   return true;
 }
-document.querySelectorAll('.rail .nav a[href^="#"], .tabbar a[href^="#"]').forEach((a) => a.addEventListener("click", (e) => {
+document.querySelectorAll('.rail .nav a[href^="#"]').forEach((a) => a.addEventListener("click", (e) => {
   if (pickPanel(a.getAttribute("href").slice(1))) e.preventDefault();
 }));
 
-// 아래 탭(휴대폰)은 스크롤 위치를 따라 켠다
-function watchSections() {
-  const links = [...document.querySelectorAll(".tabbar [data-for]")];
-  const seen = new Map();
-  const io = new IntersectionObserver((ents) => {
-    for (const e of ents) seen.set(e.target.id, e.isIntersecting ? e.boundingClientRect.top : null);
-    let cur = null, best = Infinity;
-    for (const [id, top] of seen) if (top != null && top < best) { best = top; cur = id; }
-    if (cur) links.forEach((a) => a.classList.toggle("on", a.dataset.for.split(" ").includes(cur)));
-  }, { rootMargin: "-64px 0px -50% 0px" });
-  document.querySelectorAll(".panel[id]").forEach((p) => io.observe(p));
+// 아래 탭(휴대폰 '전체 보기'·좁은 태블릿): 진짜 탭처럼 누른 탭의 칸들만 보이고 맨 위부터.
+// (예전엔 긴 페이지에서 스크롤만 해서, 눌러도 화면이 안 바뀐 것 같고 스크롤 위치에 따라 다른 탭이 켜졌다)
+function showTab(a) {
+  if (!a) return;
+  const ids = a.dataset.for.split(" ");
+  document.querySelectorAll(".panel[id]").forEach((p) => p.classList.toggle("tab-off", !ids.includes(p.id)));
+  document.querySelectorAll(".tabbar a").forEach((x) => { x.classList.toggle("on", x === a); x.toggleAttribute("aria-current", x === a); });
+  window.scrollTo({ top: 0, behavior: "instant" });
 }
+document.querySelectorAll(".tabbar a").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); showTab(a); }));
 
 mountIcons();
 initTheme($("#themeBtn"));
@@ -514,6 +512,6 @@ $("#stories").addEventListener("keydown", (e) => {
 });
 window.addEventListener("resize", syncStories);
 for (const m of ["KR", "US"]) $(`#tab${m}`).addEventListener("click", () => { heatMarket = m; if (DATA) renderHeat(); });
-watchSections();
+if (matchMedia("(max-width: 819px)").matches) showTab(document.querySelector(".tabbar a"));
 load();
 setInterval(() => { if (LIVE && document.visibilityState === "visible") load(); }, 60000);
