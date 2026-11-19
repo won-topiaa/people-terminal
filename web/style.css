@@ -174,7 +174,9 @@ button { font: inherit; color: inherit; }
 }
 
 /* 위젯 */
-.panel { display: block; min-width: 0; overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); scroll-margin-top: calc(var(--top-h) + 12px); }
+.panel { display: block; min-width: 0; overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); scroll-margin-top: calc(var(--top-h) + 12px); transition: border-color 0.2s, box-shadow 0.2s; }
+/* 왼쪽 메뉴(또는 아래 탭)로 고른 칸: 테두리만 살짝 강조색으로 */
+.panel.picked { border-color: color-mix(in srgb, var(--accent) 70%, var(--line)); box-shadow: 0 0 0 3px var(--accent-soft); }
 .ph { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px 8px 14px; border-bottom: 1px solid var(--line); }
 .ph h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; }
 .ph h2 .ic { width: 16px; height: 16px; color: var(--muted); }

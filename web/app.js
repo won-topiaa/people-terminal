@@ -362,6 +362,12 @@ function render(d) {
   if (!heatMarket) heatMarket = d.heatmap_default || "KR";
   renderBrief(d); renderFG(d); renderSemi(d); renderMarket(d); refreshWatch(); renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
   renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
+  if (!render.done) {  // 첫 화면: 주소의 #칸 이름이 있으면 그 칸, 없으면 브리핑을 고른 상태로
+    render.done = true;
+    if (!pickPanel(location.hash.slice(1), true)) {
+      document.querySelectorAll(".rail .nav a").forEach((a) => a.classList.toggle("on", a.getAttribute("href") === "#brief"));
+    }
+  }
 }
 
 async function load() {
@@ -380,9 +386,29 @@ async function load() {
   }
 }
 
-// ---------- 메뉴: 지금 보고 있는 칸을 왼쪽 메뉴·아래 탭에 표시
+// ---------- 메뉴: 누른 칸으로 가고 그 칸 테두리만 강조. 왼쪽 메뉴는 누른 것이 켜진 채로 남는다.
+// (3열 화면에선 칸 대부분이 첫 화면 안이라, 스크롤 위치로 메뉴를 켜면 누른 것과 다른 메뉴가 켜졌다)
+function pickPanel(id, scroll = true) {
+  const panel = document.getElementById(id);
+  if (!panel || panel.hidden || !panel.classList.contains("panel")) return false;
+  document.querySelectorAll(".panel.picked").forEach((p) => p.classList.remove("picked"));
+  panel.classList.add("picked");
+  document.querySelectorAll(".rail .nav a").forEach((a) => a.classList.toggle("on", a.getAttribute("href") === `#${id}`));
+  if (scroll) {
+    const r = panel.getBoundingClientRect(), top = $(".topbar").getBoundingClientRect().bottom;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (r.top < top + 4 || r.bottom > innerHeight - 8) panel.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
+  }
+  history.replaceState(null, "", `#${id}`);
+  return true;
+}
+document.querySelectorAll('.rail .nav a[href^="#"], .tabbar a[href^="#"]').forEach((a) => a.addEventListener("click", (e) => {
+  if (pickPanel(a.getAttribute("href").slice(1))) e.preventDefault();
+}));
+
+// 아래 탭(휴대폰)은 스크롤 위치를 따라 켠다
 function watchSections() {
-  const links = [...document.querySelectorAll("[data-for]")];
+  const links = [...document.querySelectorAll(".tabbar [data-for]")];
   const seen = new Map();
   const io = new IntersectionObserver((ents) => {
     for (const e of ents) seen.set(e.target.id, e.isIntersecting ? e.boundingClientRect.top : null);
