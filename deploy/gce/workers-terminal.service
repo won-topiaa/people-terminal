@@ -1,0 +1,23 @@
+[Unit]
+Description=worker's terminal (FastAPI 127.0.0.1:8787 → Cloudflare Tunnel → 공개 주소)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=terminal
+Group=terminal
+WorkingDirectory=/opt/workers-terminal/app
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/workers-terminal/venv/bin/python -m uvicorn server:app --host 127.0.0.1 --port 8787 --no-access-log --proxy-headers
+Restart=always
+RestartSec=10
+MemoryMax=450M
+# 코드는 읽기만, 쓰는 곳은 data/cache(마지막 브리핑·급변 표시) 하나
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/workers-terminal/app/data/cache
+
+[Install]
+WantedBy=multi-user.target

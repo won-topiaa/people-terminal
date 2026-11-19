@@ -1,0 +1,15 @@
+[Unit]
+Description=Cloudflare Tunnel (공개 주소 → 127.0.0.1:8787)
+After=network-online.target workers-terminal.service
+Wants=network-online.target
+
+[Service]
+# 토큰은 root만 읽는 파일(TUNNEL_TOKEN=…), 실행은 권한 없는 임시 사용자
+EnvironmentFile=/etc/workers-tunnel/env
+DynamicUser=true
+ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel run
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
