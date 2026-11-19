@@ -374,6 +374,25 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(box.prune(self.now), 1)
         self.assertEqual([r["message"] for r in self.rows()], ["새 문의"])
 
+class PageTest(unittest.TestCase):
+    """html 쪽은 js·css 주소에 내용 꼬리표(?v=)를 붙여 준다(Cloudflare가 js·css를 4시간 저장하게 바꿔 보내서)."""
+
+    def test_assets_get_content_version(self):
+        import re
+        from fastapi.testclient import TestClient
+        import server
+        c = TestClient(server.app)  # with 없이: 갱신 고리(바깥 API)는 돌리지 않는다
+        r = c.get("/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers["cache-control"], "no-cache")
+        tags = re.findall(r'(?:src|href)="([\w.-]+\.(?:js|css))(\?v=[0-9a-f]{10})?"', r.text)
+        self.assertTrue(tags and all(v for _, v in tags), tags)
+        self.assertIn("https://cdn.jsdelivr.net", r.text)  # 바깥 주소는 그대로
+        self.assertIn("?v=", c.get("/etf.html").text)
+        self.assertEqual(c.get("/privacy.html").status_code, 200)
+        self.assertEqual(c.get("/nope.html").status_code, 404)
+        self.assertEqual(c.get("/common.js").status_code, 200)  # 파일 자체는 그대로 정적 서빙
+
 class EtfTest(unittest.TestCase):
     def test_classify_order_and_exclusions(self):
         cases = {

@@ -13,15 +13,17 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
+import re
 from contextlib import asynccontextmanager
 from datetime import datetime
 
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -248,6 +250,41 @@ def health() -> dict:
     return {"quotes": m.get("fetched_at"), "news": state["news_at"],
             "briefing": (state["brief"] or {}).get("at"), "world": (state["world"] or {}).get("at"),
             "errors": m.get("errors", [])}
+
+
+# ---------- 화면 쪽(html): 쪽이 부르는 js·css 주소에 내용 꼬리표(?v=해시)를 붙여 준다.
+# Cloudflare가 js·css의 Cache-Control을 'max-age=14400'(4시간)으로 바꿔 보내서, 고친 화면을 배포해도
+# 이미 열어 본 브라우저는 최대 4시간 동안 예전 스크립트를 썼다(2026-11-20 누적 방문자·문의가 안 보임).
+# html은 Cloudflare가 저장하지 않으니(DYNAMIC) 새로 고치면 새 꼬리표 → 새 파일을 받는다.
+WEB = S.ROOT / "web"
+ASSET = re.compile(r'\b(src|href)="([\w.-]+\.(?:js|css))"')
+_versions: dict[str, tuple[float, str]] = {}
+
+
+def _ver(name: str) -> str | None:
+    path = WEB / name
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return None
+    hit = _versions.get(name)
+    if not hit or hit[0] != mtime:
+        hit = (mtime, hashlib.sha256(path.read_bytes()).hexdigest()[:10])
+        _versions[name] = hit
+    return hit[1]
+
+
+def page_html(name: str) -> str:
+    html = (WEB / name).read_text(encoding="utf-8")
+    return ASSET.sub(lambda m: f'{m[1]}="{m[2]}?v={v}"' if (v := _ver(m[2])) else m[0], html)
+
+
+@app.get("/", include_in_schema=False)
+@app.get("/{page}.html", include_in_schema=False)
+def page(page: str = "index") -> HTMLResponse:
+    if not re.fullmatch(r"[\w-]+", page) or not (WEB / f"{page}.html").is_file():
+        raise HTTPException(404)
+    return HTMLResponse(page_html(f"{page}.html"), headers={"Cache-Control": "no-cache"})
 
 
 class FreshStatic(StaticFiles):
