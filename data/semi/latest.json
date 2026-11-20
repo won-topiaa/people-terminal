@@ -1,10 +1,9 @@
 {
  "version": 2,
- "score": 23,
+ "score": 21,
  "band": "극단적 공포",
- "change": 1.0,
+ "change": -1.4,
  "spark": [
-  27.9,
   32.5,
   35.7,
   39.3,
@@ -63,42 +62,43 @@
   21.4,
   20.9,
   21.6,
-  22.7
+  22.0,
+  20.6
  ],
- "as_of": "20261119",
+ "as_of": "20261120",
  "markets": [
   {
    "key": "US",
    "name": "미국 · 필라델피아 반도체",
    "url": "https://m.stock.naver.com/worldstock/index/.SOX",
-   "date": "20261118",
-   "score": 14,
+   "date": "20261119",
+   "score": 13,
    "band": "극단적 공포",
-   "change": 0.8,
+   "change": -1.2,
    "groups": [
     {
      "key": "trend",
      "name": "추세",
-     "score": 14,
+     "score": 13,
      "weight": 1.0,
      "items": [
       {
        "key": "mom",
        "name": "125일 평균 대비",
-       "value": "-19.9%",
-       "score": 2
+       "value": "-21.7%",
+       "score": 1
       },
       {
        "key": "dd",
        "name": "1년 고점 대비",
-       "value": "-34.0%",
-       "score": 2
+       "value": "-35.6%",
+       "score": 1
       },
       {
        "key": "rsi",
        "name": "RSI(14일)",
-       "value": "38",
-       "score": 38
+       "value": "36",
+       "score": 36
       }
      ]
     },
@@ -111,28 +111,28 @@
       {
        "key": "rv",
        "name": "20일 변동성(낮을수록 탐욕)",
-       "value": "77%",
-       "score": 4
+       "value": "74%",
+       "score": 5
       },
       {
        "key": "vix",
        "name": "VIX(50일 평균 대비, 낮을수록 탐욕)",
-       "value": "+38%",
-       "score": 4
+       "value": "+58%",
+       "score": 2
       }
      ]
     },
     {
      "key": "breadth",
      "name": "종목 폭",
-     "score": 35,
+     "score": 32,
      "weight": 1.0,
      "items": [
       {
        "key": "breadth",
        "name": "50일선 위 종목 비율",
-       "value": "22%",
-       "score": 22
+       "value": "17%",
+       "score": 17
       },
       {
        "key": "strength",
@@ -151,20 +151,19 @@
       {
        "key": "rs",
        "name": "상대 강도(60일)",
-       "value": "-12.7%",
-       "score": 7
+       "value": "-13.2%",
+       "score": 6
       },
       {
        "key": "upratio",
        "name": "오른 날 거래대금 비중(20일)",
        "value": "37%",
-       "score": 1
+       "score": 2
       }
      ]
     }
    ],
    "spark": [
-    33.3,
     36.0,
     31.4,
     30.9,
@@ -223,62 +222,63 @@
     18.1,
     13.5,
     13.5,
-    14.2
+    14.2,
+    13.0
    ]
   },
   {
    "key": "KR",
    "name": "국내 · KODEX 반도체",
    "url": "https://m.stock.naver.com/domestic/stock/091160/total",
-   "date": "20261119",
-   "score": 31,
+   "date": "20261120",
+   "score": 28,
    "band": "공포",
-   "change": 2.1,
+   "change": -2.8,
    "groups": [
     {
      "key": "trend",
      "name": "추세",
-     "score": 14,
+     "score": 12,
      "weight": 1.0,
      "items": [
       {
        "key": "mom",
        "name": "125일 평균 대비",
-       "value": "-29.3%",
-       "score": 1
+       "value": "-34.8%",
+       "score": 0
       },
       {
        "key": "dd",
        "name": "1년 고점 대비",
-       "value": "-50.4%",
-       "score": 1
+       "value": "-54.4%",
+       "score": 0
       },
       {
        "key": "rsi",
        "name": "RSI(14일)",
-       "value": "41",
-       "score": 41
+       "value": "36",
+       "score": 36
       }
      ]
     },
     {
      "key": "vol",
      "name": "변동성",
-     "score": 9,
+     "score": 7,
      "weight": 1.0,
      "items": [
       {
        "key": "rv",
        "name": "20일 변동성(낮을수록 탐욕)",
-       "value": "92%",
-       "score": 9
+       "value": "96%",
+       "score": 7
       }
      ]
     },
     {
      "key": "breadth",
      "name": "종목 폭",
-     "score": 25,
+     "score": 20,
      "weight": 1.0,
      "items": [
       {
@@ -290,54 +290,53 @@
       {
        "key": "strength",
        "name": "52주 신고가 근처 − 신저가 근처",
-       "value": "50점",
-       "score": 50
+       "value": "41점",
+       "score": 41
       }
      ]
     },
     {
      "key": "flow",
      "name": "자금 흐름",
-     "score": 42,
+     "score": 39,
      "weight": 1.0,
      "items": [
       {
        "key": "rs",
        "name": "상대 강도(60일)",
-       "value": "+0.2%",
-       "score": 43
+       "value": "-3.1%",
+       "score": 31
       },
       {
        "key": "upratio",
        "name": "오른 날 거래대금 비중(20일)",
-       "value": "45%",
-       "score": 20
+       "value": "44%",
+       "score": 17
       },
       {
        "key": "foreign",
        "name": "외국인 보유율 20일 변화",
-       "value": "+0.21%p",
-       "score": 65
+       "value": "+0.25%p",
+       "score": 68
       }
      ]
     },
     {
      "key": "cycle",
      "name": "업황",
-     "score": 99,
+     "score": 98,
      "weight": 0.5,
      "items": [
       {
        "key": "export",
        "name": "반도체 수출 1년 전 대비",
-       "value": "+268.1%",
-       "score": 99
+       "value": "+264.3%",
+       "score": 98
       }
      ]
     }
    ],
    "spark": [
-    29.9,
     34.4,
     38.0,
     42.5,
@@ -396,9 +395,10 @@
     29.3,
     28.3,
     29.0,
-    31.1
+    31.1,
+    28.3
    ]
   }
  ],
- "generated_at": "2026-11-19T18:17:03+09:00"
+ "generated_at": "2026-11-20T12:42:50+09:00"
 }
