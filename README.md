@@ -195,6 +195,10 @@ tests/                네트워크 없이 도는 로직 시험
   키는 `.env`에서 ECOS_KEY·GEMINI_*·TERMINAL_ORIGINS만 골라 서버에 넣는다(`scripts/cloud.sh env`).
 - **앱인토스 미니앱**: `toss/` (웹뷰, SDK 3.x). 화면은 web/의 휴대폰 화면 그대로이고 묶을 때 토스 모드만 켠다 → `toss/README.md`
 - 개인정보처리방침: `web/privacy.html` (문의로 받는 내용·이메일의 항목·목적·보관 1년을 적어 둠. 받는 것을 늘리면 같이 고친다)
+- **같이 보기 묶음**(휴대폰): 따로 보면 헷갈리고 같이 보면 쉬운 지표 6묶음(`web/app.js` `BUNDLES`). 오늘 탭엔 오늘 가장 크게 같이 움직인 묶음 하나,
+  시장 탭 '같이 보기'엔 전부, 관심 탭엔 '묶음으로 넣기'. 지수·환율·금리는 30일 흐름에 날짜(`days`)가 붙어 두 지표가 같은/반대 방향으로 움직인 날을
+  날짜끼리 맞춰 세고, 설명과 달라도 양쪽 날 수를 그대로 보여 준다(경향만, 신호 아님).
+- **다시 켠 직후**: `/api/terminal`·`/api/etf`는 첫 수집이 끝날 때까지 지난번 저장본(`data/cache/terminal.json`·`etf.json`, 1분마다 덮어씀)을 준다(503 대신).
 - **누적 방문자·문의**: 모든 화면 맨 아래. 방문은 기기마다 하루 한 번(`localStorage` `pt.visit`, 자동 브라우저·로봇 제외, 한 IP 하루 20번까지)
   세고 날짜별 숫자만 `data/cache/visits.json`에. 문의는 `data/cache/inquiries.jsonl`(IP 안 남김, 같은 IP 한 시간 5건·하루 전체 200건, 이메일은 동의할 때만),
   읽기는 `scripts/cloud.sh inbox`, 건수는 `scripts/cloud.sh status`.

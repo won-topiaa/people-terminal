@@ -247,6 +247,94 @@ function removeWatch(code) {
   if (typeof renderMobile === "function") renderMobile(DATA);
 }
 const toggleInd = (id) => (isWatched(`ind:${id}`) ? removeWatch(`ind:${id}`) : addWatch(indItem(id)));
+
+// ---------- 같이 보기 묶음: 따로 보면 헷갈리고 같이 보면 이해가 쉬운 지표들(휴대폰 오늘·시장·관심 탭이 쓴다)
+// 경향만 말하고 사라·팔라는 신호는 주지 않는다. pair = 날짜를 맞춰 '같이/반대로 움직인 날'을 셀 두 지표
+// (30일 흐름에 날짜가 있는 지수·환율·금리만), rel = 1 같은 방향 · -1 반대 방향. "flow"는 오늘 외국인 순매수(코스피, 관심엔 못 넣음)
+const BUNDLES = [
+  { id: "fx", name: "달러와 외국인", ids: ["usd", "flow", "KOSPI"], pair: ["usd", "KOSPI"], rel: -1,
+    why: "달러 값, 외국인 매매, 코스피는 서로 영향을 주고받습니다. 같이 보면 오늘 코스피가 왜 움직였는지 보입니다." },
+  { id: "rate", name: "미국 금리와 기술주", ids: ["us10y", ".IXIC"], pair: ["us10y", ".IXIC"], rel: -1,
+    why: "금리가 오르면 기술주에 부담이 될 수 있습니다. 경기가 좋아 둘이 함께 오르는 때도 있어 같이 봐야 합니다." },
+  { id: "fear", name: "공포를 재는 세 잣대", ids: [".VIX", "fg_cnn", "fg_ndx"], pair: [".VIX", ".INX"], rel: -1,
+    why: "VIX가 오르면 공포탐욕지수는 공포 쪽으로 가는 경우가 많습니다. 셋이 엇갈리면 한쪽이 과한 것일 수 있습니다." },
+  { id: "semi", name: "미국과 한국 반도체", ids: ["semi_us", "semi_kr", "KOSPI"],
+    why: "미국 반도체 분위기가 다음 날 국내 반도체와 코스피로 이어지기도 합니다." },
+  { id: "oil", name: "유가 · 물가 · 금리", ids: ["wti", "cpi", "base"],
+    why: "기름값이 물가를, 물가가 기준금리를 움직이는 길입니다. 물가는 한 달에 한 번 나옵니다." },
+  { id: "mine", name: "기준금리와 내 금리", ids: ["base", "deposit", "mortgage"],
+    why: "기준금리가 바뀌면 예금·주담대 금리가 뒤따라 움직이는 경우가 많습니다." },
+];
+const B_SHORT = { usd: "달러", flow: "외국인", KOSPI: "코스피", us10y: "미 10년 금리", ".IXIC": "나스닥", ".INX": "S&P 500", ".VIX": "VIX",
+  fg_cnn: "CNN 공포탐욕", fg_ndx: "실질 공포탐욕", semi_us: "미국 반도체", semi_kr: "국내 반도체", wti: "유가", cpi: "물가",
+  base: "기준금리", deposit: "예금 금리", mortgage: "주담대 금리" };
+const bShort = (id) => B_SHORT[id] || (IND_BY[id] || {}).name || id;
+// 묶음 안 지표 하나: 이름·값·등락
+function bMember(id, d) {
+  if (id === "flow") {
+    const f = (d.flows || []).find((x) => x.market === "KOSPI");
+    return f ? { id, name: "외국인(코스피)", value: eok(f.foreign), chg: "", tone: tone(f.foreign) } : null;
+  }
+  const v = indView(id, d);
+  return v.value === "-" ? null : { id, name: bShort(id), value: v.value, chg: v.chg, tone: v.tone };
+}
+// 날짜가 붙은 30일 흐름(지수·환율·금리). 없으면 null
+function bSeries(id, d) {
+  const key = id === "usd" ? "usdkrw" : id;
+  const q = d.indices.find((x) => x.key === key) || d.macro.find((x) => x.key === key);
+  return q && q.days && q.spark && q.days.length === q.spark.length ? q.days.map((day, i) => [day, q.spark[i]]) : null;
+}
+// 두 지표가 날짜를 맞춰 하루 사이 같은/반대 방향으로 움직인 날 수(둘 중 하나라도 그대로인 날은 뺀다).
+// 설명과 다르게 나와도 양쪽 날 수를 그대로 보여 준다(최근 30일은 늘 바뀐다 — 설명을 숫자에 맞춰 단정하지 않는다)
+function coMove(b, d) {
+  if (!b.pair) return null;
+  const A = bSeries(b.pair[0], d), Bs = bSeries(b.pair[1], d);
+  if (!A || !Bs) return null;
+  const bm = new Map(Bs), common = A.filter(([day]) => bm.has(day));
+  let n = 0, k = 0;
+  for (let i = 1; i < common.length; i++) {
+    const da = common[i][1] - common[i - 1][1], db = bm.get(common[i][0]) - bm.get(common[i - 1][0]);
+    if (!da || !db) continue;
+    n++;
+    if (Math.sign(da) * Math.sign(db) === b.rel) k++;
+  }
+  if (n < 10) return null;
+  const parts = [`반대로 ${b.rel < 0 ? k : n - k}일`, `같은 방향 ${b.rel < 0 ? n - k : k}일`];
+  if (b.rel > 0) parts.reverse();
+  return { n, k, text: `${bShort(b.pair[0])} · ${bShort(b.pair[1])} 최근 ${n}거래일: ${parts.join(" · ")}` };
+}
+// 오늘 얼마나 크게 움직였나(평소 하루 움직임 대비). '오늘의 묶음'을 고를 때만 쓴다
+function bMove(id, d) {
+  if (id === "flow") { const f = (d.flows || []).find((x) => x.market === "KOSPI"); return f ? Math.abs(f.foreign) / 3000 : 0; }
+  const s = (bSeries(id, d) || []).map(([, v]) => v);
+  const sp = s.length ? s : (indView(id, d).spark || []);
+  if (sp.length < 6) return 0;
+  const ch = sp.slice(1).map((v, i) => v - sp[i]), last = ch.pop();
+  const sd = Math.sqrt(ch.reduce((a, x) => a + x * x, 0) / ch.length) || 0;
+  return sd ? Math.abs(last) / sd : 0;
+}
+function todayBundle(d) {
+  let best = null, top = -1;
+  for (const b of BUNDLES) {
+    const ms = b.ids.filter((id) => bMember(id, d));
+    if (ms.length < 2) continue;
+    const score = ms.map((id) => bMove(id, d)).reduce((a, x) => a + x, 0) / ms.length;
+    if (score > top) { top = score; best = b; }
+  }
+  return best;
+}
+// 묶음의 지표를 관심에 한꺼번에(이미 있는 건 건너뛰고 10개까지). 결과 한 줄
+function addBundle(b) {
+  const want = b.ids.filter((id) => IND_BY[id] && !isWatched(`ind:${id}`));
+  if (!want.length) return "이미 모두 관심에 있습니다";
+  const room = WMAX - WATCH.length;
+  if (room <= 0) return `관심은 ${WMAX}개까지입니다`;
+  const add = want.slice(0, room);
+  add.forEach((id) => { const it = indItem(id); WATCH.push({ kind: "ind", code: it.code, name: it.name, market: it.market }); });
+  saveWatch();
+  refreshWatch();
+  return add.length < want.length ? `${add.length}개만 넣었습니다(관심은 ${WMAX}개까지)` : `관심에 ${add.length}개 넣었습니다`;
+}
 function toggleWatchSearch(open, focus = true) {
   if (!open && !WATCH.length) return;  // 비어 있으면 검색 칸은 늘 연다
   $("#watchSearch").hidden = !open;
@@ -454,14 +542,14 @@ function render(d) {
   }
 }
 
-let retryTimer = null;
+let retryTimer = null, loadFails = 0;
 async function load() {
   clearTimeout(retryTimer);  // 다시 시도 타이머는 하나만(503이 이어질 때 1분 갱신과 겹쳐 쌓이지 않게)
   try {
-    const r = await fetch(`${API}api/terminal`, { cache: "no-store" });
-    if (r.ok) { LIVE = true; return render(await r.json()); }
-    if (r.status === 503) { if (!DATA) $("#stamp").textContent = "데이터 모으는 중"; retryTimer = setTimeout(load, 10000); return; }
-  } catch (_) { /* 연결이 잠깐 끊겼거나 정적 호스팅 */ }
+    const r = await fetchT(`${API}api/terminal`, { cache: "no-store" });
+    if (r.ok) { LIVE = true; loadFails = 0; return render(await r.json()); }
+    if (r.status === 503) { if (!DATA) $("#stamp").textContent = "데이터 모으는 중"; retryTimer = setTimeout(load, DATA ? 10000 : retryIn(loadFails++)); return; }
+  } catch (_) { /* 연결이 잠깐 끊겼거나(8초 넘게 답이 없으면 끊음) 정적 호스팅 */ }
   // 서버에서 한 번이라도 받았다면 잠깐 끊긴 것: 보던 화면을 두고 다음 1분 갱신에 다시 묻는다(예전 파일로 넘어가 갱신이 멈추지 않게)
   if (LIVE) return;
   // 정적 호스팅이면 data/terminal.json 한 장. 토스 묶음엔 그 파일이 없어 바로 아래로
@@ -478,7 +566,7 @@ async function load() {
     LOAD_MSG = "연결이 안 됩니다. 잠시 뒤 다시 시도합니다.";
     if (typeof renderMobile === "function") renderMobile(null);
   }
-  retryTimer = setTimeout(load, 15000);
+  retryTimer = setTimeout(load, DATA ? 15000 : retryIn(loadFails++));
 }
 
 // ---------- 메뉴: 누른 칸으로 가고 그 칸 테두리만 강조. 왼쪽 메뉴는 누른 것이 켜진 채로 남는다.

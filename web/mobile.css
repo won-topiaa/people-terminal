@@ -159,6 +159,23 @@
 
 /* 투자 권유 아님 안내(모든 탭 맨 아래) */
 .m-note { margin: 18px 4px 0; font-size: 11.5px; line-height: 1.5; color: var(--m-sub); text-align: center; }
+/* 같이 보기 묶음 */
+.m-bundle h3 { margin: 0 0 10px; font-size: 16px; font-weight: 800; }
+.m-bms { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; }
+.m-bm { display: grid; gap: 2px; padding: 10px 12px; border-radius: 14px; background: var(--m-card2); }
+.m-bm small { color: var(--m-sub); font-size: 12px; font-weight: 600; }
+.m-bm b { font-size: 15px; font-weight: 800; }
+.m-bm .m-chg { font-size: 12.5px; }
+.m-bwhy { margin: 10px 2px 0; font-size: 14px; line-height: 1.5; }
+.m-bstat { margin: 6px 2px 0; color: var(--m-sub); font-size: 12.5px; line-height: 1.45; }
+.m-bact { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.m-bact .m-more { padding: 6px 12px; }
+.m-bact .m-more .ic { width: 14px; height: 14px; margin-right: 2px; }
+.m-bact small, .m-indchips small[role="status"] { color: var(--m-sub); font-size: 12.5px; }
+#m .m-bnav { display: flex; align-items: center; justify-content: space-between; width: 100%; border: 0; text-align: left; cursor: pointer; }
+.m-bnav span { display: grid; gap: 2px; }
+.m-bnav small { color: var(--m-sub); font-size: 12.5px; }
+.m-site { font-weight: 600; }
 /* 누적 방문자 · 문의하기(모든 탭 맨 아래). 글자 16px: 아이폰이 입력 칸을 누를 때 화면을 확대하지 않게 */
 .m-foot { margin: 8px 4px 0; font-size: 12px; line-height: 1.5; color: var(--m-sub); text-align: center; }
 .m-foot p { margin: 0 0 2px; }

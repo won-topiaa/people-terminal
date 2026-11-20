@@ -28,6 +28,31 @@ function mRow(name, sub, value, chg, url, fav) {
     "aria-label": `${IND_BY[fav] ? IND_BY[fav].name : name} 관심${on ? "에서 빼기" : "에 넣기"}`, onclick: () => toggleInd(fav) }, icon("star")));
 }
 const mWatchRow = (w) => { const v = watchView(w); return mRow(v.name, v.sub, v.value, h("span", { class: `m-chg ${v.tone}`, text: v.chg }), v.url); };
+// ---------- 같이 보기 묶음(app.js BUNDLES). 카드 하나 = 이름 · 지표 2~3개 · 왜 같이 보나 · 지난 30일 기록 · 관심에 넣기
+let mBMsg = null, mBTimer = null;  // 묶음 넣기 결과 한 줄 {at: 어느 버튼, text}
+function mSay(at, text) {
+  mBMsg = { at, text };
+  renderMobile(DATA);
+  clearTimeout(mBTimer);
+  mBTimer = setTimeout(() => { mBMsg = null; renderMobile(DATA, true); }, 3000);
+}
+const mGoPair = () => { mChip.market = "pair"; mGo("market"); };
+function mBundle(b, d, title) {
+  const ms = b.ids.map((id) => bMember(id, d)).filter(Boolean), co = coMove(b, d);
+  const canAdd = b.ids.some((id) => IND_BY[id] && !isWatched(`ind:${id}`));
+  return h("article", { class: "m-card m-bundle" },
+    title ? mHead(title, h("button", { type: "button", class: "m-more", onclick: mGoPair }, "전체", icon("chevR"))) : null,
+    h("h3", { text: b.name }),
+    h("div", { class: "m-bms" }, ms.map((m) => h("div", { class: "m-bm" }, h("small", { text: m.name }),
+      h("b", { class: m.chg ? null : `m-chg ${m.tone}`, text: m.value }), m.chg ? h("span", { class: `m-chg ${m.tone}`, text: m.chg }) : null))),
+    h("p", { class: "m-bwhy", text: b.why }),
+    co ? h("p", { class: "m-bstat", text: co.text }) : null,
+    h("div", { class: "m-bact" },
+      mBMsg && mBMsg.at === b.id ? h("small", { role: "status", text: mBMsg.text })
+        : canAdd ? h("button", { type: "button", class: "m-more", onclick: () => mSay(b.id, addBundle(b)) }, icon("star"), "관심에 묶음 넣기")
+          : h("small", { text: "관심에 모두 있습니다" })));
+}
+
 function mChips(kind, items) {
   return h("div", { class: "m-chips", role: "tablist" }, items.map(([k, label]) => h("button", { type: "button", role: "tab",
     "aria-selected": String(mChip[kind] === k), onclick: () => { mChip[kind] = k; renderMobile(DATA); } }, label)));
@@ -65,6 +90,9 @@ function mToday(d) {
     h("div", { class: "m-gauges" }, gauges.map(([a, s, x]) => h("div", { class: "m-g" },
       h("span", { class: "m-gn", text: x.score }), mBand(x.band), h("small", null, h("b", { text: a }), ` ${s}`))))));
 
+  const tb = todayBundle(d);  // 오늘 가장 크게 같이 움직인 묶음 하나(날마다 바뀐다)
+  if (tb) out.push(mBundle(tb, d, "같이 보면 좋은 지표"));
+
   out.push(h("article", { class: "m-card" }, mHead("관심", mMore(WATCH.length ? "편집" : "추가", "watch")),
     WATCH.length ? h("div", { class: "m-list" }, WATCH.map(mWatchRow))
       : h("button", { type: "button", class: "m-cta", onclick: () => mGo("watch") }, icon("star"), "종목·지표를 관심에 넣기")));
@@ -93,6 +121,12 @@ function mWatch() {
     h("div", { class: "m-search" }, icon("search"), input),
     results,
     chips.length ? h("div", { class: "m-indchips" }, h("small", { text: "자주 찾는 지표" }), h("div", null, chips)) : null,
+    (() => {
+      const bs = BUNDLES.filter((b) => b.ids.some((id) => IND_BY[id] && !isWatched(`ind:${id}`)));
+      return bs.length ? h("div", { class: "m-indchips" }, h("small", { text: "같이 보면 좋은 지표 묶음으로 넣기" }),
+        h("div", null, bs.map((b) => h("button", { type: "button", class: "ind-chip", onclick: () => mSay("watch", addBundle(b)) }, `+ ${b.name}`))),
+        mBMsg && mBMsg.at === "watch" ? h("small", { role: "status", text: mBMsg.text }) : null) : null;
+    })(),
     WATCH.length ? h("article", { class: "m-card" }, h("div", { class: "m-list" }, WATCH.map((w) => {
       const v = watchView(w);
       return h("div", { class: "m-wrow" },
@@ -108,7 +142,15 @@ function mWatch() {
 
 function mMarket(d) {
   const L = d.life || {}, c = mChip.market, show = (k) => c === "all" || c === k, out = [];
-  out.push(mChips("market", [["all", "전체"], ["idx", "지수"], ["fx", "환율·금리"], ["mood", "심리"], ["sector", "섹터"], ["life", "생활"]]));
+  out.push(mChips("market", [["all", "전체"], ["idx", "지수"], ["fx", "환율·금리"], ["mood", "심리"], ["pair", "같이 보기"], ["sector", "섹터"], ["life", "생활"]]));
+  if (c === "pair") {
+    out.push(h("p", { class: "m-aicap", text: "따로 보면 헷갈리고, 같이 보면 이해가 쉬운 지표들입니다. 지난 기록일 뿐 앞일을 알려 주진 않습니다." }),
+      ...BUNDLES.map((b) => mBundle(b, d)));
+    out.push(h("button", { type: "button", class: "m-fullbtn", onclick: () => mFull(true) }, "전체 터미널 보기", icon("chevR")));
+    return out;
+  }
+  if (c === "all") out.push(h("button", { type: "button", class: "m-card m-bnav", onclick: mGoPair },
+    h("span", null, h("b", { text: "같이 보면 좋은 지표" }), h("small", { text: `${BUNDLES.map((b) => b.name).slice(0, 3).join(" · ")} 외 ${BUNDLES.length - 3}개` })), icon("chevR")));
   if (show("idx")) out.push(h("article", { class: "m-card" }, mHead("지수"),
     h("div", { class: "m-list" }, d.indices.map((q) => mRow(q.name, q.key === ".VIX" ? "공포지수" : "", fmt(q.value), mChg(q.change_pct), q.url, q.key)))));
   if (show("fx")) out.push(h("article", { class: "m-card" }, mHead("환율 · 금리 · 유가 · 코인"),
@@ -170,6 +212,7 @@ function mNews(d) {
 // ---------------------------------------------------------------- 틀 · 그리기
 
 const M_NOTE = "정보 제공용이며 투자 권유가 아닙니다. 시세는 늦을 수 있습니다.";
+const SITE_URL = "https://workersterminal.com/";
 // 문의 양식은 한 번만 만들어 다시 그릴 때마다 옮겨 붙인다(1분 갱신·탭 이동에도 적던 글이 남게)
 const M_CONTACT = contactBox();
 
@@ -204,7 +247,9 @@ function renderMobile(d, auto = false) {
   const body = !d ? [h("p", { class: "m-empty", text: LOAD_MSG || "데이터를 모으는 중입니다." })]
     : mTab === "watch" ? mWatch() : mTab === "market" ? mMarket(d) : mTab === "news" ? mNews(d) : mToday(d);
   root.replaceChildren(head, title, h("main", { class: "m-body" }, ...body, h("p", { class: "m-note", text: aiUsed(d) ? `${M_NOTE} ${AI_NOTE}` : M_NOTE }),
-      h("div", { class: "m-foot" }, h("p", { "data-visits": true, hidden: !visitsText(VISITS), text: visitsText(VISITS) }), M_CONTACT)),
+      h("div", { class: "m-foot" }, h("p", { "data-visits": true, hidden: !visitsText(VISITS), text: visitsText(VISITS) }),
+        // 토스 안에선 PC·웹의 전체 터미널로 가는 길(웹에선 이미 그 사이트라 안 보임). 바깥 링크라 openURL로 열린다
+        TOSS ? h("p", { class: "m-site" }, link(SITE_URL, null, "더 자세히 보기 · workersterminal.com")) : null, M_CONTACT)),
     h("nav", { class: "m-nav", "aria-label": "탭" }, M_TABS.map(([k, label, ic]) => h("button", { type: "button",
       class: k === mTab ? "on" : null, "aria-current": k === mTab ? "page" : null, onclick: () => mGo(k) }, icon(ic), h("span", { text: label })))));
   initTheme(theme);

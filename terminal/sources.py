@@ -130,21 +130,34 @@ def _signed(v: float | None, direction: dict | None) -> float | None:
     return v
 
 
-def _spark(history_newest_first: list, current: float | None, current_day: str,
-           day_key: str = "localTradedAt", value_key: str = "closePrice") -> list[float]:
+def _series(history_newest_first: list, current: float | None, current_day: str,
+            day_key: str = "localTradedAt", value_key: str = "closePrice") -> list[tuple[str, float]]:
+    """최근 30거래일 (날짜, 종가). 오늘 값이 아직 일봉에 없으면 현재가를 붙인다."""
     pts = [(str(h.get(day_key, ""))[:10], num(h.get(value_key))) for h in reversed(history_newest_first)]
     pts = [(d, v) for d, v in pts if v is not None]
     if current is not None and (not pts or pts[-1][0] != current_day):
         pts.append((current_day, current))
-    return [v for _, v in pts][-30:]
+    return pts[-30:]
 
 
-def _quote(key, name, value, change, pct, as_of, status, spark, *, unit="", url="", delay="", note=""):
-    return {
+def _spark(history_newest_first: list, current: float | None, current_day: str, **kw) -> list[float]:
+    return [v for _, v in _series(history_newest_first, current, current_day, **kw)]
+
+
+def _days(history_newest_first: list, current: float | None, current_day: str, **kw) -> list[str]:
+    """spark와 같은 순서의 날짜. 화면이 두 지표를 날짜끼리 맞춰 '같이 움직인 날'을 센다(같이 보기 묶음)."""
+    return [d for d, _ in _series(history_newest_first, current, current_day, **kw)]
+
+
+def _quote(key, name, value, change, pct, as_of, status, spark, *, unit="", url="", delay="", note="", days=None):
+    q = {
         "key": key, "name": name, "value": value, "change": change, "change_pct": pct,
         "as_of": as_of, "status": status, "spark": spark, "unit": unit, "url": url,
         "delay": delay, "note": note,
     }
+    if days and len(days) == len(spark):
+        q["days"] = days
+    return q
 
 
 # ---------------------------------------------------------------- 지수
@@ -158,7 +171,8 @@ def kr_index(code: str, name: str) -> dict:
     as_of = b.get("localTradedAt", "")
     return _quote(code, name, v, _signed(num(b.get("compareToPreviousClosePrice")), d),
                   _signed(num(b.get("fluctuationsRatio")), d), as_of, b.get("marketStatus"),
-                  _spark(h, v, as_of[:10]), url=b.get("endUrl", ""), delay=b.get("delayTimeName", ""))
+                  _spark(h, v, as_of[:10]), url=b.get("endUrl", ""), delay=b.get("delayTimeName", ""),
+                  days=_days(h, v, as_of[:10]))
 
 
 def world_index(code: str, name: str, note: str = "") -> dict:
@@ -170,7 +184,7 @@ def world_index(code: str, name: str, note: str = "") -> dict:
     return _quote(code, name, v, num(b.get("compareToPreviousClosePriceRaw")),
                   num(b.get("fluctuationsRatioRaw")), as_of, b.get("marketStatus"),
                   _spark(h, v, as_of[:10]), url=b.get("endUrl", ""),
-                  delay=b.get("delayTimeName", ""), note=note)
+                  delay=b.get("delayTimeName", ""), note=note, days=_days(h, v, as_of[:10]))
 
 
 def market_index(category: str, code: str, key: str, name: str, unit: str) -> dict:
@@ -181,7 +195,8 @@ def market_index(category: str, code: str, key: str, name: str, unit: str) -> di
     as_of = b.get("localTradedAt", "")
     return _quote(key, name, v, num(b.get("fluctuations")), num(b.get("fluctuationsRatio")), as_of,
                   b.get("marketStatus"), _spark(h, v, as_of[:10]), unit=unit,
-                  url=b.get("endUrl", "") or b.get("newPcUrl", ""), delay=b.get("delayTimeName", ""))
+                  url=b.get("endUrl", "") or b.get("newPcUrl", ""), delay=b.get("delayTimeName", ""),
+                  days=_days(h, v, as_of[:10]))
 
 
 def bitcoin() -> dict:

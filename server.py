@@ -44,11 +44,15 @@ QUOTES_EVERY = 60
 NEWS_EVERY = 30 * 60
 STORE = S.ROOT / "data" / "cache" / "briefing.json"  # 서버를 다시 켜도 마지막 브리핑을 이어 쓴다
 FIRED = S.ROOT / "data" / "cache" / "fired.json"     # 오늘 이미 알린 급변 문턱(다시 켜도 같은 긴급 브리핑을 또 내지 않게)
+# 마지막으로 내보낸 화면 자료. 서버를 다시 켜면 첫 수집(15초~1분)이 끝날 때까지 503 대신 이걸 준다.
+# (앱인토스 검수 반려 2026-11-20: '최초 접속 20초 초과' — 배포 직후 열면 '모으는 중'으로 기다렸다)
+SNAP = S.ROOT / "data" / "cache" / "terminal.json"
+ETF_SNAP = S.ROOT / "data" / "cache" / "etf.json"
 
 VISITS = VS.Visits()
 INBOX = CT.Inbox()
 
-state: dict = {"market": None, "items": [], "news_at": None, "news_mode": None, "brief": None, "fired": set(), "world": None,
+state: dict = {"snap": None, "etf_snap": None, "market": None, "items": [], "news_at": None, "news_mode": None, "brief": None, "fired": set(), "world": None,
          "life": None, "etf_rows": [], "etf_at": None, "etf_detail": None}
 
 
@@ -61,6 +65,11 @@ def _load_brief() -> None:
         state["fired"] = set(json.loads(FIRED.read_text(encoding="utf-8")))
     except (OSError, ValueError, TypeError):
         state["fired"] = set()
+    for key, path in (("snap", SNAP), ("etf_snap", ETF_SNAP)):
+        try:
+            state[key] = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            state[key] = None
 
 
 def _save(path, obj) -> None:
@@ -136,8 +145,14 @@ def tick(now: datetime) -> None:
         state["brief"] = b
         _save_brief(b)
         log.info("브리핑 생성(%s, %s): %s", b["by"], reason, b["label"])
-    # 시세는 맨 끝에 바꾼다. 첫 수집이 다 끝나야 /api/terminal이 열려(그 전엔 503) 빈 칸이 잠깐 보이지 않는다.
+    # 시세는 맨 끝에 바꾼다. 첫 수집이 다 끝나야 새 자료로 바뀐다(그 전엔 지난번 저장본, 그것도 없으면 503).
     state["market"] = market
+    try:  # 다음 재시작 때 바로 줄 저장본(1분마다 덮어씀)
+        _save(SNAP, _payload())
+        if state["etf_detail"]:
+            _save(ETF_SNAP, {"at": state["etf_at"], **state["etf_detail"]})
+    except Exception:
+        log.exception("저장본 쓰기 실패")
 
 
 async def loop() -> None:
@@ -175,25 +190,49 @@ app = FastAPI(title="worker's terminal", lifespan=lifespan)
 TOSS_APP = "workers-terminal"  # 앱인토스 콘솔의 appName(한 번 정하면 못 바꾼다) — toss/apps-in-toss.config.ts와 같게
 ORIGINS = [f"https://{TOSS_APP}.{host}.tossmini.com" for host in ("apps", "private-apps", "web", "private-web")]
 ORIGINS += ["http://localhost:5174"] + [o.strip() for o in os.environ.get("TERMINAL_ORIGINS", "").split(",") if o.strip()]
-app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["GET", "POST"],
+# 위 네 곳 말고도 토스가 검수·새 환경에서 다른 하위 주소를 쓸 수 있어, 우리 appName의 tossmini.com 주소는 모두 허용한다
+# (tossmini.com은 토스만 쓰는 도메인. 2026-11-20 검수 반려 때 검수 환경 주소를 몰라 넓힘)
+ORIGIN_RE = rf"https://{TOSS_APP}\.[a-z0-9-]+(\.[a-z0-9-]+)*\.tossmini\.com"
+app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_origin_regex=ORIGIN_RE, allow_methods=["GET", "POST"],
                    allow_headers=["Cache-Control", "Pragma", "Content-Type"], max_age=600)
+_seen_origins: set[str] = set()
+
+
+@app.middleware("http")
+async def note_origin(request: Request, call_next):
+    """API를 부른 출처를 처음 볼 때 한 번 기록한다(허용 여부와 함께). 검수 환경 주소를 알아내려고. IP는 안 남긴다."""
+    origin = request.headers.get("origin")
+    if origin and request.url.path.startswith("/api/") and origin not in _seen_origins and len(_seen_origins) < 200:
+        _seen_origins.add(origin)
+        ok = origin in ORIGINS or re.fullmatch(ORIGIN_RE, origin) is not None
+        log.info("API 출처 %s: %s", "허용" if ok else "막음", origin[:100])
+    return await call_next(request)
+
+
+def _payload() -> dict:
+    return build.assemble(state["market"], state["items"], state["brief"], S.now_kst(), state["news_at"],
+                          state["world"], state["life"], E.summary(state["etf_rows"]) if state["etf_rows"] else None)
 
 
 @app.get("/api/terminal")
 def terminal() -> JSONResponse:
-    if not state["market"] or not state["brief"]:
+    if state["market"] and state["brief"]:
+        data = _payload()
+    elif state["snap"]:
+        data = dict(state["snap"])  # 다시 켠 직후: 지난번 저장본(첫 수집이 끝나면 새 자료로)
+    else:
         return JSONResponse({"error": "첫 데이터를 모으는 중입니다. 잠시 뒤 다시 열어 주세요."}, status_code=503)
-    data = build.assemble(state["market"], state["items"], state["brief"], S.now_kst(), state["news_at"],
-                          state["world"], state["life"], E.summary(state["etf_rows"]) if state["etf_rows"] else None)
     data["visits"] = VISITS.summary(S.now_kst().date().isoformat())
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/etf")
 def etf_detail() -> JSONResponse:
-    if not state["etf_detail"]:
-        return JSONResponse({"error": "ETF 시세를 모으는 중입니다."}, status_code=503)
-    return JSONResponse({"at": state["etf_at"], **state["etf_detail"]}, headers={"Cache-Control": "no-store"})
+    if state["etf_detail"]:
+        return JSONResponse({"at": state["etf_at"], **state["etf_detail"]}, headers={"Cache-Control": "no-store"})
+    if state["etf_snap"]:
+        return JSONResponse(state["etf_snap"], headers={"Cache-Control": "no-store"})
+    return JSONResponse({"error": "ETF 시세를 모으는 중입니다."}, status_code=503)
 
 
 @app.get("/api/search")

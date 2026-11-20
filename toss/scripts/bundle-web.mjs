@@ -16,14 +16,20 @@ if (!existsSync(new URL('bridge.js', DIST))) throw new Error('dist/bridge.js가 
 const FILES = ['common.js', 'app.js', 'mobile.js', 'etf.js', 'style.css', 'mobile.css', 'favicon.svg', 'apple-touch-icon.png'];
 for (const f of FILES) copyFileSync(new URL(f, WEB), new URL(f, DIST));
 
-const HEAD = '<script src="toss-config.js"></script>\n<script src="bridge.js"></script>\n</head>';
+// API 서버에 미리 연결(첫 요청의 DNS·TLS 시간을 화면 그리기와 겹친다)
+const HEAD = `<link rel="preconnect" href="${API}" crossorigin>\n<script src="toss-config.js"></script>\n<script src="bridge.js"></script>\n</head>`;
 for (const page of ['index.html', 'etf.html']) {
   let html = readFileSync(new URL(page, WEB), 'utf8');
   html = html
     .replace(/^<script>try\{var m=localStorage\.getItem\("pt\.disguise"\).*<\/script>\n/m, '')
     .replace('<link rel="stylesheet" href="disguise.css">\n', '')
-    .replace('<script src="disguise.js"></script>\n', '');
+    .replace('<script src="disguise.js"></script>\n', '')
+    // 바깥 CDN 글꼴(Pretendard, jsdelivr)은 묶지 않는다: 화면을 막는 스타일시트라 CDN이 느리거나 막힌 곳에선
+    // 첫 화면이 그만큼 늦는다(2026-11-20 검수 반려 '최초 접속 20초 초과'). 토스 안에선 기기 기본 글꼴을 쓴다
+    .replace(/^<link rel="preconnect" href="https:\/\/cdn\.jsdelivr\.net" crossorigin>\n/m, '')
+    .replace(/^<link rel="stylesheet" href="https:\/\/cdn\.jsdelivr\.net\/[^"]+">\n/m, '');
   if (html.includes('src="disguise.js"') || html.includes('href="disguise.css"')) throw new Error(`${page}: 위장 화면 태그를 못 뺐습니다`);
+  if (/(src|href)="https?:\/\//.test(html.split('<body')[0])) throw new Error(`${page}: <head>에 바깥 주소가 남았습니다(첫 접속이 느려짐)`);
   if (!html.includes('</head>')) throw new Error(`${page}: </head>가 없습니다`);
   writeFileSync(new URL(page, DIST), html.replace('</head>', HEAD));
 }

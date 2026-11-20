@@ -52,12 +52,12 @@ function setPeriod(p) {
   render();
 }
 
-let retryTimer = null;
+let retryTimer = null, loadFails = 0;
 async function load(first) {
   clearTimeout(retryTimer);
   let data = null;
   try {
-    const r = await fetch(`${API}api/etf`, { cache: "no-store" });
+    const r = await fetchT(`${API}api/etf`, { cache: "no-store" });
     if (r.ok) { data = await r.json(); LIVE = true; }
   } catch (_) { /* 연결이 잠깐 끊겼거나 정적 호스팅 */ }
   // 서버에서 받은 적이 있으면 잠깐 끊긴 것: 보던 화면을 두고 다음 1분 갱신에 다시(예전 파일로 넘어가 갱신이 멈추지 않게)
@@ -75,10 +75,10 @@ async function load(first) {
       $("#stamp").textContent = "데이터를 불러오지 못했습니다.";
       $("#sectors").replaceChildren(h("li", { class: "muted small", style: "list-style:none;padding:16px 4px", text: "연결이 안 됩니다. 잠시 뒤 다시 시도합니다." }));
     }
-    retryTimer = setTimeout(() => load(first), 15000);
+    retryTimer = setTimeout(() => load(first), ETF ? 15000 : retryIn(loadFails++));
     return;
   }
-  ETF = data;
+  ETF = data; loadFails = 0;
   const at = new Date(data.at);
   const day = at.toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Seoul" });
   $("#stamp").replaceChildren(`${day} ${hm(data.at)}`, LIVE ? h("span", { class: "live", title: "1분마다 갱신", "aria-label": "1분마다 갱신" }) : "");

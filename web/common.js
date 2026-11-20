@@ -7,6 +7,13 @@ const TOSS = !!window.PT_TOSS;
 const API = window.PT_API || "";
 // 첫 데이터를 못 받았을 때 휴대폰 화면에 보일 안내(app.js가 정하고 mobile.js가 읽는다)
 let LOAD_MSG = "";
+// fetch엔 기본 시간 제한이 없어 서버·회선이 멈추면 '불러오는 중'에 갇힌다. ms 안에 답이 없으면 끊는다(→ 다시 시도)
+function fetchT(url, opts = {}, ms = 8000) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  return fetch(url, { ...opts, signal: c.signal }).finally(() => clearTimeout(t));
+}
+// 첫 화면 다시 시도 간격: 3초·5초·8초·12초 뒤부터 15초(토스 검수 '첫 접속 20초 안'에 들게 처음엔 짧게)
+const retryIn = (n) => [3000, 5000, 8000, 12000][n] || 15000;
 
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);

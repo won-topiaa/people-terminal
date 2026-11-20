@@ -393,6 +393,41 @@ class PageTest(unittest.TestCase):
         self.assertEqual(c.get("/nope.html").status_code, 404)
         self.assertEqual(c.get("/common.js").status_code, 200)  # 파일 자체는 그대로 정적 서빙
 
+class ServeSnapshotTest(unittest.TestCase):
+    """다시 켠 직후(첫 수집 전)엔 503 대신 지난번 저장본을 준다. 토스 검수 '첫 접속 20초' 대비."""
+
+    def setUp(self):
+        import server
+        self.server = server
+        self.saved = {k: server.state[k] for k in ("market", "brief", "snap", "etf_detail", "etf_snap")}
+
+    def tearDown(self):
+        self.server.state.update(self.saved)
+
+    def test_snapshot_then_503(self):
+        from fastapi.testclient import TestClient
+        c = TestClient(self.server.app)
+        self.server.state.update(market=None, brief=None, snap={"now": "2026-11-20T10:00:00+09:00", "indices": []},
+                                 etf_detail=None, etf_snap={"at": "x", "sectors": []})
+        r = c.get("/api/terminal")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["now"], "2026-11-20T10:00:00+09:00")
+        self.assertIn("visits", r.json())
+        self.assertEqual(c.get("/api/etf").json()["at"], "x")
+        self.server.state.update(snap=None, etf_snap=None)
+        self.assertEqual(c.get("/api/terminal").status_code, 503)
+        self.assertEqual(c.get("/api/etf").status_code, 503)
+
+    def test_cors_allows_any_tossmini_host_of_our_app_only(self):
+        from fastapi.testclient import TestClient
+        c = TestClient(self.server.app)
+        def pre(origin):
+            return c.options("/api/terminal", headers={"Origin": origin, "Access-Control-Request-Method": "GET"})
+        for ok in ("https://workers-terminal.apps.tossmini.com", "https://workers-terminal.review.apps.tossmini.com"):
+            self.assertEqual(pre(ok).headers.get("access-control-allow-origin"), ok, ok)
+        for bad in ("https://evil.example", "https://other.apps.tossmini.com", "https://workers-terminal.apps.tossmini.com.evil.example"):
+            self.assertNotEqual(pre(bad).headers.get("access-control-allow-origin"), bad, bad)
+
 class EtfTest(unittest.TestCase):
     def test_classify_order_and_exclusions(self):
         cases = {
