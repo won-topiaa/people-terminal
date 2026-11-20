@@ -8,6 +8,8 @@ User=terminal
 Group=terminal
 WorkingDirectory=/opt/workers-terminal/app
 Environment=PYTHONUNBUFFERED=1
+# 서버가 쓰는 파일(브리핑·급변 표시·화면 저장본·방문 수·문의)은 코드 폴더 밖에. 배포가 코드 폴더를 바꿔 끼워도 그대로
+Environment=TERMINAL_CACHE=/opt/workers-terminal/cache
 # AI 요약: Vertex Gemini. 키 없이 VM 서비스 계정(workers-terminal-ai, 역할 aiplatform.user)으로 부른다
 Environment=GOOGLE_GENAI_USE_VERTEXAI=true
 Environment=GOOGLE_CLOUD_PROJECT=ai-creater-assistant-512012
@@ -16,12 +18,12 @@ ExecStart=/opt/workers-terminal/venv/bin/python -m uvicorn server:app --host 127
 Restart=always
 RestartSec=10
 MemoryMax=450M
-# 코드는 읽기만, 쓰는 곳은 data/cache(마지막 브리핑·급변 표시) 하나
+# 코드는 읽기만, 쓰는 곳은 cache 하나
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/opt/workers-terminal/app/data/cache
+ReadWritePaths=/opt/workers-terminal/cache
 
 [Install]
 WantedBy=multi-user.target

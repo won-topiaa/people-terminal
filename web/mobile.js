@@ -34,7 +34,8 @@ function mSay(at, text) {
   mBMsg = { at, text };
   renderMobile(DATA);
   clearTimeout(mBTimer);
-  mBTimer = setTimeout(() => { mBMsg = null; renderMobile(DATA, true); }, 3000);
+  // 3초 뒤 지운다. 입력 칸에 커서가 있으면 자동 다시 그리기를 건너뛰므로 글줄은 직접 뗀다
+  mBTimer = setTimeout(() => { mBMsg = null; document.querySelectorAll("#m [data-bmsg]").forEach((e) => e.remove()); renderMobile(DATA, true); }, 3000);
 }
 const mGoPair = () => { mChip.market = "pair"; mGo("market"); };
 function mBundle(b, d, title) {
@@ -48,7 +49,7 @@ function mBundle(b, d, title) {
     h("p", { class: "m-bwhy", text: b.why }),
     co ? h("p", { class: "m-bstat", text: co.text }) : null,
     h("div", { class: "m-bact" },
-      mBMsg && mBMsg.at === b.id ? h("small", { role: "status", text: mBMsg.text })
+      mBMsg && mBMsg.at === b.id ? h("small", { role: "status", "data-bmsg": true, text: mBMsg.text })
         : canAdd ? h("button", { type: "button", class: "m-more", onclick: () => mSay(b.id, addBundle(b)) }, icon("star"), "관심에 묶음 넣기")
           : h("small", { text: "관심에 모두 있습니다" })));
 }
@@ -125,7 +126,7 @@ function mWatch() {
       const bs = BUNDLES.filter((b) => b.ids.some((id) => IND_BY[id] && !isWatched(`ind:${id}`)));
       return bs.length ? h("div", { class: "m-indchips" }, h("small", { text: "같이 보면 좋은 지표 묶음으로 넣기" }),
         h("div", null, bs.map((b) => h("button", { type: "button", class: "ind-chip", onclick: () => mSay("watch", addBundle(b)) }, `+ ${b.name}`))),
-        mBMsg && mBMsg.at === "watch" ? h("small", { role: "status", text: mBMsg.text }) : null) : null;
+        mBMsg && mBMsg.at === "watch" ? h("small", { role: "status", "data-bmsg": true, text: mBMsg.text }) : null) : null;
     })(),
     WATCH.length ? h("article", { class: "m-card" }, h("div", { class: "m-list" }, WATCH.map((w) => {
       const v = watchView(w);
@@ -239,7 +240,7 @@ function renderMobile(d, auto = false) {
   const theme = h("button", { type: "button", class: "m-icon" });
   const head = h("header", { class: "m-top" },
     h("a", { class: "m-brand", href: "./" }, $(".logo") ? $(".logo").cloneNode(true) : null, h("span", { text: "worker's terminal" })),
-    h("span", { class: "m-clock" }, d ? hm(d.now) : "", LIVE ? h("i", { class: "m-live", title: "1분마다 갱신" }) : null),
+    h("span", { class: "m-clock" }, d ? hm(d.now) : "", LIVE && !(d && d.stale) ? h("i", { class: "m-live", title: "1분마다 갱신" }) : null),
     theme);
   const title = mTab === "today"
     ? h("div", { class: "m-hello" }, h("h1", { text: d ? (M_HELLO[d.mode] || "브리핑") : "불러오는 중" }), h("p", { text: day }))

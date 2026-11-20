@@ -57,8 +57,8 @@ async function load(first) {
   clearTimeout(retryTimer);
   let data = null;
   try {
-    const r = await fetchT(`${API}api/etf`, { cache: "no-store" });
-    if (r.ok) { data = await r.json(); LIVE = true; }
+    const r = await getJSON(`${API}api/etf`, { cache: "no-store" });
+    if (r.ok) { data = r.data; LIVE = true; }
   } catch (_) { /* 연결이 잠깐 끊겼거나 정적 호스팅 */ }
   // 서버에서 받은 적이 있으면 잠깐 끊긴 것: 보던 화면을 두고 다음 1분 갱신에 다시(예전 파일로 넘어가 갱신이 멈추지 않게)
   if (!data && LIVE) return;

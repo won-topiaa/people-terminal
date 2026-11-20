@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -23,6 +24,10 @@ import requests
 
 KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parent.parent
+# 서버가 쓰는 파일(마지막 브리핑·급변 표시·화면 저장본·방문 수·문의). 공개 서버는 코드 폴더 밖
+# (/opt/workers-terminal/cache, workers-terminal.service의 TERMINAL_CACHE): 배포가 코드 폴더를 통째로 바꿔도
+# 복사할 필요가 없고, 지운 문의의 사본이 옛 코드 폴더(app.old)에 남지 않는다. 맥 개발은 저장소의 data/cache
+CACHE = Path(os.environ.get("TERMINAL_CACHE") or ROOT / "data" / "cache")
 
 NAVER_M = "https://m.stock.naver.com"
 NAVER_API = "https://api.stock.naver.com"
@@ -144,9 +149,10 @@ def _spark(history_newest_first: list, current: float | None, current_day: str, 
     return [v for _, v in _series(history_newest_first, current, current_day, **kw)]
 
 
-def _days(history_newest_first: list, current: float | None, current_day: str, **kw) -> list[str]:
-    """spark와 같은 순서의 날짜. 화면이 두 지표를 날짜끼리 맞춰 '같이 움직인 날'을 센다(같이 보기 묶음)."""
-    return [d for d, _ in _series(history_newest_first, current, current_day, **kw)]
+def _spark_days(history_newest_first: list, current: float | None, current_day: str) -> tuple[list[float], list[str]]:
+    """(값, 날짜). 날짜는 화면이 두 지표를 날짜끼리 맞춰 '같이 움직인 날'을 셀 때 쓴다(같이 보기 묶음)."""
+    pts = _series(history_newest_first, current, current_day)
+    return [v for _, v in pts], [d for d, _ in pts]
 
 
 def _quote(key, name, value, change, pct, as_of, status, spark, *, unit="", url="", delay="", note="", days=None):
@@ -169,10 +175,10 @@ def kr_index(code: str, name: str) -> dict:
     d = b.get("compareToPreviousPrice")
     v = num(b.get("closePrice"))
     as_of = b.get("localTradedAt", "")
+    spark, days = _spark_days(h, v, as_of[:10])
     return _quote(code, name, v, _signed(num(b.get("compareToPreviousClosePrice")), d),
                   _signed(num(b.get("fluctuationsRatio")), d), as_of, b.get("marketStatus"),
-                  _spark(h, v, as_of[:10]), url=b.get("endUrl", ""), delay=b.get("delayTimeName", ""),
-                  days=_days(h, v, as_of[:10]))
+                  spark, url=b.get("endUrl", ""), delay=b.get("delayTimeName", ""), days=days)
 
 
 def world_index(code: str, name: str, note: str = "") -> dict:
@@ -181,10 +187,10 @@ def world_index(code: str, name: str, note: str = "") -> dict:
     h = _history(f"{NAVER_API}/index/{code}/price?page=1&pageSize=30")
     v = num(b.get("closePriceRaw") or b.get("closePrice"))
     as_of = b.get("localTradedAt", "")
+    spark, days = _spark_days(h, v, as_of[:10])
     return _quote(code, name, v, num(b.get("compareToPreviousClosePriceRaw")),
                   num(b.get("fluctuationsRatioRaw")), as_of, b.get("marketStatus"),
-                  _spark(h, v, as_of[:10]), url=b.get("endUrl", ""),
-                  delay=b.get("delayTimeName", ""), note=note, days=_days(h, v, as_of[:10]))
+                  spark, url=b.get("endUrl", ""), delay=b.get("delayTimeName", ""), note=note, days=days)
 
 
 def market_index(category: str, code: str, key: str, name: str, unit: str) -> dict:
@@ -193,10 +199,10 @@ def market_index(category: str, code: str, key: str, name: str, unit: str) -> di
     h = _history(f"{NAVER_M}/front-api/marketIndex/prices?category={category}&reutersCode={code}&page=1&pageSize=30")
     v = num(b.get("closePrice"))
     as_of = b.get("localTradedAt", "")
+    spark, days = _spark_days(h, v, as_of[:10])
     return _quote(key, name, v, num(b.get("fluctuations")), num(b.get("fluctuationsRatio")), as_of,
-                  b.get("marketStatus"), _spark(h, v, as_of[:10]), unit=unit,
-                  url=b.get("endUrl", "") or b.get("newPcUrl", ""), delay=b.get("delayTimeName", ""),
-                  days=_days(h, v, as_of[:10]))
+                  b.get("marketStatus"), spark, unit=unit,
+                  url=b.get("endUrl", "") or b.get("newPcUrl", ""), delay=b.get("delayTimeName", ""), days=days)
 
 
 def bitcoin() -> dict:

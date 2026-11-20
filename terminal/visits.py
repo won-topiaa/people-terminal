@@ -3,22 +3,37 @@
 화면이 기기마다 하루 한 번(localStorage에 오늘 날짜를 적어 둠) POST /api/visit을 보내면 날짜별 숫자만 더한다.
 그래서 '누적 방문자' = 날마다 처음 연 기기 수를 모두 더한 값이다(같은 사람이 웹과 토스에서 열면 두 번).
 기기 정보·IP는 저장하지 않는다. IP는 한곳에서 하루에 너무 많이 세지 않게 그날 메모리에서만 본다(해시).
+IPv6는 /64(한 집·한 기기가 주소를 바꿔 쓰는 범위)로 묶어 센다.
 """
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
 import re
 import threading
 from pathlib import Path
 
-from .sources import ROOT
+from .sources import CACHE
 
-PATH = ROOT / "data" / "cache" / "visits.json"
-PER_IP_DAY = 20  # 회사·학교처럼 한 IP 뒤에 여럿이 있어도 세되, 같은 곳에서 숫자를 부풀리진 못하게
+PATH = CACHE / "visits.json"
+# 화면이 이미 기기마다 하루 한 번만 보내므로 넉넉히. 통신사 NAT 뒤엔 휴대폰 수백 대가 한 IP를 같이 쓴다
+# (예전 20은 휴대폰 방문을 깎았다). 이건 한곳에서 숫자를 마구 부풀리는 것만 막는다
+PER_IP_DAY = 500
 KEEP_DAYS = 400
 BOT = re.compile(r"bot|crawl|spider|slurp|headless|lighthouse|python|curl|wget|httpx|okhttp|axios|preview|monitor", re.I)
+
+
+def net_key(ip: str | None) -> str | None:
+    """IP를 세는 단위: IPv4는 그대로, IPv6는 앞 64비트."""
+    if not ip:
+        return None
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    return str(ipaddress.ip_network(f"{a}/64", strict=False).network_address) if a.version == 6 else str(a)
 
 
 class Visits:
@@ -38,7 +53,7 @@ class Visits:
 
     def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
+        tmp = self.path.with_name(self.path.name + ".tmp")
         tmp.write_text(json.dumps(self.data, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, self.path)  # 쓰다 꺼져도 반쪽 파일이 남지 않게
 
@@ -53,7 +68,7 @@ class Visits:
             if self.ip_day != today:
                 self.ips, self.ip_day = {}, today
             if ip:
-                key = hashlib.sha256(f"{today}|{ip}".encode()).hexdigest()[:16]
+                key = hashlib.sha256(f"{today}|{net_key(ip)}".encode()).hexdigest()[:16]
                 if self.ips.get(key, 0) >= PER_IP_DAY:
                     return False, self.summary(today)
                 self.ips[key] = self.ips.get(key, 0) + 1

@@ -7,10 +7,16 @@ const TOSS = !!window.PT_TOSS;
 const API = window.PT_API || "";
 // 첫 데이터를 못 받았을 때 휴대폰 화면에 보일 안내(app.js가 정하고 mobile.js가 읽는다)
 let LOAD_MSG = "";
-// fetch엔 기본 시간 제한이 없어 서버·회선이 멈추면 '불러오는 중'에 갇힌다. ms 안에 답이 없으면 끊는다(→ 다시 시도)
-function fetchT(url, opts = {}, ms = 8000) {
+// fetch엔 기본 시간 제한이 없어 서버·회선이 멈추면 '불러오는 중'에 갇힌다. 본문(JSON)까지 ms 안에 다 못 받으면
+// 끊는다(→ 던짐 → 다시 시도). 머리만 오고 본문이 멈추는 경우도 잡으려고 본문을 다 읽은 뒤에 타이머를 푼다
+async function getJSON(url, opts = {}, ms = 8000) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
-  return fetch(url, { ...opts, signal: c.signal }).finally(() => clearTimeout(t));
+  try {
+    const r = await fetch(url, { ...opts, signal: c.signal });
+    return { ok: r.ok, status: r.status, data: r.ok ? await r.json() : null };
+  } finally {
+    clearTimeout(t);
+  }
 }
 // 첫 화면 다시 시도 간격: 3초·5초·8초·12초 뒤부터 15초(토스 검수 '첫 접속 20초 안'에 들게 처음엔 짧게)
 const retryIn = (n) => [3000, 5000, 8000, 12000][n] || 15000;
@@ -212,7 +218,8 @@ function contactBox() {
   const mail = h("input", { type: "email", maxlength: 100, autocomplete: "email", inputmode: "email", placeholder: "답장 받을 이메일 (안 적어도 됩니다)", "aria-label": "답장 받을 이메일" });
   const agree = h("input", { type: "checkbox" });
   const agreeRow = h("label", { class: "ct-agree", hidden: true }, agree, "답장용 이메일 수집·이용에 동의합니다(받은 날부터 1년 뒤 삭제)");
-  const trap = h("input", { type: "text", name: "website", tabindex: "-1", autocomplete: "off", class: "ct-trap", "aria-hidden": "true" });
+  // 로봇 덫: 사람에겐 안 보이는 칸. 자동 채우기가 건드리지 않게 흔한 이름(website·url)은 피한다
+  const trap = h("input", { type: "text", name: "pt_hp_x", tabindex: "-1", autocomplete: "off", class: "ct-trap", "aria-hidden": "true" });
   const status = h("p", { class: "ct-status", role: "status" });
   const send = h("button", { type: "submit", class: "ct-send", text: "보내기" });
   const form = h("form", { class: "ct-form", hidden: true },
@@ -233,7 +240,7 @@ function contactBox() {
     send.disabled = true; say("보내는 중…");
     try {
       const r = await fetch(`${API}api/contact`, { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: msg.value, email: mail.value, website: trap.value, via: TOSS ? "toss" : "web" }) });
+        body: JSON.stringify({ message: msg.value, email: mail.value, agree: agree.checked, hp: trap.value, via: TOSS ? "toss" : "web" }) });
       const j = await r.json().catch(() => ({}));
       if (r.ok && j.ok) {
         msg.value = ""; mail.value = ""; agree.checked = false; agreeRow.hidden = true;

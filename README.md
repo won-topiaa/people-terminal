@@ -198,9 +198,10 @@ tests/                네트워크 없이 도는 로직 시험
 - **같이 보기 묶음**(휴대폰): 따로 보면 헷갈리고 같이 보면 쉬운 지표 6묶음(`web/app.js` `BUNDLES`). 오늘 탭엔 오늘 가장 크게 같이 움직인 묶음 하나,
   시장 탭 '같이 보기'엔 전부, 관심 탭엔 '묶음으로 넣기'. 지수·환율·금리는 30일 흐름에 날짜(`days`)가 붙어 두 지표가 같은/반대 방향으로 움직인 날을
   날짜끼리 맞춰 세고, 설명과 달라도 양쪽 날 수를 그대로 보여 준다(경향만, 신호 아님).
-- **다시 켠 직후**: `/api/terminal`·`/api/etf`는 첫 수집이 끝날 때까지 지난번 저장본(`data/cache/terminal.json`·`etf.json`, 1분마다 덮어씀)을 준다(503 대신).
-- **누적 방문자·문의**: 모든 화면 맨 아래. 방문은 기기마다 하루 한 번(`localStorage` `pt.visit`, 자동 브라우저·로봇 제외, 한 IP 하루 20번까지)
-  세고 날짜별 숫자만 `data/cache/visits.json`에. 문의는 `data/cache/inquiries.jsonl`(IP 안 남김, 같은 IP 한 시간 5건·하루 전체 200건, 이메일은 동의할 때만),
+- **다시 켠 직후**: `/api/terminal`·`/api/etf`는 첫 수집이 끝날 때까지 30분 안의 저장본(`terminal.json`·`etf.json`, 5분마다 원자적으로 씀, 지수를 못 받은 tick은 안 씀)을 `stale: true`로 준다(503 대신). 화면은 10초 뒤 다시 묻고 실시간 점을 끈다.
+- **서버가 쓰는 파일**: `S.CACHE` — 공개 서버 `/opt/workers-terminal/cache`(서비스의 `TERMINAL_CACHE`, 코드 폴더 밖이라 배포가 복사하지 않음), 맥 `data/cache`.
+- **누적 방문자·문의**: 모든 화면 맨 아래. 방문은 기기마다 하루 한 번(`localStorage` `pt.visit`, 자동 브라우저·로봇 제외)
+  세고 날짜별 숫자만 `visits.json`에(한 IP 하루 500번, IPv6는 /64로 묶음). 문의는 `inquiries.jsonl`(0600, IP 안 남김, 같은 IP 한 시간 5건·하루 전체 500건, 이메일은 동의할 때만 — 서버도 확인, 로봇 덫 칸이 채워진 글은 `suspect` 표시만),
   읽기는 `scripts/cloud.sh inbox`, 건수는 `scripts/cloud.sh status`.
 
 ## 다음 할 일

@@ -303,9 +303,11 @@ function coMove(b, d) {
   if (b.rel > 0) parts.reverse();
   return { n, k, text: `${bShort(b.pair[0])} · ${bShort(b.pair[1])} 최근 ${n}거래일: ${parts.join(" · ")}` };
 }
-// 오늘 얼마나 크게 움직였나(평소 하루 움직임 대비). '오늘의 묶음'을 고를 때만 쓴다
+// 오늘 얼마나 크게 움직였나(평소 하루 움직임 대비 배수). '오늘의 묶음'을 고를 때만 쓴다.
+// 단위가 같아야 견줄 수 있어 30일 흐름이 날마다 있는 지표만 센다(외국인 수급·달마다 나오는 물가·금리는 0)
+const B_DAILY = new Set(["usd", "KOSPI", "us10y", ".IXIC", ".INX", ".VIX", "fg_cnn", "fg_ndx", "semi_us", "semi_kr", "wti"]);
 function bMove(id, d) {
-  if (id === "flow") { const f = (d.flows || []).find((x) => x.market === "KOSPI"); return f ? Math.abs(f.foreign) / 3000 : 0; }
+  if (!B_DAILY.has(id)) return 0;
   const s = (bSeries(id, d) || []).map(([, v]) => v);
   const sp = s.length ? s : (indView(id, d).spark || []);
   if (sp.length < 6) return 0;
@@ -316,9 +318,9 @@ function bMove(id, d) {
 function todayBundle(d) {
   let best = null, top = -1;
   for (const b of BUNDLES) {
-    const ms = b.ids.filter((id) => bMember(id, d));
-    if (ms.length < 2) continue;
-    const score = ms.map((id) => bMove(id, d)).reduce((a, x) => a + x, 0) / ms.length;
+    const ms = b.ids.filter((id) => bMember(id, d)), daily = ms.filter((id) => B_DAILY.has(id));
+    if (ms.length < 2 || !daily.length) continue;
+    const score = daily.map((id) => bMove(id, d)).reduce((a, x) => a + x, 0) / daily.length;
     if (score > top) { top = score; best = b; }
   }
   return best;
@@ -523,7 +525,7 @@ function renderFoot(d) {
   $("#errors").textContent = (d.errors || []).length ? `못 읽은 출처: ${d.errors.join(" / ")}` : "";
   if (d.visits) { VISITS = d.visits; showVisits(); }
   const day = new Date(d.now).toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Seoul" });
-  $("#stamp").replaceChildren(`${day} ${hm(d.now)}`, LIVE ? h("span", { class: "live", title: "1분마다 갱신", "aria-label": "1분마다 갱신" }) : "");
+  $("#stamp").replaceChildren(`${day} ${hm(d.now)}`, LIVE && !d.stale ? h("span", { class: "live", title: "1분마다 갱신", "aria-label": "1분마다 갱신" }) : "");
 }
 
 function render(d) {
@@ -546,8 +548,13 @@ let retryTimer = null, loadFails = 0;
 async function load() {
   clearTimeout(retryTimer);  // 다시 시도 타이머는 하나만(503이 이어질 때 1분 갱신과 겹쳐 쌓이지 않게)
   try {
-    const r = await fetchT(`${API}api/terminal`, { cache: "no-store" });
-    if (r.ok) { LIVE = true; loadFails = 0; return render(await r.json()); }
+    const r = await getJSON(`${API}api/terminal`, { cache: "no-store" });
+    if (r.ok) {
+      LIVE = true; loadFails = 0;
+      render(r.data);
+      if (r.data.stale) retryTimer = setTimeout(load, 10000);  // 서버가 막 켜져 저장본을 줬다: 곧 새 자료로
+      return;
+    }
     if (r.status === 503) { if (!DATA) $("#stamp").textContent = "데이터 모으는 중"; retryTimer = setTimeout(load, DATA ? 10000 : retryIn(loadFails++)); return; }
   } catch (_) { /* 연결이 잠깐 끊겼거나(8초 넘게 답이 없으면 끊음) 정적 호스팅 */ }
   // 서버에서 한 번이라도 받았다면 잠깐 끊긴 것: 보던 화면을 두고 다음 1분 갱신에 다시 묻는다(예전 파일로 넘어가 갱신이 멈추지 않게)

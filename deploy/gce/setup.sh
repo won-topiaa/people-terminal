@@ -14,7 +14,7 @@ fi
 [ -x "$APP/venv/bin/python" ] || python3 -m venv "$APP/venv"
 "$APP/venv/bin/pip" install -q --upgrade pip
 "$APP/venv/bin/pip" install -q -r "$APP/app/requirements.txt"
-install -d -o terminal -g terminal -m 755 "$APP/app/data/cache"
+install -d -o terminal -g terminal -m 750 "$APP/cache"  # TERMINAL_CACHE(서버가 쓰는 파일)
 [ -f "$APP/app/.env" ] && chown root:terminal "$APP/app/.env" && chmod 640 "$APP/app/.env"
 install -m 644 "$APP/app/deploy/gce/workers-terminal.service" /etc/systemd/system/
 systemctl daemon-reload

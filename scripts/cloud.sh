@@ -70,10 +70,10 @@ tunnel)
   ssh_ "sudo bash $APP/app/deploy/gce/tunnel.sh"
   ;;
 status)
-  ssh_ "echo \"서버 \$(systemctl is-active workers-terminal) · 터널 \$(systemctl is-active workers-tunnel 2>/dev/null || true)\"; curl -sf http://127.0.0.1:8787/api/health; echo; free -m | awk 'NR==2{print \"메모리 사용 \"\$3\"MB / \"\$2\"MB\"}'; echo \"방문 \$(sudo cat $APP/app/data/cache/visits.json 2>/dev/null | head -c 300)\"; echo \"문의 \$(sudo cat $APP/app/data/cache/inquiries.jsonl 2>/dev/null | wc -l)건\""
+  ssh_ "echo \"서버 \$(systemctl is-active workers-terminal) · 터널 \$(systemctl is-active workers-tunnel 2>/dev/null || true)\"; curl -sf http://127.0.0.1:8787/api/health; echo; free -m | awk 'NR==2{print \"메모리 사용 \"\$3\"MB / \"\$2\"MB\"}'; echo \"방문 \$(sudo cat $APP/cache/visits.json 2>/dev/null | head -c 300)\"; echo \"문의 \$(sudo cat $APP/cache/inquiries.jsonl 2>/dev/null | wc -l)건\""
   ;;
 inbox)
-  ssh_ "sudo tail -n ${2:-20} $APP/app/data/cache/inquiries.jsonl 2>/dev/null || echo '받은 문의 없음'"
+  ssh_ "sudo tail -n ${2:-20} $APP/cache/inquiries.jsonl 2>/dev/null || echo '받은 문의 없음'"
   ;;
 log)
   ssh_ "sudo journalctl -u workers-terminal -n ${2:-50} --no-pager"

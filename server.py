@@ -8,7 +8,8 @@
 - 생활 경제: 환율 1분, 금리 3시간, 물가·집 6시간(각자 캐시). ETF 시세·자세히 1분(일별 가격은 6시간 캐시).
 - 관심 종목: 사용자 브라우저에 목록이 있고, /api/search·/api/quotes가 네이버에 대신 묻는다(시세 30초 캐시).
 - AI 3줄 브리핑·시장 온도: 06:30 · 12:00 · 15:50 정기 + 장중 급변 때(코스피·코스닥 ±1.5%, 외국인 5,000억 원).
-- 누적 방문자(/api/visit, terminal/visits.py)와 문의(/api/contact, terminal/contact.py)는 data/cache에 쌓는다.
+- 누적 방문자(/api/visit, terminal/visits.py)와 문의(/api/contact, terminal/contact.py)는 S.CACHE에 쌓는다
+  (공개 서버 /opt/workers-terminal/cache, 맥 data/cache).
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ import json
 import logging
 import os
 import re
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime
 
@@ -42,17 +44,20 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 QUOTES_EVERY = 60
 NEWS_EVERY = 30 * 60
-STORE = S.ROOT / "data" / "cache" / "briefing.json"  # 서버를 다시 켜도 마지막 브리핑을 이어 쓴다
-FIRED = S.ROOT / "data" / "cache" / "fired.json"     # 오늘 이미 알린 급변 문턱(다시 켜도 같은 긴급 브리핑을 또 내지 않게)
+STORE = S.CACHE / "briefing.json"  # 서버를 다시 켜도 마지막 브리핑을 이어 쓴다
+FIRED = S.CACHE / "fired.json"     # 오늘 이미 알린 급변 문턱(다시 켜도 같은 긴급 브리핑을 또 내지 않게)
 # 마지막으로 내보낸 화면 자료. 서버를 다시 켜면 첫 수집(15초~1분)이 끝날 때까지 503 대신 이걸 준다.
 # (앱인토스 검수 반려 2026-11-20: '최초 접속 20초 초과' — 배포 직후 열면 '모으는 중'으로 기다렸다)
-SNAP = S.ROOT / "data" / "cache" / "terminal.json"
-ETF_SNAP = S.ROOT / "data" / "cache" / "etf.json"
+# SNAP_MAX_AGE보다 오래된 저장본은 안 준다(밤새 꺼졌다 켜진 서버가 어제 시세를 실시간처럼 내보내지 않게).
+SNAP = S.CACHE / "terminal.json"
+ETF_SNAP = S.CACHE / "etf.json"
+SNAP_MAX_AGE = 30 * 60
+SNAP_EVERY = 5 * 60
 
 VISITS = VS.Visits()
 INBOX = CT.Inbox()
 
-state: dict = {"snap": None, "etf_snap": None, "market": None, "items": [], "news_at": None, "news_mode": None, "brief": None, "fired": set(), "world": None,
+state: dict = {"snap": None, "etf_snap": None, "snap_at": 0.0, "payload": None, "market": None, "items": [], "news_at": None, "news_mode": None, "brief": None, "fired": set(), "world": None,
          "life": None, "etf_rows": [], "etf_at": None, "etf_detail": None}
 
 
@@ -73,8 +78,19 @@ def _load_brief() -> None:
 
 
 def _save(path, obj) -> None:
+    """임시 파일에 다 쓴 뒤 바꿔 끼운다(쓰다 꺼지거나 배포가 복사해도 반쪽 JSON이 남지 않게)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _fresh(snap: dict | None, key: str) -> bool:
+    """저장본이 SNAP_MAX_AGE 안에 만든 것인지(key = 'now' 또는 'at')."""
+    try:
+        return (S.now_kst() - datetime.fromisoformat(snap[key])).total_seconds() <= SNAP_MAX_AGE
+    except (TypeError, KeyError, ValueError):
+        return False
 
 
 def _save_brief(b: dict) -> None:
@@ -147,12 +163,17 @@ def tick(now: datetime) -> None:
         log.info("브리핑 생성(%s, %s): %s", b["by"], reason, b["label"])
     # 시세는 맨 끝에 바꾼다. 첫 수집이 다 끝나야 새 자료로 바뀐다(그 전엔 지난번 저장본, 그것도 없으면 503).
     state["market"] = market
-    try:  # 다음 재시작 때 바로 줄 저장본(1분마다 덮어씀)
-        _save(SNAP, _payload())
-        if state["etf_detail"]:
-            _save(ETF_SNAP, {"at": state["etf_at"], **state["etf_detail"]})
-    except Exception:
-        log.exception("저장본 쓰기 실패")
+    if not market["indices"] or not state["brief"]:
+        return  # 지수를 하나도 못 받았으면(다시 켠 직후 네이버 장애 등) 화면 자료·저장본을 빈 것으로 바꾸지 않는다
+    state["payload"] = _payload()  # 요청마다 다시 조립하지 않게 여기서 한 번(요청은 방문 수만 붙인다)
+    if time.monotonic() - state["snap_at"] >= SNAP_EVERY:  # 다음 재시작 때 바로 줄 저장본(5분마다)
+        state["snap_at"] = time.monotonic()
+        try:
+            _save(SNAP, state["payload"])
+            if state["etf_detail"]:
+                _save(ETF_SNAP, {"at": state["etf_at"], **state["etf_detail"]})
+        except Exception:
+            log.exception("저장본 쓰기 실패")
 
 
 async def loop() -> None:
@@ -196,13 +217,16 @@ ORIGIN_RE = rf"https://{TOSS_APP}\.[a-z0-9-]+(\.[a-z0-9-]+)*\.tossmini\.com"
 app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_origin_regex=ORIGIN_RE, allow_methods=["GET", "POST"],
                    allow_headers=["Cache-Control", "Pragma", "Content-Type"], max_age=600)
 _seen_origins: set[str] = set()
+TOSSY = re.compile(r"https?://[^/]*\btoss(mini)?\.(im|com)(:\d+)?$", re.I)
 
 
 @app.middleware("http")
 async def note_origin(request: Request, call_next):
-    """API를 부른 출처를 처음 볼 때 한 번 기록한다(허용 여부와 함께). 검수 환경 주소를 알아내려고. IP는 안 남긴다."""
+    """토스 쪽 출처(…tossmini.com·…toss.im)가 API를 처음 부를 때 한 번 기록한다(허용 여부와 함께).
+    검수 환경 주소를 알아내려고. 같은 사이트·아무 출처는 안 남겨 기록이 쓸데없는 것으로 차지 않게. IP는 안 남긴다."""
     origin = request.headers.get("origin")
-    if origin and request.url.path.startswith("/api/") and origin not in _seen_origins and len(_seen_origins) < 200:
+    if (origin and request.url.path.startswith("/api/") and TOSSY.match(origin)
+            and origin not in _seen_origins and len(_seen_origins) < 50):
         _seen_origins.add(origin)
         ok = origin in ORIGINS or re.fullmatch(ORIGIN_RE, origin) is not None
         log.info("API 출처 %s: %s", "허용" if ok else "막음", origin[:100])
@@ -216,10 +240,13 @@ def _payload() -> dict:
 
 @app.get("/api/terminal")
 def terminal() -> JSONResponse:
-    if state["market"] and state["brief"]:
-        data = _payload()
-    elif state["snap"]:
-        data = dict(state["snap"])  # 다시 켠 직후: 지난번 저장본(첫 수집이 끝나면 새 자료로)
+    m = state["market"]
+    if state["payload"]:
+        data = dict(state["payload"])
+    elif _fresh(state["snap"], "now"):
+        data = {**state["snap"], "stale": True}  # 다시 켠 직후: 30분 안의 저장본(화면은 곧 다시 묻는다)
+    elif m and state["brief"]:
+        data = _payload()  # 저장본도 없고 지수도 못 받았을 때: 있는 것만이라도
     else:
         return JSONResponse({"error": "첫 데이터를 모으는 중입니다. 잠시 뒤 다시 열어 주세요."}, status_code=503)
     data["visits"] = VISITS.summary(S.now_kst().date().isoformat())
@@ -230,7 +257,7 @@ def terminal() -> JSONResponse:
 def etf_detail() -> JSONResponse:
     if state["etf_detail"]:
         return JSONResponse({"at": state["etf_at"], **state["etf_detail"]}, headers={"Cache-Control": "no-store"})
-    if state["etf_snap"]:
+    if _fresh(state["etf_snap"], "at"):
         return JSONResponse(state["etf_snap"], headers={"Cache-Control": "no-store"})
     return JSONResponse({"error": "ETF 시세를 모으는 중입니다."}, status_code=503)
 
@@ -268,15 +295,14 @@ def visit(body: VisitIn, request: Request) -> JSONResponse:
 class ContactIn(BaseModel):
     message: str = Field("", max_length=CT.MAX_LEN + 200)  # 넘치면 Inbox가 알아듣게 알린다
     email: str = Field("", max_length=200)
-    website: str = Field("", max_length=200)  # 사람에겐 안 보이는 칸. 채워져 있으면 로봇
+    agree: bool = False  # 이메일 수집·이용 동의(이메일을 적었으면 꼭 true)
+    hp: str = Field("", max_length=200)  # 사람에겐 안 보이는 칸(로봇 덫). 자동 채우기일 수도 있어 버리진 않고 표시만
     via: str = Field("web", max_length=10)
 
 
 @app.post("/api/contact")
 def contact(body: ContactIn, request: Request) -> JSONResponse:
-    if body.website:
-        return JSONResponse({"ok": True})  # 로봇에겐 받은 척만
-    err = INBOX.add(S.now_kst(), _ip(request), body.message, body.email, body.via)
+    err = INBOX.add(S.now_kst(), _ip(request), body.message, body.email, body.via, agree=body.agree, suspect=bool(body.hp))
     if err:
         return JSONResponse({"ok": False, "error": err}, status_code=400)
     log.info("새 문의 1건(%s)", body.via)
@@ -319,8 +345,12 @@ def page_html(name: str) -> str:
 
 
 @app.get("/", include_in_schema=False)
+def home() -> HTMLResponse:
+    return HTMLResponse(page_html("index.html"), headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/{page}.html", include_in_schema=False)
-def page(page: str = "index") -> HTMLResponse:
+def page(page: str) -> HTMLResponse:
     if not re.fullmatch(r"[\w-]+", page) or not (WEB / f"{page}.html").is_file():
         raise HTTPException(404)
     return HTMLResponse(page_html(f"{page}.html"), headers={"Cache-Control": "no-cache"})

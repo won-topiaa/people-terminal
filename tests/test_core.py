@@ -312,6 +312,12 @@ class VisitsTest(unittest.TestCase):
         self.assertEqual(again.summary("2026-11-20"), {"total": 3, "today": 2})
         self.assertNotIn("1.1.1.1", self.path.read_text())  # IP는 저장하지 않는다
 
+    def test_ipv6_grouped_by_64(self):
+        from terminal import visits as VS
+        self.assertEqual(VS.net_key("2001:db8:1:2:aaaa::1"), VS.net_key("2001:db8:1:2:bbbb::9"))
+        self.assertNotEqual(VS.net_key("2001:db8:1:2::1"), VS.net_key("2001:db8:1:3::1"))
+        self.assertEqual(VS.net_key("1.2.3.4"), "1.2.3.4")
+
     def test_one_ip_capped_per_day(self):
         from terminal import visits as VS
         v = VS.Visits(self.path)
@@ -344,13 +350,16 @@ class InboxTest(unittest.TestCase):
         from terminal import contact as CT
         box = CT.Inbox(self.path)
         self.assertIsNone(box.add(self.now, "1.1.1.1", "  환율 칸이 안 보여요  ", "", "toss"))
-        self.assertIsNone(box.add(self.now, "1.1.1.1", "답장 부탁해요", "me@example.com"))
+        self.assertIsNone(box.add(self.now, "1.1.1.1", "답장 부탁해요", "me@example.com", agree=True))
         rows = self.rows()
         self.assertEqual([r["message"] for r in rows], ["환율 칸이 안 보여요", "답장 부탁해요"])
         self.assertEqual([r["email"] for r in rows], [None, "me@example.com"])
         self.assertEqual(rows[0]["via"], "toss")
         self.assertNotIn("1.1.1.1", self.path.read_text())
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        box.prune(self.now)  # 다시 쓴 파일도 0600
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        self.assertIsNotNone(box.add(self.now, "2.2.2.2", "이메일만 있고 동의 없음", "me@example.com"))
 
     def test_rejects_bad_input_and_flooding(self):
         from terminal import contact as CT
@@ -373,6 +382,7 @@ class InboxTest(unittest.TestCase):
         box.add(self.now, None, "새 문의")
         self.assertEqual(box.prune(self.now), 1)
         self.assertEqual([r["message"] for r in self.rows()], ["새 문의"])
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)  # 다시 쓴 파일도 처음부터 0600
 
 class PageTest(unittest.TestCase):
     """html 쪽은 js·css 주소에 내용 꼬리표(?v=)를 붙여 준다(Cloudflare가 js·css를 4시간 저장하게 바꿔 보내서)."""
@@ -399,24 +409,58 @@ class ServeSnapshotTest(unittest.TestCase):
     def setUp(self):
         import server
         self.server = server
-        self.saved = {k: server.state[k] for k in ("market", "brief", "snap", "etf_detail", "etf_snap")}
+        self.saved = {k: server.state[k] for k in ("market", "brief", "snap", "etf_detail", "etf_snap", "payload")}
 
     def tearDown(self):
         self.server.state.update(self.saved)
 
     def test_snapshot_then_503(self):
+        from datetime import timedelta
         from fastapi.testclient import TestClient
+        from terminal import sources as S
         c = TestClient(self.server.app)
-        self.server.state.update(market=None, brief=None, snap={"now": "2026-11-20T10:00:00+09:00", "indices": []},
-                                 etf_detail=None, etf_snap={"at": "x", "sectors": []})
+        fresh = (S.now_kst() - timedelta(minutes=3)).isoformat(timespec="seconds")
+        old = (S.now_kst() - timedelta(hours=10)).isoformat(timespec="seconds")
+        self.server.state.update(market=None, brief=None, payload=None, snap={"now": fresh, "indices": []},
+                                 etf_detail=None, etf_snap={"at": fresh, "sectors": []})
         r = c.get("/api/terminal")
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json()["now"], "2026-11-20T10:00:00+09:00")
+        self.assertEqual(r.json()["now"], fresh)
+        self.assertTrue(r.json()["stale"])  # 화면은 곧 다시 묻고 '실시간' 점을 끈다
         self.assertIn("visits", r.json())
-        self.assertEqual(c.get("/api/etf").json()["at"], "x")
-        self.server.state.update(snap=None, etf_snap=None)
+        self.assertEqual(c.get("/api/etf").json()["at"], fresh)
+        # 밤새 꺼졌다 켜진 서버: 오래된 저장본은 실시간처럼 내보내지 않는다
+        self.server.state.update(snap={"now": old, "indices": []}, etf_snap={"at": old, "sectors": []})
         self.assertEqual(c.get("/api/terminal").status_code, 503)
         self.assertEqual(c.get("/api/etf").status_code, 503)
+        self.server.state.update(snap=None, etf_snap=None)
+        self.assertEqual(c.get("/api/terminal").status_code, 503)
+
+    def test_home_ignores_page_query(self):
+        from fastapi.testclient import TestClient
+        c = TestClient(self.server.app)
+        for url in ("/?page=2", "/?page=privacy"):
+            r = c.get(url)
+            self.assertEqual(r.status_code, 200, url)
+            self.assertIn("app.js?v=", r.text, url)  # 첫 화면 그대로(개인정보처리방침으로 바뀌지 않음)
+
+    def test_contact_needs_consent_for_email_and_keeps_trap_hits(self):
+        import json, tempfile
+        from pathlib import Path
+        from unittest import mock
+        from fastapi.testclient import TestClient
+        from terminal import contact as CT
+        with tempfile.TemporaryDirectory() as tmp:
+            box = CT.Inbox(Path(tmp) / "inq.jsonl")
+            with mock.patch.object(self.server, "INBOX", box):
+                c = TestClient(self.server.app)
+                r = c.post("/api/contact", json={"message": "답장 주세요", "email": "me@example.com"})
+                self.assertEqual(r.status_code, 400)  # 동의 없이 이메일은 안 받는다(화면 밖에서 보내도)
+                self.assertTrue(c.post("/api/contact", json={"message": "답장 주세요", "email": "me@example.com", "agree": True}).json()["ok"])
+                self.assertTrue(c.post("/api/contact", json={"message": "자동 채우기 된 사람", "hp": "https://x"}).json()["ok"])
+            rows = [json.loads(l) for l in (Path(tmp) / "inq.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual([r["email"] for r in rows], ["me@example.com", None])
+            self.assertTrue(rows[1].get("suspect"))  # 버리지 않고 표시만
 
     def test_cors_allows_any_tossmini_host_of_our_app_only(self):
         from fastapi.testclient import TestClient
