@@ -146,6 +146,7 @@ button { font: inherit; color: inherit; }
 .line li.on { color: var(--ink); font-weight: 700; }
 .line li.on .stop { border-color: var(--accent); background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .line small { font-size: 11px; font-weight: 500; color: var(--muted); }
+.line.off { opacity: .45; }
 .clock { margin: 0 0 0 auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .line + .clock { margin-left: 4px; }
 .clock .live { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: 1px; animation: pulse 2.4s ease-in-out infinite; }

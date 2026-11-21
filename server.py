@@ -120,11 +120,12 @@ def tick(now: datetime) -> None:
         except Exception as e:
             log.warning("ETF 자세히 실패, 직전 값 유지: %s", type(e).__name__)
 
+    nkey = B.news_key(mode, market, now)  # 주말·미국장이 쉰 출근 시간엔 이틀 치 뉴스
     stale = not state["news_at"] or (now - datetime.fromisoformat(state["news_at"])).total_seconds() >= NEWS_EVERY
-    if stale or state["news_mode"] != mode:
+    if stale or state["news_mode"] != nkey:
         try:
-            state["items"] = S.news(mode)
-            state["news_at"], state["news_mode"] = now.isoformat(timespec="seconds"), mode
+            state["items"] = S.news(nkey)
+            state["news_at"], state["news_mode"] = now.isoformat(timespec="seconds"), nkey
         except Exception as e:
             log.warning("뉴스 수집 실패, 직전 뉴스 유지: %s", e)
 
@@ -150,8 +151,10 @@ def tick(now: datetime) -> None:
     reason = None
     if not quotes_ok:
         pass  # 낡은 시세로는 브리핑을 쓰지 않는다
-    elif not brief or brief.get("slot") != B.current_slot(now) or brief.get("mode") != mode:
-        reason = "정기"
+    elif not brief or brief.get("slot") != B.slot_for(mode, now) or brief.get("mode") != mode:
+        reason = "정기"  # 주말은 주말 전체가 한 칸(시세가 안 바뀐다)
+    elif mode == "WEEKEND" and (story := B.weekend_redo(brief, state["items"], now)):
+        reason = "주말 새 소식 · " + story[:40]
     elif mode == "EVENING" and brief.get("kr_open") and not B.kr_open(market):
         reason = "정기"  # 퇴근 브리핑을 장 마감 전에 썼다면(수능일 등) 마감 뒤 한 번 더
     elif mode == "LIVE" and new_marks:

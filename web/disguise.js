@@ -71,7 +71,9 @@ function sections(d) {
 
   const sum = [[c("기준"), c(`${day} ${hm(d.now)}`)], [c("시장 온도"), c(`${t.score ?? "-"} / 100 (${b.label || "-"})`)],
     ...(b.lines || []).map((l, i) => [c(`요약 ${i + 1}`), c(l)])];
-  if (d.us && d.mode !== "MORNING") sum.push([c("미국장"), c(d.us.indices.map((q) => `${q.name} ${pct(q.change_pct)}`).join(" · "))]);
+  const week = d.mode === "WEEKEND" ? ((d.week || {}).indices || []) : [];
+  if (week.length) sum.push([c("이번 주"), c(week.map((q) => `${q.name} ${pct(q.change_pct)}`).join(" · "))]);
+  else if (d.us && d.mode !== "MORNING") sum.push([c("미국장"), c(d.us.indices.map((q) => `${q.name} ${pct(q.change_pct)}`).join(" · "))]);
   out.push({ name: "요약", sender: "일일 리포트", subject: `[일일] ${day} 현황 요약`, title: `일일 현황 (${day})`, head: ["항목", "내용"], widths: [110, 620], rows: sum });
 
   const mk = [];

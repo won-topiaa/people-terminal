@@ -8,9 +8,9 @@
 let mTab = "today";
 const mChip = { market: "all", news: "kr" };
 const M_TABS = [["today", "오늘", "thermo"], ["watch", "관심", "star"], ["market", "시장", "chart"], ["news", "뉴스", "news"]];
-const M_HELLO = { MORNING: "출근길 브리핑", LIVE: "장중 브리핑", EVENING: "퇴근길 브리핑" };
+const M_HELLO = { MORNING: "출근길 브리핑", LIVE: "장중 브리핑", EVENING: "퇴근길 브리핑", WEEKEND: "주말 브리핑" };
 // 뉴스 이름은 시간대에 맞춰서
-const M_MUST = { MORNING: "출근하면서 꼭 보자", LIVE: "장중에 꼭 보자", EVENING: "퇴근하면서 꼭 보자" };
+const M_MUST = { MORNING: "출근하면서 꼭 보자", LIVE: "장중에 꼭 보자", EVENING: "퇴근하면서 꼭 보자", WEEKEND: "주말에 꼭 보자" };
 const mustTitle = (d) => (d && M_MUST[d.mode]) || "꼭 볼 뉴스";
 
 const mChg = (v, text) => h("span", { class: `m-chg ${tone(v)}`, text: text ?? pct(v) });
@@ -70,6 +70,7 @@ function mToday(d) {
     ...d.macro.filter((q) => q.key !== "usdkrw").map((q) => ({ name: q.name, value: q.value_text, v: q.key === "us10y" ? q.change : q.change_pct,
       text: q.key === "us10y" ? q.change_text : null, url: q.url }))].filter(Boolean);
   const fg = L.fear_greed, sm = L.semi, us = d.us;
+  const week = d.mode === "WEEKEND" ? ((d.week || {}).indices || []) : [];  // 주말엔 미국장 줄 대신 한 주 등락
   const out = [];
 
   out.push(h("article", { class: "m-card m-hero" },
@@ -77,8 +78,9 @@ function mToday(d) {
       h("div", null, mBand(b.label), b.by === "ai" ? mAi("AI 요약") : null, h("small", { text: "시장 온도 · 100점 만점" }))),
     h("div", { class: "m-bar", "aria-hidden": "true" }, h("span", { style: `left:${t.score ?? 50}%` })),
     h("ol", { class: "m-lines" }, (b.lines || []).map((l) => h("li", { text: l }))),
-    us && d.mode !== "MORNING" ? h("p", { class: "m-us" }, h("b", { text: us.open ? "미국장 거래 중" : `미국장 ${md(us.date)} 마감` }),
-      ...us.indices.slice(0, 2).flatMap((q) => [" · ", `${q.name} `, mChg(q.change_pct)])) : null));
+    week.length ? h("p", { class: "m-us" }, h("b", { text: "이번 주" }), ...week.flatMap((q) => [" · ", `${q.name} `, mChg(q.change_pct)]))
+      : us && d.mode !== "MORNING" && d.mode !== "WEEKEND" ? h("p", { class: "m-us" }, h("b", { text: us.open ? "미국장 거래 중" : `미국장 ${md(us.date)} 마감` }),
+        ...us.indices.slice(0, 2).flatMap((q) => [" · ", `${q.name} `, mChg(q.change_pct)])) : null));
 
   out.push(h("div", { class: "m-tiles" }, idx.map((q) => link(q.url, { class: "m-tile" },
     h("span", { class: "m-tn" }, q.name, q.status === "OPEN" ? h("i", { class: "m-live", title: "거래 중" }) : null),
@@ -102,10 +104,13 @@ function mToday(d) {
   if (issues.length) out.push(h("article", { class: "m-card" }, mHead(mustTitle(d), mMore("뉴스", "news"), b.clusters_by === "ai"),
     h("ol", { class: "m-issues" }, issues.map((c) => h("li", null, link(((c.articles || [])[0] || {}).link, null, c.headline))))));
 
-  const next = (d.checkpoints || [])[0];
-  if (next) out.push(link(next.source, { class: "m-card m-next" },
-    h("span", { class: `m-dday ${next.d_day <= 3 ? "soon" : ""}`, text: next.d_day === 0 ? "D-day" : `D-${next.d_day}` }),
-    h("span", { class: "m-nt" }, h("b", { text: next.title }), h("small", { text: when(next) }))));
+  // 주말·미국장이 쉰 출근 시간엔 다음 주(이번 주) 일정을 모두, 평소엔 가장 가까운 일정 하나
+  const we = d.week_events && (d.week_events.events || []).length ? d.week_events : null;
+  const nextRow = (e) => [h("span", { class: `m-dday ${e.d_day <= 3 ? "soon" : ""}`, text: e.d_day === 0 ? "D-day" : `D-${e.d_day}` }),
+    h("span", { class: "m-nt" }, h("b", { text: e.title }), h("small", { text: when(e) }))];
+  if (we) out.push(h("article", { class: "m-card" }, mHead(`${we.label} 일정`),
+    h("div", { class: "m-evs" }, we.events.slice(0, 4).map((e) => link(e.source, { class: "m-next" }, ...nextRow(e))))));
+  else if ((d.checkpoints || [])[0]) out.push(link(d.checkpoints[0].source, { class: "m-card m-next" }, ...nextRow(d.checkpoints[0])));
 
   out.push(h("button", { type: "button", class: "m-fullbtn", onclick: () => mFull(true) }, "전체 터미널 보기", icon("chevR")));
   return out;

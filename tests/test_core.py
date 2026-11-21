@@ -40,14 +40,103 @@ class ModeTest(unittest.TestCase):
 
     def test_weekend_and_holiday(self):
         self.assertEqual(B.mode_for(at("2026-11-21T07:00")), "MORNING")   # 토요일 아침 = 금요일 밤 미국장
-        self.assertEqual(B.mode_for(at("2026-11-21T11:00")), "EVENING")   # 토요일 낮
-        self.assertEqual(B.mode_for(at("2026-11-22T07:00")), "EVENING")   # 일요일 아침
+        self.assertEqual(B.mode_for(at("2026-11-21T09:00")), "WEEKEND")   # 토요일 낮부터 주말 브리핑
+        self.assertEqual(B.mode_for(at("2026-11-22T07:00")), "WEEKEND")   # 일요일 아침
+        self.assertEqual(B.mode_for(at("2026-11-23T06:29")), "WEEKEND")   # 월요일 첫 브리핑 전까지
+        self.assertEqual(B.mode_for(at("2026-11-23T06:30")), "MORNING")
+        self.assertEqual(B.mode_for(at("2026-11-21T03:00")), "EVENING")   # 토요일 새벽은 금요일 퇴근 브리핑 그대로
         self.assertEqual(B.mode_for(at("2026-12-25T10:00"), "2026-12-24"), "EVENING")  # 휴장일
 
     def test_slots(self):
         self.assertEqual(B.current_slot(at("2026-11-19T03:00")), "2026-11-18 15:50")
         self.assertEqual(B.current_slot(at("2026-11-19T06:30")), "2026-11-19 06:30")
         self.assertEqual(B.current_slot(at("2026-11-19T13:10")), "2026-11-19 12:00")
+
+
+def week_market():
+    """11/16~11/20 한 주. 지난주 마지막 종가(11/13) 100 → 이번 주 90."""
+    days = ["2026-11-12", "2026-11-13", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20"]
+    m = market(spark=[101.0, 100.0, 99.0, 98.0, 97.0, 95.0, 90.0])
+    m["indices"][0]["days"] = days
+    m["indices"].append({"key": ".IXIC", "name": "나스닥", "value": 200.0, "change_pct": -5.0, "status": "CLOSE",
+                         "as_of": "2026-11-20T17:15:59-05:00", "spark": [210.0, 200.0, 190.0], "days": ["2026-11-06", "2026-11-13", "2026-11-20"]})
+    m["indices"].append({"key": ".INX", "name": "S&P 500", "value": 7000.0, "change_pct": -3.0, "status": "CLOSE",
+                         "as_of": "2026-11-20T16:35:54-05:00", "spark": [7000.0], "days": ["2026-11-20"]})
+    m["fetched_at"] = "2026-11-21T09:00:00+09:00"
+    return m
+
+
+class WeekendTest(unittest.TestCase):
+    EVENTS = [{"date": "2026-11-26", "time_kst": "오전", "title": "금통위 금리 결정", "why": "", "source": "", "stars": 3},
+              {"date": "2026-12-04", "time_kst": "22:30", "title": "미 고용보고서", "why": "", "source": "", "stars": 3}]
+
+    def setUp(self):
+        import terminal.sources as S
+        from datetime import date
+        self.S, self.real = S, S.checkpoints
+
+        def fake(today, days=30, limit=4):
+            out = [{**e, "d_day": (date.fromisoformat(e["date"]) - today).days} for e in self.EVENTS]
+            return [e for e in out if 0 <= e["d_day"] <= days][:limit]
+        S.checkpoints = fake
+
+    def tearDown(self):
+        self.S.checkpoints = self.real
+
+    def test_one_slot_for_the_whole_weekend(self):
+        slots = {B.slot_for("WEEKEND", at(t)) for t in ("2026-11-21T09:00", "2026-11-22T15:50", "2026-11-23T06:00")}
+        self.assertEqual(slots, {"2026-11-21 주말"})
+        self.assertEqual(B.slot_for("EVENING", at("2026-11-20T16:00")), "2026-11-20 15:50")
+
+    def test_week_change_from_last_week_close(self):
+        w = B.week_change(week_market()["indices"][0])
+        self.assertEqual((w["from"], w["to"], w["change_pct"]), ("2026-11-13", "2026-11-20", -10.0))
+        self.assertEqual([x["date"] for x in w["daily"]][:1] + [w["daily"][-1]["change_pct"]], ["2026-11-16", -5.26])
+        self.assertIsNone(B.week_change({"spark": [1.0, 2.0], "days": ["2026-11-20"]}))  # 날짜 수가 안 맞으면 계산 안 함
+
+    def test_week_summary_skips_indices_without_this_week(self):
+        m = week_market()
+        rows = B.week_summary(m, at("2026-11-22T10:00"))["indices"]
+        self.assertEqual([r["key"] for r in rows], ["KOSPI", ".IXIC"])  # 코스닥은 날짜 없음, S&P는 지난주 종가 없음
+        self.assertIsNone(B.week_summary(m, at("2026-11-28T10:00")))     # 그다음 주말이면 '이번 주'가 아니다
+
+    def test_us_quiet(self):
+        m = week_market()
+        self.assertEqual(B.us_quiet(m, at("2026-11-23T07:00")), "weekend")  # 월요일 아침: 금요일 뒤로 안 열림
+        self.assertIsNone(B.us_quiet(m, at("2026-11-21T07:00")))             # 토요일 아침: 금요일 밤 미국장
+        m["indices"][-1]["as_of"] = "2026-11-25T16:00:00-05:00"
+        self.assertEqual(B.us_quiet(m, at("2026-11-27T07:00")), "holiday")  # 추수감사절 다음 날
+        self.assertEqual(B.news_key("MORNING", m, at("2026-11-27T07:00")), "WEEKEND")
+        self.assertEqual(B.news_key("LIVE", m, at("2026-11-27T10:00")), "LIVE")
+
+    def test_week_events(self):
+        ev = B.week_events(at("2026-11-21T10:00"))
+        self.assertEqual((ev["label"], [e["title"] for e in ev["events"]]), ("다음 주", ["금통위 금리 결정"]))
+        self.assertEqual(B.week_events(at("2026-11-23T07:00"))["label"], "이번 주")
+        ev = B.week_events(at("2026-11-27T10:00"))  # 그 주에 남은 일정이 없으면 가장 가까운 것
+        self.assertEqual((ev["label"], ev["events"][0]["title"]), ("다음 큰 일정", "미 고용보고서"))
+
+    def test_rule_lines(self):
+        m, now = week_market(), at("2026-11-21T10:00")
+        cl = [{"headline": "코스피 급락", "count": 3, "articles": []}]
+        lines = B.rule_lines("WEEKEND", m, cl, B.week_summary(m, now), B.week_events(now))
+        self.assertEqual(lines, ["이번 주 코스피 -10.00%, 나스닥 -5.00%.", "핵심 이슈: 코스피 급락", "다음 주: 11/26(목) 금통위 금리 결정."])
+        mon = at("2026-11-23T07:00")
+        lines = B.rule_lines("MORNING", m, cl, None, B.week_events(mon), B.us_quiet(m, mon))
+        self.assertEqual(lines[0], "주말이라 미국장은 쉬었습니다. 11/20(금) 나스닥 -5.00%.")
+        self.assertEqual(lines[2], "이번 주: 11/26(목) 금통위 금리 결정.")
+
+    def test_redo_only_for_new_big_story_after_two_hours(self):
+        def items(titles):
+            return [{"id": i, "title": t, "source": f"s{i}", "link": "", "published": None} for i, t in enumerate(titles)]
+        old = items(["코스피 급락 마감", "코스피 급락에 사이드카"])
+        new = old + items(["엔비디아 실적 쇼크 여파 계속", "엔비디아 실적 쇼크 주말 반응", "엔비디아 실적 쇼크 해외 반응"])
+        b = B.make_briefing("WEEKEND", week_market(), old, at("2026-11-21T09:00"), "정기")
+        self.assertNotIn("seen", __import__("terminal.build", fromlist=["x"]).assemble(
+            week_market(), old, b, at("2026-11-21T09:00"), None)["briefing"])  # 화면엔 안 보냄
+        self.assertIsNone(B.weekend_redo(b, new, at("2026-11-21T10:30")))          # 2시간 안
+        self.assertIsNone(B.weekend_redo(b, old, at("2026-11-21T12:00")))          # 새 이슈 없음
+        self.assertIn("엔비디아", B.weekend_redo(b, new, at("2026-11-21T12:00")))
 
 
 class CloseWordTest(unittest.TestCase):

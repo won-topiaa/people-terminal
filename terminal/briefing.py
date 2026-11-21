@@ -8,8 +8,10 @@
 """
 from __future__ import annotations
 
+import hashlib
 import logging
-from datetime import datetime, time, timedelta
+import re
+from datetime import date, datetime, time, timedelta
 from typing import List
 
 from pydantic import BaseModel, Field
@@ -24,7 +26,12 @@ MODES = {
     "MORNING": {"label": "출근 브리핑", "sub": "미 증시 마감"},
     "LIVE": {"label": "장중 브리핑", "sub": "국내 증시 진행 중"},
     "EVENING": {"label": "퇴근 브리핑", "sub": "국내 증시 마감"},
+    "WEEKEND": {"label": "주말 브리핑", "sub": "한 주 정리"},
 }
+# 간밤에 미국장이 안 열린 출근 브리핑(월요일 아침·미국 휴장 다음 날)의 부제
+QUIET_SUB = {"weekend": "주말 사이 소식", "holiday": "간밤 미국장 휴장"}
+WEEKEND_REDO = timedelta(hours=2)  # 주말엔 새 큰 소식이 있을 때만, 그것도 이 간격 넘게 지났을 때만 다시 쓴다
+DAYS_KO = "월화수목금토일"
 # 정기 브리핑 시각(KST). 출근 06:30 · 점심 12:00 · 퇴근 15:50
 SLOTS = [time(6, 30), time(12, 0), time(15, 50)]
 
@@ -34,12 +41,26 @@ FOREIGN_EOK = 5000     # 외국인 순매수·순매도 5,000억 원 이상이�
 
 # ---------------------------------------------------------------- 시간
 
+def is_weekend(now: datetime) -> bool:
+    """토 09:00 ~ 월 06:30. 한국·미국 장이 모두 쉬어 시세가 금요일 마감 그대로인 때."""
+    t, wd = now.time(), now.weekday()
+    return (wd == 5 and t >= time(9, 0)) or wd == 6 or (wd == 0 and t < time(6, 30))
+
+
+def weekend_start(now: datetime) -> date:
+    """이번(또는 막 지난) 주말의 토요일."""
+    return now.date() - timedelta(days=(now.weekday() - 5) % 7)
+
+
 def mode_for(now: datetime, kr_last_trade_day: str | None = None) -> str:
     """지금 보여 줄 브리핑 모드.
 
     06:30~09:00 출근(월~토 — 토요일 아침엔 금요일 밤 미국장), 09:00~15:50 장중(평일),
-    그 밖은 퇴근. 평일인데 09:05가 지나도 코스피 마지막 거래일이 오늘이 아니면 휴장일로 보고 퇴근 모드.
+    토 09:00 ~ 월 06:30 주말(한 주 정리), 그 밖은 퇴근.
+    평일인데 09:05가 지나도 코스피 마지막 거래일이 오늘이 아니면 휴장일로 보고 퇴근 모드.
     """
+    if is_weekend(now):
+        return "WEEKEND"
     t, wd = now.time(), now.weekday()
     if time(6, 30) <= t < time(9, 0) and wd <= 5:
         return "MORNING"
@@ -56,6 +77,40 @@ def current_slot(now: datetime) -> str:
             return f"{now.date().isoformat()} {s.strftime('%H:%M')}"
     prev = now.date() - timedelta(days=1)
     return f"{prev.isoformat()} {SLOTS[-1].strftime('%H:%M')}"
+
+
+def slot_for(mode: str, now: datetime) -> str:
+    """정기 브리핑 칸. 주말은 시세가 안 바뀌어 주말 전체가 한 칸이다(새 큰 소식 때만 다시 씀: weekend_redo)."""
+    if mode == "WEEKEND":
+        return f"{weekend_start(now).isoformat()} 주말"
+    return current_slot(now)
+
+
+def us_quiet(market: dict, now: datetime) -> str | None:
+    """간밤에 미국장이 안 열렸으면 'weekend'(월요일 아침) 또는 'holiday'(미국 휴장 다음 날). 열렸으면 None.
+    미국 마지막 거래일(미국 날짜)이 한국 날짜 하루 전보다 이르면 안 열린 것이다."""
+    q = find(market["indices"], ".INX")
+    if not q or q.get("status") == "OPEN" or not q.get("as_of"):
+        return None
+    try:
+        last = date.fromisoformat(q["as_of"][:10])
+    except ValueError:
+        return None
+    if (now.date() - last).days <= 1:
+        return None
+    return "weekend" if now.weekday() == 0 else "holiday"
+
+
+def mode_sub(mode: str, market: dict, now: datetime) -> str:
+    quiet = us_quiet(market, now) if mode == "MORNING" else None
+    return QUIET_SUB[quiet] if quiet else MODES[mode]["sub"]
+
+
+def news_key(mode: str, market: dict, now: datetime) -> str:
+    """뉴스 검색 종류. 주말과 미국장이 쉰 출근 시간엔 이틀 치 증시 뉴스(그 사이 나온 소식)."""
+    if mode == "WEEKEND" or (mode == "MORNING" and us_quiet(market, now)):
+        return "WEEKEND"
+    return mode
 
 
 # ---------------------------------------------------------------- 숫자 꾸미기
@@ -96,6 +151,82 @@ def change_text(q: dict) -> str:
 
 def find(items: list[dict], key: str) -> dict | None:
     return next((x for x in items if x.get("key") == key or x.get("market") == key), None)
+
+
+def day_text(iso: str) -> str:
+    """'2026-11-26' → '11/26(목)'."""
+    d = date.fromisoformat(iso[:10])
+    return f"{d.month}/{d.day}({DAYS_KO[d.weekday()]})"
+
+
+# ---------------------------------------------------------------- 주말: 한 주 정리 · 다음 주 일정
+
+WEEK_KEYS = ["KOSPI", "KOSDAQ", ".INX", ".IXIC"]
+
+
+def week_change(q: dict) -> dict | None:
+    """마지막 거래일이 든 주의 등락: 지난주 마지막 종가 → 이번 주 마지막 값, 그리고 날마다 등락."""
+    days, s = q.get("days") or [], q.get("spark") or []
+    if len(days) != len(s) or len(s) < 2:
+        return None
+    try:
+        dd = [date.fromisoformat(d) for d in days]
+    except ValueError:
+        return None
+    wk = dd[-1].isocalendar()[:2]
+    base = next((i for i in range(len(dd) - 1, -1, -1) if dd[i].isocalendar()[:2] < wk), None)
+    if base is None or not s[base]:
+        return None
+    daily = [{"date": days[i], "change_pct": round((s[i] / s[i - 1] - 1) * 100, 2)} for i in range(base + 1, len(s)) if s[i - 1]]
+    return {"change_pct": round((s[-1] / s[base] - 1) * 100, 2), "from": days[base], "to": days[-1], "daily": daily}
+
+
+def week_summary(market: dict, now: datetime) -> dict | None:
+    """주말 브리핑의 '이번 주' 칸: 코스피·코스닥·S&P 500·나스닥의 한 주 등락.
+    이번 주말 직전 주에 거래가 없던 지수(연휴로 한 주 내내 쉰 경우)는 뺀다."""
+    wk = weekend_start(now).isocalendar()[:2]
+    rows = []
+    for k in WEEK_KEYS:
+        q = find(market["indices"], k)
+        w = week_change(q) if q else None
+        if w and date.fromisoformat(w["to"]).isocalendar()[:2] == wk:
+            rows.append({"key": k, "name": q["name"], "url": q.get("url"), **w})
+    return {"indices": rows} if rows else None
+
+
+def week_events(now: datetime) -> dict:
+    """주말엔 다음 주(월~일), 월요일 아침·평일엔 이번 주 남은 날의 큰 일정. 없으면 가장 가까운 큰 일정 하나."""
+    today = now.date()
+    start = weekend_start(now) + timedelta(days=2)  # 그 주말 다음 월요일
+    label = "이번 주" if today >= start else "다음 주"
+    evs = [e for e in S.checkpoints(today, days=(start - today).days + 6, limit=10) if date.fromisoformat(e["date"]) >= start]
+    if evs:
+        return {"label": label, "events": evs}
+    return {"label": "다음 큰 일정", "events": S.checkpoints(today)[:1]}
+
+
+def _events_line(ev: dict) -> str | None:
+    if not ev["events"]:
+        return None
+    return f"{ev['label']}: " + ", ".join(f"{day_text(e['date'])} {e['title']}" for e in ev["events"][:2]) + "."
+
+
+def _seen_key(title: str) -> str:
+    return hashlib.sha1(re.sub(r"\W", "", title).encode()).hexdigest()[:10]
+
+
+def weekend_redo(brief: dict, items: list[dict], now: datetime) -> str | None:
+    """주말 브리핑을 쓴 뒤 여러 곳(3건 이상)이 같이 쓴 새 이슈가 생겼으면 그 제목. 이때만 다시 쓴다."""
+    try:
+        if now - datetime.fromisoformat(brief["at"]) < WEEKEND_REDO:
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    seen = set(brief.get("seen") or [])
+    for c in newsmod.cluster(items)[:3]:
+        if c["count"] >= 3 and not any(_seen_key(a["title"]) in seen for a in c["articles"]):
+            return c["headline"]
+    return None
 
 
 # ---------------------------------------------------------------- 온도
@@ -229,11 +360,37 @@ def _index_line(market: dict, keys: list[str], verb: str) -> str | None:
     return f"{'·'.join(parts)} {trend}{verb}."
 
 
-def rule_lines(mode: str, market: dict, clusters: list[dict]) -> list[str]:
-    """1줄 지수 결과, 2줄 수급(미국장이면 대형주), 3줄 원인이 담긴 가장 큰 뉴스. 빈 줄은 다음 후보로 채운다."""
+def _week_line(week: dict | None) -> str | None:
+    if not week:
+        return None
+    parts = [f"{r['name']} {pct(r['change_pct'])}" for r in week["indices"]]
+    kr = [p for r, p in zip(week["indices"], parts) if r["key"] in ("KOSPI", "KOSDAQ")]
+    us = [p for r, p in zip(week["indices"], parts) if r["key"] not in ("KOSPI", "KOSDAQ")]
+    return "이번 주 " + ", ".join(x for x in ("·".join(kr), "·".join(us)) if x) + "."
+
+
+def _quiet_line(market: dict, quiet: str) -> str:
+    q = find(market["indices"], ".IXIC") or find(market["indices"], ".INX")
+    head = "주말이라 미국장은 쉬었습니다." if quiet == "weekend" else "간밤 미국장은 휴장했습니다."
+    if q and q.get("change_pct") is not None and q.get("as_of"):
+        head += f" {day_text(q['as_of'])} {q['name']} {pct(q['change_pct'])}."
+    return head
+
+
+def rule_lines(mode: str, market: dict, clusters: list[dict], week: dict | None = None,
+               events: dict | None = None, quiet: str | None = None) -> list[str]:
+    """1줄 지수 결과, 2줄 수급(미국장이면 대형주), 3줄 원인이 담긴 가장 큰 뉴스. 빈 줄은 다음 후보로 채운다.
+    주말: 1줄 한 주 등락, 2줄 가장 큰 뉴스, 3줄 다음 주 일정. 미국장이 쉰 출근: 쉬었다는 말, 뉴스, 이번 주 일정."""
     fl = find(market["flows"], "KOSPI")
     top = f"핵심 이슈: {clusters[0]['headline']}" if clusters else None
-    if mode == "MORNING":
+    ev = _events_line(events) if events else None
+    if mode == "WEEKEND":
+        first = [_week_line(week), top, ev]
+        spare = [_index_line(market, ["KOSPI", "KOSDAQ"], " 마감"), _index_line(market, [".INX", ".IXIC"], " 마감")]
+    elif mode == "MORNING" and quiet:
+        first = [_quiet_line(market, quiet), top, ev]
+        spare = [_macro_line(market)]
+    elif mode == "MORNING":
         first = [_index_line(market, [".INX", ".IXIC"], " 마감" if _us_closed(market) else " 중"),
                  _leaders_line(market["leaders"].get("US", []), "미국 대형주"), top]
         spare = [_macro_line(market)]
@@ -297,9 +454,26 @@ class CommuterBriefing(BaseModel):
     top_news: List[NewsCluster] = Field(description="중요한 이슈 3~5개")
 
 
-def _facts(mode: str, market: dict, temp: dict, items: list[dict]) -> str:
-    L = [f"[모드] {mode} ({MODES[mode]['label']} · {MODES[mode]['sub']})",
-         f"[시장 온도] {temp['score']} / 100 ({temp['label']})", "[지수]"]
+def _facts(mode: str, market: dict, temp: dict, items: list[dict], week: dict | None = None,
+           events: dict | None = None, quiet: str | None = None) -> str:
+    sub = QUIET_SUB[quiet] if quiet else MODES[mode]["sub"]
+    L = [f"[모드] {mode} ({MODES[mode]['label']} · {sub})"]
+    if mode == "WEEKEND":
+        L.append("[장 상태] 주말이라 한국·미국 증시가 모두 쉽니다. 아래 시세·수급은 마지막 거래일(보통 금요일) 마감 값입니다.")
+    if quiet:
+        q = find(market["indices"], ".INX") or {}
+        why = "주말이라" if quiet == "weekend" else "휴장으로"
+        L.append(f"[간밤 미국장] {why} 열리지 않았습니다. 아래 미국 지수는 {(q.get('as_of') or '')[:10]}(미국 날짜) 마감 값입니다.")
+    if week:
+        L.append("[이번 주 등락] 지난주 마지막 종가 → 이번 주 마지막 종가")
+        for r in week["indices"]:
+            daily = ", ".join(f"{day_text(x['date'])} {pct(x['change_pct'])}" for x in r["daily"])
+            L.append(f"- {r['name']}: {pct(r['change_pct'])} (날마다: {daily})")
+    if events:
+        L.append(f"[{events['label']} 일정]" + ("" if events["events"] else " 없음"))
+        for e in events["events"]:
+            L.append(f"- {day_text(e['date'])} {e.get('time_kst', '')} {e['title']}: {e.get('why', '')}")
+    L += [f"[시장 온도] {temp['score']} / 100 ({temp['label']})", "[지수]"]
     for q in market["indices"]:
         if q.get("value") is None:
             continue
@@ -319,7 +493,32 @@ def _facts(mode: str, market: dict, temp: dict, items: list[dict]) -> str:
     return "\n".join(L)
 
 
-def ai_briefing(mode: str, market: dict, temp: dict, items: list[dict]) -> CommuterBriefing | None:
+def _mode_rule(mode: str, events: dict | None, quiet: str | None) -> str:
+    """모드마다 3줄에 무엇을 쓸지. 평일 출근·장중·퇴근은 원래대로(빈 문자열)."""
+    label = (events or {}).get("label", "다음 주")
+    if mode == "WEEKEND":
+        return f"""
+[주말 브리핑]
+지금은 주말이라 한국·미국 증시가 모두 쉽니다. 3줄은 이 순서로 씁니다.
+1줄: 이번 주 한국·미국 증시가 어떻게 움직였고 왜 그랬는지([이번 주 등락] 숫자를 씁니다).
+2줄: 주말 사이 나온 큰 소식. 주말 기사가 없으면 이번 주 가장 큰 이슈.
+3줄: {label} 볼 일정([{label} 일정]에 있는 것만. 없으면 이번 주 흐름에서 계속 볼 점).
+'오늘', '간밤'은 쓰지 않고 '이번 주', '금요일'처럼 씁니다. 다음 주 시장을 점치지 않습니다.
+"""
+    if quiet:
+        why = "주말이라" if quiet == "weekend" else "휴장으로"
+        return f"""
+[간밤 미국장 없음]
+간밤 미국장은 {why} 열리지 않았습니다. 미국 숫자를 간밤 소식처럼 쓰지 않습니다. 3줄은 이 순서로 씁니다.
+1줄: 미국장이 쉬었다는 것과 마지막 거래일 흐름 한마디.
+2줄: 그 사이 나온 큰 소식.
+3줄: {label} 볼 일정([{label} 일정]에 있는 것만. 없으면 오늘 국내 장에서 볼 점).
+"""
+    return ""
+
+
+def ai_briefing(mode: str, market: dict, temp: dict, items: list[dict], week: dict | None = None,
+                events: dict | None = None, quiet: str | None = None) -> CommuterBriefing | None:
     if not ai.enabled():
         return None
     prompt = f"""당신은 출퇴근길 직장인이 시장 상황을 3분 만에 이해하도록 돕는 금융 브리핑 에디터입니다.
@@ -332,8 +531,8 @@ def ai_briefing(mode: str, market: dict, temp: dict, items: list[dict]) -> Commu
 4. 중복되는 헤드라인은 하나의 이슈로 묶어 중요한 순서로 3~5개를 고르고, 각 이슈의 기사 번호를 article_ids에 적습니다.
 5. 문장은 합니다체로, 최대한 짧게 씁니다. 꾸밈말과 빈말은 뺍니다.
 6. '훈풍', '한파', '찬바람' 같은 날씨 비유는 쓰지 않습니다.
-
-{_facts(mode, market, temp, items)}
+{_mode_rule(mode, events, quiet)}
+{_facts(mode, market, temp, items, week, events, quiet)}
 """
     return ai.structured(prompt, CommuterBriefing)
 
@@ -361,17 +560,21 @@ def _ai_clusters(b: CommuterBriefing, items: list[dict]) -> list[dict]:
 def make_briefing(mode: str, market: dict, items: list[dict], now: datetime, reason: str) -> dict:
     temp = temperature(market)
     rule_clusters = newsmod.cluster(items)
+    quiet = us_quiet(market, now) if mode == "MORNING" else None
+    week = week_summary(market, now) if mode == "WEEKEND" else None
+    events = week_events(now) if mode == "WEEKEND" or quiet else None
     result = {
-        "mode": mode, "at": now.isoformat(timespec="minutes"), "slot": current_slot(now), "reason": reason,
+        "mode": mode, "at": now.isoformat(timespec="minutes"), "slot": slot_for(mode, now), "reason": reason,
         "kr_open": kr_open(market),
         "temperature": temp, "by": "rules", "model": None,
         "label": temp["label"],
-        "lines": rule_lines(mode, market, rule_clusters),
+        "lines": rule_lines(mode, market, rule_clusters, week, events, quiet),
         "macro_comments": {q["key"]: macro_today(q) for q in market["macro"]},
         "clusters": rule_clusters,
+        "seen": sorted({_seen_key(it["title"]) for it in items}),  # 주말에 '새 큰 소식'을 가릴 때 쓴다(화면엔 안 보냄)
     }
     try:
-        b = ai_briefing(mode, market, temp, items)
+        b = ai_briefing(mode, market, temp, items, week, events, quiet)
     except Exception as e:  # 모델 장애·쿼터 초과 때도 규칙 결과는 나간다
         log.warning("AI 브리핑 실패, 규칙 결과 사용: %s", e)
         result["ai_error"] = f"{type(e).__name__}"

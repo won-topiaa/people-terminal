@@ -49,6 +49,7 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
                       # 규칙 한 줄은 지금 숫자로 다시 쓴다(저장된 브리핑의 옛 문장이 남지 않게). AI 문장만 브리핑 시점 것을 쓴다.
                       "today": (brief.get("by") == "ai" and brief["macro_comments"].get(q["key"])) or B.macro_today(q)})
     world = world or {"at": None, "by": "rules", "articles": [], "errors": []}
+    brief = {k: v for k, v in brief.items() if k != "seen"}  # 새 소식 가리개는 서버만 쓴다
     t = brief.get("temperature") or {}
     if t.get("score") is not None:  # 저장된 옛 브리핑의 이름표도 지금 구간 이름으로
         brief = {**brief, "label": B.band(t["score"]), "temperature": {**t, "label": B.band(t["score"])}}
@@ -59,9 +60,12 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         "now": now.isoformat(timespec="seconds"),
         "mode": mode,
         "mode_label": B.MODES[mode]["label"],
-        "mode_sub": B.MODES[mode]["sub"],
+        "mode_sub": B.mode_sub(mode, market, now),
         "briefing": brief,
         "us": B.us_summary(market),
+        # 주말: 한 주 등락과 다음 주 일정. 미국장이 쉰 출근 시간: 이번 주 일정
+        "week": B.week_summary(market, now) if mode == "WEEKEND" else None,
+        "week_events": B.week_events(now) if mode == "WEEKEND" or (mode == "MORNING" and B.us_quiet(market, now)) else None,
         "indices": indices,
         "macro": macro,
         "flows": market["flows"],
@@ -90,7 +94,7 @@ def build_once(use_ai: bool = True) -> dict:
     now = S.now_kst()
     market = S.collect_market()
     mode = B.mode_for(now, kr_last_trade_day(market))
-    items = S.news(mode)
+    items = S.news(B.news_key(mode, market, now))
     if not use_ai:
         for k in ("GEMINI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"):
             os.environ.pop(k, None)

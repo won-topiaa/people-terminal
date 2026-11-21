@@ -318,6 +318,7 @@ NEWS_QUERIES = {
     "MORNING": "뉴욕증시 OR 나스닥 OR 미국증시 when:1d",
     "LIVE": "코스피 OR 코스닥 OR 증시 when:1d",
     "EVENING": "코스피 OR 코스닥 OR 증시 when:1d",
+    "WEEKEND": "증시 OR 코스피 OR 나스닥 OR 뉴욕증시 when:2d",  # 주말·미국장이 쉰 출근: 그 사이 나온 소식
 }
 
 

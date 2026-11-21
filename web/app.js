@@ -23,7 +23,8 @@ function nameCell(name, sub, open) {
 function renderBrief(d) {
   const b = d.briefing, t = b.temperature || {};
   $("#modeChip").textContent = `${d.mode_label} ${hm(b.at)}`;
-  const urgent = b.reason && b.reason !== "정기";
+  $("#modeChip").title = d.mode_sub || "";
+  const urgent = /^긴급/.test(b.reason || "");  // 주말 새 소식으로 다시 쓴 건 긴급이 아니다
   $("#urgent").hidden = !urgent;
   if (urgent) $("#urgent").textContent = b.reason;
   $("#aiChip").hidden = b.by !== "ai";
@@ -36,15 +37,27 @@ function renderBrief(d) {
     h("span", null, c.name, c.note ? h("small", { text: c.note }) : null),
     h("span", { class: "muted", text: c.value }), h("b", { text: c.score }))));
   renderUS(d);
+  renderWeek(d);
   const order = ["MORNING", "LIVE", "EVENING"], at = order.indexOf(d.mode);
+  $("#line").classList.toggle("off", d.mode === "WEEKEND");  // 주말엔 하루 노선이 쉰다
   document.querySelectorAll("#line li").forEach((li, i) => { li.classList.toggle("on", i === at); li.classList.toggle("done", i < at); });
 }
 
-// 브리핑 안 '미국장' 줄. 출근 모드는 3줄이 이미 미국장 이야기라 숨긴다.
+// 주말 브리핑 안 '이번 주' 줄: 지난주 마지막 종가 → 이번 주 마지막 종가
+function renderWeek(d) {
+  const w = d.mode === "WEEKEND" && d.week, rows = (w && w.indices) || [];
+  $("#weekBox").hidden = !rows.length;
+  if (!rows.length) return;
+  const first = (rows[0].daily || [])[0];
+  $("#weekWhen").textContent = first ? `${md(first.date)}~${md(rows[0].to)}` : `${md(rows[0].to)}까지`;
+  $("#weekIdx").replaceChildren(...rows.map((q) => link(q.url, null, h("b", { text: q.name }), h("span", { class: `c ${tone(q.change_pct)}`, text: pct(q.change_pct) }))));
+}
+
+// 브리핑 안 '미국장' 줄. 출근 모드는 3줄이 이미 미국장 이야기라 숨긴다. 주말엔 '이번 주' 줄이 대신한다.
 function renderUS(d) {
-  const us = d.us;
-  $("#usBox").hidden = !us || d.mode === "MORNING";
-  if (!us || d.mode === "MORNING") return;
+  const us = d.us, off = !us || d.mode === "MORNING" || d.mode === "WEEKEND";
+  $("#usBox").hidden = off;
+  if (off) return;
   $("#usWhen").textContent = us.open ? "거래 중" : `${md(us.date)} 마감`;
   $("#usWhen").className = `chip ${us.open ? "accent" : ""}`;
   $("#usIdx").replaceChildren(...us.indices.map((q) => link(q.url, null, h("b", { text: q.name }), h("span", { class: `c ${tone(q.change_pct)}`, text: pct(q.change_pct) }))));
@@ -436,7 +449,7 @@ function renderFlows(d) {
 }
 
 // ---------- 꼭 볼 뉴스 (국내 뉴스 묶음). 칸 이름은 시간대에 맞춰: 출근하면서 · 장중에 · 퇴근하면서 꼭 보자
-const MUST = { MORNING: "출근하면서 꼭 보자", LIVE: "장중에 꼭 보자", EVENING: "퇴근하면서 꼭 보자" };
+const MUST = { MORNING: "출근하면서 꼭 보자", LIVE: "장중에 꼭 보자", EVENING: "퇴근하면서 꼭 보자", WEEKEND: "주말에 꼭 보자" };
 function renderNews(d) {
   $("#newsT").lastChild.textContent = MUST[d.mode] || "꼭 볼 뉴스";
   const cs = d.briefing.clusters || [];
