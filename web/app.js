@@ -22,8 +22,9 @@ function nameCell(name, sub, open) {
 // ---------- 브리핑: 시장 온도 + 3줄
 function renderBrief(d) {
   const b = d.briefing, t = b.temperature || {};
-  $("#modeChip").textContent = `${d.mode_label} ${hm(b.at)}`;
-  $("#modeChip").title = d.mode_sub || "";
+  // 이름만 (2026-11-21 사용자: 시각은 따로 안 보여도 됨). 쓴 시각은 마우스를 올리면 나온다
+  $("#modeChip").textContent = d.mode_label;
+  $("#modeChip").title = [d.mode_sub, b.at ? `${hm(b.at)} 작성` : ""].filter(Boolean).join(" · ");
   const urgent = /^긴급/.test(b.reason || "");  // 주말 새 소식으로 다시 쓴 건 긴급이 아니다
   $("#urgent").hidden = !urgent;
   if (urgent) $("#urgent").textContent = b.reason;
