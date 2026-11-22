@@ -136,8 +136,10 @@ button { font: inherit; color: inherit; }
 
 /* 출근 · 장중 · 퇴근 노선 */
 .line { display: none; list-style: none; margin: 0 0 0 auto; padding: 0; align-items: center; font-size: 12.5px; color: var(--muted); }
-@media (min-width: 900px) { .line { display: flex; } }
-.line li { position: relative; display: flex; align-items: center; gap: 5px; padding: 0 9px; }
+/* 왼쪽 메뉴가 생기는 폭부터. 좁을 땐 시각을 빼서 검색창·회사용 화면 버튼 자리를 남긴다(브리핑 칸에도 지금 시간대가 나온다) */
+@media (min-width: 1100px) { .line { display: flex; } }
+@media (max-width: 1279px) { .line small { display: none; } }
+.line li { position: relative; display: flex; align-items: center; gap: 5px; padding: 0 9px; white-space: nowrap; }
 .line li + li { margin-left: 14px; }
 .line li + li::before { content: ""; position: absolute; left: -14px; top: 50%; width: 16px; height: 2px; background: var(--line-2); }
 .line li.done + li::before, .line li.on::before { background: var(--accent); }

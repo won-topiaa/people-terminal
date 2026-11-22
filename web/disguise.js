@@ -1,6 +1,6 @@
 "use strict";
 // 회사용 위장 화면: 같은 데이터를 스프레드시트 · 슬라이드 · 메일 모양으로 보여 준다.
-// - 위쪽 막대의 가방 버튼으로 고르고, ` 키(숫자 1 왼쪽)로 터미널 ↔ 마지막으로 고른 위장 화면을 바로 오간다.
+// - 위쪽 막대의 '회사용 화면 엑셀 · PPT · 메일'로 고르고, ` 키(숫자 1 왼쪽)로 터미널 ↔ 마지막으로 고른 위장 화면을 바로 오간다.
 // - 고른 화면은 이 브라우저에 기억해, 다음에 열면 처음부터 그 모양으로 뜬다. 탭 제목·아이콘도 바뀐다.
 // - 특정 회사 제품을 흉내 내지 않고 흔한 사무용 프로그램의 일반적인 모양만 따른다(상표·로고 없음).
 // app.js의 DATA · WATCH · watchQuotes · pct · fmt · tone · hm · pp · mon · md · when 을 같이 쓴다.
@@ -10,11 +10,11 @@ const D_ORIG_TITLE = "worker's terminal", D_ORIG_FAV = "favicon.svg";
 const monthTag = () => `${new Date().getMonth() + 1}월`;
 const svgUri = (inner) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${inner}</svg>`);
 const D_MODES = {
-  sheet: { label: "스프레드시트", desc: "칸과 시트 탭", title: () => `업무현황_${monthTag()}.xlsx`,
+  sheet: { title: () => `업무현황_${monthTag()}.xlsx`,
     fav: svgUri('<rect width="32" height="32" rx="6" fill="#217346"/><path d="M8 11h16M8 16.5h16M8 22h16M14 8v17" stroke="#fff" stroke-width="2"/>') },
-  slides: { label: "슬라이드", desc: "업무 보고 자료", title: () => `${monthTag()} 업무보고.pptx`,
+  slides: { title: () => `${monthTag()} 업무보고.pptx`,
     fav: svgUri('<rect width="32" height="32" rx="6" fill="#c4502b"/><rect x="7.5" y="8.5" width="17" height="11.5" rx="1.5" fill="#fff"/><path d="M16 20v4M12 25h8" stroke="#fff" stroke-width="2" stroke-linecap="round"/>') },
-  mail: { label: "메일", desc: "받은편지함", title: () => "받은편지함 - 메일",
+  mail: { title: () => "받은편지함 - 메일",
     fav: svgUri('<rect width="32" height="32" rx="6" fill="#1d5fae"/><rect x="6.5" y="9.5" width="19" height="13" rx="2" fill="#fff"/><path d="m7.5 10.5 8.5 6.5 8.5-6.5" stroke="#1d5fae" stroke-width="2" fill="none"/>') },
 };
 const dRead = (k) => { try { return localStorage.getItem(k) || ""; } catch (_) { return ""; } };
@@ -41,8 +41,6 @@ function applyDisguise() {
 }
 function closeDMenus() {
   document.querySelectorAll(".dz-drop").forEach((m) => m.remove());
-  const menu = $("#disguiseMenu");
-  if (menu) { menu.hidden = true; $("#disguiseBtn").setAttribute("aria-expanded", "false"); }
 }
 
 // 위장 화면 안의 '보기' 메뉴: 여기서 다른 모양이나 터미널로 돌아간다
@@ -472,21 +470,9 @@ document.addEventListener("keydown", (e) => {
   }
 });
 document.addEventListener("click", (e) => {
-  if (!e.target.closest(".dz-drop, .dz-menu, .gm-ib, #disguiseMenu, #disguiseBtn")) closeDMenus();
+  if (!e.target.closest(".dz-drop, .dz-menu, .gm-ib")) closeDMenus();
 });
 
-// 터미널 위쪽 막대의 가방 버튼 → 고르는 메뉴
-(function initDisguiseMenu() {
-  const btn = $("#disguiseBtn"), menu = $("#disguiseMenu");
-  if (!btn || !menu) return;
-  menu.replaceChildren(
-    h("p", { class: "dmenu-t", text: "회사용 화면" }),
-    ...Object.entries(D_MODES).map(([k, m]) => h("button", { type: "button", role: "menuitem", onclick: () => setDisguise(k) },
-      h("img", { src: m.fav, alt: "", width: 18, height: 18 }), h("span", null, h("b", { text: m.label }), h("small", { text: m.desc })))),
-    h("p", { class: "dmenu-k" }, h("kbd", { text: "`" }), " 키로 터미널 ↔ 마지막 화면"));
-  btn.addEventListener("click", () => {
-    menu.hidden = !menu.hidden;
-    btn.setAttribute("aria-expanded", String(!menu.hidden));
-  });
-})();
+// 터미널 위쪽 막대의 '회사용 화면 엑셀 · PPT · 메일': 누르면 바로 그 모양으로
+document.querySelectorAll(".dz-pick [data-dz]").forEach((b) => b.addEventListener("click", () => setDisguise(b.dataset.dz)));
 applyDisguise();

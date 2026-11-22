@@ -214,15 +214,10 @@ button.of-tab:hover { background: var(--of-dark); }
 .gm-pill { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 22px 0 16px; border: 1px solid #747775; border-radius: 20px; color: #444746; font-size: 14px; font-weight: 600; }
 .gm-pill .ic { width: 18px; height: 18px; }
 
-/* ---------- 터미널 쪽: 위쪽 막대의 가방 버튼과 고르는 메뉴 */
-.dz-pick { position: relative; display: none; }
-@media (min-width: 820px) { .dz-pick { display: block; } }
-.dmenu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 50; width: 230px; padding: 6px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 10px; box-shadow: var(--shadow); }
-.dmenu-t { margin: 4px 8px 6px; font-size: 11.5px; font-weight: 800; color: var(--muted); }
-.dmenu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 7px; background: none; text-align: left; cursor: pointer; }
-.dmenu button:hover { background: var(--hover); }
-.dmenu button span { display: flex; flex-direction: column; }
-.dmenu button b { font-size: 13px; }
-.dmenu button small { font-size: 11px; color: var(--muted); }
-.dmenu-k { margin: 6px 8px 4px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
-.dmenu-k kbd { padding: 0 5px; border: 1px solid var(--line-2); border-radius: 4px; font: 600 11px var(--font); }
+/* ---------- 터미널 쪽: 위쪽 막대의 '회사용 화면 엑셀 · PPT · 메일'(한 줄, 누르면 바로 바뀜) */
+.dz-pick { display: none; flex: none; align-items: center; gap: 2px; height: 34px; padding: 0 3px 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+@media (min-width: 820px) { .dz-pick { display: flex; } }
+.dz-lab { display: inline-flex; align-items: center; gap: 6px; margin-right: 4px; font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.dz-lab .ic { width: 15px; height: 15px; }
+.dz-pick button { height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: none; color: var(--ink-2); font: 700 12.5px var(--font); white-space: nowrap; cursor: pointer; }
+.dz-pick button:hover { background: var(--hover); color: var(--ink); }

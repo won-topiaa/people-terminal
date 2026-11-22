@@ -62,9 +62,12 @@
         <li data-mode="EVENING"><span class="stop"></span><b>퇴근</b><small>15:50</small></li>
       </ol>
       <p class="clock" id="stamp">불러오는 중</p>
-      <div class="dz-pick">
-        <button type="button" class="icon-btn" id="disguiseBtn" aria-label="회사용 화면" title="회사용 화면 ( ` 키)" aria-haspopup="menu" aria-expanded="false" data-icon="briefcase"></button>
-        <div class="dmenu" id="disguiseMenu" role="menu" hidden></div>
+      <!-- 회사용 화면: 무슨 기능인지 바로 알게 아이콘 대신 글자로 늘어놓는다 -->
+      <div class="dz-pick" role="group" aria-label="회사용 화면" title="누르면 업무 화면처럼 바뀝니다. ` 키(숫자 1 왼쪽)로 터미널과 오갑니다">
+        <span class="dz-lab" data-icon="briefcase"><span>회사용 화면</span></span>
+        <button type="button" data-dz="sheet">엑셀</button>
+        <button type="button" data-dz="slides">PPT</button>
+        <button type="button" data-dz="mail">메일</button>
       </div>
       <button type="button" class="icon-btn" id="themeBtn"></button>
     </header>
