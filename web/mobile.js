@@ -229,8 +229,6 @@ function mNews(d) {
       : [h("p", { class: "m-empty", text: "30일 안에 정해진 일정이 없습니다." })]));
     return out;
   }
-  const ai = mChip.news === "kr" ? (d.briefing || {}).clusters_by === "ai" : (d.world || {}).by === "ai";
-  if (ai) out.push(h("p", { class: "m-aicap" }, mAi(), mChip.news === "kr" ? "기사 묶음과 요약을 AI가 썼습니다" : "AI가 고르고 한국어로 옮겼습니다"));
   if (mChip.news === "kr") {
     out.push(...((d.briefing || {}).clusters || []).map((c) => link(((c.articles || [])[0] || {}).link, { class: "m-card m-story" },
       h("b", { text: c.headline }),
@@ -243,6 +241,9 @@ function mNews(d) {
   }
   return out;
 }
+
+// 뉴스 탭(국내 이슈·해외 기사)을 AI가 묶고 옮겼으면 제목 옆에 AI 표시만(2026-11-22 사용자: 설명 문장은 빼고 표시만)
+const newsAi = (d) => mChip.news === "kr" ? (d.briefing || {}).clusters_by === "ai" : mChip.news === "world" && (d.world || {}).by === "ai";
 
 // ---------------------------------------------------------------- 틀 · 그리기
 
@@ -278,7 +279,8 @@ function renderMobile(d, auto = false) {
     theme);
   const title = mTab === "today"
     ? h("div", { class: "m-hello" }, h("h1", { text: d ? (M_HELLO[d.mode] || "브리핑") : "불러오는 중" }), h("p", { text: day }))
-    : h("div", { class: "m-hello" }, h("h1", { text: { watch: "관심", market: "시장", news: mChip.news === "cal" ? "주요 일정" : mustTitle(d) }[mTab] }));
+    : h("div", { class: "m-hello" }, h("h1", null, { watch: "관심", market: "시장", news: mChip.news === "cal" ? "주요 일정" : mustTitle(d) }[mTab],
+      mTab === "news" && d && newsAi(d) ? mAi() : null));
   const body = !d ? [h("p", { class: "m-empty", text: LOAD_MSG || "데이터를 모으는 중입니다." })]
     : mTab === "watch" ? mWatch() : mTab === "market" ? mMarket(d) : mTab === "news" ? mNews(d) : mToday(d);
   root.replaceChildren(head, title, h("main", { class: "m-body" }, ...body, h("p", { class: "m-note", text: aiUsed(d) ? `${M_NOTE} ${AI_NOTE}` : M_NOTE }),
