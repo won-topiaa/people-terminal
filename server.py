@@ -38,6 +38,7 @@ from terminal import life as L
 from terminal import visits as VS
 from terminal import watch as WL
 from terminal import world as W
+from terminal import earnings as EARN
 
 log = logging.getLogger("terminal.server")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -108,6 +109,7 @@ def tick(now: datetime) -> None:
     mode = B.mode_for(now, build.kr_last_trade_day(market))
 
     state["life"] = L.collect(now.date())  # 각 항목은 자기 주기로만 다시 받는다
+    EARN.refresh_soon(now)  # 실적 발표일: 6시간마다 뒤에서(이번 화면은 지난 자료로)
     try:
         state["etf_rows"], state["etf_at"] = E.fetch_list(), now.isoformat(timespec="seconds")
     except Exception as e:
@@ -200,6 +202,7 @@ async def loop() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     _load_brief()
+    EARN.load()
     task = asyncio.create_task(loop())
     yield
     task.cancel()
@@ -317,7 +320,7 @@ def health() -> dict:
     m = state["market"] or {}
     return {"quotes": m.get("fetched_at"), "news": state["news_at"],
             "briefing": (state["brief"] or {}).get("at"), "world": (state["world"] or {}).get("at"),
-            "errors": m.get("errors", [])}
+            "earnings": EARN.status(), "errors": m.get("errors", [])}
 
 
 # ---------- 화면 쪽(html): 쪽이 부르는 js·css 주소에 내용 꼬리표(?v=해시)를 붙여 준다.

@@ -519,15 +519,22 @@ function when(e) {
   const day = DAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
   return `${m}/${d}(${day}) ${e.time_kst || ""}`.trim();
 }
+// 경제 일정(별 3개)과 주요 기업 실적을 한 줄로(서버가 날짜·시각 순으로 묶어 준다). 예전 서버면 경제 일정만
+const calEvents = (d) => d.schedule || (d.checkpoints || []).map((e) => ({ ...e, kind: "macro" }));
+const earnTag = (e) => (e.kind === "earnings" ? `${e.country === "KR" ? "국내" : "미국"} 실적` : "");
+let calKind = "all";
 function renderCal(d) {
-  const cps = d.checkpoints || [];
+  for (const b of document.querySelectorAll("#calSeg button")) b.setAttribute("aria-selected", String(b.dataset.cal === calKind));
+  const cps = calEvents(d).filter((e) => calKind === "all" || e.kind === calKind).slice(0, 8);
+  const none = calKind === "earnings" ? "30일 안에 날짜가 정해진 실적 발표가 없습니다" : "일정 없음";
   $("#calList").replaceChildren(...(cps.length ? cps.map((e) => h("li", { class: "ci" },
     h("span", { class: `dday ${e.d_day <= 3 ? "soon" : ""}`, text: e.d_day === 0 ? "D-day" : `D-${e.d_day}` }),
     h("div", null,
-      h("div", { class: "ci-when", text: when(e) }),
+      h("div", { class: "ci-when" }, when(e), earnTag(e) && h("span", { class: "ci-tag", text: earnTag(e) })),
       h("div", { class: "ci-t" }, link(e.source, null, e.title)),
-      h("p", { class: "ci-why", text: e.why })))) : [h("li", { class: "empty-note", text: "일정 없음" })]));
+      h("p", { class: "ci-why", text: e.why })))) : [h("li", { class: "empty-note", text: none })]));
 }
+document.querySelectorAll("#calSeg button").forEach((b) => b.addEventListener("click", () => { calKind = b.dataset.cal; if (DATA) renderCal(DATA); }));
 
 function renderFoot(d) {
   const u = d.updated || {};

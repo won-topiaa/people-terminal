@@ -220,7 +220,16 @@
         </section>
 
         <section class="panel o14" id="cal" aria-labelledby="calT">
-          <div class="ph"><h2 id="calT" data-icon="calendar">주요 일정</h2></div>
+          <div class="ph">
+            <h2 id="calT" data-icon="calendar">주요 일정</h2>
+            <div class="act">
+              <div class="seg" role="tablist" aria-label="일정 종류" id="calSeg">
+                <button type="button" role="tab" data-cal="all">전체</button>
+                <button type="button" role="tab" data-cal="macro">경제</button>
+                <button type="button" role="tab" data-cal="earnings">실적</button>
+              </div>
+            </div>
+          </div>
           <ol class="cal" id="calList"></ol>
         </section>
       </div>

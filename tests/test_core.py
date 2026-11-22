@@ -701,6 +701,142 @@ class SharedTest(unittest.TestCase):
             WL.quote = orig
 
 
+class EarningsTest(unittest.TestCase):
+    """실적 발표일: 미국 시각 → 한국 시각, 공시 본문 읽기, 일정 칸·주말 일정·브리핑 자료."""
+    SAMSUNG = ("삼성전자/기업설명회(IR) 개최(안내공시) 1. 일시 및 장소 일시 2026-10-29 10:00 장소 - 2. 참가 대상자 투자자 "
+               "3. 개최목적 2026년 3분기 경영실적 발표 4. 개최방법 Conference Call 5. 후원기관 -")
+    FORUM = ("1. 일시 및 장소 일시 2026-11-18 13:00 장소 싱가포르 2. 참가 대상자 글로벌 투자자 "
+             "3. 개최목적 당사의 기술 경쟁력과 사업 전략을 투자자에게 전달 4. 개최방법 Investor Forum")
+
+    def setUp(self):
+        from terminal import earnings as EARN
+        self.EARN, self.real = EARN, EARN._DATA
+        ev = [
+            {"date": "2026-11-25", "time_kst": "새벽", "title": "델 실적", "name": "델", "country": "US", "kind": "earnings", "stars": 2, "why": "AI 서버"},
+            {"date": "2026-11-26", "time_kst": "10:00", "title": "삼성전자 실적", "name": "삼성전자", "country": "KR", "kind": "earnings", "stars": 3, "why": "메모리"},
+            {"date": "2026-11-26", "time_kst": "밤", "title": "애플 실적", "name": "애플", "country": "US", "kind": "earnings", "stars": 3, "why": "아이폰"},
+            {"date": "2026-11-27", "time_kst": "새벽", "title": "마이크론 실적", "name": "마이크론", "country": "US", "kind": "earnings", "stars": 3, "why": "메모리"},
+        ]
+        EARN._DATA = {"at": "2026-11-22T10:00:00+09:00", "events": ev, "errors": []}
+
+    def tearDown(self):
+        self.EARN._DATA = self.real
+
+    def test_us_time_to_kst(self):
+        from datetime import date
+        d = date(2026, 12, 9)
+        ah = self.EARN.us_event({"symbol": "AVGO", "time": "time-after-hours"}, d)
+        self.assertEqual((ah["date"], ah["time_kst"], ah["title"], ah["stars"]), ("2026-12-10", "새벽", "브로드컴 실적", 3))
+        pm = self.EARN.us_event({"symbol": "JPM", "time": "time-pre-market"}, d)
+        self.assertEqual((pm["date"], pm["time_kst"]), ("2026-12-09", "밤"))
+        self.assertEqual(self.EARN.us_event({"symbol": "MU", "time": "time-not-supplied"}, d)["time_kst"], "시각 미정")
+        self.assertIsNone(self.EARN.us_event({"symbol": "BHP", "time": "time-pre-market"}, d))  # 목록에 없는 회사
+
+    def test_parse_ir(self):
+        self.assertEqual(self.EARN.parse_ir(self.SAMSUNG), {"date": "2026-10-29", "time": "10:00", "purpose": "2026년 3분기 경영실적 발표"})
+        self.assertIsNone(self.EARN.parse_ir(self.FORUM))  # 실적 설명회가 아닌 IR(포럼·NDR)은 버린다
+        t = "1. 일시 2027년 1월 29일 (목) 9:30 2. 대상 3. 개최목적 2026년 4분기 실적발표 4. 방법"
+        self.assertEqual(self.EARN.parse_ir(t)["date"], "2027-01-29")
+        self.assertEqual(self.EARN.parse_ir(t)["time"], "09:30")
+        self.assertEqual(self.EARN.doc_text("<style>x{}</style><p>2026년 &nbsp;4분기</p>".encode()), "2026년 4분기")
+
+    def test_upcoming_order_and_stars(self):
+        from datetime import date
+        got = self.EARN.upcoming(date(2026, 11, 22))
+        self.assertEqual([e["title"] for e in got], ["델 실적", "삼성전자 실적", "애플 실적", "마이크론 실적"])  # 새벽 < 10:00 < 밤
+        self.assertEqual(got[0]["d_day"], 3)
+        self.assertEqual(len(self.EARN.upcoming(date(2026, 11, 22), min_stars=3)), 3)
+        self.assertEqual(self.EARN.upcoming(date(2026, 11, 26))[0]["title"], "삼성전자 실적")  # 지난 일정은 빠짐
+
+    def test_one_per_company_and_failed_day_keeps_old(self):
+        from datetime import date
+        EARN = self.EARN
+        a = {"date": "2026-12-01", "time_kst": "새벽", "ticker": "MU"}
+        b = {"date": "2027-03-01", "time_kst": "새벽", "ticker": "MU"}
+        self.assertEqual(EARN._first_per_company([b, a], "ticker"), [a])
+        real = EARN._nasdaq_day
+
+        def fake(d):
+            if d == date(2026, 11, 24):
+                raise TimeoutError()
+            return [{"symbol": "MRVL", "time": "time-after-hours"}] if d == date(2026, 12, 1) else []
+        EARN._nasdaq_day = fake
+        try:
+            prev = [{"date": "2026-11-25", "us_date": "2026-11-24", "time_kst": "새벽", "ticker": "DELL", "country": "US", "title": "델 실적"}]
+            got, errs = EARN.us_events(date(2026, 11, 22), prev, days=12)
+        finally:
+            EARN._nasdaq_day = real
+        self.assertEqual([e["ticker"] for e in got], ["DELL", "MRVL"])
+        self.assertEqual(errs, ["실적(미국) 1일 못 읽음: TimeoutError"])
+
+    def test_kr_correction_wins_and_forum_skipped(self):
+        import os
+        import tempfile
+        from datetime import date
+        from pathlib import Path
+        EARN = self.EARN
+        lists = {"00126380": [{"rcept_no": "20261008800001", "report_nm": "기업설명회(IR)개최(안내공시)"},
+                              {"rcept_no": "20261010800002", "report_nm": "[기재정정]기업설명회(IR)개최(안내공시)"},
+                              {"rcept_no": "20261011800003", "report_nm": "기업설명회(IR)개최(안내공시)"},
+                              {"rcept_no": "20261012800004", "report_nm": "연결재무제표기준영업(잠정)실적(공정공시)"}]}
+        docs = {"20261008800001": {"date": "2026-10-29", "time": "10:00", "purpose": "2026년 3분기 경영실적 발표"},
+                "20261010800002": {"date": "2026-10-30", "time": "10:00", "purpose": "2026년 3분기 경영실적 발표"},
+                "20261011800003": None}  # 포럼
+
+        class R:
+            def __init__(self, d): self.d = d
+            def json(self): return self.d
+        saved = (EARN._dart, EARN._ir_doc, EARN.IR_PATH, os.environ.get("DART_KEY"))
+        tmp = tempfile.TemporaryDirectory()
+        EARN.IR_PATH = Path(tmp.name) / "ir.json"
+        EARN._dart = lambda path, **kw: R({"status": "000", "list": lists.get(kw["corp_code"], [])} if kw["corp_code"] in lists else {"status": "013"})
+        EARN._ir_doc = lambda rno: docs[rno]
+        os.environ["DART_KEY"] = "test"
+        try:
+            got, errs = EARN.kr_events(date(2026, 10, 20), [])
+        finally:
+            EARN._dart, EARN._ir_doc, EARN.IR_PATH = saved[:3]
+            if saved[3] is None:
+                os.environ.pop("DART_KEY", None)
+            else:
+                os.environ["DART_KEY"] = saved[3]
+            tmp.cleanup()
+        self.assertEqual(errs, [])
+        self.assertEqual([(e["name"], e["date"], e["source"][-14:]) for e in got], [("삼성전자", "2026-10-30", "20261010800002")])
+
+    def test_schedule_merges_with_kind(self):
+        from datetime import date
+        from terminal import build
+        macro = [{"date": "2026-11-26", "time_kst": "오전", "title": "금통위 금리 결정", "stars": 3, "d_day": 4}]
+        got = build.schedule(date(2026, 11, 22), macro)
+        self.assertEqual([(e["title"], e["kind"]) for e in got][:3],
+                         [("델 실적", "earnings"), ("금통위 금리 결정", "macro"), ("삼성전자 실적", "earnings")])  # 오전 < 10:00
+
+    def test_week_events_add_big_earnings(self):
+        import terminal.sources as S
+        real = S.checkpoints
+        S.checkpoints = lambda today, days=30, limit=4: [{"date": "2026-11-26", "time_kst": "오전", "title": "금통위 금리 결정",
+                                                          "why": "", "source": "", "stars": 3, "d_day": 5}]
+        try:
+            ev = B.week_events(at("2026-11-21T10:00"))
+        finally:
+            S.checkpoints = real
+        titles = [e["title"] for e in ev["events"]]
+        self.assertEqual(titles, ["금통위 금리 결정", "삼성전자 실적", "애플 실적", "마이크론 실적"])  # 델(별 2개)은 빠짐
+        self.assertEqual(B._events_line(ev), "다음 주: 11/26(목) 금통위 금리 결정, 11/26(목) 삼성전자 실적.")
+
+    def test_briefing_facts_name_near_earnings(self):
+        m = market()
+        self.assertEqual([e["title"] for e in B.earnings_near("MORNING", at("2026-11-25T06:30"))], ["델 실적"])
+        # 퇴근: 오늘 남은 것 + 내일 국내 + 오늘 밤 미국 장 마감 뒤(내일 새벽)
+        self.assertEqual([e["title"] for e in B.earnings_near("EVENING", at("2026-11-25T15:50"))], ["델 실적", "삼성전자 실적"])
+        self.assertEqual([e["title"] for e in B.earnings_near("EVENING", at("2026-11-26T15:50"))], ["삼성전자 실적", "애플 실적", "마이크론 실적"])
+        facts = B._facts("EVENING", m, B.temperature(m), [], now=at("2026-11-26T15:50"))
+        self.assertIn("- 내일 새벽 마이크론 실적(미국): 메모리", facts)
+        self.assertIn("결과 숫자는 뉴스 헤드라인에 있을 때만", facts)
+        self.assertNotIn("[실적 발표 일정]", B._facts("EVENING", m, B.temperature(m), [], now=at("2026-11-23T15:50")))
+
+
 class ServerTickTest(unittest.TestCase):
     """지수를 못 받아도 뉴스·생활 등은 계속 갱신하고, 낡은 시세로 브리핑은 쓰지 않는다."""
 
@@ -716,6 +852,7 @@ class ServerTickTest(unittest.TestCase):
             (server.W, "world_top"): lambda now, prev=None: calls.append("world") or {"articles": [], "by": "rule", "errors": [], "at": now.isoformat()},
             (server.B, "make_briefing"): lambda *a: calls.append("brief") or {},
             (server, "_save"): lambda *a: None,
+            (server.EARN, "refresh_soon"): lambda now: None,  # 시험에선 바깥에 묻지 않는다
         }
         saved = {k: getattr(*k) for k in patches}
         old_state = dict(server.state)

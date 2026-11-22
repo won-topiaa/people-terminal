@@ -3,7 +3,8 @@
 //   오늘 = 브리핑(시장 온도·3줄) · 핵심 지수 4개 · 환율·금리 칩 · 심리 3개 · 관심(종목·지표) · 꼭 볼 이슈 3개 · 다음 일정
 //   관심 · 시장 · 뉴스 탭은 떠 있는 알약 메뉴로. 전부 보고 싶으면 '전체 터미널 보기'(지금의 전체 판).
 // 디자인은 designbookmark.com을 참고: 무채색 바탕, 큰 둥근 카드, 알약 칩, 화면 아래 떠 있는 알약 메뉴.
-// app.js의 DATA · LIVE · WATCH · watchQuotes · addWatch · removeWatch · TEMP_TONE · md · mon · pp · when 을 같이 쓴다.
+// app.js의 DATA · LIVE · WATCH · watchQuotes · addWatch · removeWatch · TEMP_TONE · md · mon · pp · when · calEvents · earnTag 를 같이 쓴다.
+// 뉴스 탭의 '일정·실적' = 30일 안의 경제 일정 + 주요 기업 실적(토스 안에선 전체 터미널이 없어 여기서 다 본다).
 
 let mTab = "today";
 const mChip = { market: "all", news: "kr" };
@@ -104,13 +105,20 @@ function mToday(d) {
   if (issues.length) out.push(h("article", { class: "m-card" }, mHead(mustTitle(d), mMore("뉴스", "news"), b.clusters_by === "ai"),
     h("ol", { class: "m-issues" }, issues.map((c) => h("li", null, link(((c.articles || [])[0] || {}).link, null, c.headline))))));
 
-  // 주말·미국장이 쉰 출근 시간엔 다음 주(이번 주) 일정을 모두, 평소엔 가장 가까운 일정 하나
+  // 주말·미국장이 쉰 출근 시간엔 다음 주(이번 주) 일정을 모두(실적 포함). 평소엔 가장 가까운 경제 일정과
+  // 가장 가까운 큰 실적(별 3개) 하나씩
   const we = d.week_events && (d.week_events.events || []).length ? d.week_events : null;
   const nextRow = (e) => [h("span", { class: `m-dday ${e.d_day <= 3 ? "soon" : ""}`, text: e.d_day === 0 ? "D-day" : `D-${e.d_day}` }),
-    h("span", { class: "m-nt" }, h("b", { text: e.title }), h("small", { text: when(e) }))];
-  if (we) out.push(h("article", { class: "m-card" }, mHead(`${we.label} 일정`),
-    h("div", { class: "m-evs" }, we.events.slice(0, 4).map((e) => link(e.source, { class: "m-next" }, ...nextRow(e))))));
-  else if ((d.checkpoints || [])[0]) out.push(link(d.checkpoints[0].source, { class: "m-card m-next" }, ...nextRow(d.checkpoints[0])));
+    h("span", { class: "m-nt" }, h("b", { text: e.title }), h("small", { text: [when(e), earnTag(e)].filter(Boolean).join(" · ") }))];
+  const allCal = h("button", { type: "button", class: "m-more", onclick: () => { mChip.news = "cal"; mGo("news"); } }, "전체", icon("chevR"));
+  const evCard = (title, evs) => h("article", { class: "m-card" }, mHead(title, allCal),
+    h("div", { class: "m-evs" }, evs.map((e) => link(e.source, { class: "m-next" }, ...nextRow(e)))));
+  const cal = calEvents(d);
+  const near = [cal.find((e) => e.kind === "macro"), cal.find((e) => e.kind === "earnings" && e.stars >= 3)].filter(Boolean)
+    .sort((a, b) => a.d_day - b.d_day);
+  if (we) out.push(evCard(`${we.label} 일정`, we.events.slice(0, 4)));
+  else if (near.length > 1) out.push(evCard("다음 일정", near));
+  else if (near[0]) out.push(link(near[0].source, { class: "m-card m-next" }, ...nextRow(near[0])));
 
   out.push(h("button", { type: "button", class: "m-fullbtn", onclick: () => mFull(true) }, "전체 터미널 보기", icon("chevR")));
   return out;
@@ -199,7 +207,17 @@ function mMarket(d) {
 // ---------------------------------------------------------------- 뉴스
 
 function mNews(d) {
-  const out = [mChips("news", [["kr", "국내 이슈"], ["world", "해외 기사"]])];
+  const out = [mChips("news", [["kr", "국내 이슈"], ["world", "해외 기사"], ["cal", "일정·실적"]])];
+  if (mChip.news === "cal") {
+    // 30일 안의 경제 일정과 주요 기업 실적(토스 안에선 전체 터미널이 없어 여기서 다 본다)
+    const evs = calEvents(d);
+    out.push(...(evs.length ? evs.map((e) => link(e.source, { class: "m-card m-next" },
+      h("span", { class: `m-dday ${e.d_day <= 3 ? "soon" : ""}`, text: e.d_day === 0 ? "D-day" : `D-${e.d_day}` }),
+      h("span", { class: "m-nt" }, h("b", { text: e.title }), h("small", { text: [when(e), earnTag(e)].filter(Boolean).join(" · ") }),
+        e.why ? h("span", { class: "m-why", text: e.why }) : null)))
+      : [h("p", { class: "m-empty", text: "30일 안에 정해진 일정이 없습니다." })]));
+    return out;
+  }
   const ai = mChip.news === "kr" ? (d.briefing || {}).clusters_by === "ai" : (d.world || {}).by === "ai";
   if (ai) out.push(h("p", { class: "m-aicap" }, mAi(), mChip.news === "kr" ? "기사 묶음과 요약을 AI가 썼습니다" : "AI가 고르고 한국어로 옮겼습니다"));
   if (mChip.news === "kr") {
@@ -249,7 +267,7 @@ function renderMobile(d, auto = false) {
     theme);
   const title = mTab === "today"
     ? h("div", { class: "m-hello" }, h("h1", { text: d ? (M_HELLO[d.mode] || "브리핑") : "불러오는 중" }), h("p", { text: day }))
-    : h("div", { class: "m-hello" }, h("h1", { text: { watch: "관심", market: "시장", news: mustTitle(d) }[mTab] }));
+    : h("div", { class: "m-hello" }, h("h1", { text: { watch: "관심", market: "시장", news: mChip.news === "cal" ? "주요 일정" : mustTitle(d) }[mTab] }));
   const body = !d ? [h("p", { class: "m-empty", text: LOAD_MSG || "데이터를 모으는 중입니다." })]
     : mTab === "watch" ? mWatch() : mTab === "market" ? mMarket(d) : mTab === "news" ? mNews(d) : mToday(d);
   root.replaceChildren(head, title, h("main", { class: "m-body" }, ...body, h("p", { class: "m-note", text: aiUsed(d) ? `${M_NOTE} ${AI_NOTE}` : M_NOTE }),

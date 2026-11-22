@@ -4,7 +4,7 @@
 #
 #   scripts/cloud.sh setup     처음 한 번: 코드 올리기 + 파이썬·의존성·서비스 설치
 #   scripts/cloud.sh deploy    코드 올리기(커밋한 것만). requirements.txt가 바뀌었으면 의존성도
-#   scripts/cloud.sh env       .env의 키(ECOS_KEY·GEMINI_*·TERMINAL_ORIGINS)만 골라 서버에 넣고 다시 켬
+#   scripts/cloud.sh env       .env의 키(ECOS_KEY·DART_KEY·GEMINI_*·TERMINAL_ORIGINS)만 골라 서버에 넣고 다시 켬
 #   scripts/cloud.sh tunnel    .env의 CLOUDFLARE_TUNNEL_TOKEN으로 Cloudflare Tunnel 설치·실행
 #   scripts/cloud.sh status    서비스 상태·마지막 갱신 시각·메모리
 #   scripts/cloud.sh log [줄]  서버 기록
@@ -56,7 +56,7 @@ deploy)
   ;;
 env)
   tmp="$TMPD/app.env"; (umask 077; : > "$tmp")
-  grep -E '^(ECOS_KEY|GEMINI_API_KEY|GEMINI_MODEL|GEMINI_THINKING|TERMINAL_ORIGINS)=' .env > "$tmp" || true
+  grep -E '^(ECOS_KEY|DART_KEY|GEMINI_API_KEY|GEMINI_MODEL|GEMINI_THINKING|TERMINAL_ORIGINS)=' .env > "$tmp" || true
   echo "서버에 넣는 키: $(cut -d= -f1 "$tmp" | tr '\n' ' ')"
   scp_ "$tmp" "$VM:/tmp/app.env"
   ssh_ "sudo install -o root -g terminal -m 640 /tmp/app.env $APP/app/.env && rm -f /tmp/app.env && sudo systemctl restart workers-terminal"

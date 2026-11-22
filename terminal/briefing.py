@@ -17,6 +17,7 @@ from typing import List
 from pydantic import BaseModel, Field
 
 from . import ai
+from . import earnings as EARN
 from . import sources as S
 from . import news as newsmod
 
@@ -195,11 +196,14 @@ def week_summary(market: dict, now: datetime) -> dict | None:
 
 
 def week_events(now: datetime) -> dict:
-    """주말엔 다음 주(월~일), 월요일 아침·평일엔 이번 주 남은 날의 큰 일정. 없으면 가장 가까운 큰 일정 하나."""
+    """주말엔 다음 주(월~일), 월요일 아침·평일엔 이번 주 남은 날의 큰 일정(경제 일정 + 별 3개 회사 실적).
+    없으면 가장 가까운 큰 경제 일정 하나."""
     today = now.date()
     start = weekend_start(now) + timedelta(days=2)  # 그 주말 다음 월요일
     label = "이번 주" if today >= start else "다음 주"
-    evs = [e for e in S.checkpoints(today, days=(start - today).days + 6, limit=10) if date.fromisoformat(e["date"]) >= start]
+    days = (start - today).days + 6
+    evs = [e for e in S.checkpoints(today, days=days, limit=10) if date.fromisoformat(e["date"]) >= start]
+    evs = sorted(evs + EARN.upcoming(today, days=days, min_stars=3, start=start), key=EARN.order_key)
     if evs:
         return {"label": label, "events": evs}
     return {"label": "다음 큰 일정", "events": S.checkpoints(today)[:1]}
@@ -208,7 +212,22 @@ def week_events(now: datetime) -> dict:
 def _events_line(ev: dict) -> str | None:
     if not ev["events"]:
         return None
-    return f"{ev['label']}: " + ", ".join(f"{day_text(e['date'])} {e['title']}" for e in ev["events"][:2]) + "."
+    two = sorted(ev["events"], key=lambda e: e.get("kind") == "earnings")[:2]  # 경제 일정 먼저, 남으면 실적
+    return f"{ev['label']}: " + ", ".join(f"{day_text(e['date'])} {e['title']}" for e in sorted(two, key=EARN.order_key)) + "."
+
+
+def earnings_near(mode: str, now: datetime) -> list[dict]:
+    """평일 브리핑이 알아 둘 실적: 출근 = 오늘(간밤 새벽에 나온 미국 실적 포함), 장중·퇴근 = 오늘 남은 것과 내일."""
+    today = now.date()
+    evs = EARN.upcoming(today, days=0 if mode == "MORNING" else 1, min_stars=2)
+    if mode != "MORNING":  # 내일은 새벽(오늘 밤 미국 장 마감 뒤)까지만, 국내는 내일 것도
+        evs = [e for e in evs if e["d_day"] == 0 or e["country"] == "KR" or e["time_kst"] == "새벽"]
+    return evs
+
+
+def _when_rel(e: dict) -> str:
+    day = {0: "오늘", 1: "내일"}.get(e.get("d_day"), day_text(e["date"]))
+    return f"{day} {e.get('time_kst') or ''}".strip()
 
 
 def _seen_key(title: str) -> str:
@@ -455,7 +474,7 @@ class CommuterBriefing(BaseModel):
 
 
 def _facts(mode: str, market: dict, temp: dict, items: list[dict], week: dict | None = None,
-           events: dict | None = None, quiet: str | None = None) -> str:
+           events: dict | None = None, quiet: str | None = None, now: datetime | None = None) -> str:
     sub = QUIET_SUB[quiet] if quiet else MODES[mode]["sub"]
     L = [f"[모드] {mode} ({MODES[mode]['label']} · {sub})"]
     if mode == "WEEKEND":
@@ -473,6 +492,11 @@ def _facts(mode: str, market: dict, temp: dict, items: list[dict], week: dict | 
         L.append(f"[{events['label']} 일정]" + ("" if events["events"] else " 없음"))
         for e in events["events"]:
             L.append(f"- {day_text(e['date'])} {e.get('time_kst', '')} {e['title']}: {e.get('why', '')}")
+    earn = earnings_near(mode, now) if now and mode != "WEEKEND" else []
+    if earn:
+        L.append(f"[실적 발표 일정] 지금 {now:%m/%d %H:%M}. 발표 일정만 있습니다. 결과 숫자는 뉴스 헤드라인에 있을 때만 씁니다.")
+        for e in earn:
+            L.append(f"- {_when_rel(e)} {e['title']}({'미국' if e['country'] == 'US' else '국내'}): {e['why']}")
     L += [f"[시장 온도] {temp['score']} / 100 ({temp['label']})", "[지수]"]
     for q in market["indices"]:
         if q.get("value") is None:
@@ -518,7 +542,7 @@ def _mode_rule(mode: str, events: dict | None, quiet: str | None) -> str:
 
 
 def ai_briefing(mode: str, market: dict, temp: dict, items: list[dict], week: dict | None = None,
-                events: dict | None = None, quiet: str | None = None) -> CommuterBriefing | None:
+                events: dict | None = None, quiet: str | None = None, now: datetime | None = None) -> CommuterBriefing | None:
     if not ai.enabled():
         return None
     prompt = f"""당신은 출퇴근길 직장인이 시장 상황을 3분 만에 이해하도록 돕는 금융 브리핑 에디터입니다.
@@ -532,7 +556,7 @@ def ai_briefing(mode: str, market: dict, temp: dict, items: list[dict], week: di
 5. 문장은 합니다체로, 최대한 짧게 씁니다. 꾸밈말과 빈말은 뺍니다.
 6. '훈풍', '한파', '찬바람' 같은 날씨 비유는 쓰지 않습니다.
 {_mode_rule(mode, events, quiet)}
-{_facts(mode, market, temp, items, week, events, quiet)}
+{_facts(mode, market, temp, items, week, events, quiet, now)}
 """
     return ai.structured(prompt, CommuterBriefing)
 
@@ -574,7 +598,7 @@ def make_briefing(mode: str, market: dict, items: list[dict], now: datetime, rea
         "seen": sorted({_seen_key(it["title"]) for it in items}),  # 주말에 '새 큰 소식'을 가릴 때 쓴다(화면엔 안 보냄)
     }
     try:
-        b = ai_briefing(mode, market, temp, items, week, events, quiet)
+        b = ai_briefing(mode, market, temp, items, week, events, quiet, now)
     except Exception as e:  # 모델 장애·쿼터 초과 때도 규칙 결과는 나간다
         log.warning("AI 브리핑 실패, 규칙 결과 사용: %s", e)
         result["ai_error"] = f"{type(e).__name__}"

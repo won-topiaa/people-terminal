@@ -13,6 +13,7 @@ import os
 from datetime import datetime
 
 from . import briefing as B
+from . import earnings as EARN
 from . import sources as S
 from . import etf as E
 from . import life as L
@@ -38,6 +39,12 @@ def _life(market: dict, life: dict | None, checkpoints: list[dict]) -> dict:
             "semi": life.get("semi")}
 
 
+def schedule(today, checkpoints: list[dict], limit: int = 20) -> list[dict]:
+    """주요 일정 칸: 경제 일정(별 3개)과 실적(30일 안)을 날짜·시각 순으로. kind로 화면이 나눠 보여 준다."""
+    macro = [{**e, "kind": "macro"} for e in checkpoints]
+    return sorted(macro + EARN.upcoming(today), key=EARN.order_key)[:limit]
+
+
 def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_at: str | None,
              world: dict | None = None, life: dict | None = None, etf: dict | None = None) -> dict:
     """1분 시세 + 30분 뉴스 + 정기·긴급 브리핑을 화면용 한 덩어리로."""
@@ -53,7 +60,7 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
     t = brief.get("temperature") or {}
     if t.get("score") is not None:  # 저장된 옛 브리핑의 이름표도 지금 구간 이름으로
         brief = {**brief, "label": B.band(t["score"]), "temperature": {**t, "label": B.band(t["score"])}}
-    checkpoints = S.checkpoints(now.date())
+    checkpoints = S.checkpoints(now.date(), limit=8)
     order = [".INX", ".IXIC", ".DJI", ".VIX", "KOSPI", "KOSDAQ"] if mode == "MORNING" else ["KOSPI", "KOSDAQ", ".INX", ".IXIC", ".DJI", ".VIX"]
     indices = sorted(market["indices"], key=lambda q: order.index(q["key"]) if q["key"] in order else 99)
     return {
@@ -74,16 +81,19 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         "world": {"by": world["by"], "articles": world["articles"]},
         "life": _life(market, life, checkpoints),
         "etf": etf or {"up": [], "down": []},
-        "checkpoints": checkpoints,
+        "checkpoints": checkpoints[:4],  # 예전 화면(검토 중인 토스 묶음)용. 새 화면은 schedule을 쓴다
+        "schedule": schedule(now.date(), checkpoints),
         "updated": {"quotes": market["fetched_at"], "news": news_at, "briefing": brief["at"], "world": world["at"]},
         "errors": market.get("errors", []) + [f"해외 {e}" for e in world.get("errors", [])]
-        + list((life or {}).get("errors", [])),
+        + list((life or {}).get("errors", [])) + EARN.errors(),
         "sources": [
             {"name": "네이버 증권", "what": "지수·환율·금리·유가·수급·시총 상위", "url": "https://m.stock.naver.com"},
             {"name": "업비트", "what": "비트코인 원화 시세", "url": "https://upbit.com"},
             {"name": "구글 뉴스", "what": "증시 헤드라인", "url": "https://news.google.com"},
             {"name": "Reuters·AP·CNBC·Yahoo Finance·BBC·Guardian·Investing.com", "what": "해외 기사 RSS(제목·요약만, 무료로 읽히는 곳)", "url": None},
             {"name": "한국은행 ECOS", "what": "금리·물가", "url": "https://ecos.bok.or.kr"},
+            {"name": "Nasdaq", "what": "미국 기업 실적 발표일", "url": "https://www.nasdaq.com/market-activity/earnings"},
+            {"name": "DART", "what": "국내 기업 실적 설명회 일정(공시)", "url": "https://dart.fss.or.kr"},
             {"name": "원토피아 아파트 공포탐욕지수", "what": "집", "url": L.APT_SITE},
             {"name": "실질 공포탐욕지수", "what": "CNN·실질 공포탐욕지수", "url": L.RFG_SITE},
         ],
@@ -95,6 +105,7 @@ def build_once(use_ai: bool = True) -> dict:
     market = S.collect_market()
     mode = B.mode_for(now, kr_last_trade_day(market))
     items = S.news(B.news_key(mode, market, now))
+    EARN.refresh(now)  # 한 번 돌릴 땐 기다려서 받는다(서버는 뒤에서)
     if not use_ai:
         for k in ("GEMINI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"):
             os.environ.pop(k, None)

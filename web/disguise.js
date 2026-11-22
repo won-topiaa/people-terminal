@@ -120,7 +120,7 @@ function sections(d) {
   ((d.world || {}).articles || []).forEach((a) => nw.push([c("해외"), c(a.title_ko || a.title, "", a.link), c(a.source)]));
   out.push({ name: "뉴스", sender: "뉴스 클리핑", subject: `뉴스 클리핑 (${nw.length}건)`, title: "뉴스 클리핑", head: ["구분", "제목", "출처"], widths: [60, 620, 130], rows: nw });
 
-  const cl = (d.checkpoints || []).map((ev) => [c(ev.d_day === 0 ? "D-day" : `D-${ev.d_day}`), c(when(ev)), c(ev.title, "", ev.source), c(ev.why)]);
+  const cl = calEvents(d).slice(0, 10).map((ev) => [c(ev.d_day === 0 ? "D-day" : `D-${ev.d_day}`), c(when(ev)), c(ev.title, "", ev.source), c(ev.why)]);
   out.push({ name: "일정", sender: "일정 알림", subject: "다가오는 주요 일정 안내", title: "주요 일정", head: ["D-day", "일시", "일정", "내용"], widths: [70, 140, 170, 420], rows: cl });
   return out;
 }
