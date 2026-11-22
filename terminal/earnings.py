@@ -6,6 +6,9 @@
 - 국내: OpenDART(.env의 DART_KEY) '기업설명회(IR)개최(안내공시)' 중 개최목적에 실적이 든 것. 본문의 '일시'가 발표일.
   보통 2~3주 전에 공시한다. 삼성전자·LG전자 잠정실적처럼 미리 알리지 않는 발표는 여기 없다.
 - 6시간마다 뒤에서 새로 받아 CACHE/earnings.json에 둔다(서버의 1분 갱신을 막지 않게). 한쪽을 못 받으면 그쪽은 지난 자료를 쓴다.
+  못 받은 게 있거나 갱신이 통째로 실패하면 30분 뒤 다시(1분마다 바깥을 두드리지 않게).
+- Nasdaq은 날짜가 지난 발표의 시각을 지운다(time-not-supplied). 그래서 전에 받은 같은 회사·같은 미국 날짜의 시각을 이어 쓴다
+  (안 그러면 '오늘 새벽' 발표가 당일 아침 갱신 때 하루 앞 날짜로 바뀌어 사라진다).
 - 오류 문구엔 예외 이름만 남긴다(DART 주소엔 키가 들어 있다).
 
 회사와 '왜 보나' 한 줄은 손으로 고른다. 국내 증시에 영향이 큰 곳만. 별 3개는 휴대폰 첫 화면·브리핑에도 나간다.
@@ -30,6 +33,7 @@ log = logging.getLogger("terminal.earnings")
 PATH = S.CACHE / "earnings.json"
 IR_PATH = S.CACHE / "dart_ir.json"  # 공시 번호 → 본문에서 읽은 일시·목적(같은 공시를 다시 받지 않게)
 EVERY = timedelta(hours=6)
+RETRY = timedelta(minutes=30)
 DAYS = 30            # 화면에 싣는 기간(오늘부터)
 NASDAQ = "https://api.nasdaq.com/api/calendar/earnings"
 DART = "https://opendart.fss.or.kr/api"
@@ -70,11 +74,14 @@ KR = [  # (DART 고유번호, 이름, 별, 왜 보나)
     ("00401731", "LG전자", 2, "가전·전장 업황을 봅니다."),
 ]
 US_TIME = {"time-after-hours": "새벽", "time-pre-market": "밤"}  # 한국 시간으로
-ORDER = {"새벽": "06:00", "오전": "09:00", "오후": "14:00", "밤": "21:00"}  # 같은 날 안에서 줄 세우기
+# 장 전·장중·장 뒤 어느 때 발표해도 한국 시간으론 그 미국 날짜의 밤(21시쯤)부터 다음 날 새벽~아침 사이
+NO_TIME = "밤~새벽"
+ORDER = {"새벽": "06:00", "오전": "09:00", "오후": "14:00", "밤": "21:00", NO_TIME: "21:00"}  # 같은 날 안에서 줄 세우기
 
 _DATA: dict = {"at": None, "events": [], "errors": []}
 _lock = threading.Lock()
 _running = False
+_tried: datetime | None = None  # 마지막으로 받으러 간 시각
 
 
 # ---------------------------------------------------------------- 읽기(서버·화면·브리핑)
@@ -116,26 +123,30 @@ def load() -> None:
 
 
 def stale(now: datetime) -> bool:
+    """받을 때가 됐는지: 6시간 지남(못 받은 게 있었으면 30분). 마지막 시도 뒤 30분 안엔 다시 안 간다."""
+    if _tried and now - _tried < RETRY:
+        return False
     try:
-        return now - datetime.fromisoformat(_DATA["at"]) >= EVERY
+        age = now - datetime.fromisoformat(_DATA["at"])
     except (TypeError, KeyError, ValueError):
         return True
+    return age >= (RETRY if _DATA.get("errors") else EVERY)
 
 
 def refresh_soon(now: datetime) -> None:
     """낡았으면 뒤에서 새로 받는다(1분 갱신은 기다리지 않고 지금 자료로 화면을 만든다)."""
-    global _running
+    global _running, _tried
     with _lock:
         if _running or not stale(now):
             return
-        _running = True
+        _running, _tried = True, now
 
     def run():
         global _running
         try:
             refresh(now)
-        except Exception:
-            log.exception("실적 일정 갱신 실패")
+        except Exception as e:  # 예외 이름만(requests 오류 문구엔 DART 키가 든 주소가 들어간다)
+            log.warning("실적 일정 갱신 실패: %s", type(e).__name__)
         finally:
             with _lock:
                 _running = False
@@ -158,14 +169,16 @@ def us_event(row: dict, us_day: date) -> dict | None:
     sym, name, stars, why = hit
     when = US_TIME.get(row.get("time") or "")
     kst = us_day + timedelta(days=1) if when == "새벽" else us_day
-    return {"date": kst.isoformat(), "time_kst": when or "시각 미정", "us_date": us_day.isoformat(),
+    return {"date": kst.isoformat(), "time_kst": when or NO_TIME, "us_date": us_day.isoformat(),
             "title": f"{name} 실적", "name": name, "ticker": sym, "country": "US", "kind": "earnings",
             "stars": stars, "why": why, "quarter": row.get("fiscalQuarterEnding") or "",
             "source": f"https://www.nasdaq.com/market-activity/stocks/{sym.lower()}/earnings"}
 
 
 def us_events(today: date, prev: list[dict], days: int = DAYS + 3) -> tuple[list[dict], list[str]]:
-    """어제(미국 날짜) ~ days일 뒤 평일. 못 받은 날은 지난 자료의 그날 일정을 그대로 둔다."""
+    """어제(미국 날짜) ~ days일 뒤 평일. 못 받은 날은 지난 자료의 그날 일정을 그대로 둔다.
+    시각이 빠졌으면(지난 발표) 전에 받은 같은 회사·같은 날의 시각을 쓴다."""
+    known = {(e.get("ticker"), e.get("us_date")): e for e in prev if e.get("time_kst") in US_TIME.values()}
     span = [today - timedelta(days=1) + timedelta(days=i) for i in range(days + 1)]
     span = [d for d in span if d.weekday() < 5]
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -176,7 +189,12 @@ def us_events(today: date, prev: list[dict], days: int = DAYS + 3) -> tuple[list
             failed.append(err)
             out += [e for e in prev if e.get("country") == "US" and e.get("us_date") == d.isoformat()]
             continue
-        out += [e for e in (us_event(r, d) for r in rows) if e and e["date"] >= today.isoformat()]
+        for e in (us_event(r, d) for r in rows):
+            if e and e["time_kst"] == NO_TIME and (e["ticker"], e["us_date"]) in known:
+                old = known[(e["ticker"], e["us_date"])]
+                e = {**e, "date": old["date"], "time_kst": old["time_kst"]}
+            if e and e["date"] >= today.isoformat():
+                out.append(e)
     errs = [f"실적(미국) {len(failed)}일 못 읽음: {failed[0]}"] if failed else []
     return _first_per_company(out, "ticker"), errs
 
@@ -187,7 +205,7 @@ _WHEN = [re.compile(r"일시\s*(\d{4})\s*[-.]\s*(\d{1,2})\s*[-.]\s*(\d{1,2})\.?\
          re.compile(r"일시\s*(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일\s*(?:\(\S\)\s*)?(?:오전|오후)?\s*(\d{1,2}:\d{2})?")]
 _PURPOSE = re.compile(r"개최\s*목적\s*(.+?)\s*4\s*\.\s")
 _EARN = re.compile(r"실적|\d\s*분기\s*(?:기업설명회|컨퍼런스|conference)|(?:연간|결산)\s*(?:기업설명회|컨퍼런스)", re.I)
-_PERIOD = re.compile(r"\d{4}\s*년\s*(?:\d\s*분기|연간|결산|상반기|하반기)|\d\s*분기")
+_PERIOD = re.compile(r"\d\s*분기|연간|결산|상반기|하반기")  # 같은 설명회를 묶는 열쇠(연도는 공시마다 적기도 빼기도 한다)
 
 
 def doc_text(raw: bytes) -> str:
@@ -260,7 +278,7 @@ def kr_events(today: date, prev: list[dict]) -> tuple[list[dict], list[str]]:
                     continue
                 cache[rno] = ir
             ir = cache[rno]
-            if not ir:
+            if not ir or ir["date"] < today.isoformat():  # 실적 설명회가 아니거나 이미 지난 것
                 continue
             period = _PERIOD.search(ir["purpose"])
             key = re.sub(r"\s", "", period.group(0)) if period else "실적"
@@ -269,7 +287,7 @@ def kr_events(today: date, prev: list[dict]) -> tuple[list[dict], list[str]]:
                 found[key] = {"date": ir["date"], "time_kst": ir["time"], "title": f"{name} 실적", "name": name,
                               "country": "KR", "kind": "earnings", "stars": stars, "why": why, "what": ir["purpose"],
                               "source": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={rno}"}
-        out += [e for e in found.values() if e["date"] >= today.isoformat()]
+        out += list(found.values())
     cut = (today - timedelta(days=120)).strftime("%Y%m%d")
     cache = {k: v for k, v in cache.items() if k[:8] >= cut}
     _save(IR_PATH, cache)

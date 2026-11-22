@@ -362,8 +362,8 @@ a.nm:hover b { text-decoration: underline; }
 .cal > .ci:first-child { border-top: 0; }
 .dday { display: grid; place-items: center; height: 26px; border-radius: 6px; background: var(--band); font-size: 12px; font-weight: 800; }
 .dday.soon { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
-.ci-when { font-size: 11.5px; color: var(--muted); }
-.ci-tag { margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: var(--band); font-weight: 700; }
+.ci-when { font-size: 11.5px; color: var(--muted); word-break: keep-all; }
+.ci-tag { margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: var(--band); font-weight: 700; white-space: nowrap; }
 .ci-t { font-size: 14px; font-weight: 800; }
 .ci-t a { text-decoration: none; }
 .ci-t a:hover { text-decoration: underline; }

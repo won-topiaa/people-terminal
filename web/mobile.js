@@ -102,7 +102,9 @@ function mToday(d) {
       : h("button", { type: "button", class: "m-cta", onclick: () => mGo("watch") }, icon("star"), "종목·지표를 관심에 넣기")));
 
   const issues = (b.clusters || []).slice(0, 3);
-  if (issues.length) out.push(h("article", { class: "m-card" }, mHead(mustTitle(d), mMore("뉴스", "news"), b.clusters_by === "ai"),
+  // '뉴스'는 늘 국내 이슈로(뉴스 탭에서 일정·실적을 보고 왔어도)
+  const toNews = h("button", { type: "button", class: "m-more", onclick: () => { mChip.news = "kr"; mGo("news"); } }, "뉴스", icon("chevR"));
+  if (issues.length) out.push(h("article", { class: "m-card" }, mHead(mustTitle(d), toNews, b.clusters_by === "ai"),
     h("ol", { class: "m-issues" }, issues.map((c) => h("li", null, link(((c.articles || [])[0] || {}).link, null, c.headline))))));
 
   // 주말·미국장이 쉰 출근 시간엔 다음 주(이번 주) 일정을 모두(실적 포함). 평소엔 가장 가까운 경제 일정과
@@ -116,9 +118,9 @@ function mToday(d) {
   const cal = calEvents(d);
   const near = [cal.find((e) => e.kind === "macro"), cal.find((e) => e.kind === "earnings" && e.stars >= 3)].filter(Boolean)
     .sort((a, b) => a.d_day - b.d_day);
+  // 늘 머리줄의 '전체'로 뉴스 탭 '일정·실적'에 갈 수 있게(토스 안에선 전체 일정을 보는 유일한 길)
   if (we) out.push(evCard(`${we.label} 일정`, we.events.slice(0, 4)));
-  else if (near.length > 1) out.push(evCard("다음 일정", near));
-  else if (near[0]) out.push(link(near[0].source, { class: "m-card m-next" }, ...nextRow(near[0])));
+  else if (near.length) out.push(evCard("다음 일정", near));
 
   out.push(h("button", { type: "button", class: "m-fullbtn", onclick: () => mFull(true) }, "전체 터미널 보기", icon("chevR")));
   return out;

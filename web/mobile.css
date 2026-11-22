@@ -111,7 +111,7 @@
 .m-next { display: flex; align-items: center; gap: 14px; }
 .m-dday { display: grid; place-items: center; min-width: 58px; height: 36px; padding: 0 10px; border-radius: 12px; background: var(--m-card2); font-weight: 800; }
 .m-dday.soon { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
-.m-nt { display: flex; flex-direction: column; }
+.m-nt { display: flex; flex-direction: column; word-break: keep-all; }  /* '미국 실 / 적'처럼 글자 중간에서 꺾이지 않게 */
 .m-nt small { color: var(--m-sub); font-size: 13px; }
 .m-evs { display: flex; flex-direction: column; gap: 10px; }
 .m-why { margin-top: 4px; color: var(--m-sub); font-size: 13px; line-height: 1.45; }

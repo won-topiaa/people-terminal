@@ -729,7 +729,7 @@ class EarningsTest(unittest.TestCase):
         self.assertEqual((ah["date"], ah["time_kst"], ah["title"], ah["stars"]), ("2026-12-10", "새벽", "브로드컴 실적", 3))
         pm = self.EARN.us_event({"symbol": "JPM", "time": "time-pre-market"}, d)
         self.assertEqual((pm["date"], pm["time_kst"]), ("2026-12-09", "밤"))
-        self.assertEqual(self.EARN.us_event({"symbol": "MU", "time": "time-not-supplied"}, d)["time_kst"], "시각 미정")
+        self.assertEqual(self.EARN.us_event({"symbol": "MU", "time": "time-not-supplied"}, d)["time_kst"], "밤~새벽")
         self.assertIsNone(self.EARN.us_event({"symbol": "BHP", "time": "time-pre-market"}, d))  # 목록에 없는 회사
 
     def test_parse_ir(self):
@@ -769,19 +769,52 @@ class EarningsTest(unittest.TestCase):
         self.assertEqual([e["ticker"] for e in got], ["DELL", "MRVL"])
         self.assertEqual(errs, ["실적(미국) 1일 못 읽음: TimeoutError"])
 
+    def test_past_report_keeps_known_time(self):
+        """Nasdaq은 지난 발표의 시각을 지운다. 발표 당일(한국 새벽) 아침 갱신에도 '오늘 새벽'으로 남아야 한다."""
+        from datetime import date
+        EARN = self.EARN
+        real = EARN._nasdaq_day
+        EARN._nasdaq_day = lambda d: [{"symbol": "DELL", "time": "time-not-supplied"}] if d == date(2026, 11, 24) else []
+        try:
+            prev = [{"date": "2026-11-25", "us_date": "2026-11-24", "time_kst": "새벽", "ticker": "DELL", "country": "US"}]
+            got, _ = EARN.us_events(date(2026, 11, 25), prev, days=3)
+            self.assertEqual([(e["ticker"], e["date"], e["time_kst"]) for e in got], [("DELL", "2026-11-25", "새벽")])
+            got, _ = EARN.us_events(date(2026, 11, 25), [], days=3)  # 전에 받은 시각이 없으면 미국 날짜라 지난 일정
+            self.assertEqual(got, [])
+        finally:
+            EARN._nasdaq_day = real
+
+    def test_refresh_timing(self):
+        EARN = self.EARN
+        saved = EARN._tried
+        try:
+            EARN._tried = None
+            self.assertFalse(EARN.stale(at("2026-11-22T15:59")))                  # 10:00에 받음, 6시간 안
+            self.assertTrue(EARN.stale(at("2026-11-22T16:00")))
+            EARN._DATA = {**EARN._DATA, "errors": ["실적(미국) 1일 못 읽음: TimeoutError"]}
+            self.assertTrue(EARN.stale(at("2026-11-22T10:30")))                   # 못 받은 게 있으면 30분 뒤
+            EARN._tried = at("2026-11-22T16:10")
+            self.assertFalse(EARN.stale(at("2026-11-22T16:30")))                  # 마지막 시도 30분 안엔 다시 안 감
+        finally:
+            EARN._tried = saved
+
     def test_kr_correction_wins_and_forum_skipped(self):
         import os
         import tempfile
         from datetime import date
         from pathlib import Path
         EARN = self.EARN
-        lists = {"00126380": [{"rcept_no": "20261008800001", "report_nm": "기업설명회(IR)개최(안내공시)"},
+        lists = {"00164779": [{"rcept_no": "20260915800005", "report_nm": "기업설명회(IR)개최(안내공시)"},
+                              {"rcept_no": "20261015800006", "report_nm": "기업설명회(IR)개최(안내공시)"}],
+                 "00126380": [{"rcept_no": "20261008800001", "report_nm": "기업설명회(IR)개최(안내공시)"},
                               {"rcept_no": "20261010800002", "report_nm": "[기재정정]기업설명회(IR)개최(안내공시)"},
                               {"rcept_no": "20261011800003", "report_nm": "기업설명회(IR)개최(안내공시)"},
                               {"rcept_no": "20261012800004", "report_nm": "연결재무제표기준영업(잠정)실적(공정공시)"}]}
         docs = {"20261008800001": {"date": "2026-10-29", "time": "10:00", "purpose": "2026년 3분기 경영실적 발표"},
                 "20261010800002": {"date": "2026-10-30", "time": "10:00", "purpose": "2026년 3분기 경영실적 발표"},
-                "20261011800003": None}  # 포럼
+                "20261011800003": None,  # 포럼
+                "20260915800005": {"date": "2026-09-20", "time": "", "purpose": "경영실적 발표"},  # 지난 설명회
+                "20261015800006": {"date": "2026-11-01", "time": "09:00", "purpose": "경영실적 발표"}}
 
         class R:
             def __init__(self, d): self.d = d
@@ -802,7 +835,8 @@ class EarningsTest(unittest.TestCase):
                 os.environ["DART_KEY"] = saved[3]
             tmp.cleanup()
         self.assertEqual(errs, [])
-        self.assertEqual([(e["name"], e["date"], e["source"][-14:]) for e in got], [("삼성전자", "2026-10-30", "20261010800002")])
+        self.assertEqual([(e["name"], e["date"], e["source"][-14:]) for e in got],
+                         [("삼성전자", "2026-10-30", "20261010800002"), ("SK하이닉스", "2026-11-01", "20261015800006")])
 
     def test_schedule_merges_with_kind(self):
         from datetime import date

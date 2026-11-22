@@ -39,8 +39,9 @@ def _life(market: dict, life: dict | None, checkpoints: list[dict]) -> dict:
             "semi": life.get("semi")}
 
 
-def schedule(today, checkpoints: list[dict], limit: int = 20) -> list[dict]:
-    """주요 일정 칸: 경제 일정(별 3개)과 실적(30일 안)을 날짜·시각 순으로. kind로 화면이 나눠 보여 준다."""
+def schedule(today, checkpoints: list[dict], limit: int = 40) -> list[dict]:
+    """주요 일정 칸: 경제 일정(별 3개, 8개까지)과 실적(30일 안, 회사마다 하나라 31개까지)을 날짜·시각 순으로.
+    kind로 화면이 나눠 보여 준다. 실적 시즌에도 경제 일정이 잘리지 않게 넉넉히."""
     macro = [{**e, "kind": "macro"} for e in checkpoints]
     return sorted(macro + EARN.upcoming(today), key=EARN.order_key)[:limit]
 
@@ -105,7 +106,10 @@ def build_once(use_ai: bool = True) -> dict:
     market = S.collect_market()
     mode = B.mode_for(now, kr_last_trade_day(market))
     items = S.news(B.news_key(mode, market, now))
-    EARN.refresh(now)  # 한 번 돌릴 땐 기다려서 받는다(서버는 뒤에서)
+    try:
+        EARN.refresh(now)  # 한 번 돌릴 땐 기다려서 받는다(서버는 뒤에서)
+    except Exception as e:
+        print(f"! 실적 일정 못 받음: {type(e).__name__}")
     if not use_ai:
         for k in ("GEMINI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"):
             os.environ.pop(k, None)
