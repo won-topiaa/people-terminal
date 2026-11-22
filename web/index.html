@@ -9,68 +9,62 @@
 <script>try{var m=localStorage.getItem("pt.disguise");var n={sheet:"업무현황.xlsx",slides:"업무보고.pptx",mail:"받은편지함 - 메일"}[m];if(n){document.documentElement.classList.add("disguise-on");document.title=n;}}catch(e){}</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta name="theme-color" content="#0B1220">
+<meta name="theme-color" content="#ECEDF2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B0C11" media="(prefers-color-scheme: dark)">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@5.2.8/index.css">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="disguise.css">
 <link rel="stylesheet" href="mobile.css">
 </head>
 <body>
 <div class="app">
-  <!-- 왼쪽 메뉴 (PC) -->
-  <nav class="rail" aria-label="메뉴">
-    <a class="brand" href="./"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" width="28" height="28"><rect width="32" height="32" rx="8" fill="#0B1220"/><path d="M7 11 L12 16 L7 21" fill="none" stroke="#35C48F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="15" y="17" width="3" height="5" rx="1" fill="#E8EDF4" opacity="0.5"/><rect x="19.5" y="13" width="3" height="9" rx="1" fill="#E8EDF4" opacity="0.78"/><rect x="24" y="8.5" width="3" height="13.5" rx="1" fill="#35C48F"/></svg></span>worker's terminal</a>
-    <p class="rail-sec">내 터미널</p>
-    <div class="nav">
-      <a href="#brief" data-icon="thermo" data-for="brief">브리핑</a>
-      <a href="#watch" data-icon="star" data-for="watch">관심</a>
-    </div>
-    <p class="rail-sec">시장</p>
-    <div class="nav">
-      <a href="#market" data-icon="chart" data-for="market">시장 현황</a>
-      <a href="#fg" data-icon="gauge" data-for="fg">공포탐욕지수</a>
-      <a href="#semi" data-icon="chip" data-for="semi">반도체 공포탐욕</a>
-      <a href="#rates" data-icon="percent" data-for="rates">금리</a>
-      <a href="#prices" data-icon="cart" data-for="prices">물가</a>
-      <a href="#apt" data-icon="building" data-for="apt">아파트 공포탐욕지수</a>
-      <a href="#etf" data-icon="layers" data-for="etf">ETF 섹터</a>
-      <a href="#heat" data-icon="grid" data-for="heat">대장주</a>
-      <a href="#flows" data-icon="users" data-for="flows">수급</a>
-    </div>
-    <p class="rail-sec">뉴스·일정</p>
-    <div class="nav">
-      <a href="#world" data-icon="globe" data-for="world">해외 핵심 기사</a>
-      <a href="#news" data-icon="news" data-for="news">꼭 볼 뉴스</a>
-      <a href="#cal" data-icon="calendar" data-for="cal">주요 일정</a>
-    </div>
-    <p class="rail-foot">투자 권유가 아닙니다.</p>
-  </nav>
-
   <div class="main">
+    <!-- 위쪽 막대: 떠 있는 알약 셋(메뉴 · 검색 · 화면 바꾸기) -->
     <header class="topbar">
-      <a class="brand brand-m" href="./"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" width="28" height="28"><rect width="32" height="32" rx="8" fill="#0B1220"/><path d="M7 11 L12 16 L7 21" fill="none" stroke="#35C48F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="15" y="17" width="3" height="5" rx="1" fill="#E8EDF4" opacity="0.5"/><rect x="19.5" y="13" width="3" height="9" rx="1" fill="#E8EDF4" opacity="0.78"/><rect x="24" y="8.5" width="3" height="13.5" rx="1" fill="#35C48F"/></svg></span><span>worker's terminal</span></a>
+      <nav class="tb-pill tb-nav" aria-label="메뉴">
+        <a class="brand" href="./" title="worker's terminal"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" width="28" height="28"><rect width="32" height="32" rx="8" fill="#0B1220"/><path d="M7 11 L12 16 L7 21" fill="none" stroke="#35C48F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="15" y="17" width="3" height="5" rx="1" fill="#E8EDF4" opacity="0.5"/><rect x="19.5" y="13" width="3" height="9" rx="1" fill="#E8EDF4" opacity="0.78"/><rect x="24" y="8.5" width="3" height="13.5" rx="1" fill="#35C48F"/></svg></span><span class="brand-t">worker's terminal</span></a>
+        <a href="#brief">브리핑</a>
+        <a href="#watch">관심</a>
+        <a href="#market">시장</a>
+        <a href="#fg">공포탐욕</a>
+        <a href="#rates">금리·물가</a>
+        <a href="#heat">대장주</a>
+        <a href="#news">뉴스</a>
+        <a href="#cal">일정</a>
+      </nav>
       <div class="search" id="topSearch" hidden>
         <span class="lead" data-icon="search"></span>
         <input id="q" type="search" placeholder="종목·지표 검색 → 관심에 추가" autocomplete="off" aria-label="종목 검색">
         <kbd aria-hidden="true">/</kbd>
         <ul class="results" id="qResults" hidden></ul>
       </div>
-      <ol class="line" id="line" aria-label="하루 브리핑 노선">
-        <li data-mode="MORNING"><span class="stop"></span><b>출근</b><small>06:30</small></li>
-        <li data-mode="LIVE"><span class="stop"></span><b>장중</b><small>09:00</small></li>
-        <li data-mode="EVENING"><span class="stop"></span><b>퇴근</b><small>15:50</small></li>
-      </ol>
-      <p class="clock" id="stamp">불러오는 중</p>
-      <!-- 회사용 화면: 무슨 기능인지 바로 알게 아이콘 대신 글자로 늘어놓는다 -->
-      <div class="dz-pick" role="group" aria-label="회사용 화면" title="누르면 업무 화면처럼 바뀝니다. ` 키(숫자 1 왼쪽)로 터미널과 오갑니다">
-        <span class="dz-lab" data-icon="briefcase"><span>회사용 화면</span></span>
-        <button type="button" data-dz="sheet">엑셀</button>
-        <button type="button" data-dz="slides">PPT</button>
-        <button type="button" data-dz="mail">메일</button>
+      <div class="tb-pill tb-right">
+        <button type="button" class="icon-btn" id="themeBtn"></button>
+        <!-- 회사용 화면: 무슨 기능인지 바로 알게 아이콘 대신 글자로 늘어놓는다 -->
+        <div class="dz-pick" role="group" aria-label="회사용 화면" title="누르면 업무 화면처럼 바뀝니다. ` 키(숫자 1 왼쪽)로 터미널과 오갑니다">
+          <span class="dz-lab" data-icon="briefcase"><span>회사용 화면</span></span>
+          <button type="button" data-dz="sheet">엑셀</button>
+          <button type="button" data-dz="slides">PPT</button>
+          <button type="button" data-dz="mail">메일</button>
+        </div>
       </div>
-      <button type="button" class="icon-btn" id="themeBtn"></button>
     </header>
+
+    <!-- 보드 머리줄: 지금 브리핑 이름 · 주요 지수 칩 · 하루 노선과 시각 -->
+    <div class="board-head">
+      <p class="bh-title" id="boardTitle">브리핑</p>
+      <div class="bh-chips" id="tickers" aria-label="주요 지수"></div>
+      <div class="bh-right">
+        <ol class="line" id="line" aria-label="하루 브리핑 노선">
+          <li data-mode="MORNING"><span class="stop"></span><b>출근</b><small>06:30</small></li>
+          <li data-mode="LIVE"><span class="stop"></span><b>장중</b><small>09:00</small></li>
+          <li data-mode="EVENING"><span class="stop"></span><b>퇴근</b><small>15:50</small></li>
+        </ol>
+        <p class="clock" id="stamp">불러오는 중</p>
+      </div>
+    </div>
 
     <main class="board" id="board">
       <h1 class="sr-only">출퇴근 3분 브리핑</h1>
@@ -84,7 +78,6 @@
             <div class="act">
               <span class="chip warn" id="urgent" hidden></span>
               <span class="chip" id="aiChip" hidden>AI 요약</span>
-              <span class="chip accent" id="modeChip">준비 중</span>
             </div>
           </div>
           <div class="pb">

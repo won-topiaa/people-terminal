@@ -1,6 +1,6 @@
 "use strict";
 // worker's terminal 첫 화면. 서버(/api/terminal)가 있으면 1분마다 다시 받고, 없으면(정적 호스팅) data/terminal.json 한 장.
-// 틀: PC = 왼쪽 메뉴 + 3열 위젯 판(Koyfin식 묶음 표), 휴대폰 = 한 줄로 쌓고 아래 탭.
+// 틀: PC = 위쪽 떠 있는 알약 막대 + 보드 머리줄(지수 칩) + 3열 블록 판, 휴대폰 = 한 줄로 쌓고 아래 탭.
 
 const DAYS = ["일", "월", "화", "수", "목", "금", "토"];
 let DATA = null, LIVE = false, heatMarket = null;
@@ -23,8 +23,8 @@ function nameCell(name, sub, open) {
 function renderBrief(d) {
   const b = d.briefing, t = b.temperature || {};
   // 이름만 (2026-11-21 사용자: 시각은 따로 안 보여도 됨). 쓴 시각은 마우스를 올리면 나온다
-  $("#modeChip").textContent = d.mode_label;
-  $("#modeChip").title = [d.mode_sub, b.at ? `${hm(b.at)} 작성` : ""].filter(Boolean).join(" · ");
+  $("#boardTitle").textContent = d.mode_label;
+  $("#boardTitle").title = [d.mode_sub, b.at ? `${hm(b.at)} 작성` : ""].filter(Boolean).join(" · ");
   const urgent = /^긴급/.test(b.reason || "");  // 주말 새 소식으로 다시 쓴 건 긴급이 아니다
   $("#urgent").hidden = !urgent;
   if (urgent) $("#urgent").textContent = b.reason;
@@ -134,6 +134,20 @@ function renderMarket(d) {
     band("지수"), ...idx.map(qrow),
     ...(fx.length ? [band("환율 (원)"), ...fx.map(qrow)] : []),
     band("금리·유가·코인"), ...other.map(qrow));
+}
+
+// ---------- 보드 머리줄 지수 칩: 국내·미국 지수, 달러 환율, 비트코인. 누르면 시장 현황 칸으로
+const TICKERS = [["indices", "KOSPI"], ["indices", "KOSDAQ"], ["indices", ".INX"], ["indices", ".IXIC"], ["macro", "usdkrw", "달러"], ["macro", "btc"]];
+function renderTickers(d) {
+  const chips = TICKERS.map(([from, key, label]) => {
+    const q = (d[from] || []).find((x) => x.key === key);
+    if (!q) return null;
+    const v = from === "indices" ? fmt(q.value) : q.value_text;
+    return h("button", { type: "button", class: "tk", title: `${q.name} ${v || ""} ${pct(q.change_pct)}`.trim(), onclick: () => pickPanel("market") },
+      from === "indices" && q.status === "OPEN" ? h("span", { class: "open-dot", title: "거래 중" }) : null,  // 환율·코인은 늘 열려 있어 점을 안 붙인다
+      h("b", { text: label || q.name }), h("span", { class: `c ${tone(q.change_pct)}`, text: pct(q.change_pct) }));
+  }).filter(Boolean);
+  $("#tickers").replaceChildren(...chips);
 }
 
 // ---------- 관심: 종목과 지표를 함께. 목록은 이 브라우저에만(localStorage). 종목 검색·시세는 서버가 있을 때만.
@@ -456,7 +470,7 @@ function renderHeat() {
   $("#heatGrid").replaceChildren(...rows.map((r, i) => {
     const p = r.change_pct ?? 0;
     const mix = p === 0 ? 0 : Math.round(18 + Math.min(Math.abs(p) / 4, 1) * 70);
-    const bg = mix ? `color-mix(in srgb, var(--${p > 0 ? "up" : "down"}) ${mix}%, var(--tile))` : "var(--tile)";
+    const bg = mix ? `color-mix(in srgb, var(--heat-${p > 0 ? "up" : "down"}) ${mix}%, var(--tile))` : "var(--tile)";
     const size = i < 2 ? "big" : i < 6 ? "wide" : "";
     return link(r.url, { class: `tile ${size} ${mix > 45 ? "light" : ""}`, style: `background:${bg}`, title: `${r.name} ${pct(r.change_pct)}` },
       h("span", { class: "t-name", text: r.name }), h("span", { class: "t-pct", text: pct(r.change_pct) }));
@@ -590,16 +604,14 @@ function renderFoot(d) {
 function render(d) {
   DATA = d;
   if (!heatMarket) heatMarket = d.heatmap_default || "KR";
-  renderBrief(d); renderFG(d); renderSemi(d); renderMarket(d); refreshWatch(true); renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
+  renderBrief(d); renderTickers(d); renderFG(d); renderSemi(d); renderMarket(d); refreshWatch(true); renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
   renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
   if (typeof renderDisguise === "function") renderDisguise(d);  // 회사용 위장 화면(disguise.js)
   if (typeof renderMobile === "function") renderMobile(d, true); // 휴대폰 화면(mobile.js). true = 자동 갱신(입력 중이면 건너뜀)
   tabEmpty();
   if (!render.done) {  // 첫 화면: 주소의 #칸 이름이 있으면 그 칸, 없으면 브리핑을 고른 상태로
     render.done = true;
-    if (!pickPanel(location.hash.slice(1), true)) {
-      document.querySelectorAll(".rail .nav a").forEach((a) => a.classList.toggle("on", a.getAttribute("href") === "#brief"));
-    }
+    if (!pickPanel(location.hash.slice(1), true)) navOn("brief");
   }
 }
 
@@ -635,7 +647,7 @@ async function load() {
   retryTimer = setTimeout(load, DATA ? 15000 : retryIn(loadFails++));
 }
 
-// ---------- 메뉴: 누른 칸으로 가고 그 칸 테두리만 강조. 왼쪽 메뉴는 누른 것이 켜진 채로 남는다.
+// ---------- 메뉴: 누른 칸으로 가고 그 칸 테두리만 강조. 위쪽 메뉴는 그 칸이 든 묶음이 켜진 채로 남는다.
 // (3열 화면에선 칸 대부분이 첫 화면 안이라, 스크롤 위치로 메뉴를 켜면 누른 것과 다른 메뉴가 켜졌다)
 function pickPanel(id, scroll = true) {
   const panel = document.getElementById(id);
@@ -644,7 +656,7 @@ function pickPanel(id, scroll = true) {
   if (NARROW.matches) { const t = tabFor(id); if (t && !t.classList.contains("on")) showTab(t, { top: false, url: false }); }
   document.querySelectorAll(".panel.picked").forEach((p) => p.classList.remove("picked"));
   panel.classList.add("picked");
-  document.querySelectorAll(".rail .nav a").forEach((a) => a.classList.toggle("on", a.getAttribute("href") === `#${id}`));
+  navOn(id);
   if (scroll) {
     const r = panel.getBoundingClientRect(), top = $(".topbar").getBoundingClientRect().bottom;
     const still = NARROW.matches || matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -653,8 +665,19 @@ function pickPanel(id, scroll = true) {
   history.replaceState(null, "", `#${id}`);
   return true;
 }
-document.querySelectorAll('.rail .nav a[href^="#"]').forEach((a) => a.addEventListener("click", (e) => {
-  if (pickPanel(a.getAttribute("href").slice(1))) e.preventDefault();
+// 위쪽 메뉴 하나가 여러 칸을 맡는다(메뉴 = 묶음의 첫 칸). 지수 칩·관심 검색으로 고른 칸도 그 묶음 메뉴가 켜진다
+const NAV_GROUP = { brief: ["brief"], watch: ["watch"], market: ["market", "etf", "flows"], fg: ["fg", "semi", "apt"],
+  rates: ["rates", "prices"], heat: ["heat"], news: ["news", "world"], cal: ["cal"] };
+function navOn(id) {
+  document.querySelectorAll('.tb-nav a[href^="#"]').forEach((a) => {
+    const on = (NAV_GROUP[a.getAttribute("href").slice(1)] || []).includes(id);
+    a.classList.toggle("on", on);
+    if (on) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
+  });
+}
+document.querySelectorAll('.tb-nav a[href^="#"]').forEach((a) => a.addEventListener("click", (e) => {
+  e.preventDefault();  // 묶음의 첫 칸이 자료가 없어 숨었으면 다음 칸으로
+  (NAV_GROUP[a.getAttribute("href").slice(1)] || []).some((id) => pickPanel(id));
 }));
 
 // 아래 탭(휴대폰 '전체 보기'·좁은 태블릿): 진짜 탭처럼 누른 탭의 칸들만 보이고 맨 위부터.

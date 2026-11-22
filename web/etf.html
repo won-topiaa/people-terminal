@@ -8,16 +8,24 @@
 <script>try{var t=localStorage.getItem("pt.theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t;}catch(e){}</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta name="theme-color" content="#0B1220">
+<meta name="theme-color" content="#ECEDF2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B0C11" media="(prefers-color-scheme: dark)">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@5.2.8/index.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="topbar solo">
-  <a class="brand brand-m" href="./"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" width="28" height="28"><rect width="32" height="32" rx="8" fill="#0B1220"/><path d="M7 11 L12 16 L7 21" fill="none" stroke="#35C48F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="15" y="17" width="3" height="5" rx="1" fill="#E8EDF4" opacity="0.5"/><rect x="19.5" y="13" width="3" height="9" rx="1" fill="#E8EDF4" opacity="0.78"/><rect x="24" y="8.5" width="3" height="13.5" rx="1" fill="#35C48F"/></svg></span><span>worker's terminal</span></a>
-  <p class="clock" id="stamp">불러오는 중</p>
-  <button type="button" class="icon-btn" id="themeBtn"></button>
+  <nav class="tb-pill tb-nav" aria-label="메뉴">
+    <a class="brand" href="./" title="worker's terminal"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" width="28" height="28"><rect width="32" height="32" rx="8" fill="#0B1220"/><path d="M7 11 L12 16 L7 21" fill="none" stroke="#35C48F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="15" y="17" width="3" height="5" rx="1" fill="#E8EDF4" opacity="0.5"/><rect x="19.5" y="13" width="3" height="9" rx="1" fill="#E8EDF4" opacity="0.78"/><rect x="24" y="8.5" width="3" height="13.5" rx="1" fill="#35C48F"/></svg></span><span class="brand-t">worker's terminal</span></a>
+    <a class="tb-link" href="./">터미널</a>
+    <a class="tb-link on" href="etf.html" aria-current="page">ETF 섹터</a>
+  </nav>
+  <div class="tb-pill tb-right">
+    <p class="clock" id="stamp">불러오는 중</p>
+    <button type="button" class="icon-btn" id="themeBtn"></button>
+  </div>
 </header>
 
 <main class="page">

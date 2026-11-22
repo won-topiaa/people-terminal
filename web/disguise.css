@@ -214,10 +214,12 @@ button.of-tab:hover { background: var(--of-dark); }
 .gm-pill { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 22px 0 16px; border: 1px solid #747775; border-radius: 20px; color: #444746; font-size: 14px; font-weight: 600; }
 .gm-pill .ic { width: 18px; height: 18px; }
 
-/* ---------- 터미널 쪽: 위쪽 막대의 '회사용 화면 엑셀 · PPT · 메일'(한 줄, 누르면 바로 바뀜) */
-.dz-pick { display: none; flex: none; align-items: center; gap: 2px; height: 34px; padding: 0 3px 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+/* ---------- 터미널 쪽: 위쪽 막대 오른쪽 알약 안의 '회사용 화면 | 엑셀 · PPT · 메일'(한 줄, 누르면 바로 바뀜) */
+.dz-pick { display: none; flex: none; align-items: center; gap: 2px; height: 36px; padding: 0 0 0 10px; margin-left: 2px; border-left: 1px solid var(--glass-edge); }
 @media (min-width: 820px) { .dz-pick { display: flex; } }
-.dz-lab { display: inline-flex; align-items: center; gap: 6px; margin-right: 4px; font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.dz-lab { display: inline-flex; align-items: center; gap: 6px; margin-right: 4px; font-size: 12px; font-weight: 500; color: var(--faint); white-space: nowrap; }
 .dz-lab .ic { width: 15px; height: 15px; }
-.dz-pick button { height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: none; color: var(--ink-2); font: 700 12.5px var(--font); white-space: nowrap; cursor: pointer; }
+/* 좁은 PC에선 '회사용 화면' 글자를 빼고 가방 아이콘만(마우스를 올리면 설명) */
+@media (max-width: 1279px) { .dz-lab > span { display: none; } }
+.dz-pick button { height: 36px; padding: 0 13px; border: 0; border-radius: 18px; background: none; color: var(--muted); font: 500 13px var(--font); white-space: nowrap; cursor: pointer; }
 .dz-pick button:hover { background: var(--hover); color: var(--ink); }
