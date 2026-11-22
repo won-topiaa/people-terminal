@@ -36,7 +36,25 @@ def _life(market: dict, life: dict | None, checkpoints: list[dict]) -> dict:
         rates = {**rates, "next_mpc": {"date": mpc["date"], "d_day": mpc["d_day"]} if mpc else None}
     return {"rates": rates, "fx": [{k: q.get(k) for k in ("key", "name", "value", "change", "change_pct", "spark", "url", "status")} for q in fx],
             "house": life.get("house"), "prices": life.get("prices"), "fear_greed": life.get("fg"),
-            "semi": life.get("semi")}
+            "semi": life.get("semi"), "us_rates": _us_rates(market, life, rates, checkpoints), "us_prices": life.get("us_prices")}
+
+
+def _us_rates(market: dict, life: dict, rates: dict | None, checkpoints: list[dict]) -> dict | None:
+    """금리 칸 '미국': 연준 목표 범위 + 다음 FOMC, 미 국채 2년·10년(10년은 매크로 값), 30년 주담대, 한미 금리차."""
+    fed = life.get("fed")
+    if not fed:
+        return None
+    fomc = next((e for e in checkpoints if "FOMC" in e["title"]), None)
+    items = []
+    for q in (life.get("us2y"), B.find(market["macro"], "us10y")):
+        if q and q.get("value") is not None:
+            items.append({"key": q["key"], "name": q["name"], "value": q["value"], "change": q.get("change"), "as_of": (q.get("as_of") or "")[:10]})
+    if life.get("us_mortgage"):
+        items.append(life["us_mortgage"])
+    kr = (rates or {}).get("base", {}).get("value")
+    return {"policy": fed, "next_fomc": {"date": fomc["date"], "d_day": fomc["d_day"]} if fomc else None, "items": items,
+            "gap": round(kr - fed["high"], 2) if kr is not None else None,  # 한국 − 미국(상단)
+            "source": "뉴욕 연준 · 프레디맥 · 네이버 증권"}
 
 
 def schedule(today, checkpoints: list[dict], limit: int = 40) -> list[dict]:
@@ -93,6 +111,9 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
             {"name": "구글 뉴스", "what": "증시 헤드라인", "url": "https://news.google.com"},
             {"name": "Reuters·AP·CNBC·Yahoo Finance·BBC·Guardian·Investing.com", "what": "해외 기사 RSS(제목·요약만, 무료로 읽히는 곳)", "url": None},
             {"name": "한국은행 ECOS", "what": "금리·물가", "url": "https://ecos.bok.or.kr"},
+            {"name": "뉴욕 연준", "what": "미국 기준금리(목표 범위)", "url": "https://www.newyorkfed.org/markets/reference-rates/effr"},
+            {"name": "미 노동통계국(BLS)", "what": "미국 소비자물가", "url": "https://www.bls.gov/cpi/"},
+            {"name": "프레디맥", "what": "미국 30년 주담대 금리(주간)", "url": "https://www.freddiemac.com/pmms"},
             {"name": "Nasdaq", "what": "미국 기업 실적 발표일", "url": "https://www.nasdaq.com/market-activity/earnings"},
             {"name": "DART", "what": "국내 기업 실적 설명회 일정(공시)", "url": "https://dart.fss.or.kr"},
             {"name": "원토피아 아파트 공포탐욕지수", "what": "집", "url": L.APT_SITE},

@@ -320,7 +320,10 @@ def health() -> dict:
     m = state["market"] or {}
     return {"quotes": m.get("fetched_at"), "news": state["news_at"],
             "briefing": (state["brief"] or {}).get("at"), "world": (state["world"] or {}).get("at"),
-            "earnings": EARN.status(), "errors": m.get("errors", [])}
+            "earnings": EARN.status(), "errors": m.get("errors", []),
+            # 생활 경제 항목마다 마지막으로 새로 받은 시각(주기대로 갱신되는지 보려고) + 못 받은 것
+            "life": {k: datetime.fromtimestamp(t, S.KST).isoformat(timespec="seconds") for k, t in sorted(L.stamps().items(), key=lambda x: x[1])},
+            "life_errors": (state["life"] or {}).get("errors", [])}
 
 
 # ---------- 화면 쪽(html): 쪽이 부르는 js·css 주소에 내용 꼬리표(?v=해시)를 붙여 준다.

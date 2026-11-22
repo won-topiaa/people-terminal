@@ -1,6 +1,9 @@
 """생활 경제: 금리 · 환율 · 집 · 물가.
 
 - 금리·물가: 한국은행 ECOS(.env의 ECOS_KEY). 기준금리·국고채는 매일, 예금·대출 금리와 소비자물가는 매달 바뀐다.
+- 미국 금리·물가(키 없음): 기준금리 = 뉴욕 연준 EFFR 자료의 목표 범위(상·하단), 30년 주담대 = 프레디맥 주간 조사(PMMS),
+  미 국채 2년 = 네이버 증권, 소비자물가·근원물가 = 미 노동통계국(BLS) 공개 API v1(하루 25번 한도라 6시간 캐시).
+  BLS 2025년 10월 지수는 셧다운으로 없다('-'). 그래서 2026년 10월 상승률은 못 구하고 9월이 최신으로 남는다(11월부터 다시 이어짐).
 - 환율: 네이버 증권(하나은행 고시) — 엔(100엔)·유로·위안. 달러는 매크로 칸 값을 같이 쓴다.
 - 집: 원토피아 아파트 공포탐욕지수 공개 API(키 없음, 매달 갱신). 화면에 '자료: 원토피아 아파트 공포탐욕지수'를 적는다.
 - 공포탐욕지수: 실질 공포탐욕지수(RFG) 공개 snapshot.json 한 장에서 CNN 공포·탐욕 지수(기존)와
@@ -11,6 +14,7 @@
 from __future__ import annotations
 
 import os
+import time
 from datetime import date, timedelta
 
 from . import semi as SEMI
@@ -23,8 +27,13 @@ APT_REGIONS = ["경기", "인천", "부산", "대구", "대전", "광주", "울�
 RFG = "https://won-topiaa.github.io/Real-Fear-Greed-Index/v1/snapshot.json"
 RFG_SITE = "https://won-topiaa.github.io/Real-Fear-Greed-Index/"
 FX = [("FX_JPYKRW", "jpy", "엔(100엔)"), ("FX_EURKRW", "eur", "유로"), ("FX_CNYKRW", "cny", "위안")]
+NYFED = "https://markets.newyorkfed.org/api/rates/unsecured/effr/search.json"
+PMMS = "https://www.freddiemac.com/pmms/docs/PMMS_history.csv"
+BLS = "https://api.bls.gov/publicAPI/v1/timeseries/data/"
+BLS_CPI, BLS_CORE = "CUUR0000SA0", "CUUR0000SA0L1E"  # 도시 소비자물가(계절 조정 전) 전체 · 식품·에너지 뺀 근원
 
 _CACHE = S.TTLCache(100)
+_FAILED: dict[str, tuple[float, str]] = {}  # 항목 → (못 받은 시각, 오류 이름). 곧바로 다시 두드리지 않게
 
 
 def cached(key: str, ttl: float, fn):
@@ -114,6 +123,73 @@ def prices(today: date) -> dict:
             "source": "한국은행 ECOS(통계청 소비자물가지수)"}
 
 
+# ---------------------------------------------------------------- 미국 금리 · 물가
+
+def fed_from_rows(rows: list[dict]) -> dict:
+    """뉴욕 연준 EFFR 행 → 지금 목표 범위와 마지막으로 바뀐 날·폭(상단 기준)."""
+    rows = sorted((r for r in rows if r.get("targetRateTo") is not None), key=lambda r: r["effectiveDate"])
+    last = rows[-1]
+    ch = last_change([(r["effectiveDate"].replace("-", ""), float(r["targetRateTo"])) for r in rows])
+    return {"low": float(last["targetRateFrom"]), "high": float(last["targetRateTo"]), "as_of": last["effectiveDate"],
+            "changed_at": _iso(ch[0]) if ch else None, "delta": ch[1] if ch else None}
+
+
+def fed(today: date) -> dict:
+    r = S._S.get(NYFED, params={"startDate": (today - timedelta(days=3 * 365)).isoformat(), "endDate": today.isoformat()}, timeout=20)
+    r.raise_for_status()
+    return fed_from_rows(r.json()["refRates"])
+
+
+def pmms_from_csv(text: str) -> dict:
+    """프레디맥 PMMS 표(date=월/일/연, pmms30=30년 고정) → 마지막 주 값과 한 주 전보다."""
+    rows = []
+    for line in text.strip().splitlines()[1:]:
+        c = line.split(",")
+        try:  # 빈 칸·설명 줄 같은 이상한 줄 하나로 전체를 못 읽지 않게
+            m, d, y = (int(x) for x in c[0].split("/"))
+            rows.append((f"{y:04d}-{m:02d}-{d:02d}", float(c[1])))
+        except (ValueError, IndexError):
+            continue
+    (d1, v1), (_, v0) = rows[-1], rows[-2]
+    return {"key": "us_mortgage", "name": "30년 주담대", "value": v1, "change": round(v1 - v0, 2), "as_of": d1}
+
+
+def us_mortgage() -> dict:
+    r = S._S.get(PMMS, timeout=20)
+    r.raise_for_status()
+    return pmms_from_csv(r.text)
+
+
+def bls_series(data: list[dict]) -> list[tuple[str, float]]:
+    """BLS 한 시리즈 → 날짜순 [(YYYYMM, 지수)]. 연평균(M13)과 '-'(못 낸 달)은 뺀다."""
+    out = []
+    for x in data:
+        p = x.get("period", "")
+        if not (p.startswith("M") and p != "M13"):
+            continue
+        try:
+            out.append((f"{x['year']}{p[1:]}", float(x["value"])))
+        except (KeyError, ValueError):
+            continue
+    return sorted(out)
+
+
+def us_prices(today: date) -> dict:
+    r = S._S.post(BLS, json={"seriesid": [BLS_CPI, BLS_CORE], "startyear": str(today.year - 2), "endyear": str(today.year)}, timeout=20)
+    r.raise_for_status()
+    d = r.json()
+    if d.get("status") != "REQUEST_SUCCEEDED":
+        raise EcosError(d.get("status") or "BLS")  # 하루 한도(REQUEST_NOT_PROCESSED) 등 → 직전 값
+    by = {x["seriesID"]: x["data"] for x in d["Results"]["series"]}
+
+    def pack(name: str, sid: str) -> dict:
+        s = yoy(bls_series(by.get(sid) or []))
+        return {"name": name, "value": s[-1][1], "change": round(s[-1][1] - s[-2][1], 1), "as_of": _ym(s[-1][0]),
+                "spark": [v for _, v in s[-13:]]}
+
+    return {"cpi": pack("소비자물가", BLS_CPI), "items": [pack("근원물가", BLS_CORE)], "source": "미 노동통계국(BLS)"}
+
+
 # ---------------------------------------------------------------- 집 · 환율
 
 def house() -> dict:
@@ -161,13 +237,32 @@ def fx() -> list[dict]:
 
 # ---------------------------------------------------------------- 한 묶음
 
+def retry_after(ttl: float) -> float:
+    """못 받았을 때 다시 가기까지(초): 주기의 1/6, 1분~주기. 6시간 → 1시간, 3시간 → 30분, 1분 이하 → 그대로.
+    (예전엔 실패하면 1분마다 다시 갔다. BLS는 하루 25번 한도라 한도에 걸리면 하루 내내 두드리게 된다)"""
+    return min(ttl, max(60.0, ttl / 6))
+
+
+def stamps() -> dict[str, float]:
+    """항목마다 마지막으로 새로 받은 시각(epoch 초). /api/health로 갱신을 확인한다."""
+    return _CACHE.stamps()
+
+
 def collect(today: date) -> dict:
     errors: list[str] = []
 
     def safe(label: str, ttl: float, fn):
+        now = time.time()
+        fail = _FAILED.get(label)
+        if fail and now - fail[0] < retry_after(ttl):
+            errors.append(f"{label}: {fail[1]}")
+            return _CACHE.peek(label)
         try:
-            return cached(label, ttl, fn)
+            val = cached(label, ttl, fn)
+            _FAILED.pop(label, None)
+            return val
         except Exception as e:  # 못 받으면 직전 값을 계속 보여 준다
+            _FAILED[label] = (now, type(e).__name__)
             errors.append(f"{label}: {type(e).__name__}")
             return _CACHE.peek(label)
 
@@ -177,4 +272,8 @@ def collect(today: date) -> dict:
             "fg": safe("공포탐욕지수", 3600, fear_greed),
             "semi": safe("반도체 공포탐욕지수", 600, lambda: SEMI.semis(today)) or SEMI.load_saved(),
             "fx": safe("환율", 50, fx) or [],
+            "fed": safe("미국 기준금리", 3 * 3600, lambda: fed(today)),
+            "us_mortgage": safe("미국 주담대", 6 * 3600, us_mortgage),
+            "us2y": safe("미 국채 2년", 50, lambda: S.market_index("bond", "US2YT=RR", "us2y", "미 국채 2년", "%")),
+            "us_prices": safe("미국 물가", 6 * 3600, lambda: us_prices(today)),
             "errors": errors}

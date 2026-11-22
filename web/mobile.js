@@ -19,8 +19,10 @@ const mBand = (label) => h("span", { class: `m-band ${TEMP_TONE[label] || "flat"
 const mHead = (title, more, ai) => h("div", { class: "m-h" }, h("h2", null, title, ai ? mAi() : null), more || null);
 const mAi = (text = "AI") => h("span", { class: "m-ai", title: "생성형 AI가 쓴 글", text });
 const mMore = (label, tab) => h("button", { type: "button", class: "m-more", onclick: () => mGo(tab) }, label, icon("chevR"));
+// chg가 null이면 값이 등락 칸까지 쓴다(미국 기준금리 '3.75~4.00%'처럼 긴 값이 이름을 가리지 않게)
 function mRow(name, sub, value, chg, url, fav) {
-  const kids = [h("span", { class: "m-rn" }, h("b", { text: name }), sub ? h("small", { text: sub }) : null), h("span", { class: "m-rv", text: value }), chg || h("span")];
+  const kids = [h("span", { class: "m-rn" }, h("b", { text: name }), sub ? h("small", { text: sub }) : null),
+    h("span", { class: chg == null ? "m-rv m-rv-wide" : "m-rv", text: value }), chg];
   const row = url ? link(url, { class: "m-row" }, ...kids) : h("div", { class: "m-row" }, ...kids);
   if (!fav) return row;
   // ☆ 누르면 관심에 넣고 빼기(지표)
@@ -28,7 +30,7 @@ function mRow(name, sub, value, chg, url, fav) {
   return h("div", { class: "m-favrow" }, row, h("button", { type: "button", class: `m-star${on ? " on" : ""}`, "aria-pressed": String(on),
     "aria-label": `${IND_BY[fav] ? IND_BY[fav].name : name} 관심${on ? "에서 빼기" : "에 넣기"}`, onclick: () => toggleInd(fav) }, icon("star")));
 }
-const mWatchRow = (w) => { const v = watchView(w); return mRow(v.name, v.sub, v.value, h("span", { class: `m-chg ${v.tone}`, text: v.chg }), v.url); };
+const mWatchRow = (w) => { const v = watchView(w); return mRow(v.name, v.sub, v.value, v.chg ? h("span", { class: `m-chg ${v.tone}`, text: v.chg }) : null, v.url); };
 // ---------- 같이 보기 묶음(app.js BUNDLES). 카드 하나 = 이름 · 지표 2~3개 · 왜 같이 보나 · 지난 30일 기록 · 관심에 넣기
 let mBMsg = null, mBTimer = null;  // 묶음 넣기 결과 한 줄 {at: 어느 버튼, text}
 function mSay(at, text) {
@@ -145,9 +147,11 @@ function mWatch() {
     })(),
     WATCH.length ? h("article", { class: "m-card" }, h("div", { class: "m-list" }, WATCH.map((w) => {
       const v = watchView(w);
+      // 작은 그래프가 없는 지표(기준금리 등)는 그 칸을 이름이 쓴다('3.75~4.00%'처럼 긴 값에도 이름이 안 잘리게)
+      const sp = (v.spark || []).filter((x) => typeof x === "number").length >= 2;
       return h("div", { class: "m-wrow" },
-        link(v.url, { class: "m-rn" }, h("b", { text: v.name }), h("small", { text: v.sub })),
-        spark(v.spark),
+        link(v.url, { class: sp ? "m-rn" : "m-rn m-rn-wide" }, h("b", { text: v.name }), h("small", { text: v.sub })),
+        sp ? spark(v.spark) : null,
         h("span", { class: "m-wv" }, h("b", { text: v.value }), h("span", { class: `m-chg ${v.tone}`, text: v.chg })),
         h("button", { type: "button", class: "m-del", "aria-label": `${w.name} 빼기`, onclick: () => removeWatch(w.code) }, icon("x")));
     }))) : h("p", { class: "m-empty", text: `종목이나 지표를 찾아 넣으세요. ${WMAX}개까지 이 기기에 저장됩니다. 시장 탭의 ☆로도 넣을 수 있습니다.` }),
@@ -195,10 +199,15 @@ function mMarket(d) {
     const rows = [];
     if (L.rates) {
       const r = L.rates;
-      rows.push(mRow("기준금리", r.next_mpc ? `다음 금통위 ${md(r.next_mpc.date)}` : "", `${r.base.value.toFixed(2)}%`, h("span"), null, "base"));
-      r.items.filter((x) => ["deposit", "mortgage"].includes(x.key)).forEach((x) => rows.push(mRow(x.name, mon(x.as_of), `${x.value.toFixed(2)}%`, mChg(x.change, pp(x.change)), null, x.key)));
+      rows.push(mRow("기준금리", r.next_mpc ? `다음 금통위 ${md(r.next_mpc.date)}` : "", `${r.base.value.toFixed(2)}%`, null, null, "base"));
     }
-    if (L.prices) rows.push(mRow("소비자물가", `${mon(L.prices.cpi.as_of)} · 1년 전보다`, `${L.prices.cpi.value.toFixed(1)}%`, mChg(L.prices.cpi.change, pp(L.prices.cpi.change, 1)), null, "cpi"));
+    // 미국은 한국 바로 아래에(나란히 견주게)
+    const u = L.us_rates;
+    if (u) rows.push(mRow("미국 기준금리", u.next_fomc ? `다음 FOMC ${md(u.next_fomc.date)}` : "", fedRange(u.policy), null, null, "fed"));
+    if (L.rates) L.rates.items.filter((x) => ["deposit", "mortgage"].includes(x.key)).forEach((x) => rows.push(mRow(x.name, mon(x.as_of), `${x.value.toFixed(2)}%`, mChg(x.change, pp(x.change)), null, x.key)));
+    const cpiRow = (P, name, fav) => mRow(name, `${mon(P.cpi.as_of)} · 1년 전보다`, `${P.cpi.value.toFixed(1)}%`, mChg(P.cpi.change, pp(P.cpi.change, 1)), null, fav);
+    if (L.prices) rows.push(cpiRow(L.prices, "소비자물가", "cpi"));
+    if (L.us_prices) rows.push(cpiRow(L.us_prices, "미국 소비자물가", "us_cpi"));
     if (L.house && !TOSS) rows.push(mRow("서울 아파트 공포탐욕", mon(L.house.month), String(Math.round(L.house.seoul.score)), mBand(L.house.seoul.band), L.house.url, "apt"));
     out.push(h("article", { class: "m-card" }, mHead("생활 경제"), h("div", { class: "m-list" }, rows)));
   }

@@ -267,6 +267,7 @@ a.nm:hover b { text-decoration: underline; }
 .tr .spark { height: 22px; margin: 0; }
 .tbl.q .tr { grid-template-columns: minmax(0, 1fr) auto 66px 64px; }
 .tbl.w .tr { grid-template-columns: minmax(0, 1fr) auto 60px 52px 26px; }
+.tbl.w .span3 { grid-column: span 3; }
 .tbl.kv .tr { grid-template-columns: minmax(0, 1fr) auto 66px; }
 .tbl.s .tr { grid-template-columns: minmax(0, 1fr) auto; }
 .tbl.s .tr:not(.band) { min-height: 46px; }

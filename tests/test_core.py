@@ -603,6 +603,110 @@ class LifeTest(unittest.TestCase):
         self.assertEqual(L.yoy(s), [("202609", 2.0), ("202610", 2.0)])
 
 
+class UsLifeTest(unittest.TestCase):
+    """금리·물가 칸의 '미국': 연준 목표 범위, 프레디맥 주담대, BLS 물가(빠진 달), 한미 금리차."""
+
+    def test_fed_range_and_last_change(self):
+        rows = [{"effectiveDate": "2026-09-16", "targetRateFrom": 3.5, "targetRateTo": 3.75},
+                {"effectiveDate": "2026-09-17", "targetRateFrom": 3.75, "targetRateTo": 4.0},
+                {"effectiveDate": "2026-11-19", "targetRateFrom": 3.75, "targetRateTo": 4.0}]
+        self.assertEqual(L.fed_from_rows(list(reversed(rows))),
+                         {"low": 3.75, "high": 4.0, "as_of": "2026-11-19", "changed_at": "2026-09-17", "delta": 0.25})
+
+    def test_pmms_csv(self):
+        csv = "date,pmms30,pmms30p,pmms15\n11/12/2026,7.11,,6.45\n1/2/2026,,,\n11/19/2026,7.28,,6.66\n"
+        self.assertEqual(L.pmms_from_csv(csv), {"key": "us_mortgage", "name": "30년 주담대", "value": 7.28, "change": 0.17, "as_of": "2026-11-19"})
+
+    def test_bls_missing_month_keeps_last_computable(self):
+        data = [{"year": "2025", "period": "M09", "value": "100.0"}, {"year": "2025", "period": "M10", "value": "-"},
+                {"year": "2025", "period": "M13", "value": "101.0"}, {"year": "2026", "period": "M08", "value": "103.0"},
+                {"year": "2025", "period": "M08", "value": "100.0"}, {"year": "2026", "period": "M09", "value": "103.7"},
+                {"year": "2026", "period": "M10", "value": "104.0"}]
+        s = L.bls_series(data)
+        self.assertNotIn("202510", dict(s))       # 셧다운으로 못 낸 달('-')은 뺀다
+        self.assertNotIn("202513", dict(s))       # 연평균
+        self.assertEqual(L.yoy(s)[-1], ("202609", 3.7))  # 2026년 10월은 1년 전 값이 없어 9월이 최신
+
+    def test_pmms_skips_odd_lines(self):
+        csv = "date,pmms30\n11/12/2026,7.11\n주: 설명 줄\n11/19/2026,7.28\n,\n"
+        self.assertEqual(L.pmms_from_csv(csv)["value"], 7.28)
+
+    def test_refresh_cycle_and_failure_backoff(self):
+        """주기가 지나면 다시 받고, 못 받으면 직전 값을 보이면서 잠시 쉬었다 다시 간다."""
+        import terminal.sources as S
+        from datetime import date
+
+        class Clock:
+            t = 1_000_000.0
+            def time(self): return self.t
+        clock, calls, fail = Clock(), {"fed": 0, "bls": 0}, {"bls": False}
+
+        def bls(today):
+            calls["bls"] += 1
+            if fail["bls"]:
+                raise L.EcosError("REQUEST_NOT_PROCESSED")
+            return {"cpi": {"value": calls["bls"]}, "items": []}
+
+        def fed(today):
+            calls["fed"] += 1
+            return {"high": 4.0 + calls["fed"]}
+        names = ["rates", "prices", "house", "fear_greed", "fx", "fed", "us_mortgage", "us_prices"]
+        saved = {n: getattr(L, n) for n in names}
+        saved_semi, saved_mi, saved_lt, saved_st = L.SEMI.semis, S.market_index, L.time, S.time
+        try:
+            for n in names:
+                setattr(L, n, lambda *a: {})
+            L.fed, L.us_prices, L.SEMI.semis = fed, bls, lambda today: {}
+            S.market_index = lambda *a: {}
+            L.time, S.time = clock, clock
+            L._CACHE.clear(); L._FAILED.clear()
+            today = date(2026, 11, 22)
+            first = L.collect(today)
+            self.assertEqual((first["fed"]["high"], first["us_prices"]["cpi"]["value"]), (5.0, 1))
+            clock.t += 3 * 3600 - 1
+            self.assertEqual(L.collect(today)["fed"]["high"], 5.0)            # 3시간 안: 그대로
+            clock.t += 2
+            self.assertEqual(L.collect(today)["fed"]["high"], 6.0)            # 3시간 지남: 새로 받음
+            clock.t += 3 * 3600
+            fail["bls"] = True
+            got = L.collect(today)
+            self.assertEqual(got["us_prices"]["cpi"]["value"], 1)             # 못 받으면 직전 값
+            self.assertIn("미국 물가: EcosError", got["errors"])
+            n = calls["bls"]
+            clock.t += 59 * 60
+            got = L.collect(today)
+            self.assertEqual(calls["bls"], n)                                 # 1시간 안엔 다시 안 감(한도 보호)
+            self.assertIn("미국 물가: EcosError", got["errors"])              # 화면엔 계속 알림
+            fail["bls"] = False
+            clock.t += 2 * 60
+            got = L.collect(today)
+            self.assertEqual((calls["bls"], got["us_prices"]["cpi"]["value"]), (n + 1, n + 1))  # 1시간 뒤 다시 받음
+            self.assertNotIn("미국 물가: EcosError", got["errors"])
+            self.assertEqual(set(L.stamps()) >= {"미국 기준금리", "미국 물가", "환율"}, True)
+        finally:
+            for n, f in saved.items():
+                setattr(L, n, f)
+            L.SEMI.semis, S.market_index, L.time, S.time = saved_semi, saved_mi, saved_lt, saved_st
+            L._CACHE.clear(); L._FAILED.clear()
+
+    def test_retry_after(self):
+        self.assertEqual([L.retry_after(t) for t in (50, 600, 3 * 3600, 6 * 3600)], [50, 100, 1800, 3600])
+
+    def test_us_rates_panel(self):
+        from terminal import build
+        m = {"macro": [{"key": "us10y", "name": "미 국채 10년", "value": 4.4, "change": -0.05, "as_of": "2026-11-20T17:00:00-05:00"}]}
+        life = {"fed": {"low": 3.75, "high": 4.0, "as_of": "2026-11-19", "changed_at": "2026-09-17", "delta": 0.25},
+                "us2y": {"key": "us2y", "name": "미 국채 2년", "value": 4.649, "change": -0.13, "as_of": "2026-11-20T17:05:00-05:00"},
+                "us_mortgage": {"key": "us_mortgage", "name": "30년 주담대", "value": 7.28, "change": 0.17, "as_of": "2026-11-19"}}
+        cps = [{"date": "2026-12-10", "title": "FOMC 금리 결정", "d_day": 18}]
+        u = build._us_rates(m, life, {"base": {"value": 2.5}}, cps)
+        self.assertEqual([x["key"] for x in u["items"]], ["us2y", "us10y", "us_mortgage"])
+        self.assertEqual(u["items"][1]["as_of"], "2026-11-20")
+        self.assertEqual((u["gap"], u["next_fomc"]), (-1.5, {"date": "2026-12-10", "d_day": 18}))
+        self.assertIsNone(build._us_rates(m, {}, None, cps))  # 연준 값을 못 받으면 미국 칸 없음
+        self.assertIsNone(build._us_rates(m, life, None, [])["gap"])
+
+
 class WatchTest(unittest.TestCase):
     def test_codes(self):
         self.assertEqual(WL.nation("005930"), "KOR")

@@ -99,7 +99,13 @@ function sections(d) {
     lf.push([c("금리"), c("기준금리"), c(`${r.base.value.toFixed(2)}%`), c(r.base.changed_at ? `${md(r.base.changed_at)} 변경` : ""), c("")]);
     r.items.forEach((x) => { const dd = x.key === "ktb3y" ? 3 : 2; lf.push([c("금리"), c(x.name), c(`${x.value.toFixed(dd)}%`), c(pp(x.change, dd), tone(x.change)), c(x.key === "ktb3y" ? md(x.as_of) : mon(x.as_of))]); });
   }
+  const u = L.us_rates;
+  if (u) {
+    lf.push([c("금리(미국)"), c("기준금리"), c(fedRange(u.policy)), c(u.policy.changed_at ? `${md(u.policy.changed_at)} 변경` : ""), c("")]);
+    u.items.forEach((x) => { const dd = bondDd(x.key); lf.push([c("금리(미국)"), c(x.name), c(`${x.value.toFixed(dd)}%`), c(pp(x.change, dd), tone(x.change)), c(md(x.as_of))]); });
+  }
   if (L.prices) [L.prices.cpi, ...L.prices.items].forEach((x) => lf.push([c("물가"), c(x.name), c(`${x.value.toFixed(1)}%`), c(pp(x.change, 1), tone(x.change)), c(mon(x.as_of))]));
+  if (L.us_prices) [L.us_prices.cpi, ...L.us_prices.items].forEach((x) => lf.push([c("물가(미국)"), c(x.name), c(`${x.value.toFixed(1)}%`), c(pp(x.change, 1), tone(x.change)), c(mon(x.as_of))]));
   if (L.house) [L.house.seoul, ...L.house.regions.slice(0, 4)].forEach((x) => lf.push([c("아파트 공포탐욕"), c(x.name), c(Math.round(x.score)), c(x.band), c(mon(L.house.month))]));
   out.push({ name: "생활", sender: "경영지원팀", subject: "금리·물가 동향", title: "금리 · 물가 · 부동산", head: ["구분", "항목", "값", "변화", "기준"], widths: [130, 120, 80, 100, 70], rows: lf });
 

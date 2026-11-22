@@ -73,6 +73,10 @@ class TTLCache:
         self.put(key, val)
         return val
 
+    def stamps(self) -> dict:
+        """키 → 넣은 시각(epoch 초)."""
+        return {k: v[0] for k, v in list(self._d.items())}
+
     def clear(self) -> None:
         with self._lock:
             self._d.clear()

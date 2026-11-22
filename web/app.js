@@ -147,6 +147,9 @@ const IND = [
   ["us10y", "미 국채 10년", "금리", "미국 금리 채권"], ["base", "기준금리", "금리", "한국은행 금통위"], ["deposit", "예금 금리", "금리", "정기예금"],
   ["mortgage", "주담대 금리", "금리", "주택담보대출 대출"], ["credit", "신용대출 금리", "금리", "대출"], ["ktb3y", "국고채 3년", "금리", "채권"],
   ["cpi", "소비자물가", "물가", "cpi 인플레이션"], ["living", "생활물가", "물가", "인플레이션"], ["core", "근원물가", "물가", "인플레이션"],
+  ["fed", "미국 기준금리", "금리", "연준 fomc 미국 금리"], ["us2y", "미 국채 2년", "금리", "미국 금리 채권"],
+  ["us_mortgage", "미국 30년 주담대", "금리", "미국 모기지 주택담보대출"],
+  ["us_cpi", "미국 소비자물가", "물가", "미국 cpi 인플레이션"], ["us_core", "미국 근원물가", "물가", "미국 인플레이션"],
   ["wti", "유가(WTI)", "원자재", "기름 원유"], ["btc", "비트코인", "코인", "btc 암호화폐 가상자산"],
   ["fg_cnn", "공포탐욕지수(CNN)", "심리", "공포 탐욕 cnn"], ["fg_spx", "실질 공포탐욕 S&P 500", "심리", "공포 탐욕 실질"],
   ["fg_ndx", "실질 공포탐욕 나스닥 100", "심리", "공포 탐욕 실질"], ["semi", "반도체 공포탐욕지수", "심리", "공포 탐욕 반도체"],
@@ -178,7 +181,12 @@ function indView(id, d) {
   if (id === "base") return r ? { value: `${r.base.value.toFixed(2)}%`, chg: r.next_mpc ? `금통위 D-${r.next_mpc.d_day}` : "", tone: "flat" } : none;
   const ri = r && r.items.find((x) => x.key === id);
   if (ri) { const dd = id === "ktb3y" ? 3 : 2; return { value: `${ri.value.toFixed(dd)}%`, chg: pp(ri.change, dd), tone: tone(ri.change) }; }
-  const P = L.prices, pi = P && { cpi: P.cpi, living: P.items[0], core: P.items[1] }[id];
+  const U = L.us_rates;
+  if (id === "fed") return U ? { value: fedRange(U.policy), chg: "", tone: "flat" } : none;  // 범위가 길어 등락 칸까지 쓴다
+  const ui = U && U.items.find((x) => x.key === id);
+  if (ui) { const dd = id === "us2y" ? 3 : 2; return { value: `${ui.value.toFixed(dd)}%`, chg: pp(ui.change, dd), tone: tone(ui.change) }; }
+  const P = L.prices, UP = L.us_prices;
+  const pi = (P && { cpi: P.cpi, living: P.items[0], core: P.items[1] }[id]) || (UP && { us_cpi: UP.cpi, us_core: UP.items[0] }[id]);
   if (pi) return { value: `${pi.value.toFixed(1)}%`, chg: pp(pi.change, 1), tone: tone(pi.change), spark: pi.spark };
   const F = L.fear_greed, fi = F && { fg_cnn: F.cnn, fg_spx: F.rfg[0], fg_ndx: F.rfg[1] }[id];
   if (fi) return { value: String(fi.score), chg: fi.band, tone: TEMP_TONE[fi.band] || "flat", spark: fi.spark, url: F.url };
@@ -233,9 +241,11 @@ function renderWatch() {
     ? [h("div", { class: "tr head" }, h("span"), h("span", { text: "값" }), h("span", { text: "등락" }), h("span", { text: "30일" }), h("span")),
       ...WATCH.map((w) => {
         const v = watchView(w);
+        // 등락·30일 그래프가 둘 다 없으면(미국 기준금리 '3.75~4.00%' 등) 값이 그 칸들까지 써서 이름이 안 잘리게
+        const bare = !v.chg && (v.spark || []).filter((x) => typeof x === "number").length < 2;
         return h("div", { class: "tr hov" },
           link(v.url, { class: "nm" }, h("b", { text: v.name }), h("small", { text: v.sub })),
-          cell("v", v.value), cell(`c ${v.tone}`, v.chg), spark(v.spark),
+          ...(bare ? [cell("v span3", v.value)] : [cell("v", v.value), cell(`c ${v.tone}`, v.chg), spark(v.spark)]),
           h("button", { type: "button", class: "del", "aria-label": `${w.name} 빼기`, onclick: () => removeWatch(w.code) }, icon("x")));
       })]
     : [h("p", { class: "empty-note", text: "종목이나 지표를 찾아 넣으세요. 10개까지." })]));
@@ -366,26 +376,54 @@ function kv(name, when, value, chg, cls) {
   return h("div", { class: "tr" }, h("span", { class: "nm" }, h("b", { text: name }), when ? h("small", { text: when }) : null),
     cell("v", value), cell(`c ${cls || ""}`, chg || ""));
 }
+// 금리·물가 칸의 [국내·미국]. 둘 다 있을 때만 버튼을 보이고, 한쪽만 있으면 그쪽을 보인다
+const lifeC = { rates: "KR", prices: "KR" };
+const fedRange = (p) => `${p.low.toFixed(2)}~${p.high.toFixed(2)}%`;
+const bondDd = (key) => (["ktb3y", "us2y", "us10y"].includes(key) ? 3 : 2);
+function lifeSeg(id, kr, us) {
+  const s = $(`#${id}Seg`);
+  s.hidden = !(kr && us);
+  const c = us && (lifeC[id] === "US" || !kr) ? "US" : "KR";
+  for (const b of s.querySelectorAll("button")) b.setAttribute("aria-selected", String(b.dataset.c === c));
+  return c;
+}
+document.querySelectorAll("#ratesSeg button, #pricesSeg button").forEach((b) => b.addEventListener("click", () => {
+  lifeC[b.closest(".seg").id.replace("Seg", "")] = b.dataset.c;
+  if (DATA) renderLife(DATA);
+}));
+function renderUsRates(u) {
+  const p = u.policy;
+  const since = p.changed_at ? `${md(p.changed_at)} ${Math.abs(p.delta).toFixed(2)}%p ${p.delta > 0 ? "인상" : "인하"}` : "";
+  $("#ratesBig").replaceChildren(...big(fedRange(p), "미국 기준금리"), ...(since ? [h("span", { class: "c muted", text: since })] : []));
+  $("#mpcChip").hidden = !u.next_fomc;
+  if (u.next_fomc) $("#mpcChip").textContent = `FOMC ${md(u.next_fomc.date)} · D-${u.next_fomc.d_day}`;
+  $("#ratesTbl").replaceChildren(...u.items.map((x) => {
+    const dd = bondDd(x.key);
+    return kv(x.name, x.key === "us_mortgage" ? `${md(x.as_of)} 주간` : md(x.as_of), `${x.value.toFixed(dd)}%`, pp(x.change, dd), tone(x.change));
+  }), ...(u.gap != null ? [kv("한미 금리차", "한국 − 미국(상단)", `${u.gap > 0 ? "+" : ""}${u.gap.toFixed(2)}%p`, "", "")] : []));
+}
 function renderLife(d) {
   const L = d.life || {};
   const r = L.rates;
-  $("#rates").hidden = !r;
-  if (r) {
+  $("#rates").hidden = !r && !L.us_rates;
+  if (lifeSeg("rates", r, L.us_rates) === "US") renderUsRates(L.us_rates);
+  else if (r) {
     const b = r.base;
     const since = b.changed_at ? `${md(b.changed_at)} ${Math.abs(b.delta).toFixed(2)}%p ${b.delta > 0 ? "인상" : "인하"}` : "";
     $("#ratesBig").replaceChildren(...big(`${b.value.toFixed(2)}%`, "기준금리"), ...(since ? [h("span", { class: "c muted", text: since })] : []));
     $("#mpcChip").hidden = !r.next_mpc;
     if (r.next_mpc) $("#mpcChip").textContent = `금통위 ${md(r.next_mpc.date)} · D-${r.next_mpc.d_day}`;
     $("#ratesTbl").replaceChildren(...r.items.map((x) => {
-      const dd = x.key === "ktb3y" ? 3 : 2;
+      const dd = bondDd(x.key);
       return kv(x.name, x.key === "ktb3y" ? md(x.as_of) : mon(x.as_of), `${x.value.toFixed(dd)}%`, pp(x.change, dd), tone(x.change));
     }));
   }
-  const pr = L.prices;
-  $("#prices").hidden = !pr;
+  $("#prices").hidden = !L.prices && !L.us_prices;
+  const pus = lifeSeg("prices", L.prices, L.us_prices) === "US";
+  const pr = pus ? L.us_prices : L.prices;
   if (pr) {
     const c = pr.cpi;
-    $("#pricesBig").replaceChildren(...big(`${c.value.toFixed(1)}%`, `소비자물가 · ${mon(c.as_of)}`, pp(c.change, 1), tone(c.change)));
+    $("#pricesBig").replaceChildren(...big(`${c.value.toFixed(1)}%`, `${pus ? "미국 " : ""}소비자물가 · ${mon(c.as_of)}`, pp(c.change, 1), tone(c.change)));
     const s = spark(c.spark);
     s.classList.add("wide");
     $("#pricesTbl").replaceChildren(s, ...pr.items.map((x) => kv(x.name, mon(x.as_of), `${x.value.toFixed(1)}%`, pp(x.change, 1), tone(x.change))));

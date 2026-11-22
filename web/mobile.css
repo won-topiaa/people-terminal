@@ -90,6 +90,7 @@
 .m-rn b { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .m-rn small { color: var(--m-sub); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .m-rv { font-weight: 700; white-space: nowrap; }
+.m-rv-wide { grid-column: span 2; }
 .m-row > :last-child { text-align: right; }
 .m-row > .m-band { justify-self: end; }
 .m-favrow { display: grid; grid-template-columns: minmax(0, 1fr) 36px; align-items: center; gap: 6px; border-top: 1px solid var(--m-line); }
@@ -129,6 +130,7 @@
 .m-results .empty { padding: 10px 12px; color: var(--m-sub); }
 .m-wrow { display: grid; grid-template-columns: minmax(0, 1fr) 64px auto 30px; align-items: center; gap: 10px; min-height: 58px; border-top: 1px solid var(--m-line); }
 .m-wrow .spark { height: 26px; margin: 0; }
+.m-wrow .m-rn-wide { grid-column: span 2; }
 .m-wv { display: flex; flex-direction: column; align-items: flex-end; }
 .m-wv .m-chg { font-size: 13px; }
 .m-del { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--m-card2); color: var(--m-sub) !important; cursor: pointer; }
