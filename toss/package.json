@@ -12,6 +12,7 @@
     "@apps-in-toss/web-framework": "3.10.0"
   },
   "devDependencies": {
+    "@fontsource-variable/jetbrains-mono": "5.2.8",
     "vite": "8.3.8"
   }
 }
