@@ -252,6 +252,15 @@ class WorldTest(unittest.TestCase):
                b'</channel></rss>')
         self.assertEqual([i["title"] for i in W.parse_feed("CNBC", xml)], ["Stocks rally as yields ease"])
 
+    def test_feeds_use_own_user_agent(self):
+        # 가디언이 크롬 흉내 UA를 403으로 막는다: RSS는 우리 이름(FEED_UA)으로 받는다
+        from unittest import mock
+        resp = mock.Mock(content=b"<rss><channel></channel></rss>")
+        with mock.patch.object(W._S, "get", return_value=resp) as get:
+            W._fetch(("The Guardian", "https://www.theguardian.com/business/rss"))
+        self.assertEqual(get.call_args.kwargs["headers"]["User-Agent"], W.FEED_UA)
+        self.assertNotIn("Mozilla", W.FEED_UA)
+
     def test_ai_off_without_key(self):
         import os
         for k in ("GEMINI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"):

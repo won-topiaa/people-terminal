@@ -122,9 +122,14 @@ def parse_feed(source: str, xml_bytes: bytes) -> list[dict]:
     return out
 
 
+# RSS는 프로그램이 읽으라고 내놓은 것이라 우리 이름을 밝힌다. 가디언은 2026-11 무렵부터 크롬 흉내 UA(공통 세션 _S의 기본값)를
+# 403으로 막고 이 UA는 받아 준다(맥·공개 서버 모두 확인). 나머지 피드도 이 UA로 똑같이 받힌다
+FEED_UA = "workers-terminal/1.0 (+https://workersterminal.com)"
+
+
 def _fetch(feed: tuple[str, str]) -> list[dict]:
     source, url = feed
-    r = _S.get(url, timeout=10)
+    r = _S.get(url, timeout=10, headers={"User-Agent": FEED_UA})
     r.raise_for_status()
     return parse_feed(source, r.content)
 
