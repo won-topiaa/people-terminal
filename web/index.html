@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>worker's terminal</title>
 <meta name="description" content="출퇴근 3분 브리핑 주식 터미널: 오늘 시장이 왜 움직였고 무엇을 봐야 하는지 한 화면에.">
-<script>try{var t=localStorage.getItem("pt.theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t;}catch(e){}</script>
+<script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
 <script>try{var m=localStorage.getItem("pt.disguise");var n={sheet:"업무현황.xlsx",slides:"업무보고.pptx",mail:"받은편지함 - 메일"}[m];if(n){document.documentElement.classList.add("disguise-on");document.title=n;}}catch(e){}</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -41,6 +41,7 @@
         <ul class="results" id="qResults" hidden></ul>
       </div>
       <div class="tb-pill tb-right">
+        <button type="button" class="icon-btn language-btn" id="languageBtn">EN</button>
         <button type="button" class="icon-btn" id="themeBtn"></button>
         <!-- 회사용 화면: 무슨 기능인지 바로 알게 아이콘 대신 글자로 늘어놓는다 -->
         <div class="dz-pick" role="group" aria-label="회사용 화면" title="누르면 업무 화면처럼 바뀝니다. ` 키(숫자 1 왼쪽)로 터미널과 오갑니다">
@@ -80,6 +81,7 @@
               <span class="chip" id="aiChip" hidden>AI 요약</span>
             </div>
           </div>
+          <div class="card-date" id="briefDate"></div>
           <div class="pb">
             <div class="temp">
               <div class="score"><span id="tempScore">--</span><small>/100</small></div>
@@ -92,7 +94,9 @@
               <div class="thermo-bar"><span class="thermo-mark" id="thermoMark"></span></div>
               <div class="thermo-scale"><span>공포</span><span>50</span><span>탐욕</span></div>
             </div>
-            <ol class="lines" id="lines"></ol>
+            <p class="brief-change" id="briefChange" hidden></p>
+            <p class="source-language muted small" lang="en">Briefing in Korean</p>
+            <ol class="lines" id="lines" lang="ko"></ol>
             <div class="us" id="usBox" hidden>
               <div class="us-h"><b>미국장</b><span class="chip" id="usWhen"></span></div>
               <div class="us-idx" id="usIdx"></div>
@@ -111,6 +115,7 @@
 
         <section class="panel o4" id="market" aria-labelledby="marketT">
           <div class="ph"><h2 id="marketT" data-icon="chart">시장 현황</h2></div>
+          <div class="card-date" id="marketDate"></div>
           <div class="tbl q" id="marketTbl"></div>
         </section>
 
@@ -124,11 +129,12 @@
               </div>
             </div>
           </div>
+          <div class="card-date" id="heatDate"></div>
           <div class="heat" id="heatGrid"></div>
         </section>
 
         <section class="panel o13" id="flows" aria-labelledby="flowsT">
-          <div class="ph"><h2 id="flowsT" data-icon="users">수급</h2><div class="act"><span class="muted small" id="flowsDate"></span></div></div>
+          <div class="ph"><h2 id="flowsT" data-icon="users">수급</h2></div>
           <div class="pb flows" id="flowsBody"></div>
         </section>
       </div>
@@ -180,12 +186,14 @@
               <button type="button" class="icon-btn sm" id="stNext" aria-label="다음 기사" data-icon="chevR"></button>
             </div>
           </div>
+          <div class="card-date" id="worldDate"></div>
           <div class="pb"><div class="stories" id="stories" tabindex="0" role="region" aria-roledescription="carousel" aria-label="해외 핵심 기사"></div></div>
         </section>
 
         <section class="panel o11" id="news" aria-labelledby="newsT">
           <div class="ph"><h2 id="newsT" data-icon="news">핵심 이슈</h2><div class="act"><span class="chip" id="newsAi" hidden>AI 요약</span></div></div>
-          <div class="news" id="newsList"></div>
+          <div class="card-date" id="newsDate"></div>
+          <div class="news" id="newsList" lang="ko"></div>
         </section>
       </div>
 
@@ -193,18 +201,21 @@
       <div class="col col-c">
         <section class="panel o6" id="rates" aria-labelledby="ratesT" hidden>
           <div class="ph"><h2 id="ratesT" data-icon="percent">금리</h2><div class="act"><span class="chip" id="mpcChip" hidden></span><div class="seg" role="tablist" aria-label="나라" id="ratesSeg" hidden><button type="button" role="tab" data-c="KR">국내</button><button type="button" role="tab" data-c="US">미국</button></div></div></div>
+          <div class="card-date" id="ratesDate"></div>
           <div class="big" id="ratesBig"></div>
           <div class="tbl kv" id="ratesTbl"></div>
         </section>
 
         <section class="panel o7" id="prices" aria-labelledby="pricesT" hidden>
           <div class="ph"><h2 id="pricesT" data-icon="cart">물가</h2><div class="act"><span class="muted small">1년 전보다</span><div class="seg" role="tablist" aria-label="나라" id="pricesSeg" hidden><button type="button" role="tab" data-c="KR">국내</button><button type="button" role="tab" data-c="US">미국</button></div></div></div>
+          <div class="card-date" id="pricesDate"></div>
           <div class="big" id="pricesBig"></div>
           <div class="tbl kv" id="pricesTbl"></div>
         </section>
 
         <a class="panel panel-link o8" id="apt" href="https://aptfeargreed.com/" target="_blank" rel="noopener noreferrer" aria-labelledby="aptT" hidden>
           <div class="ph"><h2 id="aptT" data-icon="building">아파트 공포탐욕지수</h2><div class="act"><span class="ext" data-icon="external"></span></div></div>
+          <div class="card-date" id="aptDate"></div>
           <div class="big" id="aptBig"></div>
           <div class="tbl kv" id="aptTbl"></div>
           <p class="pfoot">자료: 원토피아</p>
@@ -212,6 +223,7 @@
 
         <section class="panel o9" id="etf" aria-labelledby="etfT">
           <div class="ph"><h2 id="etfT" data-icon="layers">ETF 섹터</h2><div class="act"><a class="text-btn" href="etf.html">전체 보기 →</a></div></div>
+          <div class="card-date" id="etfDate"></div>
           <div class="tbl s" id="etfTbl"></div>
         </section>
 
@@ -247,7 +259,7 @@
 <div id="m"></div>
 
 <!-- 회사용 위장 화면(스프레드시트·슬라이드·메일). disguise.js가 채운다 -->
-<div id="disguise"></div>
+<div id="disguise" lang="ko"></div>
 
 <!-- 아래 탭 (휴대폰) -->
 <nav class="tabbar" aria-label="탭">
@@ -258,6 +270,7 @@
   <a href="#world" data-icon="news" data-for="world news cal">뉴스</a>
 </nav>
 
+<script src="i18n.js"></script>
 <script src="common.js"></script>
 <script src="app.js"></script>
 <script src="disguise.js"></script>

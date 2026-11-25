@@ -45,6 +45,9 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 QUOTES_EVERY = 60
 NEWS_EVERY = 30 * 60
+# 해외 기사 AI가 실패했으면(대개 Gemini 504, 90초 가까이 걸린다) 30분 대신 이만큼 뒤 다시.
+# 같은 갱신 안에서 바로 다시 부르면 1분 시세 갱신이 3분까지 밀린다.
+WORLD_RETRY = 10 * 60
 STORE = S.CACHE / "briefing.json"  # 서버를 다시 켜도 마지막 브리핑을 이어 쓴다
 FIRED = S.CACHE / "fired.json"     # 오늘 이미 알린 급변 문턱(다시 켜도 같은 긴급 브리핑을 또 내지 않게)
 # 마지막으로 내보낸 화면 자료. 서버를 다시 켜면 첫 수집(15초~1분)이 끝날 때까지 503 대신 이걸 준다.
@@ -102,23 +105,24 @@ def tick(now: datetime) -> None:
     market = S.collect_market()
     # 지수를 하나도 못 받으면 시세는 직전 값으로 두되, 뉴스·해외 기사·생활·ETF는 출처가 달라 계속 갱신한다.
     # 브리핑(정기·긴급)은 낡은 시세로 쓰지 않고, 시세가 돌아오면 그때 쓴다.
-    quotes_ok = bool(market["indices"]) or not state["market"]
+    quotes_ok = bool(market["indices"])
     if not quotes_ok:
-        log.warning("시세를 하나도 못 받음, 시세만 직전 값 유지: %s", market["errors"])
-        market = {**state["market"], "errors": market["errors"]}
+        log.warning("지수 수집 실패, 새 브리핑 생략: %s", market["errors"])
+        if state["market"]:
+            market = {**state["market"], "errors": market["errors"]}
     mode = B.mode_for(now, build.kr_last_trade_day(market))
 
     state["life"] = L.collect(now.date())  # 각 항목은 자기 주기로만 다시 받는다
     EARN.refresh_soon(now)  # 실적 발표일: 6시간마다 뒤에서(이번 화면은 지난 자료로)
     try:
-        state["etf_rows"], state["etf_at"] = E.fetch_list(), now.isoformat(timespec="seconds")
+        state["etf_rows"], state["etf_at"] = E.fetch_list(), S.now_kst().isoformat(timespec="seconds")
     except Exception as e:
         log.warning("ETF 시세 실패, 직전 값 유지: %s", type(e).__name__)
     if state["etf_rows"]:
         # ETF 자세히(etf.html)는 여기서 1분마다 만들어 두고 /api/etf는 그대로 준다.
         # 일별 가격은 6시간 캐시라 처음 한 번만 바깥에 묻고, 그 뒤엔 메모리 계산만 한다.
         try:
-            state["etf_detail"] = E.detail(state["etf_rows"], now.date())
+            state["etf_detail"] = {"at": state["etf_at"], **E.detail(state["etf_rows"], now.date())}
         except Exception as e:
             log.warning("ETF 자세히 실패, 직전 값 유지: %s", type(e).__name__)
 
@@ -132,12 +136,15 @@ def tick(now: datetime) -> None:
             log.warning("뉴스 수집 실패, 직전 뉴스 유지: %s", e)
 
     w = state["world"]
-    if not w or (now - datetime.fromisoformat(w["at"])).total_seconds() >= NEWS_EVERY:
+    every = WORLD_RETRY if w and w.get("ai_error") else NEWS_EVERY
+    if not w or (now - datetime.fromisoformat(w["at"])).total_seconds() >= every:
         try:
             fresh = W.world_top(now, prev=w)
             if fresh["articles"] or not w:
                 state["world"] = fresh
             how = fresh["by"] if fresh["by"] != "ai" else ("ai 새로" if fresh.get("ai_at") == fresh["at"] else "ai 그대로")
+            if fresh.get("ai_error"):
+                how += f" · AI {fresh['ai_error']}, {WORLD_RETRY // 60}분 뒤 다시"
             log.info("해외 기사 %d건(%s) %s", len(fresh["articles"]), how, fresh["errors"] or "")
         except Exception as e:
             log.warning("해외 기사 수집 실패, 직전 목록 유지: %s", e)
@@ -162,7 +169,7 @@ def tick(now: datetime) -> None:
     elif mode == "LIVE" and new_marks:
         reason = "긴급 · " + " · ".join(new_marks.values())
     if reason:
-        b = B.make_briefing(mode, market, state["items"], now, reason)
+        b = B.make_briefing(mode, market, state["items"], now, reason, brief)
         state["brief"] = b
         _save_brief(b)
         log.info("브리핑 생성(%s, %s): %s", b["by"], reason, b["label"])
@@ -176,7 +183,7 @@ def tick(now: datetime) -> None:
         try:
             _save(SNAP, state["payload"])
             if state["etf_detail"]:
-                _save(ETF_SNAP, {"at": state["etf_at"], **state["etf_detail"]})
+                _save(ETF_SNAP, state["etf_detail"])
         except Exception:
             log.exception("저장본 쓰기 실패")
 
@@ -241,7 +248,8 @@ async def note_origin(request: Request, call_next):
 
 def _payload() -> dict:
     return build.assemble(state["market"], state["items"], state["brief"], S.now_kst(), state["news_at"],
-                          state["world"], state["life"], E.summary(state["etf_rows"]) if state["etf_rows"] else None)
+                          state["world"], state["life"], E.summary(state["etf_rows"]) if state["etf_rows"] else None,
+                          etf_at=state["etf_at"])
 
 
 @app.get("/api/terminal")
@@ -262,7 +270,7 @@ def terminal() -> JSONResponse:
 @app.get("/api/etf")
 def etf_detail() -> JSONResponse:
     if state["etf_detail"]:
-        return JSONResponse({"at": state["etf_at"], **state["etf_detail"]}, headers={"Cache-Control": "no-store"})
+        return JSONResponse(state["etf_detail"], headers={"Cache-Control": "no-store"})
     if _fresh(state["etf_snap"], "at"):
         return JSONResponse(state["etf_snap"], headers={"Cache-Control": "no-store"})
     return JSONResponse({"error": "ETF 시세를 모으는 중입니다."}, status_code=503)

@@ -581,7 +581,8 @@ def _ai_clusters(b: CommuterBriefing, items: list[dict]) -> list[dict]:
 
 # ---------------------------------------------------------------- 브리핑 한 벌
 
-def make_briefing(mode: str, market: dict, items: list[dict], now: datetime, reason: str) -> dict:
+def make_briefing(mode: str, market: dict, items: list[dict], now: datetime, reason: str,
+                  previous: dict | None = None) -> dict:
     temp = temperature(market)
     rule_clusters = newsmod.cluster(items)
     quiet = us_quiet(market, now) if mode == "MORNING" else None
@@ -597,6 +598,16 @@ def make_briefing(mode: str, market: dict, items: list[dict], now: datetime, rea
         "clusters": rule_clusters,
         "seen": sorted({_seen_key(it["title"]) for it in items}),  # 주말에 '새 큰 소식'을 가릴 때 쓴다(화면엔 안 보냄)
     }
+    if previous and temp["score"] is not None:
+        score = (previous.get("temperature") or {}).get("score")
+        if isinstance(score, int) and previous.get("at"):
+            try:
+                prev_at = datetime.fromisoformat(previous["at"])
+            except (ValueError, TypeError):
+                log.warning("직전 브리핑 작성 시각을 읽지 못해 온도 비교를 생략합니다")
+            else:
+                if prev_at.tzinfo and prev_at < now.replace(second=0, microsecond=0):
+                    result["previous"] = {"at": previous["at"], "score": score}
     try:
         b = ai_briefing(mode, market, temp, items, week, events, quiet, now)
     except Exception as e:  # 모델 장애·쿼터 초과 때도 규칙 결과는 나간다

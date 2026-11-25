@@ -365,7 +365,7 @@ def checkpoints(today: date, days: int = 30, limit: int = 4) -> list[dict]:
         d = date.fromisoformat(e["date"])
         left = (d - today).days
         if 0 <= left <= days and e.get("stars", 0) >= 3:
-            out.append({**e, "d_day": left})
+            out.append({**e, "d_day": left, "calendar_as_of": data.get("updated")})
     out.sort(key=lambda e: (e["date"], e.get("time_kst", "")))
     return out[:limit]
 

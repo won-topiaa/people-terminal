@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ETF 섹터 · worker's terminal</title>
 <meta name="description" content="섹터별 ETF의 오늘·1개월·3개월 수익률과 변동성.">
-<script>try{var t=localStorage.getItem("pt.theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t;}catch(e){}</script>
+<script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#ECEDF2" media="(prefers-color-scheme: light)">
@@ -24,6 +24,7 @@
   </nav>
   <div class="tb-pill tb-right">
     <p class="clock" id="stamp">불러오는 중</p>
+    <button type="button" class="icon-btn language-btn" id="languageBtn">EN</button>
     <button type="button" class="icon-btn" id="themeBtn"></button>
   </div>
 </header>
@@ -38,6 +39,7 @@
       <button type="button" role="tab" data-p="m3" aria-selected="false">3개월</button>
     </div>
   </div>
+  <div id="etfDate"></div>
   <p class="muted small">섹터 값은 ETF 등락률의 중앙값 · 변동성은 최근 20거래일 하루 평균 움직임 · 레버리지·인버스 제외</p>
   <ol class="sectors" id="sectors"></ol>
   <footer class="foot">
@@ -46,6 +48,7 @@
   </footer>
 </main>
 
+<script src="i18n.js"></script>
 <script src="common.js"></script>
 <script src="etf.js"></script>
 </body>

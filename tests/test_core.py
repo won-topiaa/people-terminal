@@ -160,6 +160,17 @@ class SurgeTest(unittest.TestCase):
 
 
 class TemperatureTest(unittest.TestCase):
+    def test_no_comparison_without_a_dated_previous_score(self):
+        from unittest.mock import patch
+        now = at("2026-11-19T15:50")
+        with patch.object(B, "ai_briefing", return_value=None):
+            for previous in (None, {"at": "2026-11-19T12:00+09:00", "temperature": {"score": None}},
+                             {"at": "2026-11-19T12:00", "temperature": {"score": 50}},
+                             {"at": now.isoformat(), "temperature": {"score": 50}}):
+                with self.subTest(previous=previous):
+                    b = B.make_briefing("EVENING", market(), [], now, "정기", previous)
+                    self.assertNotIn("previous", b)
+
     def test_range_and_band(self):
         t = B.temperature(market(vix=12, rise=900, fall=100, foreign=10000, spark=[4500.0] * 19 + [5000.0]))
         self.assertGreaterEqual(t["score"], 80)
@@ -299,7 +310,19 @@ class WorldTest(unittest.TestCase):
             out = W.world_top(self.now, prev=prev)
         self.assertEqual(out["by"], "ai")
         self.assertEqual({a["title_ko"] for a in out["articles"]}, {"옛 제목"})
-        self.assertIn("AI: RuntimeError", out["errors"])
+        self.assertEqual(out["errors"], [])  # 지난 AI 기사로 메웠으면 '못 읽은 출처'에 안 띄운다
+        self.assertEqual(out["ai_error"], "RuntimeError")
+
+    def test_ai_failure_without_last_result_reports_error(self):
+        from unittest import mock
+        feed = [self.art("Reuters", t, i + 1) for i, t in enumerate(self.TITLES)]
+        with mock.patch.object(W, "fetch_all", return_value=(feed, [])), \
+             mock.patch.object(W.ai, "enabled", return_value=True), \
+             mock.patch.object(W, "ai_pick", side_effect=RuntimeError("504")):
+            out = W.world_top(self.now)
+        self.assertEqual(out["by"], "rules")  # 원문 제목으로 떨어졌을 때만 화면에 알린다
+        self.assertEqual(out["errors"], ["AI: RuntimeError"])
+        self.assertEqual(out["ai_error"], "RuntimeError")
 
 
     def test_ai_repicks_when_last_picks_aged_out(self):
@@ -613,7 +636,7 @@ class LifeTest(unittest.TestCase):
 
 
 class UsLifeTest(unittest.TestCase):
-    """금리·물가 칸의 '미국': 연준 목표 범위, 프레디맥 주담대, BLS 물가(빠진 달), 한미 금리차."""
+    """미국 지표: 연준 목표 범위, 장단기 금리차, 광의 달러지수, 프레디맥 주담대, BLS 물가."""
 
     def test_fed_range_and_last_change(self):
         rows = [{"effectiveDate": "2026-09-16", "targetRateFrom": 3.5, "targetRateTo": 3.75},
@@ -635,6 +658,17 @@ class UsLifeTest(unittest.TestCase):
         self.assertNotIn("202510", dict(s))       # 셧다운으로 못 낸 달('-')은 뺀다
         self.assertNotIn("202513", dict(s))       # 연평균
         self.assertEqual(L.yoy(s)[-1], ("202609", 3.7))  # 2026년 10월은 1년 전 값이 없어 9월이 최신
+
+    def test_broad_dollar_uses_last_valid_daily_observations(self):
+        csv = "\ufeffobservation_date,DTWEXBGS\n2026-11-20,120.0\n2026-11-24,121.2\n2026-11-21,120.4\n2026-11-23,.\n"
+        got = L.broad_dollar_from_csv(csv)
+        self.assertEqual(got["key"], "usd_broad")
+        self.assertEqual(got["as_of"], "2026-11-24")
+        self.assertEqual((got["value"], got["change"], got["change_pct"]), (121.2, 0.8, 0.66))
+        self.assertEqual(got["days"], ["2026-11-20", "2026-11-21", "2026-11-24"])
+        self.assertEqual(len(got["spark"]), 3)
+        with self.assertRaisesRegex(ValueError, "자료가 부족"):
+            L.broad_dollar_from_csv("observation_date,DTWEXBGS\n2026-11-24,.\n")
 
     def test_pmms_skips_odd_lines(self):
         csv = "date,pmms30\n11/12/2026,7.11\n주: 설명 줄\n11/19/2026,7.28\n,\n"
@@ -659,7 +693,7 @@ class UsLifeTest(unittest.TestCase):
         def fed(today):
             calls["fed"] += 1
             return {"high": 4.0 + calls["fed"]}
-        names = ["rates", "prices", "house", "fear_greed", "fx", "fed", "us_mortgage", "us_prices"]
+        names = ["rates", "prices", "house", "fear_greed", "fx", "fed", "us_mortgage", "us_prices", "broad_dollar"]
         saved = {n: getattr(L, n) for n in names}
         saved_semi, saved_mi, saved_lt, saved_st = L.SEMI.semis, S.market_index, L.time, S.time
         try:
@@ -709,10 +743,21 @@ class UsLifeTest(unittest.TestCase):
                 "us_mortgage": {"key": "us_mortgage", "name": "30년 주담대", "value": 7.28, "change": 0.17, "as_of": "2026-11-19"}}
         cps = [{"date": "2026-12-10", "title": "FOMC 금리 결정", "d_day": 18}]
         u = build._us_rates(m, life, {"base": {"value": 2.5}}, cps)
-        self.assertEqual([x["key"] for x in u["items"]], ["us2y", "us10y", "us_mortgage"])
+        self.assertEqual([x["key"] for x in u["items"]], ["us2y", "us10y", "us10y2y", "us_mortgage"])
         self.assertEqual(u["items"][1]["as_of"], "2026-11-20")
+        self.assertEqual(u["items"][2], {"key": "us10y2y", "name": "미 국채 장단기 금리차 (10Y-2Y)",
+                                         "value": -0.249, "change": 0.08, "as_of": "2026-11-20"})
         self.assertEqual((u["gap"], u["next_fomc"]), (-1.5, {"date": "2026-12-10", "d_day": 18}))
-        self.assertIsNone(build._us_rates(m, {}, None, cps))  # 연준 값을 못 받으면 미국 칸 없음
+        m["macro"][0]["as_of"] = "2026-11-19T17:00:00-05:00"
+        self.assertNotIn("us10y2y", [x["key"] for x in build._us_rates(m, life, None, [])["items"]])
+        m["macro"][0]["as_of"] = "2026-11-20T17:00:00-05:00"
+        no_fed = {"us2y": life["us2y"]}
+        partial = build._us_rates(m, no_fed, None, cps)
+        self.assertEqual([x["key"] for x in partial["items"]], ["us2y", "us10y", "us10y2y"])
+        self.assertEqual(partial["items"][-1]["value"], -0.249)
+        self.assertIsNone(partial["policy"])
+        self.assertIsNone(partial["gap"])
+        self.assertEqual([x["key"] for x in build._us_rates(m, {}, None, cps)["items"]], ["us10y"])
         self.assertIsNone(build._us_rates(m, life, None, [])["gap"])
 
 
@@ -987,6 +1032,39 @@ class EarningsTest(unittest.TestCase):
 class ServerTickTest(unittest.TestCase):
     """지수를 못 받아도 뉴스·생활 등은 계속 갱신하고, 낡은 시세로 브리핑은 쓰지 않는다."""
 
+    def test_previous_temperature_is_saved_at_publication_not_quote_refresh(self):
+        from contextlib import ExitStack
+        from unittest.mock import patch
+        import server
+        prev_at = "2026-11-19T12:00+09:00"
+        previous = {"at": prev_at, "temperature": {"score": 0}, "slot": "2026-11-19 12:00", "mode": "LIVE"}
+        now = at("2026-11-19T15:50")
+        quotes = dict(market(), fetched_at=now.isoformat(), errors=[])
+        with ExitStack() as stack:
+            def stub(obj, name, **kw):
+                return stack.enter_context(patch.object(obj, name, **kw))
+            stack.enter_context(patch.dict(server.state, brief=previous, fired=set(), market=None, etf_rows=[],
+                                          news_mode="EVENING", news_at=now.isoformat(), items=[],
+                                          world={"by": "rules", "at": now.isoformat(), "articles": [], "errors": []}))
+            get_quotes = stub(server.S, "collect_market", return_value={**quotes, "indices": []})
+            stub(server.S, "now_kst", return_value=now)
+            stub(server.L, "collect", return_value={})
+            stub(server.E, "fetch_list", return_value=[])
+            stub(server.EARN, "refresh_soon")
+            stub(server.B, "ai_briefing", return_value=None)
+            save = stub(server, "_save")
+            server.tick(now)  # 재시작 직후 빈 시세가 어제 저장된 브리핑을 덮지 않는다
+            self.assertIs(server.state["brief"], previous)
+            get_quotes.return_value = quotes
+            server.tick(now)
+            published = server.state["brief"]
+            self.assertEqual(published["previous"], {"at": prev_at, "score": 0})
+            save.assert_any_call(server.STORE, published)
+            get_quotes.return_value = dict(market(vix=35), fetched_at=now.isoformat(), errors=[])
+            server.tick(at("2026-11-19T15:51"))
+            self.assertIs(server.state["brief"], published)
+            self.assertEqual(server.state["payload"]["briefing"]["previous"], published["previous"])
+
     def test_no_indices_keeps_other_parts_running(self):
         import server
         calls = []
@@ -1017,6 +1095,42 @@ class ServerTickTest(unittest.TestCase):
         finally:
             for (mod, name), fn in saved.items():
                 setattr(mod, name, fn)
+            server.state.clear()
+            server.state.update(old_state)
+
+    def test_world_ai_failure_retries_before_news_interval(self):
+        import server
+        from contextlib import ExitStack
+        from datetime import timedelta
+        from unittest import mock
+        start = datetime(2026, 11, 19, 10, 0, tzinfo=KST)
+        later = start + timedelta(seconds=server.WORLD_RETRY)
+        calls = []
+        old_state = dict(server.state)
+        try:
+            with ExitStack() as stack:
+                for mod, name, fn in (
+                    (server.S, "collect_market", lambda: {"indices": [], "macro": [], "flows": [], "errors": []}),
+                    (server.L, "collect", lambda today: {}),
+                    (server.E, "fetch_list", lambda: []),
+                    (server.S, "news", lambda mode: []),
+                    (server.W, "world_top", lambda now, prev=None: calls.append(now) or
+                     {"articles": [{"link": "x"}], "by": "ai", "errors": [], "at": now.isoformat()}),
+                    (server.EARN, "refresh_soon", lambda now: None),
+                    (server, "_save", lambda *a: None),
+                ):
+                    stack.enter_context(mock.patch.object(mod, name, fn))
+                market = {"indices": [{"key": "KOSPI", "change_pct": 0.1}], "macro": [], "flows": [], "errors": []}
+                for ai_error, expected in ((None, 0), ("ServerError", 1)):
+                    world = {"at": start.isoformat(), "articles": [{"link": "x"}], "by": "ai", "errors": []}
+                    if ai_error:
+                        world["ai_error"] = ai_error
+                    calls.clear()
+                    server.state.update(market=market, brief=None, news_at=later.isoformat(), news_mode=None,
+                                        world=world, fired=set(), etf_rows=[])
+                    server.tick(later)
+                    self.assertEqual(len(calls), expected)
+        finally:
             server.state.clear()
             server.state.update(old_state)
 

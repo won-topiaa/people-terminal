@@ -202,7 +202,7 @@ def us_events(today: date, prev: list[dict], days: int = DAYS + 3) -> tuple[list
                 old = known[(e["ticker"], e["us_date"])]
                 e = {**e, "date": old["date"], "time_kst": old["time_kst"]}
             if e and e["date"] >= today.isoformat():
-                out.append(e)
+                out.append({**e, "calendar_as_of": today.isoformat()})
     errs = [f"실적(미국) {len(failed)}일 못 읽음: {failed[0]}"] if failed else []
     return _first_per_company(out, "ticker"), errs
 
@@ -293,6 +293,7 @@ def kr_events(today: date, prev: list[dict]) -> tuple[list[dict], list[str]]:
             # 같은 분기 설명회가 둘이면 먼저 하는 것, 정정 공시면 그걸로
             if key not in found or "정정" in it["report_nm"] or ir["date"] < found[key]["date"]:
                 found[key] = {"date": ir["date"], "time_kst": ir["time"], "title": f"{name} 실적", "name": name,
+                              "calendar_as_of": today.isoformat(),
                               "country": "KR", "kind": "earnings", "stars": stars, "why": why, "what": ir["purpose"],
                               "source": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={rno}"}
         out += list(found.values())

@@ -13,6 +13,8 @@
 """
 from __future__ import annotations
 
+import csv
+import io
 import os
 import time
 from datetime import date, timedelta
@@ -31,6 +33,8 @@ NYFED = "https://markets.newyorkfed.org/api/rates/unsecured/effr/search.json"
 PMMS = "https://www.freddiemac.com/pmms/docs/PMMS_history.csv"
 BLS = "https://api.bls.gov/publicAPI/v1/timeseries/data/"
 BLS_CPI, BLS_CORE = "CUUR0000SA0", "CUUR0000SA0L1E"  # 도시 소비자물가(계절 조정 전) 전체 · 식품·에너지 뺀 근원
+FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+BROAD_DOLLAR = "DTWEXBGS"  # 연준 무역가중 광의 달러지수(재화·서비스)
 
 _CACHE = S.TTLCache(100)
 _FAILED: dict[str, tuple[float, str]] = {}  # 항목 → (못 받은 시각, 오류 이름). 곧바로 다시 두드리지 않게
@@ -190,6 +194,37 @@ def us_prices(today: date) -> dict:
     return {"cpi": pack("소비자물가", BLS_CPI), "items": [pack("근원물가", BLS_CORE)], "source": "미 노동통계국(BLS)"}
 
 
+def broad_dollar_from_csv(text: str) -> dict:
+    """FRED CSV의 광의 달러지수를 날짜순으로 정리하고 최근 30거래일 값을 돌려준다."""
+    series = []
+    for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))):
+        day, raw = row.get("observation_date", ""), row.get(BROAD_DOLLAR, "")
+        try:
+            date.fromisoformat(day)
+            value = float(raw)
+        except (TypeError, ValueError):
+            continue
+        series.append((day, value))
+    series.sort()
+    if len(series) < 2:
+        raise ValueError("FRED 광의 달러지수 자료가 부족합니다")
+    (_, prev), (day, value) = series[-2:]
+    if prev <= 0:
+        raise ValueError("FRED 광의 달러지수 기준값이 올바르지 않습니다")
+    recent = series[-30:]
+    return {"key": "usd_broad", "name": "미 연준 광의 달러지수", "value": round(value, 3),
+            "change": round(value - prev, 3), "change_pct": round((value / prev - 1) * 100, 2),
+            "as_of": day, "spark": [v for _, v in recent], "days": [d for d, _ in recent],
+            "url": f"https://fred.stlouisfed.org/series/{BROAD_DOLLAR}", "source": "미 연방준비제도(FRED)"}
+
+
+def broad_dollar(today: date) -> dict:
+    start = today - timedelta(days=60)
+    r = S._S.get(FRED_CSV, params={"id": BROAD_DOLLAR, "cosd": start.isoformat(), "coed": today.isoformat()}, timeout=20)
+    r.raise_for_status()
+    return broad_dollar_from_csv(r.text)
+
+
 # ---------------------------------------------------------------- 집 · 환율
 
 def house() -> dict:
@@ -275,5 +310,6 @@ def collect(today: date) -> dict:
             "fed": safe("미국 기준금리", 3 * 3600, lambda: fed(today)),
             "us_mortgage": safe("미국 주담대", 6 * 3600, us_mortgage),
             "us2y": safe("미 국채 2년", 50, lambda: S.market_index("bond", "US2YT=RR", "us2y", "미 국채 2년", "%")),
+            "usd_broad": safe("미 연준 광의 달러지수", 6 * 3600, lambda: broad_dollar(today)),
             "us_prices": safe("미국 물가", 6 * 3600, lambda: us_prices(today)),
             "errors": errors}

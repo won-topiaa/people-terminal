@@ -39,15 +39,47 @@ function h(tag, attrs, ...kids) {
 }
 const tone = (v) => (v == null || v === 0 ? "flat" : v > 0 ? "up" : "down");
 const pct = (v) => (v == null ? "-" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%`);
-const fmt = (v, d = 2) => (v == null ? "-" : v.toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d }));
+const fmt = (v, d = 2) => (v == null ? "-" : v.toLocaleString(t("ko-KR", "en-US"), { minimumFractionDigits: d, maximumFractionDigits: d }));
+const localDay = (iso) => new Date(iso).toLocaleDateString(t("ko-KR", "en-US"), { month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Seoul" });
 function hm(iso) {
   if (!iso) return "-";
   const d = new Date(iso);
-  return d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Seoul" });
+  return d.toLocaleTimeString(t("ko-KR", "en-US"), { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Seoul" });
 }
+const kstStamp = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit",
+  day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const enMonth = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", year: "numeric" });
+function stampText(raw) {
+  if (!raw || typeof raw !== "string") return "";
+  const value = raw.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) return t(`${value.slice(0, 4)}년 ${Number(value.slice(5))}월`, enMonth.format(new Date(`${value}-01T00:00Z`)));
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  if (!/(Z|[+-]\d\d:\d\d)$/.test(value) || !Number.isFinite(Date.parse(value))) return "";
+  return `${kstStamp.format(new Date(value))} KST`;
+}
+function dataTime(raw, label = "기준") {
+  const stamp = stampText(raw);
+  if (!stamp) return null;
+  const full = t(`${stamp} ${label}`, `${t(label)} ${stamp}`);
+  const el = h("time", { class: "data-time", datetime: raw.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3"), title: full, text: full });
+  if (label === "수집" && stamp.endsWith(" KST")) {
+    el.dataset.collected = raw;
+    showAge(el);
+  }
+  return el;
+}
+function showAge(el) {
+  const mins = Math.floor((Date.now() - Date.parse(el.dataset.collected)) / 60000);
+  el.textContent = mins >= 0 && mins < 60
+    ? (mins ? t(`${mins}분 전 수집`, `Fetched ${mins} min ago`) : t("방금 수집", "Just fetched")) : el.title;
+}
+const refreshAges = () => { if (!document.hidden) document.querySelectorAll("time[data-collected]").forEach(showAge); };
+setInterval(refreshAges, 60000);
+document.addEventListener("visibilitychange", refreshAges);
 function eok(v) {
   if (v == null) return "-";
   const a = Math.abs(Math.round(v));
+  if (language === "en") return `${v < 0 ? "−" : "+"}₩${fmt(a / 10, 1)}bn`;
   const jo = Math.floor(a / 10000), rest = a % 10000;
   const s = jo ? `${jo}조${rest ? ` ${rest.toLocaleString("ko-KR")}억` : ""}` : `${a.toLocaleString("ko-KR")}억`;
   return (v < 0 ? "-" : "+") + s;
@@ -136,7 +168,7 @@ function initTheme(btn) {
   const paint = () => {
     const dark = cur() === "dark";
     btn.replaceChildren(icon(dark ? "sun" : "moon"));
-    btn.setAttribute("aria-label", dark ? "밝은 화면으로" : "어두운 화면으로");
+    btn.setAttribute("aria-label", dark ? t("밝은 화면으로", "Switch to light theme") : t("어두운 화면으로", "Switch to dark theme"));
     btn.title = btn.getAttribute("aria-label");
   };
   btn.addEventListener("click", () => {
@@ -145,7 +177,10 @@ function initTheme(btn) {
     paint();
   });
   paint();
+  return paint;
 }
+initLanguage($("#languageBtn"));
+document.addEventListener("pt:language", initTheme($("#themeBtn")));
 
 // ---------- 검색 칸 하나를 살린다(위쪽 검색창, 관심 칸). local(q)가 주는 지표를 먼저, 그 아래 서버 종목 검색. 고르면 onPick(항목)
 function bindSearch(input, list, onPick, local) {
@@ -157,8 +192,8 @@ function bindSearch(input, list, onPick, local) {
     list.hidden = false;
     list.replaceChildren(...(arr.length
       ? arr.map((it) => h("li", null, h("button", { type: "button", onmousedown: (e) => e.preventDefault(), onclick: () => pick(it) },
-          h("b", { text: it.name }), h("small", { text: it.market || "" }))))
-      : [h("li", { class: "empty", text: "결과 없음" })]));
+          h("b", { text: it.kind === "ind" ? t(it.name) : it.name }), h("small", { text: it.kind === "ind" ? indicatorGroup(it) : it.market || "" }))))
+      : [h("li", { class: "empty", text: t("결과 없음", "No results") })]));
   };
   input.addEventListener("input", () => {
     clearTimeout(timer);
@@ -190,7 +225,7 @@ const aiUsed = (d) => !!d && ((d.briefing || {}).by === "ai" || (d.world || {}).
 
 // ---------- 누적 방문자: 이 기기에서 오늘 처음 열 때만 서버에 한 번 알린다(서버엔 날짜별 숫자만 쌓임, 기기 정보는 안 보냄)
 let VISITS = null;  // {total, today} — /api/terminal(1분마다)과 방문 알림 응답이 채운다
-const visitsText = (v) => (v && v.total ? `누적 방문자 ${v.total.toLocaleString("ko-KR")}명 · 오늘 ${(v.today || 0).toLocaleString("ko-KR")}명` : "");
+const visitsText = (v) => (v && v.total ? t(`누적 방문자 ${fmt(v.total, 0)}명 · 오늘 ${fmt(v.today || 0, 0)}명`, `Total visits: ${fmt(v.total, 0)} · Today: ${fmt(v.today || 0, 0)}`) : "");
 function showVisits() {
   document.querySelectorAll("[data-visits]").forEach((el) => { el.textContent = visitsText(VISITS); el.hidden = !VISITS || !VISITS.total; });
 }
@@ -234,7 +269,7 @@ function contactBox() {
   mail.addEventListener("input", () => { agreeRow.hidden = !mail.value.trim(); });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const say = (t, bad) => { status.textContent = t; status.classList.toggle("bad", !!bad); };
+    const say = (message, bad) => { status.dataset.message = message; status.textContent = t(message); status.classList.toggle("bad", !!bad); };
     if (msg.value.trim().length < 2) { say("문의 내용을 적어 주세요.", true); msg.focus(); return; }
     if (mail.value.trim() && !agree.checked) { say("이메일을 적으면 수집·이용 동의가 필요합니다.", true); return; }
     send.disabled = true; say("보내는 중…");
@@ -251,5 +286,8 @@ function contactBox() {
     }
     send.disabled = false;
   });
-  return h("div", { class: "ct" }, open, form);
+  const box = h("div", { class: "ct" }, open, form);
+  bindStaticCopy(box);
+  document.addEventListener("pt:language", () => { status.textContent = t(status.dataset.message || ""); });
+  return box;
 }

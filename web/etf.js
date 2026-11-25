@@ -15,8 +15,8 @@ function table(s, vmax) {
   return h("div", { class: "sx-body" }, h("table", { class: "etf-t" },
     // 기간 칸(per)은 휴대폰 폭에선 위에서 고른 기간 하나만 보인다(style.css) — 변동성까지 한 화면에
     h("thead", null, h("tr", null, h("th", { scope: "col", text: "ETF" }),
-      [["today", "오늘"], ["m1", "1개월"], ["m3", "3개월"]].map(([k, t]) => h("th", { scope: "col", class: `per${k === period ? " on" : ""}`, text: t })),
-      h("th", { scope: "col", text: "변동성" }))),
+      [["today", "오늘"], ["m1", "1개월"], ["m3", "3개월"]].map(([k, label]) => h("th", { scope: "col", class: `per${k === period ? " on" : ""}`, text: t(label) })),
+      h("th", { scope: "col", text: t("변동성") }))),
     h("tbody", null, s.etfs.map((e) => h("tr", null,
       h("td", null, link(e.url, null, e.name)),
       ["today", "m1", "m3"].map((k) => h("td", { class: `num per ${tone(e[k])}${k === period ? " on" : ""}`, text: pct(e[k]) })),
@@ -33,8 +33,8 @@ function render() {
     const isOpen = opened.has(s.id);
     return h("li", { class: "sx", id: s.id },
       h("button", { type: "button", class: "sx-head", "aria-expanded": String(isOpen), onclick: () => toggle(s.id) },
-        h("span", { class: "sx-name" }, h("b", { text: s.name }),
-          h("small", { text: `ETF ${s.count}개 · 변동성 ${s.vol == null ? "-" : `±${s.vol.toFixed(2)}%`}` })),
+        h("span", { class: "sx-name" }, h("b", { text: t(s.name) }),
+          h("small", { text: `${t(`ETF ${s.count}개 · 변동성`, `${s.count} ETFs · volatility`)} ${s.vol == null ? "-" : `±${s.vol.toFixed(2)}%`}` })),
         bar(s[period], max),
         h("span", { class: `sx-val ${tone(s[period])}`, text: pct(s[period]) })),
       isOpen ? table(s, vmax) : null);
@@ -72,16 +72,13 @@ async function load(first) {
   if (!data || !data.sectors) {
     // 첫 연결부터 실패: 15초 뒤 다시. 토스에선 #stamp(머리줄)가 숨어 있어 목록 자리에 알린다
     if (!ETF) {
-      $("#stamp").textContent = "데이터를 불러오지 못했습니다.";
-      $("#sectors").replaceChildren(h("li", { class: "muted small", style: "list-style:none;padding:16px 4px", text: "연결이 안 됩니다. 잠시 뒤 다시 시도합니다." }));
+      showLoadError();
     }
     retryTimer = setTimeout(() => load(first), ETF ? 15000 : retryIn(loadFails++));
     return;
   }
   ETF = data; loadFails = 0;
-  const at = new Date(data.at);
-  const day = at.toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Seoul" });
-  $("#stamp").replaceChildren(`${day} ${hm(data.at)}`, LIVE ? h("span", { class: "live", title: "1분마다 갱신", "aria-label": "1분마다 갱신" }) : "");
+  renderStamp();
   const target = first && location.hash.slice(1);
   if (target && data.sectors.some((s) => s.id === target)) opened.add(target);
   render();
@@ -89,7 +86,23 @@ async function load(first) {
 }
 
 mountIcons();
-initTheme($("#themeBtn"));
+function renderStamp() {
+  const live = t("1분마다 갱신", "Updates every minute");
+  const stamp = dataTime(ETF.at, "수집");
+  $("#etfDate").replaceChildren(...(stamp ? [stamp] : []));
+  $("#stamp").replaceChildren(stampText(ETF.at), LIVE ? h("span", { class: "live", title: live, "aria-label": live }) : "");
+}
+function showLoadError() {
+  $("#stamp").textContent = t("데이터를 불러오지 못했습니다.");
+  $("#sectors").replaceChildren(h("li", { class: "muted small", style: "list-style:none;padding:16px 4px", text: t("연결이 안 됩니다. 잠시 뒤 다시 시도합니다.") }));
+}
+function localizeEtf() {
+  document.title = t("ETF 섹터 · worker's terminal");
+  if (ETF) { renderStamp(); render(); }
+  else if (loadFails) showLoadError();
+}
+localizeEtf();
+document.addEventListener("pt:language", localizeEtf);
 document.querySelectorAll("[data-p]").forEach((b) => b.addEventListener("click", () => setPeriod(b.dataset.p)));
 load(true);
 setInterval(() => { if (LIVE && document.visibilityState === "visible") load(false); }, 60000);

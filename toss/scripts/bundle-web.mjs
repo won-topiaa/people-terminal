@@ -13,7 +13,7 @@ if (!/^https:\/\/[^/]+\/$/.test(API) && !/^http:\/\/localhost:\d+\/$/.test(API))
 if (!existsSync(new URL('bridge.js', DIST))) throw new Error('dist/bridge.js가 없습니다 — vite build를 먼저');
 
 // 회사용 위장 화면·휴대폰 미리보기(iframe)·개인정보처리방침은 묶지 않는다(방침은 서버 주소로 링크)
-const FILES = ['common.js', 'app.js', 'mobile.js', 'etf.js', 'style.css', 'mobile.css', 'favicon.svg', 'apple-touch-icon.png'];
+const FILES = ['i18n.js', 'common.js', 'app.js', 'mobile.js', 'etf.js', 'style.css', 'mobile.css', 'favicon.svg', 'apple-touch-icon.png'];
 for (const f of FILES) copyFileSync(new URL(f, WEB), new URL(f, DIST));
 
 // 숫자 글꼴(JetBrains Mono, OFL)은 묶음 안에 넣는다. 웹은 jsdelivr에서 받지만 토스 묶음은 <head>에 바깥 주소를 둘 수 없다.

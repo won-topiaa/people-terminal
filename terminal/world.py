@@ -309,7 +309,7 @@ def world_top(now: datetime, use_ai: bool = True, prev: dict | None = None) -> d
     cands = rank(items, now, limit=25)
     links = {c["link"] for c in cands}
     seen = set((prev or {}).get("ai_links") or [])
-    picked, ai_links, ai_at = None, None, None
+    picked, ai_links, ai_at, ai_error = None, None, None, None
     if use_ai and ai.enabled() and cands:
         kept = _carry(prev, links) if prev and links <= seen else None
         if kept and len(kept) >= min(CARRY_MIN, len(prev.get("articles") or [])):
@@ -321,12 +321,16 @@ def world_top(now: datetime, use_ai: bool = True, prev: dict | None = None) -> d
                     ai_links, ai_at = sorted(links), now.isoformat(timespec="seconds")
             except Exception as e:  # 모델 장애·쿼터 초과
                 log.warning("해외 기사 AI 실패: %s", e)
-                errors.append(f"AI: {type(e).__name__}")
+                ai_error = type(e).__name__
             if not picked and (picked := _carry(prev, links)):
                 ai_links, ai_at = (prev or {}).get("ai_links"), (prev or {}).get("ai_at")
+    if ai_error and not picked:
+        errors.append(f"AI: {ai_error}")  # 지난 AI 기사로 메웠으면 화면엔 알리지 않는다(기록에만)
     articles = picked or cands[:LIMIT]
     out = {"at": now.isoformat(timespec="seconds"), "by": "ai" if picked else "rules",
            "articles": articles, "errors": errors}
     if picked:
         out["ai_links"], out["ai_at"] = ai_links, ai_at
+    if ai_error:
+        out["ai_error"] = ai_error  # 서버가 30분을 기다리지 않고 WORLD_RETRY 뒤 다시 부른다
     return out
