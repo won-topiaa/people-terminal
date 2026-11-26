@@ -670,6 +670,15 @@ class UsLifeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "자료가 부족"):
             L.broad_dollar_from_csv("observation_date,DTWEXBGS\n2026-11-24,.\n")
 
+    def test_broad_dollar_uses_own_user_agent(self):
+        from datetime import date
+        from unittest import mock
+        resp = mock.Mock(text="observation_date,DTWEXBGS\n2026-11-20,120.0\n2026-11-21,121.0\n")
+        with mock.patch.object(L.S._S, "get", return_value=resp) as get:
+            L.broad_dollar(date(2026, 11, 26))
+        self.assertEqual(get.call_args.kwargs["headers"]["User-Agent"], L.FRED_UA)
+        self.assertNotIn("Mozilla", L.FRED_UA)
+
     def test_pmms_skips_odd_lines(self):
         csv = "date,pmms30\n11/12/2026,7.11\n주: 설명 줄\n11/19/2026,7.28\n,\n"
         self.assertEqual(L.pmms_from_csv(csv)["value"], 7.28)

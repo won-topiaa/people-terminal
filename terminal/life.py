@@ -35,6 +35,8 @@ BLS = "https://api.bls.gov/publicAPI/v1/timeseries/data/"
 BLS_CPI, BLS_CORE = "CUUR0000SA0", "CUUR0000SA0L1E"  # 도시 소비자물가(계절 조정 전) 전체 · 식품·에너지 뺀 근원
 FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv"
 BROAD_DOLLAR = "DTWEXBGS"  # 연준 무역가중 광의 달러지수(재화·서비스)
+# GCE 서버에서 FRED CSV는 크롬 흉내 UA면 응답이 멈추고 우리 이름 UA면 바로 온다
+FRED_UA = "workers-terminal/1.0 (+https://workersterminal.com)"
 
 _CACHE = S.TTLCache(100)
 _FAILED: dict[str, tuple[float, str]] = {}  # 항목 → (못 받은 시각, 오류 이름). 곧바로 다시 두드리지 않게
@@ -220,7 +222,8 @@ def broad_dollar_from_csv(text: str) -> dict:
 
 def broad_dollar(today: date) -> dict:
     start = today - timedelta(days=60)
-    r = S._S.get(FRED_CSV, params={"id": BROAD_DOLLAR, "cosd": start.isoformat(), "coed": today.isoformat()}, timeout=20)
+    r = S._S.get(FRED_CSV, params={"id": BROAD_DOLLAR, "cosd": start.isoformat(), "coed": today.isoformat()},
+                 headers={"User-Agent": FRED_UA}, timeout=20)
     r.raise_for_status()
     return broad_dollar_from_csv(r.text)
 
