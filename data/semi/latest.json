@@ -1,8 +1,8 @@
 {
  "version": 2,
- "score": 19,
+ "score": 21,
  "band": "극단적 공포",
- "change": 1.3,
+ "change": 3.1,
  "spark": [
   34.6,
   35.7,
@@ -63,7 +63,7 @@
   19.2,
   17.7,
   18.0,
-  19.3
+  21.1
  ],
  "as_of": "20261127",
  "markets": [
@@ -71,100 +71,99 @@
    "key": "US",
    "name": "미국 · 필라델피아 반도체",
    "url": "https://m.stock.naver.com/worldstock/index/.SOX",
-   "date": "20261125",
-   "score": 10,
+   "date": "20261127",
+   "score": 13,
    "band": "극단적 공포",
-   "change": -0.2,
+   "change": 3.0,
    "groups": [
     {
      "key": "trend",
      "name": "추세",
-     "score": 13,
+     "score": 14,
      "weight": 1.0,
      "items": [
       {
        "key": "mom",
        "name": "125일 평균 대비",
-       "value": "-26.3%",
-       "score": 0
+       "value": "-23.6%",
+       "score": 1
       },
       {
        "key": "dd",
        "name": "1년 고점 대비",
-       "value": "-40.0%",
-       "score": 0
+       "value": "-38.1%",
+       "score": 1
       },
       {
        "key": "rsi",
        "name": "RSI(14일)",
-       "value": "38",
-       "score": 38
+       "value": "41",
+       "score": 41
       }
      ]
     },
     {
      "key": "vol",
      "name": "변동성",
-     "score": 2,
+     "score": 4,
      "weight": 1.0,
      "items": [
       {
        "key": "rv",
        "name": "20일 변동성(낮을수록 탐욕)",
-       "value": "98%",
+       "value": "99%",
        "score": 0
       },
       {
        "key": "vix",
        "name": "VIX(50일 평균 대비, 낮을수록 탐욕)",
-       "value": "+49%",
-       "score": 3
+       "value": "+29%",
+       "score": 9
       }
      ]
     },
     {
      "key": "breadth",
      "name": "종목 폭",
-     "score": 24,
+     "score": 31,
      "weight": 1.0,
      "items": [
       {
        "key": "breadth",
        "name": "50일선 위 종목 비율",
-       "value": "0%",
-       "score": 0
+       "value": "11%",
+       "score": 11
       },
       {
        "key": "strength",
        "name": "52주 신고가 근처 − 신저가 근처",
-       "value": "47점",
-       "score": 47
+       "value": "50점",
+       "score": 50
       }
      ]
     },
     {
      "key": "flow",
      "name": "자금 흐름",
-     "score": 1,
+     "score": 2,
      "weight": 1.0,
      "items": [
       {
        "key": "rs",
        "name": "상대 강도(60일)",
-       "value": "-17.4%",
-       "score": 2
+       "value": "-15.9%",
+       "score": 3
       },
       {
        "key": "upratio",
        "name": "오른 날 거래대금 비중(20일)",
-       "value": "31%",
+       "value": "32%",
        "score": 0
       }
      ]
     }
    ],
    "spark": [
-    29.2,
     31.9,
     35.2,
     37.8,
@@ -223,7 +222,8 @@
     8.5,
     14.1,
     9.9,
-    9.8
+    9.8,
+    12.8
    ]
   },
   {
@@ -233,31 +233,31 @@
    "date": "20261127",
    "score": 29,
    "band": "공포",
-   "change": 2.6,
+   "change": 3.2,
    "groups": [
     {
      "key": "trend",
      "name": "추세",
-     "score": 14,
+     "score": 15,
      "weight": 1.0,
      "items": [
       {
        "key": "mom",
        "name": "125일 평균 대비",
-       "value": "-32.9%",
+       "value": "-32.1%",
        "score": 1
       },
       {
        "key": "dd",
        "name": "1년 고점 대비",
-       "value": "-54.1%",
+       "value": "-53.5%",
        "score": 1
       },
       {
        "key": "rsi",
        "name": "RSI(14일)",
-       "value": "41",
-       "score": 41
+       "value": "42",
+       "score": 42
       }
      ]
     },
@@ -270,7 +270,7 @@
       {
        "key": "rv",
        "name": "20일 변동성(낮을수록 탐욕)",
-       "value": "99%",
+       "value": "101%",
        "score": 6
       }
      ]
@@ -298,20 +298,20 @@
     {
      "key": "flow",
      "name": "자금 흐름",
-     "score": 35,
+     "score": 38,
      "weight": 1.0,
      "items": [
       {
        "key": "rs",
        "name": "상대 강도(60일)",
-       "value": "-2.7%",
-       "score": 33
+       "value": "-1.6%",
+       "score": 37
       },
       {
        "key": "upratio",
        "name": "오른 날 거래대금 비중(20일)",
        "value": "43%",
-       "score": 14
+       "score": 16
       },
       {
        "key": "foreign",
@@ -396,9 +396,9 @@
     28.4,
     25.7,
     26.3,
-    28.9
+    29.5
    ]
   }
  ],
- "generated_at": "2026-11-27T13:29:53+09:00"
+ "generated_at": "2026-11-28T02:39:41+09:00"
 }
