@@ -1,10 +1,9 @@
 {
  "version": 2,
- "score": 21,
+ "score": 22,
  "band": "극단적 공포",
- "change": 3.4,
+ "change": 0.1,
  "spark": [
-  34.6,
   35.7,
   35.4,
   39.7,
@@ -63,9 +62,10 @@
   19.2,
   17.7,
   18.0,
-  21.5
+  21.6,
+  21.7
  ],
- "as_of": "20261127",
+ "as_of": "20261130",
  "markets": [
   {
    "key": "US",
@@ -230,34 +230,34 @@
    "key": "KR",
    "name": "국내 · KODEX 반도체",
    "url": "https://m.stock.naver.com/domestic/stock/091160/total",
-   "date": "20261127",
-   "score": 29,
+   "date": "20261130",
+   "score": 30,
    "band": "공포",
-   "change": 3.2,
+   "change": 0.2,
    "groups": [
     {
      "key": "trend",
      "name": "추세",
-     "score": 15,
+     "score": 17,
      "weight": 1.0,
      "items": [
       {
        "key": "mom",
        "name": "125일 평균 대비",
-       "value": "-32.1%",
-       "score": 1
+       "value": "-28.2%",
+       "score": 2
       },
       {
        "key": "dd",
        "name": "1년 고점 대비",
-       "value": "-53.5%",
-       "score": 1
+       "value": "-51.1%",
+       "score": 2
       },
       {
        "key": "rsi",
        "name": "RSI(14일)",
-       "value": "42",
-       "score": 42
+       "value": "46",
+       "score": 46
       }
      ]
     },
@@ -270,7 +270,7 @@
       {
        "key": "rv",
        "name": "20일 변동성(낮을수록 탐욕)",
-       "value": "101%",
+       "value": "102%",
        "score": 6
       }
      ]
@@ -298,26 +298,26 @@
     {
      "key": "flow",
      "name": "자금 흐름",
-     "score": 38,
+     "score": 39,
      "weight": 1.0,
      "items": [
       {
        "key": "rs",
        "name": "상대 강도(60일)",
-       "value": "-1.6%",
-       "score": 37
+       "value": "-1.2%",
+       "score": 39
       },
       {
        "key": "upratio",
        "name": "오른 날 거래대금 비중(20일)",
        "value": "43%",
-       "score": 16
+       "score": 14
       },
       {
        "key": "foreign",
        "name": "외국인 보유율 20일 변화",
-       "value": "+0.12%p",
-       "score": 59
+       "value": "+0.19%p",
+       "score": 63
       }
      ]
     },
@@ -337,7 +337,6 @@
     }
    ],
    "spark": [
-    42.9,
     42.1,
     38.8,
     44.1,
@@ -396,9 +395,10 @@
     28.4,
     25.7,
     26.3,
-    29.5
+    29.8,
+    30.0
    ]
   }
  ],
- "generated_at": "2026-11-29T12:13:23+09:00"
+ "generated_at": "2026-11-30T12:41:13+09:00"
 }
