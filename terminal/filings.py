@@ -90,11 +90,24 @@ def pick(rows: list[dict], codes: dict[str, str]) -> list[dict]:
         base = re.sub(r"\s", "", _BRACKET.sub("", it["report_nm"]))
         key = (code, base, it.get("rcept_dt"))
         if key not in best or it["rcept_no"] > best[key]["rcept_no"]:
-            best[key] = {"rcept_no": it["rcept_no"], "date": it.get("rcept_dt"), "code": code,
+            best[key] = {"rcept_no": it["rcept_no"], "date": it.get("rcept_dt"), "code": code, "base": base,
                          "corp": codes[code] or (it.get("corp_name") or "").strip(), "title": re.sub(r"\s+", " ", it["report_nm"]).strip(),
                          "kind": k[0], "kind_ko": k[1], "kind_en": k[2],
                          "corrected": "정정" in it["report_nm"]}
     return sorted(best.values(), key=lambda x: x["rcept_no"], reverse=True)
+
+
+def _base(v: dict) -> str:
+    return v.get("base") or re.sub(r"\s", "", _BRACKET.sub("", v.get("title") or ""))
+
+
+def drop_corrected(items: dict[str, dict], fresh: list[dict]) -> None:
+    """새로 받은 정정 공시가 있으면 같은 회사·같은 공시 이름의 바로 앞 공시(정정 전)를 지운다.
+    정정은 대개 며칠 뒤에 올라와 같은 목록에서 합쳐지지 않는다. 같은 이름의 다른 계약(수주가 여러 건)은 정정이 아니면 그대로."""
+    for x in sorted((x for x in fresh if x.get("corrected")), key=lambda x: x["rcept_no"]):
+        older = [(k, v) for k, v in items.items() if v["code"] == x["code"] and _base(v) == _base(x) and v["rcept_no"] < x["rcept_no"]]
+        if older:
+            items.pop(max(older, key=lambda kv: kv[1]["rcept_no"])[0], None)
 
 
 def _list_day(day: date) -> list[dict]:
@@ -195,6 +208,7 @@ def refresh(now: datetime) -> dict:
     fresh = [x for x in pick(rows, codes) if x["rcept_no"] not in items]
     for x in fresh:
         items[x["rcept_no"]] = {**x, "summary_ko": None, "summary_en": None, "by": "rules"}
+    drop_corrected(items, fresh)
     backfilled = _DATA.get("backfilled")
     if not backfilled:  # 처음 한 번: 지난 BACKFILL일의 주주환원 공시(제목·이름표만, AI는 묻지 않는다)
         old, d = [], today - timedelta(days=BACKFILL)

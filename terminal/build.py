@@ -43,7 +43,15 @@ def _life(market: dict, life: dict | None, checkpoints: list[dict]) -> dict:
     return {"rates": rates, "fx": [{k: q.get(k) for k in ("key", "name", "value", "change", "change_pct", "spark", "url", "status", "as_of")} for q in fx],
             "usd_broad": life.get("usd_broad"),
             "house": life.get("house"), "prices": life.get("prices"), "fear_greed": life.get("fg"),
-            "semi": life.get("semi"), "us_rates": _us_rates(market, life, rates, checkpoints), "us_prices": life.get("us_prices")}
+            "semi": life.get("semi"), **_us_rates_keys(_us_rates(market, life, rates, checkpoints)), "us_prices": life.get("us_prices")}
+
+
+def _us_rates_keys(u: dict | None) -> dict:
+    """연준 금리(policy)가 있으면 us_rates, 없으면(뉴욕 연준을 못 읽은 때) us_rates_partial로 보낸다.
+    예전 화면(검토 중인 토스 묶음)은 us_rates가 있으면 policy를 바로 읽어 null이면 멈춘다. 새 화면은 둘 다 읽는다."""
+    if u and not u.get("policy"):
+        return {"us_rates": None, "us_rates_partial": u}
+    return {"us_rates": u}
 
 
 def _us_rates(market: dict, life: dict, rates: dict | None, checkpoints: list[dict]) -> dict | None:

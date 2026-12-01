@@ -13,7 +13,7 @@
 <meta property="og:description" content="출퇴근 3분 브리핑 주식 터미널: 오늘 시장이 왜 움직였고 무엇을 봐야 하는지 한 화면에.">
 <meta property="og:type" content="website">
 <script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
-<script>try{var m=localStorage.getItem("pt.disguise");var n=(localStorage.getItem("pt.lang")==="en"?{sheet:"Status_Report.xlsx",slides:"Work Report.pptx",mail:"Inbox - Mail"}:{sheet:"업무현황.xlsx",slides:"업무보고.pptx",mail:"받은편지함 - 메일"})[m];if(n){document.documentElement.classList.add("disguise-on");document.title=n;}}catch(e){}</script>
+<script>try{var m=localStorage.getItem("pt.disguise");var q=new URLSearchParams(location.search).get("lang"),s=localStorage.getItem("pt.lang"),l=(q==="en"||q==="ko")?q:(s==="en"||s==="ko")?s:(/^ko\b/i.test((navigator.languages&&navigator.languages[0])||navigator.language||"ko")?"ko":"en");var n=(l==="en"?{sheet:"Status_Report.xlsx",slides:"Work Report.pptx",mail:"Inbox - Mail"}:{sheet:"업무현황.xlsx",slides:"업무보고.pptx",mail:"받은편지함 - 메일"})[m];if(n){document.documentElement.classList.add("disguise-on");document.title=n;}}catch(e){}</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#ECEDF2" media="(prefers-color-scheme: light)">

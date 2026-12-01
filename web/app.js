@@ -540,12 +540,12 @@ function renderHeat() {
   const inUsd = !$("#heatCur").hidden && heatCur === "USD";
   for (const b of document.querySelectorAll("#heatCur button")) b.setAttribute("aria-selected", String(b.dataset.cur === (inUsd ? "USD" : "KRW")));
   $("#heatGrid").replaceChildren(...rows.map((r, i) => {
-    const p = (inUsd ? usdPct(r.change_pct, fx) : r.change_pct) ?? 0;
+    const raw = inUsd ? usdPct(r.change_pct, fx) : r.change_pct, p = raw ?? 0;  // 색 계산만 0으로, 글자는 '-'로
     const mix = p === 0 ? 0 : Math.round(18 + Math.min(Math.abs(p) / 4, 1) * 70);
     const bg = mix ? `color-mix(in srgb, var(--heat-${p > 0 ? "up" : "down"}) ${mix}%, var(--tile))` : "var(--tile)";
     const size = i < 2 ? "big" : i < 6 ? "wide" : "";
-    return link((heatMarket === "KR" && stockUrl(r.code)) || r.url, { class: `tile ${size} ${mix > 45 ? "light" : ""}`, style: `background:${bg}`, title: `${nameOf(r)} ${pct(p)}${inUsd ? t(" (달러 기준)", " (in USD)") : ""}` },
-      h("span", { class: "t-name", text: nameOf(r) }), h("span", { class: "t-pct", text: pct(p) }));
+    return link((heatMarket === "KR" && stockUrl(r.code)) || r.url, { class: `tile ${size} ${mix > 45 ? "light" : ""}`, style: `background:${bg}`, title: `${nameOf(r)} ${pct(raw)}${inUsd ? t(" (달러 기준)", " (in USD)") : ""}` },
+      h("span", { class: "t-name", text: nameOf(r) }), h("span", { class: "t-pct", text: pct(raw) }));
   }));
 }
 
@@ -889,6 +889,8 @@ function renderFoot(d) {
 }
 
 function render(d, languageChange = false) {
+  // 연준 금리를 못 읽은 때 서버는 국채만 us_rates_partial로 보낸다(예전 화면 호환). 새 화면은 같은 칸으로 쓴다
+  if (d.life && !d.life.us_rates && d.life.us_rates_partial) d = { ...d, life: { ...d.life, us_rates: d.life.us_rates_partial } };
   DATA = d;
   if (!heatMarket) heatMarket = d.heatmap_default || "KR";
   renderBrief(d); renderTickers(d); renderFG(d); renderSemi(d); renderMarket(d);

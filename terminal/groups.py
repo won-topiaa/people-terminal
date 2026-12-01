@@ -103,7 +103,8 @@ def holders_of(rows: list[dict], corp: dict[str, dict], self_code: str | None = 
 
 def _latest(corp_code: str, today: date) -> tuple[list[dict], str]:
     """가장 최근 정기보고서의 최대주주 현황. 숫자가 빈 보고서('-'만)는 건너뛴다."""
-    tries = [(str(today.year), rc) for rc in REPORTS] + [(str(today.year - 1), "11011")]
+    # 1~3월엔 올해 보고서도, 지난해 사업보고서(3월 말 공시)도 아직 없다 → 지난해 3분기·반기·1분기까지
+    tries = [(str(today.year), rc) for rc in REPORTS] + [(str(today.year - 1), rc) for rc in ("11011", *REPORTS)]
     for yr, rc in tries:
         d = EARN._dart("hyslrSttus.json", corp_code=corp_code, bsns_year=yr, reprt_code=rc).json()
         rows = d.get("list") or []
@@ -120,6 +121,10 @@ def refresh(now: datetime) -> dict:
     for code, v in corp.items():
         try:
             rows, rep = _latest(v["corp_code"], now.date())
+            if not rows:  # 보고서를 못 찾았으면 지난번 지분을 지우지 않는다
+                if code in (_DATA.get("holders") or {}):
+                    holders[code] = _DATA["holders"][code]
+                continue
             holders[code] = {**holders_of(rows, corp, code), "report": rep}
         except Exception as e:
             errs.append(f"{code} {type(e).__name__}")

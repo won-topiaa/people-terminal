@@ -1432,3 +1432,64 @@ class ThirdTierTest(unittest.TestCase):
         self.assertIn('hreflang="en"', html)
         self.assertIn('<html lang="ko">', server.page_html("index.html"))
         self.assertIn("Korea market 101", server.page_html("guide.html", "en"))
+
+
+class ReviewFixTest(unittest.TestCase):
+    """2026-12-01 코드 점검에서 나온 문제들."""
+
+    def test_groups_fall_back_to_last_year_quarterly_and_keep_old(self):
+        from datetime import date
+        from unittest import mock
+        from terminal import groups as G
+        asked = []
+
+        class R:
+            def __init__(self, d): self.d = d
+            def json(self): return self.d
+
+        def dart(path, **p):
+            asked.append((p["bsns_year"], p["reprt_code"]))
+            ok = (p["bsns_year"], p["reprt_code"]) == ("2026", "11014")
+            return R({"status": "000" if ok else "013", "list": [{"nm": "계", "stock_knd": "보통주", "trmend_posesn_stock_qota_rt": "20.0"}] if ok else []})
+        with mock.patch.object(G.EARN, "_dart", side_effect=dart):
+            rows, rep = G._latest("x", date(2027, 1, 10))  # 1월: 올해 보고서도 지난해 사업보고서도 아직 없다
+        self.assertEqual(rep, "2026-11014")
+        self.assertEqual(asked[:4], [("2027", "11014"), ("2027", "11012"), ("2027", "11013"), ("2026", "11011")])
+        saved = G._DATA
+        try:
+            G._DATA = {"holders": {"005930": {"firms": [{"code": "032830", "pct": 8.51}], "related": 19.69, "report": "2026-11014"}}}
+            with mock.patch.dict("os.environ", {"DART_KEY": "k"}), \
+                 mock.patch.object(G, "corp_codes", return_value={"005930": {"corp_code": "1", "corp_name": "삼성전자"}}), \
+                 mock.patch.object(G, "_latest", return_value=([], "")):
+                d = G.refresh(at("2027-01-10 10:00"))
+            self.assertEqual(d["holders"]["005930"]["related"], 19.69)  # 못 찾았으면 지난번 지분을 지우지 않는다
+        finally:
+            G._DATA = saved
+
+    def test_usd_view_needs_same_day(self):
+        from terminal import foreign as F
+        days = [f"2026-11-{d:02d}" for d in range(1, 13)]
+        kospi = {"key": "KOSPI", "name": "코스피", "change_pct": 1.0, "as_of": "2026-11-12T16:15:00+09:00", "spark": [100.0] * 12, "days": days}
+        usd = {"key": "usdkrw", "value": 1400.0, "change_pct": 0.5, "as_of": "2026-11-13T09:00:00+09:00", "spark": [1300.0] * 11 + [1400.0],
+               "days": days[1:] + ["2026-11-13"]}
+        self.assertIsNone(F.usd_view({"indices": [kospi], "macro": [usd]}))   # 지수는 12일, 환율은 13일 → 오늘 칸은 섞지 않는다
+        self.assertEqual(F._window(kospi, usd)["fx"], 0.0)                    # 1개월은 지수 마지막 날(12일)의 환율로 맞춘다(13일 1400이 아니라)
+        self.assertIsNone(F._window(kospi, {**usd, "days": days[1:-1] + ["2026-11-13", "2026-11-14"]}))  # 그날 환율이 없으면 빼고
+
+    def test_correction_replaces_earlier_filing_of_another_day(self):
+        from terminal import filings as FL
+        items = {v["rcept_no"]: v for v in (
+            {"rcept_no": "20261128000001", "code": "005490", "title": "주요사항보고서(자기주식취득결정)", "date": "20261128"},
+            {"rcept_no": "20261127000001", "code": "010140", "title": "단일판매ㆍ공급계약체결", "date": "20261127"},
+            {"rcept_no": "20261128000009", "code": "010140", "title": "단일판매ㆍ공급계약체결", "date": "20261128"})}
+        fresh = [{"rcept_no": "20261201000001", "code": "005490", "title": "[기재정정]주요사항보고서(자기주식취득결정)", "corrected": True,
+                  "base": "주요사항보고서(자기주식취득결정)"}]
+        items[fresh[0]["rcept_no"]] = fresh[0]
+        FL.drop_corrected(items, fresh)
+        self.assertEqual(sorted(items), ["20261127000001", "20261128000009", "20261201000001"])  # 정정 전 것만 빠지고 다른 계약 둘은 그대로
+
+    def test_us_rates_without_fed_policy_goes_to_partial(self):
+        from terminal import build
+        self.assertEqual(build._us_rates_keys({"policy": None, "items": [1]}), {"us_rates": None, "us_rates_partial": {"policy": None, "items": [1]}})
+        self.assertEqual(build._us_rates_keys({"policy": {"low": 3.75}}), {"us_rates": {"policy": {"low": 3.75}}})
+        self.assertEqual(build._us_rates_keys(None), {"us_rates": None})

@@ -62,8 +62,10 @@ def _window(q: dict, usd: dict) -> dict | None:
     common = [(d, v) for d, v in zip(qd, q["spark"]) if d in fx_by]
     if len(common) < 10:
         return None
-    (d0, v0), (_, v1) = common[0], (qd[-1], q["spark"][-1])
-    f0, f1 = fx_by[d0], usd["spark"][-1]
+    if qd[-1] not in fx_by:  # 끝 날짜가 다르면(지수 휴장·환율 먼저 바뀐 날) 섞지 않는다
+        return None
+    (d0, v0), (d1, v1) = common[0], (qd[-1], q["spark"][-1])
+    f0, f1 = fx_by[d0], fx_by[d1]
     krw = (v1 / v0 - 1) * 100
     fx = (f1 / f0 - 1) * 100
     return {"from": d0, "krw": round(krw, 2), "usd": _usd(krw, fx), "fx": round(fx, 2)}
@@ -74,9 +76,11 @@ def usd_view(market: dict) -> dict | None:
     if not usd or usd.get("change_pct") is None:
         return None
     rows = []
+    fx_day = (usd.get("as_of") or "")[:10]
     for key in ("KOSPI", "KOSDAQ"):
         q = next((x for x in market.get("indices", []) if x.get("key") == key), None)
-        if not q or q.get("change_pct") is None:
+        # 등락이 같은 날의 것일 때만(지수 휴장일에 환율만 움직인 날 등은 섞지 않는다)
+        if not q or q.get("change_pct") is None or (q.get("as_of") or "")[:10] != fx_day:
             continue
         today = _usd(q["change_pct"], usd["change_pct"])
         rows.append({"key": key, "name": q["name"], "krw": q["change_pct"], "usd": today,
@@ -297,7 +301,7 @@ def stock_page(code: str, fx: float | None, today, extra: dict | None = None) ->
             raise LookupError(q.get("error") or "no price")
         integ = _PAGE.get(f"info:{code}", INFO_TTL, lambda: S._json(f"{S.NAVER_M}/api/stock/{code}/integration"))
         info = info_of(integ.get("totalInfos"))
-        cap = _eok_of(next((t.get("value") for t in integ.get("totalInfos", []) if t.get("code") == "marketValue"), None))
+        cap = _eok_of(next((t.get("value") for t in integ.get("totalInfos") or [] if t.get("code") == "marketValue"), None))
         trend = _PAGE.get(f"trend:{code}", TREND_TTL, lambda: _trend(code))
         row = stock_row({"code": code, "name": q["name"], "cap": cap}, trend, info) or {}
         flows = [{"date": str(r.get("bizdate") or ""), "net": round((_int(r.get("foreignerPureBuyQuant")) or 0) * (S.num(r.get("closePrice")) or 0) / 1e8, 1),

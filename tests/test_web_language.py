@@ -264,6 +264,30 @@ class WebLanguageTest(unittest.TestCase):
         page.locator("#languageBtn").click()
         self.assertFalse(page.locator("#krnews").is_visible())  # 한국어 화면엔 영문 뉴스 칸이 없다
 
+    def test_review_fixes_on_screen(self):
+        """점검 고침: 'Korea (EN)'을 고른 채 kr_en이 없어도 안 멈춤 · 등락 없는 칸은 '-' · 배당 합계 없음 · 연준 금리 없는 국채."""
+        page = self.page
+        page.add_init_script('localStorage.setItem("pt.lang", "en")')
+        self.data = {**DATA, "leaders": {"KR": [{"name": "삼성전자", "name_en": "Samsung Electronics", "change_pct": None}], "US": []},
+                     "kr_en": {"at": NOW, "items": [{"title": "Seoul stocks rise", "link": "https://x", "source": "Yonhap", "published": None}]},
+                     "valuation": {"date": NOW, "n": 1, "per": 6.5, "pbr": 1.5, "div": None, "below_book": 0, "rows": []},
+                     "life": {"us_rates_partial": {"policy": None, "items": [{"key": "us10y2y", "name": "미 국채 장단기 금리차 (10Y-2Y)",
+                              "value": -0.25, "change": -0.03, "as_of": "2026-11-24"}], "gap": None}}}
+        page.goto(SITE)
+        page.locator("#tabKR").click()
+        self.assertEqual(page.locator("#heatGrid .t-pct").inner_text(), "-")
+        self.assertIn("-0.250%p", page.locator("#ratesTbl").inner_text())
+        page.set_viewport_size({"width": 360, "height": 800})
+        page.evaluate("mGo('news')")
+        page.get_by_role("tab", name="Korea (EN)").click()
+        self.assertIn("Seoul stocks rise", page.locator("#m").inner_text())
+        page.evaluate("render({...DATA, kr_en: null})")                     # 서버를 다시 켜 영문 뉴스가 아직 없을 때
+        self.assertIn("Korean news", page.locator("#m .m-chips").inner_text())
+        self.assertNotIn("Korea (EN)", page.locator("#m .m-chips").inner_text())
+        page.evaluate("mChip.market = 'value'; mGo('market')")
+        self.assertIn("yield -", page.locator("#m").inner_text())
+        self.assertNotIn("null", page.locator("#m").inner_text())
+
     def test_mobile_switch_preserves_tab_and_survives_refresh(self):
         page = self.page
         page.set_viewport_size({"width": 360, "height": 800})

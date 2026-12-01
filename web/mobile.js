@@ -107,8 +107,8 @@ function mValueCard(d) {
   const ret = v.rows.filter((r) => r.returns.length).sort((a, b) => b.returns[0].date.localeCompare(a.returns[0].date)).slice(0, 5);
   const row = (r) => mRow(nameOf(r), `PER ${xTimes(r.per)} · ${t("배당", "yield")} ${r.div == null ? "-" : `${fmt(r.div, 2)}%`}`, `PBR ${xTimes(r.pbr)}`, null, stockUrl(r.code));
   return h("article", { class: "m-card" }, mHead("밸류업·주주환원"),
-    h("p", { class: "m-aicap", text: t(`상위 50 PBR ${xTimes(v.pbr)} · PER ${xTimes(v.per)} · 배당 ${v.div}% · PBR 1배 미만 ${v.below_book}종목`,
-      `Top-50 PBR ${xTimes(v.pbr)} · PER ${xTimes(v.per)} · yield ${v.div}% · ${v.below_book} below book`) }),
+    h("p", { class: "m-aicap", text: t(`상위 50 PBR ${xTimes(v.pbr)} · PER ${xTimes(v.per)} · 배당 ${v.div == null ? "-" : `${fmt(v.div, 2)}%`} · PBR 1배 미만 ${v.below_book}종목`,
+      `Top-50 PBR ${xTimes(v.pbr)} · PER ${xTimes(v.per)} · yield ${v.div == null ? "-" : `${fmt(v.div, 2)}%`} · ${v.below_book} below book`) }),
     h("small", { class: "m-sub", text: t("PBR 낮은 순", "Lowest PBR") }), h("div", { class: "m-list" }, rows.map(row)),
     ret.length ? h("small", { class: "m-sub", text: t("최근 주주환원 공시", "Recent shareholder-return filings") }) : null,
     ret.length ? h("div", { class: "m-list" }, ret.map((r) => mRow(nameOf(r), r.returns.map((x) => `${language === "en" ? x.kind_en : x.kind_ko} ${md(ymd8(x.date))}`).join(" · "),
@@ -318,7 +318,7 @@ const mTags = (c) => (language === "en" ? ((c.tags_en || []).length ? c.tags_en 
 function mNews(d) {
   const chips = [["kr", "국내 이슈"], ["world", "해외 기사"], ["filings", "공시"], ["cal", "일정·실적"]];
   if (language === "en" && (d.kr_en || {}).items) chips.splice(1, 0, ["kren", "Korea (EN)"]);  // 한국 언론 영문판(영어 화면만)
-  if (mChip.news === "kren" && language !== "en") mChip.news = "kr";
+  if (mChip.news === "kren" && (language !== "en" || !((d.kr_en || {}).items || []).length)) mChip.news = "kr";
   const out = [mChips("news", chips)];
   if (mChip.news === "kren") {
     out.push(dataTime(d.kr_en.at, "수집"), ...d.kr_en.items.map((x) => link(x.link, { class: "m-card m-story" },
