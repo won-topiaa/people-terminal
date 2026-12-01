@@ -18,7 +18,7 @@ function table(s, vmax) {
       [["today", "오늘"], ["m1", "1개월"], ["m3", "3개월"]].map(([k, label]) => h("th", { scope: "col", class: `per${k === period ? " on" : ""}`, text: t(label) })),
       h("th", { scope: "col", text: t("변동성") }))),
     h("tbody", null, s.etfs.map((e) => h("tr", null,
-      h("td", null, link(e.url, null, e.name)),
+      h("td", { lang: language === "en" && !e.name_en ? "ko" : null }, link(e.url, null, nameOf(e))),
       ["today", "m1", "m3"].map((k) => h("td", { class: `num per ${tone(e[k])}${k === period ? " on" : ""}`, text: pct(e[k]) })),
       h("td", { class: "num vol" }, e.vol == null ? "-" : [`±${e.vol.toFixed(2)}%`,
         h("span", { class: "vbar", "aria-hidden": "true" }, h("span", { style: `width:${Math.min(e.vol / vmax, 1) * 100}%` }))]))))));

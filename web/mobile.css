@@ -82,7 +82,7 @@
 
 /* 목록 */
 .m-list { display: grid; }
-.m-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 76px; align-items: center; gap: 10px; min-height: 50px; border-top: 1px solid var(--m-line); }
+.m-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(76px, auto); align-items: center; gap: 10px; min-height: 50px; border-top: 1px solid var(--m-line); }
 .m-list > :first-child { border-top: 0; }
 .m-rn { display: flex; flex-direction: column; min-width: 0; }
 .m-rn b { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

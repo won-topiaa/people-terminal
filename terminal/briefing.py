@@ -421,6 +421,138 @@ def rule_lines(mode: str, market: dict, clusters: list[dict], week: dict | None 
     return [x for x in first + spare if x][:3]
 
 
+# ---------------------------------------------------------------- 영어 화면용 규칙 3줄(AI가 꺼졌거나 영어를 못 받았을 때)
+
+EN_INDEX = {"KOSPI": "KOSPI", "KOSDAQ": "KOSDAQ", ".INX": "S&P 500", ".IXIC": "Nasdaq", ".DJI": "Dow Jones", ".VIX": "VIX"}
+EN_MACRO = {"usdkrw": "USD/KRW", "us10y": "US 10Y Treasury", "wti": "WTI crude", "btc": "Bitcoin"}
+EN_EVENTS = {"이번 주": "This week", "다음 주": "Next week", "다음 큰 일정": "Next big event"}
+HANGUL = re.compile(r"[\uac00-\ud7a3]")
+
+
+def eok_en(v: float | None) -> str:
+    """억 원 → '₩573.3bn'(화면 common.js eok와 같은 꼴)."""
+    return "-" if v is None else f"₩{abs(round(v)) / 10:,.1f}bn"
+
+
+def day_text_en(iso: str) -> str:
+    """'2026-11-26' → 'Nov 26 (Thu)'."""
+    d = date.fromisoformat(iso[:10])
+    return f"{d:%b} {d.day} ({d:%a})"
+
+
+def value_text_en(q: dict) -> str:
+    v = q.get("value")
+    if v is None:
+        return "-"
+    if q["key"] in ("btc", "usdkrw"):
+        return f"₩{v:,.0f}" if q["key"] == "btc" else f"₩{v:,.1f}"
+    return value_text(q)
+
+
+def _name_en(r: dict) -> str:
+    from . import names  # 영어 이름을 모르면 한국어 그대로
+    return r.get("name_en") or names.en(r.get("name")) or r.get("name") or ""
+
+
+def _index_line_en(market: dict, keys: list[str], closed: bool) -> str | None:
+    qs = [q for q in (find(market["indices"], k) for k in keys) if q and q.get("value") is not None]
+    if not qs:
+        return None
+    total = sum(q.get("change_pct") or 0 for q in qs)
+    trend = "higher" if total > 0 else "lower" if total < 0 else "flat"
+    parts = ", ".join(f"{EN_INDEX.get(q['key'], q['name'])} {pct(q.get('change_pct'))}" for q in qs)
+    return f"{parts}: {trend} {'at the close' if closed else 'so far'}."
+
+
+def _leaders_line_en(rows: list[dict], label: str) -> str | None:
+    up, down, n = _movers(rows)
+    if not n:
+        return None
+    s = f"{len(up)} of {n} {label} rose"
+    movers = [f"{_name_en(r)} {pct(r['change_pct'])}" for r in (up[:1] + down[:1])]
+    return s + (f"; {', '.join(movers)}" if movers else "") + "."
+
+
+def _flow_line_en(fl: dict | None) -> str | None:
+    if not fl or fl.get("foreign") is None:
+        return None
+    who = {"Foreign investors": fl["foreign"], "Institutions": fl["institution"], "Retail investors": fl["individual"]}
+    who = {k: v for k, v in who.items() if v is not None}
+    buy = sorted((k for k in who if who[k] > 0), key=lambda k: -who[k])
+    sell = sorted((k for k in who if who[k] < 0), key=lambda k: who[k])
+    parts = []
+    if buy:
+        parts.append(f"{buy[0]} net bought {eok_en(who[buy[0]])}")
+    if sell:
+        clause = f"{sell[0]} net sold {eok_en(who[sell[0]])}"
+        parts.append(clause[0].lower() + clause[1:] if parts else clause)
+    return "; ".join(parts) + "." if parts else None
+
+
+def _week_line_en(week: dict | None) -> str | None:
+    if not week:
+        return None
+    return "This week: " + ", ".join(f"{EN_INDEX.get(r['key'], r['name'])} {pct(r['change_pct'])}" for r in week["indices"]) + "."
+
+
+def _events_line_en(ev: dict) -> str | None:
+    if not ev["events"]:
+        return None
+    two = sorted(ev["events"], key=lambda e: e.get("kind") == "earnings")[:2]
+    title = lambda e: e.get("title_en") or e["title"]
+    return (f"{EN_EVENTS.get(ev['label'], 'Coming up')}: "
+            + ", ".join(f"{day_text_en(e['date'])} {title(e)}" for e in sorted(two, key=EARN.order_key)) + ".")
+
+
+def _quiet_line_en(market: dict, quiet: str) -> str:
+    q = find(market["indices"], ".IXIC") or find(market["indices"], ".INX")
+    head = "US markets were closed for the weekend." if quiet == "weekend" else "US markets were closed overnight for a holiday."
+    if q and q.get("change_pct") is not None and q.get("as_of"):
+        head += f" {EN_INDEX.get(q['key'], q['name'])} {pct(q['change_pct'])} on {day_text_en(q['as_of'])}."
+    return head
+
+
+def _macro_line_en(market: dict) -> str | None:
+    parts = []
+    for k in ("us10y", "usdkrw"):
+        q = find(market["macro"], k)
+        if q and q.get("value") is not None:
+            parts.append(f"{EN_MACRO[k]} {value_text_en(q)} ({change_text(q)})")
+    return ("Overnight: " + ", ".join(parts) + ".") if parts else None
+
+
+def rule_lines_en(mode: str, market: dict, clusters: list[dict], week: dict | None = None,
+                  events: dict | None = None, quiet: str | None = None) -> list[str]:
+    """rule_lines와 같은 순서의 영어 3줄. 뉴스 묶음은 영어 제목(AI)이 있을 때만 쓴다."""
+    fl = find(market["flows"], "KOSPI")
+    top = f"Top story: {clusters[0]['headline_en']}" if clusters and clusters[0].get("headline_en") else None
+    ev = _events_line_en(events) if events else None
+    if mode == "WEEKEND":
+        first = [_week_line_en(week), top, ev]
+        spare = [_index_line_en(market, ["KOSPI", "KOSDAQ"], True), _index_line_en(market, [".INX", ".IXIC"], True)]
+    elif mode == "MORNING" and quiet:
+        first = [_quiet_line_en(market, quiet), top, ev]
+        spare = [_macro_line_en(market)]
+    elif mode == "MORNING":
+        first = [_index_line_en(market, [".INX", ".IXIC"], _us_closed(market)),
+                 _leaders_line_en(market["leaders"].get("US", []), "US large caps"), top]
+        spare = [_macro_line_en(market)]
+    else:
+        first = [_index_line_en(market, ["KOSPI", "KOSDAQ"], not kr_open(market)), _flow_line_en(fl), top]
+        spare = [_leaders_line_en(market["leaders"].get("KR", []), "KOSPI leaders")]
+    return [x for x in first + spare if x][:3]
+
+
+def reason_en(reason: str | None) -> str | None:
+    if not reason:
+        return None
+    if reason == "정기":
+        return "Scheduled"
+    if reason.startswith("주말 새 소식"):
+        return "Weekend update"
+    return None  # 긴급은 server.py가 surge_marks(…, "en")으로 따로 만든다
+
+
 def kr_open(market: dict) -> bool:
     q = find(market["indices"], "KOSPI")
     return bool(q and q.get("status") == "OPEN")
@@ -433,7 +565,7 @@ def us_summary(market: dict) -> dict | None:
     if not idx:
         return None
     up, down, n = _movers(market["leaders"].get("US", []))
-    pick = lambda r: {"name": r["name"], "change_pct": r["change_pct"], "url": r.get("url")}
+    pick = lambda r: {"name": r["name"], "name_en": r.get("name_en"), "change_pct": r["change_pct"], "url": r.get("url")}
     return {"open": idx[0].get("status") == "OPEN", "date": (idx[0].get("as_of") or "")[:10],
             "indices": [{"name": q["name"], "change_pct": q["change_pct"], "url": q.get("url")} for q in idx],
             "leaders": {"n": n, "up": len(up), "best": pick(up[0]) if up else None, "worst": pick(down[0]) if down else None}}
@@ -465,10 +597,17 @@ class NewsCluster(BaseModel):
     summary: str = Field(description="핵심 내용 한 문장(40자 이내) 요약. 주어진 제목에 없는 사실은 쓰지 않는다")
     related_tags: List[str] = Field(description="관련 섹터·종목 태그 1~3개 (예: ['#반도체', '#엔비디아'])")
     article_ids: List[int] = Field(description="이 이슈에 속한 기사 번호들")
+    # 영어 칸은 비어도 된다: 모델이 빼먹어도 한국어 브리핑까지 버려지지 않게(빠지면 화면은 한국어 원문)
+    headline_en: str = Field("", description="headline을 영어로 옮긴 것(영어 화면용). 한글 없이")
+    summary_en: str = Field("", description="summary를 영어 한 문장으로 옮긴 것. 한글 없이")
+    related_tags_en: List[str] = Field(default_factory=list, description="related_tags를 같은 순서로 영어로 (예: ['#Semiconductors', '#Nvidia'])")
 
 
 class CommuterBriefing(BaseModel):
     three_line_summary: List[str] = Field(description="출퇴근길 3줄 핵심 브리핑. 각 줄에 원인과 결과를 함께, 40자 이내")
+    three_line_summary_en: List[str] = Field(default_factory=list, description="three_line_summary 3줄을 같은 순서로 영어로 옮긴 것(영어 화면용). "
+                                             "짧은 영어 기사체, 한글 없이. 지수·종목은 영어 이름(KOSPI, Samsung Electronics), "
+                                             "원화 금액은 ₩와 bn/tn(예: ₩573.3bn)")
     macro_comments: List[MacroComment]
     top_news: List[NewsCluster] = Field(description="중요한 이슈 3~5개")
 
@@ -555,6 +694,7 @@ def ai_briefing(mode: str, market: dict, temp: dict, items: list[dict], week: di
 4. 중복되는 헤드라인은 하나의 이슈로 묶어 중요한 순서로 3~5개를 고르고, 각 이슈의 기사 번호를 article_ids에 적습니다.
 5. 문장은 합니다체로, 최대한 짧게 씁니다. 꾸밈말과 빈말은 뺍니다.
 6. '훈풍', '한파', '찬바람' 같은 날씨 비유는 쓰지 않습니다.
+7. 이름이 _en으로 끝나는 칸은 같은 내용을 영어로 옮깁니다(영어 화면용). 한국어 칸에 없는 내용은 더하지 않습니다.
 {_mode_rule(mode, events, quiet)}
 {_facts(mode, market, temp, items, week, events, quiet, now)}
 """
@@ -568,10 +708,15 @@ def _ai_clusters(b: CommuterBriefing, items: list[dict]) -> list[dict]:
         arts = [by_id[i] for i in dict.fromkeys(c.article_ids) if i in by_id]
         if not arts:
             continue  # 근거 기사가 없는 묶음은 버린다
+        en = lambda x: x.strip() if x and x.strip() and not HANGUL.search(x) else None  # 한글이 섞이면 버린다
+        tags_en = [x for x in (en(t) for t in c.related_tags_en[:3]) if x]
         out.append({
             "headline": c.headline.strip(),
             "summary": c.summary.strip(),
             "tags": [t if t.startswith("#") else f"#{t}" for t in c.related_tags[:3]],
+            "headline_en": en(c.headline_en),
+            "summary_en": en(c.summary_en),
+            "tags_en": [t if t.startswith("#") else f"#{t}" for t in tags_en],
             "count": len(arts),
             "articles": arts[:3],
             "sources": sorted({a["source"] for a in arts if a["source"]}),
@@ -582,7 +727,7 @@ def _ai_clusters(b: CommuterBriefing, items: list[dict]) -> list[dict]:
 # ---------------------------------------------------------------- 브리핑 한 벌
 
 def make_briefing(mode: str, market: dict, items: list[dict], now: datetime, reason: str,
-                  previous: dict | None = None) -> dict:
+                  previous: dict | None = None, reason_en_text: str | None = None) -> dict:
     temp = temperature(market)
     rule_clusters = newsmod.cluster(items)
     quiet = us_quiet(market, now) if mode == "MORNING" else None
@@ -593,7 +738,9 @@ def make_briefing(mode: str, market: dict, items: list[dict], now: datetime, rea
         "kr_open": kr_open(market),
         "temperature": temp, "by": "rules", "model": None,
         "label": temp["label"],
+        "reason_en": reason_en_text or reason_en(reason),
         "lines": rule_lines(mode, market, rule_clusters, week, events, quiet),
+        "lines_en": rule_lines_en(mode, market, rule_clusters, week, events, quiet),
         "macro_comments": {q["key"]: macro_today(q) for q in market["macro"]},
         "clusters": rule_clusters,
         "seen": sorted({_seen_key(it["title"]) for it in items}),  # 주말에 '새 큰 소식'을 가릴 때 쓴다(화면엔 안 보냄)
@@ -627,13 +774,18 @@ def make_briefing(mode: str, market: dict, items: list[dict], now: datetime, rea
             if len(clusters) >= 3:
                 result["clusters"] = clusters
                 result["clusters_by"] = "ai"  # 화면의 'AI 요약' 표시용(묶음은 규칙으로 남을 수도 있다)
+                result["lines_en"] = rule_lines_en(mode, market, clusters, week, events, quiet)  # 'Top story'에 영어 제목
+            lines_en = [x.strip() for x in b.three_line_summary_en if x.strip() and not HANGUL.search(x)][:3]
+            if len(lines_en) == 3:
+                result["lines_en"] = lines_en
+                result["lines_en_by"] = "ai"
     return result
 
 
 # ---------------------------------------------------------------- 급변 감지
 
-def surge_marks(market: dict, today: str) -> dict[str, str]:
-    """지금 넘은 급변 문턱들. 키가 처음 보이면 긴급 브리핑 한 번."""
+def surge_marks(market: dict, today: str, lang: str = "ko") -> dict[str, str]:
+    """지금 넘은 급변 문턱들. 키가 처음 보이면 긴급 브리핑 한 번. lang='en'이면 값(이유 글)만 영어."""
     marks = {}
     for code in ("KOSPI", "KOSDAQ"):
         q = find(market["indices"], code)
@@ -641,11 +793,12 @@ def surge_marks(market: dict, today: str) -> dict[str, str]:
         if p is None or abs(p) < SURGE_PCT:
             continue
         level = int(abs(p) - SURGE_PCT)  # 1.5%, 2.5%, 3.5% … 마다 한 번
-        marks[f"{today}:{code}:{'up' if p > 0 else 'down'}:{level}"] = f"{q['name']} {pct(p)}"
+        marks[f"{today}:{code}:{'up' if p > 0 else 'down'}:{level}"] = f"{EN_INDEX[code] if lang == 'en' else q['name']} {pct(p)}"
     fl = find(market["flows"], "KOSPI")
     f = (fl or {}).get("foreign")
     if f is not None and abs(f) >= FOREIGN_EOK:
         level = int(abs(f) // FOREIGN_EOK)
-        marks[f"{today}:foreign:{'buy' if f > 0 else 'sell'}:{level}"] = \
-            f"외국인 {'순매수' if f > 0 else '순매도'} {eok(abs(f))}"
+        marks[f"{today}:foreign:{'buy' if f > 0 else 'sell'}:{level}"] = (
+            f"Foreign investors net {'bought' if f > 0 else 'sold'} {eok_en(f)}" if lang == "en"
+            else f"외국인 {'순매수' if f > 0 else '순매도'} {eok(abs(f))}")
     return marks

@@ -17,6 +17,7 @@ from . import earnings as EARN
 from . import sources as S
 from . import etf as E
 from . import life as L
+from . import names as N
 from . import world as W
 
 
@@ -73,6 +74,14 @@ def schedule(today, checkpoints: list[dict], limit: int = 40) -> list[dict]:
     return sorted(macro + EARN.upcoming(today), key=EARN.order_key)[:limit]
 
 
+def _etf_en(etf: dict | None) -> dict | None:
+    """ETF 섹터 요약의 대표 ETF에 영어 이름(아는 것만)."""
+    if not etf:
+        return etf
+    lead = lambda s: {**s, "lead": {**s["lead"], "name_en": N.en(s["lead"].get("name"))}} if s.get("lead") else s
+    return {**etf, "up": [lead(s) for s in etf.get("up", [])], "down": [lead(s) for s in etf.get("down", [])]}
+
+
 def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_at: str | None,
              world: dict | None = None, life: dict | None = None, etf: dict | None = None, etf_at: str | None = None) -> dict:
     """1분 시세 + 30분 뉴스 + 정기·긴급 브리핑을 화면용 한 덩어리로."""
@@ -85,6 +94,8 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
                       "today": (brief.get("by") == "ai" and brief["macro_comments"].get(q["key"])) or B.macro_today(q)})
     world = world or {"at": None, "by": "rules", "articles": [], "errors": []}
     brief = {k: v for k, v in brief.items() if k != "seen"}  # 새 소식 가리개는 서버만 쓴다
+    if "lines_en" not in brief:  # 영어판이 생기기 전에 저장된 브리핑: 다음 정기 브리핑까지 규칙 영어 3줄로
+        brief["lines_en"] = B.rule_lines_en(mode, market, brief.get("clusters") or [])
     t = brief.get("temperature") or {}
     if t.get("score") is not None:  # 저장된 옛 브리핑의 이름표도 지금 구간 이름으로
         brief = {**brief, "label": B.band(t["score"]), "temperature": {**t, "label": B.band(t["score"])}}
@@ -104,11 +115,12 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         "indices": indices,
         "macro": macro,
         "flows": market["flows"],
-        "leaders": market["leaders"],
+        "leaders": {m: [{**r, "name_en": r.get("name_en") or N.en(r.get("name"))} for r in rows]
+                    for m, rows in market["leaders"].items()},
         "heatmap_default": "US" if mode == "MORNING" else "KR",
         "world": {"by": world["by"], "articles": world["articles"]},
         "life": _life(market, life, checkpoints),
-        "etf": etf or {"up": [], "down": []},
+        "etf": _etf_en(etf) or {"up": [], "down": []},
         "checkpoints": checkpoints[:4],  # 예전 화면(검토 중인 토스 묶음)용. 새 화면은 schedule을 쓴다
         "schedule": schedule(now.date(), checkpoints),
         "updated": {"quotes": market["fetched_at"], "news": news_at, "briefing": brief["at"], "world": world["at"], "etf": etf_at},

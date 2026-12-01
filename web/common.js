@@ -192,7 +192,7 @@ function bindSearch(input, list, onPick, local) {
     list.hidden = false;
     list.replaceChildren(...(arr.length
       ? arr.map((it) => h("li", null, h("button", { type: "button", onmousedown: (e) => e.preventDefault(), onclick: () => pick(it) },
-          h("b", { text: it.kind === "ind" ? t(it.name) : it.name }), h("small", { text: it.kind === "ind" ? indicatorGroup(it) : it.market || "" }))))
+          h("b", { text: nameOf(it) }), h("small", { text: it.kind === "ind" ? indicatorGroup(it) : t(it.market || "") }))))
       : [h("li", { class: "empty", text: t("결과 없음", "No results") })]));
   };
   input.addEventListener("input", () => {

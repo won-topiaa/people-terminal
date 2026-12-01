@@ -35,6 +35,7 @@ from terminal import contact as CT
 from terminal import sources as S
 from terminal import etf as E
 from terminal import life as L
+from terminal import names as N
 from terminal import visits as VS
 from terminal import watch as WL
 from terminal import world as W
@@ -111,6 +112,10 @@ def tick(now: datetime) -> None:
         if state["market"]:
             market = {**state["market"], "errors": market["errors"]}
     mode = B.mode_for(now, build.kr_last_trade_day(market))
+    # 영어 화면용 이름: 미국은 네이버 영어 이름을 적어 두고(검색·관심에도 쓰이게), 국내 시총 상위는 모르는 것만 AI에 묻는다
+    for r in (market.get("leaders") or {}).get("US", []):
+        N.remember(r.get("name"), r.get("name_en"))
+    N.want(r.get("name") for r in (market.get("leaders") or {}).get("KR", []))
 
     state["life"] = L.collect(now.date())  # 각 항목은 자기 주기로만 다시 받는다
     EARN.refresh_soon(now)  # 실적 발표일: 6시간마다 뒤에서(이번 화면은 지난 자료로)
@@ -125,6 +130,9 @@ def tick(now: datetime) -> None:
             state["etf_detail"] = {"at": state["etf_at"], **E.detail(state["etf_rows"], now.date())}
         except Exception as e:
             log.warning("ETF 자세히 실패, 직전 값 유지: %s", type(e).__name__)
+    if state["etf_detail"]:
+        N.want(e.get("name") for s in state["etf_detail"]["sectors"] for e in s["etfs"])
+    N.refresh_soon()  # 모르는 이름이 있으면 뒤에서 한 묶음(공개 서버만, AI가 꺼진 맥은 한국어 이름 그대로)
 
     nkey = B.news_key(mode, market, now)  # 주말·미국장이 쉰 출근 시간엔 이틀 치 뉴스
     stale = not state["news_at"] or (now - datetime.fromisoformat(state["news_at"])).total_seconds() >= NEWS_EVERY
@@ -157,7 +165,7 @@ def tick(now: datetime) -> None:
         _save(FIRED, sorted(state["fired"]))
 
     brief = state["brief"]
-    reason = None
+    reason = reason_en = None
     if not quotes_ok:
         pass  # 낡은 시세로는 브리핑을 쓰지 않는다
     elif not brief or brief.get("slot") != B.slot_for(mode, now) or brief.get("mode") != mode:
@@ -168,8 +176,10 @@ def tick(now: datetime) -> None:
         reason = "정기"  # 퇴근 브리핑을 장 마감 전에 썼다면(수능일 등) 마감 뒤 한 번 더
     elif mode == "LIVE" and new_marks:
         reason = "긴급 · " + " · ".join(new_marks.values())
+        en = B.surge_marks(market, today, "en")
+        reason_en = "Alert · " + " · ".join(en[k] for k in new_marks if k in en)
     if reason:
-        b = B.make_briefing(mode, market, state["items"], now, reason, brief)
+        b = B.make_briefing(mode, market, state["items"], now, reason, brief, reason_en)
         state["brief"] = b
         _save_brief(b)
         log.info("브리핑 생성(%s, %s): %s", b["by"], reason, b["label"])

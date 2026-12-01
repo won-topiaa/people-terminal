@@ -80,6 +80,39 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.locator("#watchTbl b").inner_text(), "비트코인")
         self.assertEqual(page.locator("#stories h3").inner_text(), STORY["title_ko"])
 
+    def test_english_copy_from_server_and_office_views(self):
+        """영어 화면: 서버의 영어판(…_en·name_en)을 쓰고, 회사용 화면(표·슬라이드·메일)에도 한글이 남지 않는다."""
+        self.data = {**DATA,
+            "briefing": {**DATA["briefing"], "by": "ai", "lines_en": ["English line"], "lines_en_by": "ai",
+                         "temperature": {"score": 50, "components": [{"name": "외국인 순매수", "value": "+5,733억", "score": 70, "note": ""}]},
+                         "clusters": [{"headline": "한글 제목", "headline_en": "English headline", "summary": "한글 요약",
+                                       "summary_en": "English summary", "tags": ["#코스피"], "tags_en": ["#KOSPI"], "count": 2,
+                                       "articles": [{"link": "https://example.org/a", "title": "기사", "source": "출처"}]}]},
+            "leaders": {"KR": [{"name": "삼성전자", "name_en": "Samsung Electronics", "change_pct": 1.0}], "US": []},
+            "schedule": [{"date": "2026-12-04", "time_kst": "22:30", "title": "미 고용보고서", "title_en": "US jobs report",
+                          "why": "한글 설명", "why_en": "English why", "kind": "macro", "d_day": 3, "source": "https://www.bls.gov"}]}
+        page = self.page
+        page.add_init_script('localStorage.setItem("pt.lang", "en")')
+        page.goto(SITE)
+        self.assertEqual(page.locator("#lines").inner_text(), "English line")
+        self.assertFalse(page.locator(".source-language").is_visible())
+        self.assertEqual(page.locator("#heatGrid .t-name").inner_text(), "Samsung Electronics")
+        self.assertEqual(page.locator("#newsList .ni-h").inner_text(), "English headline")
+        self.assertEqual(page.locator("#newsList .tag").inner_text(), "#KOSPI")
+        self.assertEqual(page.locator("#calList .ci-why").inner_text(), "English why")
+        self.assertIn("+₩573.3bn", page.locator("#tempComps").text_content())  # 접힌 칸(details) 안
+        hangul = """(root) => { const out = [], w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          while (w.nextNode()) { const el = w.currentNode.parentElement;
+            if (/[가-힣]/.test(w.currentNode.data) && el.offsetParent !== null && !el.closest('.language-btn')) out.push(w.currentNode.data.trim()); }
+          return out; }"""
+        self.assertEqual(page.locator(".board").evaluate(hangul), [])
+        for mode, title in (("sheet", "Status_Report_"), ("slides", "Work Report.pptx"), ("mail", "Inbox - Mail")):
+            page.evaluate(f"setDisguise('{mode}')")
+            self.assertIn(title, page.title())
+            self.assertEqual(page.locator("#disguise").evaluate(hangul), [], mode)
+        page.keyboard.press("`")
+        self.assertEqual(page.title(), "worker's terminal")
+
     def test_mobile_switch_preserves_tab_and_survives_refresh(self):
         page = self.page
         page.set_viewport_size({"width": 360, "height": 800})

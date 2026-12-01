@@ -1146,3 +1146,93 @@ class ServerTickTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EnglishTest(unittest.TestCase):
+    """영어 화면용 글(…_en)·이름(name_en)에 한글이 섞이지 않는지."""
+
+    def assertNoHangul(self, texts):
+        for s in texts:
+            self.assertIsNone(B.HANGUL.search(s or ""), s)
+
+    def test_rule_lines_en_follow_each_mode(self):
+        from terminal import names as NM
+        m = market(kospi=1.2, kosdaq=-0.4, foreign=7303.0)
+        m["indices"] += [
+            {"key": ".INX", "name": "S&P 500", "value": 7000.0, "change_pct": 0.65, "status": "CLOSE", "as_of": "2026-11-27T16:00:00-05:00"},
+            {"key": ".IXIC", "name": "나스닥", "value": 24000.0, "change_pct": 1.45, "status": "CLOSE", "as_of": "2026-11-27T16:00:00-05:00"},
+        ]
+        m["macro"] = [{"key": "usdkrw", "name": "환율", "value": 1324.4, "change_pct": -0.2},
+                      {"key": "us10y", "name": "미 국채 10년", "value": 4.984, "change": 0.058}]
+        m["leaders"] = {"KR": [{"name": "삼성생명", "change_pct": 4.8}, {"name": "현대모비스", "change_pct": -4.1}],
+                        "US": [{"name": "앤트로픽", "name_en": "Anthropic", "change_pct": 15.9}, {"name": "월마트", "name_en": "Walmart", "change_pct": -2.3}]}
+        self.assertEqual(NM.en("삼성생명"), "Samsung Life Insurance")
+        live = B.rule_lines_en("LIVE", m, [])
+        self.assertEqual(live[0], "KOSPI +1.20%, KOSDAQ -0.40%: higher at the close.")
+        # 순매수·순매도 1위만(기관 2,000억 순매수는 외국인 7,303억보다 작아 빠진다)
+        self.assertEqual(live[1], "Foreign investors net bought ₩730.3bn; retail investors net sold ₩100.0bn.")
+        self.assertIn("Samsung Life Insurance +4.80%", live[2])
+        morning = B.rule_lines_en("MORNING", m, [{"headline": "코스피", "headline_en": "KOSPI rallies"}])
+        self.assertEqual(morning[1], "1 of 2 US large caps rose; Anthropic +15.90%, Walmart -2.30%.")
+        self.assertEqual(morning[2], "Top story: KOSPI rallies")
+        quiet = B.rule_lines_en("MORNING", m, [], quiet="weekend")
+        self.assertEqual(quiet[0], "US markets were closed for the weekend. Nasdaq +1.45% on Nov 27 (Fri).")
+        for mode in ("MORNING", "LIVE", "EVENING", "WEEKEND"):
+            self.assertNoHangul(B.rule_lines_en(mode, m, [{"headline": "한글 제목"}]))  # 영어 제목이 없으면 그 줄은 뺀다
+
+    def test_briefing_carries_english_and_reason(self):
+        from unittest import mock
+        with mock.patch.object(B, "ai_briefing", return_value=None):
+            b = B.make_briefing("LIVE", market(), [], at("2026-11-18 10:00"), "정기")
+        self.assertEqual(b["reason_en"], "Scheduled")
+        self.assertEqual(len(b["lines_en"]), len(b["lines"]))
+        self.assertNoHangul(b["lines_en"])
+        marks = B.surge_marks(market(kospi=-1.6, foreign=-5200), "d", "en")
+        self.assertEqual(sorted(marks.values()), ["Foreign investors net sold ₩520.0bn", "KOSPI -1.60%"])
+
+    def test_ai_clusters_drop_english_with_hangul(self):
+        c = B.NewsCluster(headline="코스피 상승", summary="요약", related_tags=["#코스피"], article_ids=[1],
+                          headline_en="KOSPI rises", summary_en="요약 그대로", related_tags_en=["#KOSPI", "#코스피"])
+        b = B.CommuterBriefing(three_line_summary=["a", "b", "c"], three_line_summary_en=["a", "b", "c"], macro_comments=[], top_news=[c])
+        out = B._ai_clusters(b, [{"id": 1, "title": "t", "source": "s"}])[0]
+        self.assertEqual((out["headline_en"], out["summary_en"], out["tags_en"]), ("KOSPI rises", None, ["#KOSPI"]))
+
+    def test_us_names_drop_legal_suffixes(self):
+        from terminal import names as NM
+        cases = {("Apple Inc.", "AAPL"): "Apple", ("Micron Technology  Inc.", "MU"): "Micron Technology",
+                 ("Eli Lilly and Company", "LLY"): "Eli Lilly", ("JPMorgan Chase & Co.", "JPM"): "JPMorgan Chase",
+                 ("Taiwan Semiconductor Manufacturing Company Limited ADR", "TSM"): "TSMC",
+                 ("The Home Depot  Inc.", "HD"): "Home Depot", ("Johnson & Johnson", "JNJ"): "Johnson & Johnson",
+                 ("Alphabet Inc. Class A", "GOOGL.O"): "Alphabet", ("Anthropic  PBC", "ANT"): "Anthropic"}
+        for (eng, sym), want in cases.items():
+            self.assertEqual(NM.us_name(eng, sym.split(".")[0]), want)
+        self.assertEqual(NM.en("SK"), "SK Inc.")      # 한글 없는 이름도 SEED가 먼저
+        self.assertEqual(NM.en("KODEX 200"), "KODEX 200")
+        self.assertIsNone(NM.en("처음 보는 회사"))
+
+    def test_earnings_english_for_every_company(self):
+        from terminal import earnings as EARN
+        self.assertEqual(set(EARN.EN), {t for t, *_ in EARN.US} | {c for c, *_ in EARN.KR})
+        self.assertEqual(EARN.english({"ticker": "MRVL"})["title_en"], "Marvell earnings")
+        self.assertEqual(EARN.english({"name": "삼성전자", "country": "KR"})["name_en"], "Samsung Electronics")
+        self.assertNoHangul(v for pair in EARN.EN.values() for v in pair)
+
+    def test_calendar_events_have_english(self):
+        import json
+        from pathlib import Path
+        cal = json.loads((Path(__file__).resolve().parents[1] / "data" / "calendar.json").read_text(encoding="utf-8"))
+        for e in cal["events"]:
+            self.assertTrue(e.get("title_en") and e.get("why_en"), e["title"])
+            self.assertNoHangul([e["title_en"], e["why_en"]])
+
+
+class OldBriefingEnglishTest(unittest.TestCase):
+    def test_saved_briefing_without_english_gets_rule_lines(self):
+        from terminal import build
+        b = {"mode": "LIVE", "at": "2026-11-18T10:00+09:00", "by": "ai", "lines": ["한", "글", "줄"], "clusters": [],
+             "macro_comments": {}, "temperature": {"score": 50, "components": []}, "label": "중립"}
+        m = {**market(), "fetched_at": "2026-11-18T10:00:00+09:00"}
+        out = build.assemble(m, [], b, at("2026-11-18 10:00"), None)
+        self.assertTrue(out["briefing"]["lines_en"])
+        self.assertIsNone(B.HANGUL.search(" ".join(out["briefing"]["lines_en"])))
+        self.assertNotIn("lines_en", b)  # 저장본은 건드리지 않는다

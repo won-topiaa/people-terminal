@@ -81,6 +81,47 @@ KR = [  # (DART 고유번호, 이름, 별, 왜 보나)
     ("00126566", "한화에어로스페이스", 2, "방산 수출을 봅니다."),
     ("00401731", "LG전자", 2, "가전·전장 업황을 봅니다."),
 ]
+# 영어 화면용 이름과 '왜 보나'(티커·DART 고유번호 → (이름, 한 줄)). 위 목록에 회사를 넣으면 여기도 넣는다
+EN = {
+    "NVDA": ("Nvidia", "Shows AI chip demand, which links to HBM suppliers SK hynix and Samsung Electronics."),
+    "MU": ("Micron", "An early read on memory chips; tends to move with Samsung Electronics and SK hynix."),
+    "TSM": ("TSMC", "Shows AI chip production orders, a gauge of the chip cycle."),
+    "AVGO": ("Broadcom", "Shows demand for custom AI chips ordered by big tech."),
+    "AAPL": ("Apple", "Shows iPhone sales, which link to Korean parts makers."),
+    "MSFT": ("Microsoft", "Shows cloud growth and the size of AI spending."),
+    "GOOGL": ("Alphabet", "Shows search advertising and the size of AI spending."),
+    "AMZN": ("Amazon", "Shows cloud (AWS) and US consumer spending."),
+    "META": ("Meta", "Shows how much is being spent on AI data centers."),
+    "TSLA": ("Tesla", "Shows EV sales, which link to battery stocks."),
+    "AMD": ("AMD", "Shows AI chip and PC demand."),
+    "ASML": ("ASML", "Chip equipment orders show industry investment."),
+    "ORCL": ("Oracle", "Shows AI data center orders."),
+    "DELL": ("Dell", "Shows AI server orders."),
+    "MRVL": ("Marvell", "Shows demand for custom data center chips."),
+    "QCOM": ("Qualcomm", "Shows smartphone chip demand."),
+    "INTC": ("Intel", "Shows PC and foundry conditions."),
+    "JPM": ("JPMorgan", "Financials leader. The bank that opens US earnings season; a read on the US economy."),
+    "WMT": ("Walmart", "Consumer staples leader. A read on US consumer spending."),
+    "LLY": ("Eli Lilly", "Health care leader. Obesity drug sales steer Korean pharma and biotech."),
+    "XOM": ("ExxonMobil", "Energy leader. Shows oil prices and refining and chemical conditions."),
+    "GE": ("GE Aerospace", "Industrials leader. Jet engine orders show the aviation and defense cycle."),
+    "LIN": ("Linde", "Materials leader. Industrial gas demand shows manufacturing activity."),
+    "NEE": ("NextEra Energy", "Utilities leader. Shows AI power demand and power equipment stocks."),
+    "WELL": ("Welltower", "Real estate (REIT) leader. Shows rates and the property cycle."),
+    "00126380": ("Samsung Electronics", "Shows memory and smartphone conditions. The largest weight in the KOSPI."),
+    "00164779": ("SK hynix", "Shows HBM and memory conditions."),
+    "01515323": ("LG Energy Solution", "Shows battery industry conditions."),
+    "00877059": ("Samsung Biologics", "Shows demand for contract biomanufacturing."),
+    "00164742": ("Hyundai Motor", "Shows car sales and the currency effect."),
+    "00106641": ("Kia", "Shows car sales and the currency effect."),
+    "00413046": ("Celltrion", "Shows biosimilar sales."),
+    "00266961": ("NAVER", "Shows Korean advertising and e-commerce."),
+    "00258801": ("Kakao", "Shows Korean advertising and platform activity."),
+    "00688996": ("KB Financial Group", "Shows bank profits and shareholder returns."),
+    "00126566": ("Hanwha Aerospace", "Shows defense exports."),
+    "00401731": ("LG Electronics", "Shows home appliance and auto parts conditions."),
+}
+_EN_BY_NAME = {name: EN[code] for code, name, *_ in KR}  # 저장된 국내 일정엔 고유번호가 없어 이름으로 찾는다
 US_TIME = {"time-after-hours": "새벽", "time-pre-market": "밤"}  # 한국 시간으로
 # 장 전·장중·장 뒤 어느 때 발표해도 한국 시간으론 그 미국 날짜의 밤(21시쯤)부터 다음 날 새벽~아침 사이
 NO_TIME = "밤~새벽"
@@ -107,8 +148,16 @@ def upcoming(today: date, days: int = DAYS, min_stars: int = 2, start: date | No
     for e in _DATA.get("events") or []:
         d = date.fromisoformat(e["date"])
         if start <= d and 0 <= (d - today).days <= days and e.get("stars", 0) >= min_stars:
-            out.append({**e, "d_day": (d - today).days})
+            out.append({**e, **english(e), "d_day": (d - today).days})
     return sorted(out, key=order_key)
+
+
+def english(e: dict) -> dict:
+    """영어 화면용 name_en·title_en·why_en. 저장된 일정(earnings.json)에도 읽을 때 붙인다."""
+    en = EN.get(e.get("ticker") or "") or _EN_BY_NAME.get(e.get("name") or "")
+    if not en:
+        return {}
+    return {"name_en": en[0], "title_en": f"{en[0]} earnings", "why_en": en[1]}
 
 
 def errors() -> list[str]:

@@ -7,7 +7,7 @@ const EN_COPY = {
   "공포탐욕": "Fear & Greed", "금리·물가": "Rates & CPI", "대장주": "Market leaders", "주요 지수": "Key indices",
   "종목·지표 검색 → 관심에 추가": "Find stocks or indicators", "종목 검색": "Search stocks and indicators",
   "회사용 화면": "Office view", "엑셀": "Sheet", "메일": "Mail",
-  "누르면 업무 화면처럼 바뀝니다. ` 키(숫자 1 왼쪽)로 터미널과 오갑니다": "Open an office view (Korean). Press ` to return to the terminal.",
+  "누르면 업무 화면처럼 바뀝니다. ` 키(숫자 1 왼쪽)로 터미널과 오갑니다": "Switch to an office-style view. Press ` (left of 1) to go back and forth.",
   "하루 브리핑 노선": "Daily briefing schedule (KST)", "출근": "Morning", "장중": "Intraday", "퇴근": "Evening",
   "출퇴근 3분 브리핑": "Three-minute market briefing", "불러오는 중": "Loading…", "아직 자료가 없습니다.": "No data yet.",
   "AI 요약": "AI summary", "AI 번역": "AI translation", "시장 온도": "Market temperature", "온도 계산법": "How the score is calculated",
@@ -94,6 +94,12 @@ const EN_COPY = {
   "외국인 순매수": "Net foreign buying", "+1조 100점, -1조 0점": "+₩1tn scores 100; −₩1tn scores 0", "12 이하 100점, 35 이상 0점": "100 at 12 or below; 0 at 35 or above",
   "금통위 금리 결정": "Bank of Korea rate decision", "미 고용보고서": "US jobs report",
   "FOMC 금리 결정": "FOMC rate decision", "미 소비자물가(CPI)": "US Consumer Price Index (CPI)",
+  "서울": "Seoul", "경기": "Gyeonggi", "인천": "Incheon", "부산": "Busan", "대구": "Daegu", "대전": "Daejeon",
+  "광주": "Gwangju", "울산": "Ulsan", "세종": "Sejong", "강원": "Gangwon", "충북": "North Chungcheong", "충남": "South Chungcheong",
+  "전북": "North Jeolla", "전남": "South Jeolla", "경북": "North Gyeongsang", "경남": "South Gyeongsang", "제주": "Jeju",
+  "코스피 수급": "KOSPI flows", "코스닥 수급": "KOSDAQ flows", "코스피 대장주": "KOSPI leaders", "미국 대장주": "US leaders",
+  "미 10년물": "US 10Y", "WTI": "WTI", "시장 공포지수": "Market fear gauge", "실시간": "Real time",
+  "코스피 ETF": "KOSPI ETF", "코스닥 ETF": "KOSDAQ ETF", "ETF": "ETF", "지표": "Indicator",
 };
 
 let language = "ko";
@@ -101,6 +107,24 @@ try { if (localStorage.getItem("pt.lang") === "en") language = "en"; } catch (_)
 document.documentElement.lang = language;
 const englishCopy = (ko) => Object.hasOwn(EN_COPY, ko) ? EN_COPY[ko] : ko;
 const t = (ko, en = englishCopy(ko)) => language === "en" ? en : ko;
+// 서버가 영어판(…_en)을 같이 주는 글(브리핑·이슈·일정 설명): 영어 화면이면 영어판, 없으면 한국어 원문.
+// langOf는 그 글의 lang 속성(읽어 주기·글꼴이 맞게)
+const enOr = (ko, en) => (language === "en" && en ? en : ko);
+const langOf = (ko, en) => (language === "en" && en ? "en" : "ko");
+// 종목·ETF 이름: 영어 화면이면 서버의 name_en(서버도 모르면 한국어 이름 그대로)
+const nameOf = (x) => (!x ? "" : language === "en" && x.name_en ? x.name_en : t(x.name || ""));
+// 서버가 한국어 단위로 적어 보낸 값을 영어 화면에선 영어식으로: +5,733억 → +₩573.3bn · 50점 → 50 · 1,324.9원 → ₩1,324.9
+function tv(s) {
+  if (language !== "en" || typeof s !== "string") return s;
+  const m = s.trim().match(/^([+\-−]?)\s*(?:([\d,]+)조)?\s*(?:([\d,]+)억)?\s*(?:원)?$/);
+  if (m && (m[2] || m[3])) {
+    const n = (k) => Number((k || "0").replace(/,/g, ""));
+    const bn = (n(m[2]) * 10000 + n(m[3])) / 10;
+    return `${m[1] === "-" ? "−" : m[1]}₩${bn.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}bn`;
+  }
+  return s.replace(/^([+\-]?[\d,.]+)점$/, "$1").replace(/^([\d,.]+)\s?원$/, "₩$1")
+    .replace(/^([\d,.]+)만 원$/, (_, v) => `₩${(Number(v.replace(/,/g, "")) * 1e4).toLocaleString("en-US")}`);
+}
 
 // Bind only the original HTML (before live data) or an authored form. Updating
 // text nodes in place preserves inline icons, links, focus and unsent input.

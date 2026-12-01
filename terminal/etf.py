@@ -13,6 +13,7 @@ import statistics
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
+from . import names as N
 from . import sources as S
 
 LIST_URL = "https://finance.naver.com/api/sise/etfItemList.nhn?etfType=0&targetColumn=market_sum&sortOrder=desc"
@@ -157,7 +158,8 @@ def detail(rows: list[dict], today: date, per_sector: int = PER_SECTOR) -> dict:
         st = dict(ex.map(one, picks))
     sectors = []
     for g in gs:
-        etfs = [{**r, **st.get(r["code"], {}), "url": PAGE_URL.format(code=r["code"])} for r in g["etfs"][:per_sector]]
+        etfs = [{**r, **st.get(r["code"], {}), "url": PAGE_URL.format(code=r["code"]), "name_en": N.en(r["name"])}
+                for r in g["etfs"][:per_sector]]
         sectors.append({"id": g["id"], "name": g["name"], "count": g["count"], "today": g["today"], "m3": g["m3"],
                         "m1": _median([e.get("m1") for e in etfs]), "vol": _median([e.get("vol") for e in etfs]),
                         "etfs": etfs})
