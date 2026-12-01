@@ -113,6 +113,52 @@ class WebLanguageTest(unittest.TestCase):
         page.keyboard.press("`")
         self.assertEqual(page.title(), "worker's terminal")
 
+    def test_foreign_investor_panels_and_local_time(self):
+        """외국인 눈으로: 달러 기준 지수 · 밤사이 EWY·ADR · 종목별 외국인 수급 · 공시, 해외 시간대의 현지 시각."""
+        self.data = {**DATA, "leaders": {"KR": [{"name": "삼성전자", "name_en": "Samsung Electronics", "change_pct": 1.0}], "US": []},
+            "usd_view": {"fx": {"value": 1326.0, "change_pct": -0.08}, "rows": [
+                {"key": "KOSPI", "name": "코스피", "krw": 1.21, "usd": 1.29, "fx_effect": 0.08,
+                 "month": {"from": "2026-10-21", "krw": -7.86, "usd": -7.76, "fx": -0.11}}]},
+            "overnight": {"ewy": {"ticker": "EWY", "name": "EWY", "price": 144.75, "change_pct": 6.54, "as_of": "2026-11-30T16:00:00-05:00", "status": "CLOSE"},
+                          "adrs": [{"ticker": "SKHY", "name": "SK하이닉스 ADR", "name_en": "SK hynix", "price": 127.46, "change_pct": 6.66,
+                                    "as_of": "2026-11-30T16:00:00-05:00", "url": "https://example.org/skhy"}]},
+            "foreign": {"date": "20261130", "rows": [
+                {"code": "000660", "name": "SK하이닉스", "name_en": "SK hynix", "net": 14919.3, "net5": 20000.0, "hold": 49.5, "hold_chg20": 0.82, "limit_rate": None},
+                {"code": "017670", "name": "SK텔레콤", "name_en": "SK Telecom", "net": -47.1, "net5": -10.0, "hold": 35.0, "hold_chg20": -0.1, "limit_rate": 71.4}]},
+            "filings": {"at": NOW, "items": [
+                {"rcept_no": "1", "date": "20261201", "corp": "POSCO홀딩스", "corp_en": "POSCO Holdings", "kind": "buyback", "kind_ko": "자사주",
+                 "kind_en": "Buyback", "title": "자기주식취득결정", "summary_ko": "자사주 2,500억 원 매입", "summary_en": "Buys back ₩250bn", "by": "ai",
+                 "url": "https://dart.fss.or.kr/x"},
+                {"rcept_no": "2", "date": "20261130", "corp": "카카오", "corp_en": "Kakao", "kind": "buyback", "kind_ko": "자사주",
+                 "kind_en": "Buyback", "title": "주식소각결정", "summary_ko": None, "summary_en": None, "by": "rules", "url": "https://dart.fss.or.kr/y"}]},
+            "schedule": [{"date": "2026-12-10", "time_kst": "04:00", "title": "FOMC 금리 결정", "title_en": "FOMC rate decision",
+                          "why": "설명", "why_en": "Why", "kind": "macro", "d_day": 9, "source": "https://example.org"}]}
+        context = self.browser.new_context(viewport={"width": 1440, "height": 900}, timezone_id="America/New_York")
+        self.addCleanup(context.close)
+        context.route("**/*", self.serve)
+        page = context.new_page()
+        page.add_init_script('localStorage.setItem("pt.lang", "en")')
+        page.goto(SITE)
+        usd = page.locator("#usdTbl").inner_text()
+        self.assertIn("+1.29%", usd)
+        self.assertIn("Since Oct 21", usd)
+        self.assertIn("SK hynix", page.locator("#foreignTbl").inner_text())
+        self.assertIn("+₩1,491.9bn", page.locator("#foreignTbl").inner_text())
+        self.assertIn("71.4%", page.locator("#foreignTbl").inner_text())          # 외국인 한도 소진율
+        page.locator('#foreignSeg [data-fp="5"]').click()
+        self.assertIn("+₩2,000.0bn", page.locator("#foreignTbl").inner_text())   # 5거래일 합
+        self.assertIn("+6.54%", page.locator("#ewyBig").inner_text())
+        self.assertIn("SK hynix", page.locator("#adrTbl").inner_text())
+        self.assertIn("7:00 PM–1:30 AM EST", page.locator("#krHours").inner_text())  # 한국 장 시간을 뉴욕 시각으로
+        fil = page.locator("#filingsList").inner_text()
+        self.assertIn("Buys back ₩250bn", fil)
+        self.assertIn("Buyback filing · details in Korean on DART", fil)          # 영어 요약이 없으면 영어 안내
+        self.assertIn("(Dec 9, 2:00 PM EST)", page.locator("#calList").inner_text())
+        self.assertIn("EST", page.locator("#stamp").inner_text())
+        page.locator("#tabKR").click()
+        page.locator('#heatCur [data-cur="USD"]').click()
+        self.assertEqual(page.locator("#heatGrid .t-pct").first.inner_text(), "+1.08%")  # (1+1%) ÷ (1−0.08%) − 1
+
     def test_mobile_switch_preserves_tab_and_survives_refresh(self):
         page = self.page
         page.set_viewport_size({"width": 360, "height": 800})

@@ -34,6 +34,8 @@ from terminal import build
 from terminal import contact as CT
 from terminal import sources as S
 from terminal import etf as E
+from terminal import filings as FL
+from terminal import foreign as F
 from terminal import life as L
 from terminal import names as N
 from terminal import visits as VS
@@ -62,7 +64,7 @@ SNAP_EVERY = 5 * 60
 VISITS = VS.Visits()
 INBOX = CT.Inbox()
 
-state: dict = {"snap": None, "etf_snap": None, "snap_at": 0.0, "payload": None, "market": None, "items": [], "news_at": None, "news_mode": None, "brief": None, "fired": set(), "world": None,
+state: dict = {"snap": None, "etf_snap": None, "snap_at": 0.0, "payload": None, "market": None, "items": [], "news_at": None, "news_mode": None, "brief": None, "fired": set(), "world": None, "overnight": None,
          "life": None, "etf_rows": [], "etf_at": None, "etf_detail": None}
 
 
@@ -119,6 +121,12 @@ def tick(now: datetime) -> None:
 
     state["life"] = L.collect(now.date())  # 각 항목은 자기 주기로만 다시 받는다
     EARN.refresh_soon(now)  # 실적 발표일: 6시간마다 뒤에서(이번 화면은 지난 자료로)
+    F.refresh_soon(now)     # 종목별 외국인 수급: 1시간마다 뒤에서
+    FL.refresh_soon(now)    # 주요 공시(DART + AI 요약): 20분마다 뒤에서
+    try:
+        state["overnight"] = F.overnight() or state["overnight"]  # EWY·ADR(5분 캐시)
+    except Exception as e:
+        log.warning("EWY·ADR 시세 실패, 직전 값 유지: %s", type(e).__name__)
     try:
         state["etf_rows"], state["etf_at"] = E.fetch_list(), S.now_kst().isoformat(timespec="seconds")
     except Exception as e:
@@ -220,6 +228,8 @@ async def loop() -> None:
 async def lifespan(_: FastAPI):
     _load_brief()
     EARN.load()
+    F.load()
+    FL.load()
     task = asyncio.create_task(loop())
     yield
     task.cancel()
@@ -259,7 +269,7 @@ async def note_origin(request: Request, call_next):
 def _payload() -> dict:
     return build.assemble(state["market"], state["items"], state["brief"], S.now_kst(), state["news_at"],
                           state["world"], state["life"], E.summary(state["etf_rows"]) if state["etf_rows"] else None,
-                          etf_at=state["etf_at"])
+                          etf_at=state["etf_at"], overnight=state["overnight"])
 
 
 @app.get("/api/terminal")
@@ -338,7 +348,7 @@ def health() -> dict:
     m = state["market"] or {}
     return {"quotes": m.get("fetched_at"), "news": state["news_at"],
             "briefing": (state["brief"] or {}).get("at"), "world": (state["world"] or {}).get("at"),
-            "earnings": EARN.status(), "errors": m.get("errors", []),
+            "earnings": EARN.status(), "foreign": F.status(), "filings": FL.status(), "errors": m.get("errors", []),
             # 생활 경제 항목마다 마지막으로 새로 받은 시각(주기대로 갱신되는지 보려고) + 못 받은 것
             "life": {k: datetime.fromtimestamp(t, S.KST).isoformat(timespec="seconds") for k, t in sorted(L.stamps().items(), key=lambda x: x[1])},
             "life_errors": (state["life"] or {}).get("errors", [])}

@@ -65,6 +65,42 @@ function mChips(kind, items) {
     "aria-selected": String(mChip[kind] === k), onclick: () => { mChip[kind] = k; renderMobile(DATA); } }, t(label))));
 }
 
+// ---------------------------------------------------------------- 외국인 눈으로(app.js renderForeign·renderOvernight와 같은 자료)
+
+function mUsdCard(d) {
+  const u = d.usd_view;
+  if (!u) return null;
+  return h("article", { class: "m-card" }, mHead("달러로 본 지수"),
+    h("div", { class: "m-list" }, u.rows.map((r) => mRow(r.name, `${t("원화", "KRW")} ${pct(r.krw)} · ${t("환율 효과", "FX")} ${pp2(r.fx_effect)}`,
+      t("달러 기준", "in USD"), mChg(r.usd), null, null, r.as_of))),
+    h("p", { class: "m-aicap", text: t(`원/달러 ${fmt(u.fx.value, 1)}원 (${pct(u.fx.change_pct)}) · 원화가 강해지면 달러로 본 수익이 커집니다`,
+      `USD/KRW ${fmt(u.fx.value, 1)} (${pct(u.fx.change_pct)}). A stronger won lifts returns in dollars.`) }));
+}
+// n개만(오늘 탭): EWY + 가장 크게 움직인 ADR. 머리줄의 '전체'는 시장 탭 '외국인'으로
+function mOvernightCard(d, n) {
+  const o = d.overnight;
+  if (!o) return null;
+  let rows = [o.ewy, ...(o.adrs || [])].filter(Boolean);
+  if (n) rows = [rows[0], ...rows.slice(1).sort((a, b) => Math.abs(b.change_pct || 0) - Math.abs(a.change_pct || 0)).slice(0, n - 1)];
+  const lead = rows[0];
+  const more = n ? h("button", { type: "button", class: "m-more", onclick: () => { mChip.market = "foreign"; mGo("market"); } }, t("전체"), icon("chevR")) : null;
+  return h("article", { class: "m-card" }, mHead("밤사이 미국에서 본 한국", more),
+    h("small", { class: "m-sub", text: lead.status === "OPEN" ? t("미국 거래 중", "US market open") : t(`미국 ${md(lead.as_of)} 마감`, `US close ${md(lead.as_of)}`) }),
+    h("div", { class: "m-list" }, rows.map((a) => mRow(a.ticker === "EWY" ? t("EWY · MSCI 한국 ETF", "EWY · MSCI Korea ETF") : nameOf(a), a.ticker === "EWY" ? "" : a.ticker,
+      `$${fmt(a.price)}`, mChg(a.change_pct), a.url))),
+    h("p", { class: "m-aicap", text: krHoursText(d.now.slice(0, 10)) }));
+}
+function mForeignCard(d) {
+  const f = d.foreign;
+  if (!f) return null;
+  const by = [...f.rows].sort((a, b) => b.net - a.net);
+  const row = (r) => mRow(nameOf(r), r.hold != null ? t(`외국인 보유 ${r.hold.toFixed(1)}%`, `foreign-owned ${r.hold.toFixed(1)}%`) : "", "", mChg(r.net, eok(r.net)), r.url);
+  return h("article", { class: "m-card" }, mHead("외국인 순매수·순매도"), dataTime(ymd8(f.date), "수급 기준"),
+    h("small", { class: "m-sub", text: t("순매수 상위", "Top foreign buying") }), h("div", { class: "m-list" }, by.filter((r) => r.net > 0).slice(0, 5).map(row)),
+    h("small", { class: "m-sub", text: t("순매도 상위", "Top foreign selling") }), h("div", { class: "m-list" }, by.reverse().filter((r) => r.net < 0).slice(0, 5).map(row)),
+    h("p", { class: "m-aicap", text: t("코스피 시가총액 상위 50종목", "Top 50 KOSPI stocks by market cap") }));
+}
+
 // ---------------------------------------------------------------- 오늘
 
 function mToday(d) {
@@ -92,9 +128,15 @@ function mToday(d) {
       : us && d.mode !== "MORNING" && d.mode !== "WEEKEND" ? h("p", { class: "m-us" }, h("b", { text: us.open ? t("미국장 거래 중", "US market open") : t(`미국장 ${md(us.date)} 마감`, `US close: ${md(us.date)}`) }),
         ...us.indices.slice(0, 2).flatMap((q) => [" · ", `${t(q.name)} `, mChg(q.change_pct)])) : null));
 
+  // 영어 화면: 코스피·코스닥 칸에 달러 기준 등락도(외국인은 달러로 수익을 센다)
+  const usdRow = (key) => language === "en" && (d.usd_view?.rows || []).find((r) => r.key === key);
   out.push(h("div", { class: "m-tiles" }, idx.map((q) => link(q.url, { class: "m-tile" },
     h("span", { class: "m-tn" }, t(q.name), q.status === "OPEN" ? h("i", { class: "m-live", title: t("거래 중") }) : null),
-    h("b", { class: "m-tv", text: fmt(q.value) }), mChg(q.change_pct), spark(q.spark), dataTime(q.as_of)))));
+    h("b", { class: "m-tv", text: fmt(q.value) }), mChg(q.change_pct),
+    usdRow(q.key) ? h("small", { class: "m-usd" }, "in USD ", h("span", { class: tone(usdRow(q.key).usd), text: pct(usdRow(q.key).usd) })) : null,
+    spark(q.spark), dataTime(q.as_of)))));
+  // 아침(간밤 미국장 뒤)·영어 화면: 밤사이 미국에서 거래된 한국(EWY·ADR)
+  if (d.overnight && (d.mode === "MORNING" || language === "en")) out.push(mOvernightCard(d, 4));
   if (chips.length) out.push(h("div", { class: "m-pills" }, chips.map((c) => link(c.url, { class: "m-pill" },
     h("span", null, t(c.name), dataTime(c.at)), h("b", { text: c.value }), mChg(c.v, c.text)))));
 
@@ -171,7 +213,7 @@ function mWatch() {
 
 function mMarket(d) {
   const L = d.life || {}, c = mChip.market, show = (k) => c === "all" || c === k, out = [];
-  out.push(mChips("market", [["all", "전체"], ["idx", "지수"], ["fx", "환율·금리"], ["mood", "심리"], ["pair", "같이 보기"], ["sector", "섹터"], ["life", "생활"]]));
+  out.push(mChips("market", [["all", "전체"], ["idx", "지수"], ["foreign", "외국인"], ["fx", "환율·금리"], ["mood", "심리"], ["pair", "같이 보기"], ["sector", "섹터"], ["life", "생활"]]));
   if (c === "pair") {
     out.push(h("p", { class: "m-aicap", text: t("따로 보면 헷갈리고, 같이 보면 이해가 쉬운 지표들입니다. 지난 기록일 뿐 앞일을 알려 주진 않습니다.", "Read these indicators together for context. Historical relationships do not predict future moves.") }),
       ...BUNDLES.map((b) => mBundle(b, d)));
@@ -182,6 +224,7 @@ function mMarket(d) {
     h("span", null, h("b", { text: t("같이 보면 좋은 지표") }), h("small", { text: `${BUNDLES.slice(0, 3).map((b) => t(b.name)).join(" · ")} ${t(`외 ${BUNDLES.length - 3}개`, `and ${BUNDLES.length - 3} more`)}` })), icon("chevR")));
   if (show("idx")) out.push(h("article", { class: "m-card" }, mHead("지수"),
     h("div", { class: "m-list" }, d.indices.map((q) => mRow(q.name, q.key === ".VIX" ? "공포지수" : "", fmt(q.value), mChg(q.change_pct), q.url, q.key, q.as_of)))));
+  if (show("foreign")) out.push(...[mUsdCard(d), mOvernightCard(d), mForeignCard(d)].filter(Boolean));
   if (show("fx")) out.push(h("article", { class: "m-card" }, mHead("환율 · 금리 · 유가 · 코인"),
     h("div", { class: "m-list" },
       ...(L.fx || []).map((q) => mRow(q.name, "원", fmt(q.value, q.value < 300 ? 2 : 1), mChg(q.change_pct), q.url, q.key === "usdkrw" ? "usd" : q.key, q.as_of)),
@@ -233,7 +276,19 @@ function mMarket(d) {
 // 이슈 태그: 영어 화면이면 영어 태그(영어 제목은 있는데 영어 태그가 없으면 한국어 태그는 빼고)
 const mTags = (c) => (language === "en" ? ((c.tags_en || []).length ? c.tags_en : c.headline_en ? [] : c.tags || []) : c.tags || []);
 function mNews(d) {
-  const out = [mChips("news", [["kr", "국내 이슈"], ["world", "해외 기사"], ["cal", "일정·실적"]])];
+  const out = [mChips("news", [["kr", "국내 이슈"], ["world", "해외 기사"], ["filings", "공시"], ["cal", "일정·실적"]])];
+  if (mChip.news === "filings") {
+    const items = d.filings?.items || [];
+    if (items.length) out.push(dataTime(d.filings.at, "수집"));
+    out.push(...(items.length ? items.map((x) => {
+      const line = filingLine(x);
+      return link(x.url, { class: "m-card m-story m-fil" },
+        h("span", { class: "m-meta" }, h("i", { text: language === "en" ? x.kind_en : x.kind_ko }), md(ymd8(x.date))),
+        h("b", { text: language === "en" ? x.corp_en || x.corp : x.corp }),
+        h("p", { lang: line.lang, text: line.text }));
+    }) : [h("p", { class: "m-empty", text: t("최근 7일 주요 공시가 없습니다.", "No key filings in the last 7 days.") })]));
+    return out;
+  }
   if (mChip.news === "cal") {
     // 30일 안의 경제 일정과 주요 기업 실적(토스 안에선 전체 터미널이 없어 여기서 다 본다)
     const evs = calEvents(d);
@@ -264,7 +319,9 @@ function mNews(d) {
 }
 
 // 뉴스 탭(국내 이슈·해외 기사)을 AI가 묶고 옮겼으면 제목 옆에 AI 표시만(2026-11-22 사용자: 설명 문장은 빼고 표시만)
-const newsAi = (d) => mChip.news === "kr" ? (d.briefing || {}).clusters_by === "ai" : language === "ko" && mChip.news === "world" && (d.world || {}).by === "ai";
+const newsAi = (d) => mChip.news === "kr" ? (d.briefing || {}).clusters_by === "ai"
+  : mChip.news === "filings" ? (d.filings?.items || []).some((x) => x.by === "ai" && (language === "en" ? x.summary_en : x.summary_ko))
+    : language === "ko" && mChip.news === "world" && (d.world || {}).by === "ai";
 
 // ---------------------------------------------------------------- 틀 · 그리기
 
@@ -301,7 +358,8 @@ function renderMobile(d, auto = false) {
     h("a", { class: "m-brand", href: "./" }, $(".logo") ? $(".logo").cloneNode(true) : null, h("span", { text: "worker's terminal" })),
     h("span", { class: "m-clock" }, d ? hm(d.now) : "", LIVE && !(d && d.stale) ? h("i", { class: "m-live", title: t("1분마다 갱신", "Updates every minute") }) : null),
     mLanguage, theme);
-  const newsTitle = mChip.news === "cal" ? t("주요 일정") : mChip.news === "world" && language === "en" ? t("해외 기사") : mustTitle(d);
+  const newsTitle = mChip.news === "cal" ? t("주요 일정") : mChip.news === "filings" ? t("주요 공시")
+    : mChip.news === "world" && language === "en" ? t("해외 기사") : mustTitle(d);
   const title = mTab === "today"
     ? h("div", { class: "m-hello" }, h("h1", { text: t(d ? (M_HELLO[d.mode] || "브리핑") : "불러오는 중") }), h("p", { text: day }))
     : h("div", { class: "m-hello" }, h("h1", null, { watch: t("관심"), market: t("시장"), news: newsTitle }[mTab],

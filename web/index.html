@@ -28,6 +28,7 @@
         <a href="#brief">브리핑</a>
         <a href="#watch">관심</a>
         <a href="#market">시장</a>
+        <a href="#foreign">외국인</a>
         <a href="#fg">공포탐욕</a>
         <a href="#rates">금리·물가</a>
         <a href="#heat">대장주</a>
@@ -123,6 +124,10 @@
           <div class="ph">
             <h2 id="heatT" data-icon="grid">대장주</h2>
             <div class="act">
+              <div class="seg" role="tablist" aria-label="통화" id="heatCur" title="국내 종목 등락을 원화 또는 달러 기준으로">
+                <button type="button" role="tab" data-cur="KRW">₩</button>
+                <button type="button" role="tab" data-cur="USD">$</button>
+              </div>
               <div class="seg" role="tablist" aria-label="시장">
                 <button type="button" role="tab" id="tabKR" data-heat="KR">국내</button>
                 <button type="button" role="tab" id="tabUS" data-heat="US">미국</button>
@@ -136,6 +141,23 @@
         <section class="panel o13" id="flows" aria-labelledby="flowsT">
           <div class="ph"><h2 id="flowsT" data-icon="users">수급</h2></div>
           <div class="pb flows" id="flowsBody"></div>
+        </section>
+
+        <!-- 외국인 투자자: 달러로 본 지수 · 종목별 외국인 순매수·순매도 · 외국인 한도 -->
+        <section class="panel o15" id="foreign" aria-labelledby="foreignT" hidden>
+          <div class="ph">
+            <h2 id="foreignT" data-icon="globe">외국인 투자자</h2>
+            <div class="act">
+              <div class="seg" role="tablist" aria-label="기간" id="foreignSeg">
+                <button type="button" role="tab" data-fp="1">하루</button>
+                <button type="button" role="tab" data-fp="5">5일</button>
+              </div>
+            </div>
+          </div>
+          <div class="card-date" id="foreignDate"></div>
+          <div class="tbl fx" id="usdTbl"></div>
+          <div class="tbl fl2" id="foreignTbl"></div>
+          <p class="pfoot" id="foreignFoot">코스피 시가총액 상위 50종목 · 네이버 증권</p>
         </section>
       </div>
 
@@ -195,6 +217,14 @@
           <div class="card-date" id="newsDate"></div>
           <div class="news" id="newsList" lang="ko"></div>
         </section>
+
+        <!-- 주요 공시: 시가총액 상위 회사의 큰 공시(DART)를 AI가 한 줄로 -->
+        <section class="panel o17" id="filings" aria-labelledby="filingsT" hidden>
+          <div class="ph"><h2 id="filingsT" data-icon="file">주요 공시</h2><div class="act"><span class="chip" id="filingsAi" hidden>AI 요약</span></div></div>
+          <div class="card-date" id="filingsDate"></div>
+          <ol class="fil" id="filingsList"></ol>
+          <p class="pfoot">코스피 시가총액 상위 50종목 · 최근 7일 · DART</p>
+        </section>
       </div>
 
       <!-- 오른쪽 열: 금리 · 물가 · 아파트 공포탐욕지수 · ETF 섹터 · 주요 일정 -->
@@ -240,6 +270,15 @@
           </div>
           <ol class="cal" id="calList"></ol>
         </section>
+
+        <!-- 밤사이 미국에서 본 한국: EWY(MSCI 한국 ETF)와 한국 기업 ADR -->
+        <section class="panel o16" id="overnight" aria-labelledby="overnightT" hidden>
+          <div class="ph"><h2 id="overnightT" data-icon="moon">밤사이 미국에서 본 한국</h2></div>
+          <div class="card-date" id="overnightDate"></div>
+          <div class="big" id="ewyBig"></div>
+          <div class="tbl q" id="adrTbl"></div>
+          <p class="pfoot" id="krHours"></p>
+        </section>
       </div>
 
       <footer class="foot">
@@ -265,9 +304,9 @@
 <nav class="tabbar" aria-label="탭">
   <a href="#brief" data-icon="thermo" data-for="brief fg semi">브리핑</a>
   <a href="#watch" data-icon="star" data-for="watch">관심</a>
-  <a href="#market" data-icon="chart" data-for="market heat flows etf">시장</a>
+  <a href="#market" data-icon="chart" data-for="market heat flows etf foreign overnight">시장</a>
   <a href="#rates" data-icon="percent" data-for="rates prices apt">생활</a>
-  <a href="#world" data-icon="news" data-for="world news cal">뉴스</a>
+  <a href="#world" data-icon="news" data-for="world news cal filings">뉴스</a>
 </nav>
 
 <script src="i18n.js"></script>

@@ -203,3 +203,8 @@ html.toss #m { display: block !important; max-width: 560px; margin: 0 auto; padd
   padding-bottom: calc(104px + max(env(safe-area-inset-bottom), var(--toss-bottom, 0px))); }
 html.toss .m-nav { bottom: calc(14px + max(env(safe-area-inset-bottom), var(--toss-bottom, 0px))); }
 
+/* 외국인 눈으로: 카드 안 작은 소제목 · 코스피 칸의 달러 기준 등락(영어 화면) */
+#m .m-sub { display: block; margin: 8px 0 2px; color: var(--m-sub); font-size: 12px; font-weight: 600; }
+#m .m-usd { color: var(--m-sub); font-size: 11.5px; }
+#m .m-usd span { font-family: var(--mono); font-weight: 600; }
+#m .m-fil p { -webkit-line-clamp: 4; }  /* 공시 요약은 숫자가 많아 네 줄까지 */

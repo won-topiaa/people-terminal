@@ -16,6 +16,8 @@ from . import briefing as B
 from . import earnings as EARN
 from . import sources as S
 from . import etf as E
+from . import filings as FL
+from . import foreign as F
 from . import life as L
 from . import names as N
 from . import world as W
@@ -83,7 +85,8 @@ def _etf_en(etf: dict | None) -> dict | None:
 
 
 def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_at: str | None,
-             world: dict | None = None, life: dict | None = None, etf: dict | None = None, etf_at: str | None = None) -> dict:
+             world: dict | None = None, life: dict | None = None, etf: dict | None = None, etf_at: str | None = None,
+             overnight: dict | None = None) -> dict:
     """1분 시세 + 30분 뉴스 + 정기·긴급 브리핑을 화면용 한 덩어리로."""
     mode = B.mode_for(now, kr_last_trade_day(market))
     macro = []
@@ -123,9 +126,14 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         "etf": _etf_en(etf) or {"up": [], "down": []},
         "checkpoints": checkpoints[:4],  # 예전 화면(검토 중인 토스 묶음)용. 새 화면은 schedule을 쓴다
         "schedule": schedule(now.date(), checkpoints),
+        # 외국인 눈으로 본 한국: 달러 기준 등락 · 밤사이 EWY·ADR · 종목별 외국인 수급 · 주요 공시(영어 요약)
+        "usd_view": F.usd_view(market),
+        "overnight": overnight,
+        "foreign": F.flows(),
+        "filings": FL.recent(now.date()),
         "updated": {"quotes": market["fetched_at"], "news": news_at, "briefing": brief["at"], "world": world["at"], "etf": etf_at},
         "errors": market.get("errors", []) + [f"해외 {e}" for e in world.get("errors", [])]
-        + list((life or {}).get("errors", [])) + EARN.errors(),
+        + list((life or {}).get("errors", [])) + EARN.errors() + F.errors() + FL.errors(),
         "sources": [
             {"name": "네이버 증권", "what": "지수·환율·금리·유가·수급·시총 상위", "url": "https://m.stock.naver.com"},
             {"name": "업비트", "what": "비트코인 원화 시세", "url": "https://upbit.com"},

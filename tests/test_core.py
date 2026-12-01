@@ -1060,6 +1060,9 @@ class ServerTickTest(unittest.TestCase):
             stub(server.L, "collect", return_value={})
             stub(server.E, "fetch_list", return_value=[])
             stub(server.EARN, "refresh_soon")
+            stub(server.F, "refresh_soon")
+            stub(server.FL, "refresh_soon")
+            stub(server.F, "overnight", return_value=None)
             stub(server.B, "ai_briefing", return_value=None)
             save = stub(server, "_save")
             server.tick(now)  # 재시작 직후 빈 시세가 어제 저장된 브리핑을 덮지 않는다
@@ -1087,6 +1090,9 @@ class ServerTickTest(unittest.TestCase):
             (server.B, "make_briefing"): lambda *a: calls.append("brief") or {},
             (server, "_save"): lambda *a: None,
             (server.EARN, "refresh_soon"): lambda now: None,  # 시험에선 바깥에 묻지 않는다
+            (server.F, "refresh_soon"): lambda now: None,
+            (server.FL, "refresh_soon"): lambda now: None,
+            (server.F, "overnight"): lambda: None,
         }
         saved = {k: getattr(*k) for k in patches}
         old_state = dict(server.state)
@@ -1126,6 +1132,9 @@ class ServerTickTest(unittest.TestCase):
                     (server.W, "world_top", lambda now, prev=None: calls.append(now) or
                      {"articles": [{"link": "x"}], "by": "ai", "errors": [], "at": now.isoformat()}),
                     (server.EARN, "refresh_soon", lambda now: None),
+                    (server.F, "refresh_soon", lambda now: None),
+                    (server.FL, "refresh_soon", lambda now: None),
+                    (server.F, "overnight", lambda: None),
                     (server, "_save", lambda *a: None),
                 ):
                     stack.enter_context(mock.patch.object(mod, name, fn))
@@ -1236,3 +1245,55 @@ class OldBriefingEnglishTest(unittest.TestCase):
         self.assertTrue(out["briefing"]["lines_en"])
         self.assertIsNone(B.HANGUL.search(" ".join(out["briefing"]["lines_en"])))
         self.assertNotIn("lines_en", b)  # 저장본은 건드리지 않는다
+
+
+class ForeignViewTest(unittest.TestCase):
+    """외국인 눈으로: 달러 기준 등락 · 종목별 외국인 수급 · 공시 고르기."""
+
+    def test_usd_view_today_and_window(self):
+        from terminal import foreign as F
+        days = [f"2026-11-{d:02d}" for d in range(1, 13)]
+        m = {"indices": [{"key": "KOSPI", "name": "코스피", "change_pct": 1.21, "spark": [100.0] * 11 + [110.0], "days": days}],
+             "macro": [{"key": "usdkrw", "value": 1326.0, "change_pct": -0.08, "spark": [1300.0] * 11 + [1313.0], "days": days}]}
+        v = F.usd_view(m)
+        r = v["rows"][0]
+        self.assertEqual(r["usd"], round((1.0121 / 0.9992 - 1) * 100, 2))  # 원화가 강해지면 달러로 본 수익이 크다
+        self.assertEqual(r["fx_effect"], round(r["usd"] - 1.21, 2))
+        self.assertEqual(r["month"]["from"], "2026-11-01")
+        self.assertEqual((r["month"]["krw"], r["month"]["fx"]), (10.0, 1.0))
+        self.assertEqual(r["month"]["usd"], round((1.10 / 1.01 - 1) * 100, 2))
+        self.assertIsNone(F.usd_view({"indices": [], "macro": []}))
+
+    def test_stock_row_net_buy_and_ownership_cap(self):
+        from terminal import foreign as F
+        trend = [{"bizdate": "20261130", "foreignerPureBuyQuant": "+1,000,000", "foreignerHoldRatio": "35.00%", "closePrice": "100,000"}] \
+            + [{"foreignerPureBuyQuant": "-100,000", "foreignerHoldRatio": "34.50%", "closePrice": "90,000"}] * 20
+        leader = {"code": "017670", "name": "SK텔레콤"}
+        r = F.stock_row(leader, trend, limit_rate=71.42)
+        self.assertEqual((r["net"], r["date"]), (1000.0, "20261130"))   # 100만 주 × 10만 원 = 1,000억
+        self.assertEqual(r["net5"], 1000.0 - 4 * 90.0)
+        self.assertEqual(r["hold_chg20"], 0.5)
+        self.assertEqual(r["limit_rate"], 71.42)                          # 보유 35% < 소진율 71% → 한도 있는 종목
+        self.assertIsNone(F.stock_row(leader, trend, limit_rate=35.0)["limit_rate"])  # 소진율 = 보유 비율 → 한도 없음
+        self.assertIsNone(F.stock_row(leader, []))
+
+    def test_filings_pick_big_disclosures_of_top_companies(self):
+        from terminal import filings as FL
+        rows = [
+            {"stock_code": "005380", "corp_name": "현대자동차", "report_nm": "영업(잠정)실적(공정공시)", "rcept_no": "20261201800598", "rcept_dt": "20261201"},
+            {"stock_code": "005490", "corp_name": "POSCO홀딩스", "report_nm": "주요사항보고서(자기주식취득결정)", "rcept_no": "20261201000100", "rcept_dt": "20261201"},
+            {"stock_code": "005490", "corp_name": "POSCO홀딩스", "report_nm": "자기주식취득결과보고서", "rcept_no": "20261201000101", "rcept_dt": "20261201"},
+            {"stock_code": "010140", "corp_name": "삼성중공업", "report_nm": "단일판매ㆍ공급계약체결", "rcept_no": "20261201000200", "rcept_dt": "20261201"},
+            {"stock_code": "010140", "corp_name": "삼성중공업", "report_nm": "[기재정정]단일판매ㆍ공급계약체결", "rcept_no": "20261201000300", "rcept_dt": "20261201"},
+            {"stock_code": "999999", "corp_name": "작은회사", "report_nm": "주식소각결정", "rcept_no": "20261201000400", "rcept_dt": "20261201"},
+            {"stock_code": "005930", "corp_name": "삼성전자", "report_nm": "임원ㆍ주요주주특정증권등소유상황보고서", "rcept_no": "20261201000500", "rcept_dt": "20261201"},
+        ]
+        codes = {"005380": "현대차", "005490": "POSCO홀딩스", "010140": "삼성중공업", "005930": "삼성전자"}
+        got = FL.pick(rows, codes)
+        # 접수 번호 순(새것부터). 시각이 없어 같은 날 안에선 거래소 공시(…80…)가 먼저 온다. 회사 이름은 화면 이름(현대차)
+        self.assertEqual([(x["corp"], x["kind"]) for x in got],
+                         [("현대차", "earnings"), ("삼성중공업", "contract"), ("POSCO홀딩스", "buyback")])
+        self.assertEqual(got[1]["rcept_no"], "20261201000300")  # 같은 날 같은 공시의 정정본만
+        self.assertTrue(got[1]["corrected"])
+        self.assertEqual(FL.kind_of("기업가치제고계획(자율공시)")[0], "valueup")
+        self.assertIsNone(FL.kind_of("자기주식처분결과보고서"))

@@ -99,6 +99,12 @@ const EN_COPY = {
   "전북": "North Jeolla", "전남": "South Jeolla", "경북": "North Gyeongsang", "경남": "South Gyeongsang", "제주": "Jeju",
   "코스피 수급": "KOSPI flows", "코스닥 수급": "KOSDAQ flows", "코스피 대장주": "KOSPI leaders", "미국 대장주": "US leaders",
   "미 10년물": "US 10Y", "WTI": "WTI", "시장 공포지수": "Market fear gauge", "실시간": "Real time",
+  "외국인 투자자": "Foreign investors", "하루": "1D", "5일": "5D", "통화": "Currency", "수급 기준": "Flows as of",
+  "국내 종목 등락을 원화 또는 달러 기준으로": "Show Korean stock moves in won or in US dollars",
+  "코스피 시가총액 상위 50종목 · 네이버 증권": "Top 50 KOSPI stocks by market cap · Naver Finance",
+  "주요 공시": "Key filings", "코스피 시가총액 상위 50종목 · 최근 7일 · DART": "Top 50 KOSPI stocks · last 7 days · DART (Korean filings)",
+  "밤사이 미국에서 본 한국": "Korea in US trading", "공시": "Filings",
+  "달러로 본 지수": "Indices in US dollars", "외국인 순매수·순매도": "Foreign buying & selling",
   "코스피 ETF": "KOSPI ETF", "코스닥 ETF": "KOSDAQ ETF", "ETF": "ETF", "지표": "Indicator",
 };
 
