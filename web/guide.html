@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>한국 시장 101 · worker's terminal</title>
+<meta name="description" content="외국인 투자자를 위한 한국 증시 기본: 거래 시간, 가격제한폭, 결제, 세금, 계좌, 공매도.">
+<script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#ECEDF2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B0C11" media="(prefers-color-scheme: dark)">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@5.2.8/index.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar solo">
+  <nav class="tb-pill tb-nav" aria-label="메뉴">
+    <a class="brand" href="./" title="worker's terminal"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" width="28" height="28"><rect width="32" height="32" rx="8" fill="#0B1220"/><path d="M7 11 L12 16 L7 21" fill="none" stroke="#35C48F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="15" y="17" width="3" height="5" rx="1" fill="#E8EDF4" opacity="0.5"/><rect x="19.5" y="13" width="3" height="9" rx="1" fill="#E8EDF4" opacity="0.78"/><rect x="24" y="8.5" width="3" height="13.5" rx="1" fill="#35C48F"/></svg></span><span class="brand-t">worker's terminal</span></a>
+    <a class="tb-link" href="./">터미널</a>
+    <a class="tb-link" href="etf.html">ETF 섹터</a>
+    <a class="tb-link on" href="guide.html" aria-current="page">한국 시장 101</a>
+    <a class="tb-link" href="groups.html">그룹 지도</a>
+  </nav>
+  <div class="tb-pill tb-right">
+    <p class="clock" id="stamp">불러오는 중</p>
+    <button type="button" class="icon-btn language-btn" id="languageBtn">EN</button>
+    <button type="button" class="icon-btn" id="themeBtn"></button>
+  </div>
+</header>
+
+<main class="page guide">
+  <a class="text-btn back" href="./">← 터미널</a>
+  <div class="page-head"><h1><span data-l="ko">한국 시장 101</span><span data-l="en">Korea market 101</span></h1></div>
+  <p class="muted small"><span data-l="ko">외국인 투자자가 한국 주식을 볼 때 먼저 알아 둘 규칙입니다. 제도는 바뀌니 거래 전에 증권사·거래소 공지를 다시 확인하세요. 확인한 날: 2026-12-01.</span><span data-l="en">The rules foreign investors should know before trading Korean stocks. Rules change, so check your broker and the exchange before trading. Last checked: 2026-12-01.</span></p>
+  <p class="gd-local" id="hoursLocal"></p>
+  <div class="gd-grid">
+  <section class="panel gd">
+    <div class="ph"><h2 data-icon="calendar"><span data-l="ko">거래 시간</span><span data-l="en">Trading hours</span></h2></div>
+    <ul class="gd-list" data-l="ko" lang="ko"><li>정규장 09:00~15:30(한국 시간). 08:30~09:00 시가 단일가, 15:20~15:30 종가 단일가.</li><li>한국거래소 애프터마켓 16:00~20:00(2026년 9월 14일부터, 국내 주식 전 종목. ETF·ETN·시장가 주문 제외).</li><li>대체거래소 넥스트레이드(NXT, 2025년 3월 출범): 대상 종목은 오전 8시 프리마켓부터 저녁 8시 애프터마켓까지.</li><li>휴장일은 터미널의 '주요 일정 → 지수·휴장'에서 봅니다.</li></ul>
+    <ul class="gd-list" data-l="en" lang="en"><li>Regular session 09:00–15:30 KST, with an opening auction 08:30–09:00 and a closing auction 15:20–15:30.</li><li>KRX after-market 16:00–20:00 KST (since Sep 14, 2026; all Korean stocks, excluding ETFs/ETNs and market orders).</li><li>Nextrade (NXT), an alternative exchange launched in March 2025, trades eligible stocks from an 08:00 pre-market to an 20:00 after-market.</li><li>Market holidays are under Upcoming events → Index & holidays on the terminal.</li></ul>
+  </section>
+  <section class="panel gd">
+    <div class="ph"><h2 data-icon="percent"><span data-l="ko">가격제한폭·변동성 완화</span><span data-l="en">Price limits & volatility breaks</span></h2></div>
+    <ul class="gd-list" data-l="ko" lang="ko"><li>하루 가격제한폭은 전날 종가의 ±30%입니다.</li><li>값이 갑자기 크게 움직이면 변동성 완화장치(VI)가 걸려 잠시 단일가 매매로 바뀝니다.</li></ul>
+    <ul class="gd-list" data-l="en" lang="en"><li>Daily price limit: ±30% from the previous close.</li><li>Volatility interruptions (VI) briefly switch a stock to a single-price auction after a sharp move.</li></ul>
+  </section>
+  <section class="panel gd">
+    <div class="ph"><h2 data-icon="cart"><span data-l="ko">결제와 거래 비용</span><span data-l="en">Settlement & trading costs</span></h2></div>
+    <ul class="gd-list" data-l="ko" lang="ko"><li>결제는 거래일 다음다음 날(T+2)입니다.</li><li>팔 때 증권거래세(2026년): 코스피 0.20%(거래세 0.05% + 농어촌특별세 0.15%), 코스닥 0.20%.</li></ul>
+    <ul class="gd-list" data-l="en" lang="en"><li>Settlement is T+2.</li><li>Securities transaction tax on sales (2026): KOSPI 0.20% (0.05% tax plus 0.15% special rural tax), KOSDAQ 0.20%.</li></ul>
+  </section>
+  <section class="panel gd">
+    <div class="ph"><h2 data-icon="building"><span data-l="ko">외국인 세금</span><span data-l="en">Taxes for foreign investors</span></h2></div>
+    <ul class="gd-list" data-l="ko" lang="ko"><li>배당: 비거주자는 22%(지방소득세 포함)를 원천징수합니다. 조세조약 세율이 있으면 증권사·보관기관에 제한세율 적용 신청을 해야 낮아집니다.</li><li>양도차익: 상장주식을 적게 가진 비거주자는 국내법이나 조세조약에 따라 한국에서 과세되지 않는 경우가 많습니다. 기준은 나라·지분에 따라 다르니 증권사나 세무 전문가에게 확인하세요.</li></ul>
+    <ul class="gd-list" data-l="en" lang="en"><li>Dividends: non-residents face 22% withholding (including local income tax). A lower treaty rate applies only if you file an application for a reduced rate through your broker or custodian.</li><li>Capital gains: non-residents holding small stakes in listed shares are often not taxed in Korea under domestic law or tax treaties. The thresholds depend on your country and stake, so check with your broker or tax adviser.</li></ul>
+  </section>
+  <section class="panel gd">
+    <div class="ph"><h2 data-icon="users"><span data-l="ko">계좌 열기</span><span data-l="en">Opening an account</span></h2></div>
+    <ul class="gd-list" data-l="ko" lang="ko"><li>외국인 투자자 등록제(IRC)는 2023년 12월에 없어졌습니다. 개인은 여권, 기관은 LEI로 계좌를 엽니다.</li><li>해외 증권사의 통합계좌(옴니버스)로도 거래할 수 있습니다.</li></ul>
+    <ul class="gd-list" data-l="en" lang="en"><li>Foreign investor registration (IRC) was abolished in December 2023. Individuals open accounts with a passport, institutions with an LEI.</li><li>Global brokers can trade through omnibus accounts.</li></ul>
+  </section>
+  <section class="panel gd">
+    <div class="ph"><h2 data-icon="chart"><span data-l="ko">공매도</span><span data-l="en">Short selling</span></h2></div>
+    <ul class="gd-list" data-l="ko" lang="ko"><li>2025년 3월 31일에 전면 재개됐습니다. 무차입 공매도를 막는 전산 점검 체계와 함께 운영합니다.</li></ul>
+    <ul class="gd-list" data-l="en" lang="en"><li>Fully resumed on March 31, 2025, with an electronic system that screens for naked short selling.</li></ul>
+  </section>
+  <section class="panel gd">
+    <div class="ph"><h2 data-icon="layers"><span data-l="ko">배당과 밸류업</span><span data-l="en">Dividends & the Value-up program</span></h2></div>
+    <ul class="gd-list" data-l="ko" lang="ko"><li>2023년 제도 개선 뒤로 많은 회사가 배당액을 먼저 정한 뒤 배당 기준일을 정합니다. 연말 배당 날짜가 회사마다 다르니 공시를 봅니다(주요 공시 → 배당).</li><li>기업 밸류업 프로그램(2024년~): 회사가 주주가치를 높일 계획(자사주 소각·배당·자본효율 목표)을 공시합니다. 터미널의 '밸류업·주주환원' 칸에서 모아 봅니다.</li></ul>
+    <ul class="gd-list" data-l="en" lang="en"><li>Since the 2023 reform, many companies announce the dividend amount first and set the record date afterwards, so year-end dates vary by company. Check filings (Key filings → Dividend).</li><li>Corporate Value-up Program (since 2024): companies disclose plans to raise shareholder value (buyback cancellations, dividends, return-on-equity targets). See the Value-up & shareholder returns panel.</li></ul>
+  </section>
+  <section class="panel gd">
+    <div class="ph"><h2 data-icon="globe"><span data-l="ko">원화와 지수 분류</span><span data-l="en">The won & index status</span></h2></div>
+    <ul class="gd-list" data-l="ko" lang="ko"><li>국내 외환시장(원/달러)은 새벽 2시까지 열립니다(2024년 7월부터). 해외에선 원화를 직접 주고받지 않고 차액결제선물환(NDF)으로 거래합니다.</li><li>MSCI는 한국을 신흥국으로, FTSE Russell은 선진국으로 분류합니다. MSCI는 매년 6월 시장 분류를 다시 봅니다.</li></ul>
+    <ul class="gd-list" data-l="en" lang="en"><li>The onshore USD/KRW market trades until 02:00 KST (since July 2024). Offshore, the won trades through non-deliverable forwards (NDFs).</li><li>MSCI classifies Korea as an Emerging Market; FTSE Russell classifies it as Developed. MSCI reviews market classification every June.</li></ul>
+  </section>
+  </div>
+  <section class="panel gd">
+    <div class="ph"><h2 data-icon="file"><span data-l="ko">출처</span><span data-l="en">Sources</span></h2></div>
+    <ul class="gd-list gd-src">
+      <li><a href="https://www.krx.co.kr" target="_blank" rel="noopener noreferrer">KRX</a> · <a href="https://www.nextrade.co.kr" target="_blank" rel="noopener noreferrer">Nextrade</a> · <a href="https://www.fsc.go.kr" target="_blank" rel="noopener noreferrer">FSC</a></li>
+      <li><a href="https://economist.co.kr/article/view/ecn202609080036" target="_blank" rel="noopener noreferrer"><span data-l="ko">KRX·NXT 오후 8시까지(이코노미스트, 2026-09)</span><span data-l="en">KRX and NXT trade until 8 pm (Economist Korea, Sep 2026, Korean)</span></a></li>
+      <li><a href="https://studygov.kr/blog/0337-2026-stock-transaction-tax/" target="_blank" rel="noopener noreferrer"><span data-l="ko">2026 증권거래세율</span><span data-l="en">2026 securities transaction tax (Korean)</span></a> · <a href="https://taxsummaries.pwc.com/republic-of-korea/corporate/withholding-taxes" target="_blank" rel="noopener noreferrer">PwC Korea withholding taxes</a></li>
+      <li><a href="https://www.msci.com/indexes/index-resources/market-classification" target="_blank" rel="noopener noreferrer">MSCI market classification</a> · <a href="https://www.lseg.com/en/ftse-russell/equity-country-classification" target="_blank" rel="noopener noreferrer">FTSE country classification</a></li>
+    </ul>
+  </section>
+  <footer class="foot">
+    <p><span data-l="ko">정보 제공용이며 투자·세무 조언이 아닙니다.</span><span data-l="en">For information only; not investment or tax advice.</span></p>
+  </footer>
+</main>
+
+<script src="i18n.js"></script>
+<script src="common.js"></script>
+<script src="guide.js"></script>
+</body>
+</html>

@@ -64,6 +64,11 @@
   - 밸류업·주주환원(`valuation`): 상위 50종목 PER·추정 PER·PBR·배당수익률(네이버 종목 요약, 6시간), 시가총액 가중 합계와 PBR 1배 미만 종목 수, 최근 90일 자사주·배당·밸류업 공시 이름표. 공시 모듈이 처음 한 번 지난 90일 주주환원 공시를 거슬러 받고(제목만, AI 없음) 주주환원 공시는 120일 둔다.
   - 종목 한 장(`web/stock.html?code=005930`, `/api/stock`): 원화·달러 가격과 시총, PER·PBR·배당·52주 범위, 외국인 보유·한도·20거래일 순매수 막대, ADR, 다음 실적일, 최근 공시. 국내 6자리 코드만, 종목마다 캐시(1분·요약 1시간·수급 30분). 대장주(국내)·외국인·밸류업·공시 칸의 종목 이름이 이 쪽으로 간다. 토스 묶음에도 들어간다.
   - 한국 경제 신호(`exports`, `retail`): 관세청 '수출입 현황 [잠정치]' 보도자료(1~10일·1~20일·한 달)를 읽어 수출·전년 대비·조업일수 고려 일평균(정규식, terminal/exports.py; 반도체·한 줄 요약은 AI), 금융투자협회 FreeSIS의 투자자예탁금·신용거래융자(terminal/retail.py). 휴대폰은 시장 탭 '생활'(수출)·'심리'(개인 투자자 온도)·'밸류업' 칩.
+  - 테마 지도(`themes`, terminal/themes.py): AI 반도체·2차전지·조선·방산·원전·K-뷰티·K-콘텐츠·바이오 대표 종목(손으로 고름)의 오늘·1주·1개월. 네이버 묶음 시세(polling, 한 번에 여러 종목) 1분 캐시 + 일별 종가.
+  - 그룹 지도(`web/groups.html`, `/api/groups`, terminal/groups.py): 삼성·SK·현대차·LG·한화·HD현대 상장 계열사의 그룹 안 주주와 '최대주주·특수관계인 합계'(OpenDART 최대주주 현황, 최근 정기보고서, 1주일마다), 우선주 괴리율. 주주 이름은 정확히 같을 때만 계열사로 본다(재단·비상장 계열사 오인 방지).
+  - 한국 시장 101(`web/guide.html`): 거래 시간·가격제한폭·결제·거래세·외국인 세금·계좌·공매도·배당/밸류업·원화/지수 분류. 한국어·영어 두 벌(data-l), 확인한 날과 출처를 적는다 — 제도가 바뀌면 손으로 고친다.
+  - 영어로 읽는 한국 뉴스(`kr_en`, terminal/krnews.py): 연합뉴스 영문·코리아헤럴드·코리아타임스·KED Global·BusinessKorea RSS(증시·경제 말로 거름, 한 곳 4건까지). 영어 화면에서만 보인다.
+  - 처음 언어: `?lang=en|ko` → 기억한 선택 → 브라우저 언어(한국어가 아니면 영어). 서버는 `?lang=en`이면 HTML 제목·설명·html lang을 영어로(검색 노출), hreflang·og 태그, `robots.txt`·`sitemap.xml`. 영어 브리핑 이름: Before Korea opens · Korea market live · Korea close recap · Weekly recap.
   - 지수 이벤트·휴장: `data/calendar.json`의 `kind: "index"`(tag `index`·`holiday`) — 선물·옵션 만기, 코스피200 정기변경, FTSE·MSCI 리뷰, 증시 휴장. 일정 칸 '지수·휴장' 탭. 손으로 적고 `checked`에 확인한 곳을 남긴다.
 - **자원**: 글꼴 [Pretendard](https://github.com/orioncactus/pretendard)(SIL OFL, jsDelivr), 아이콘 [Lucide](https://lucide.dev)(ISC, 경로를 `web/common.js`에 넣음). 색은 상승 빨강·하락 파랑, 강조색은 하락 파랑과 헷갈리지 않게 초록.
 

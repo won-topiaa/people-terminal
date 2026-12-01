@@ -17,6 +17,7 @@ from . import earnings as EARN
 from . import sources as S
 from . import etf as E
 from . import exports as X
+from . import krnews as K
 from . import filings as FL
 from . import foreign as F
 from . import life as L
@@ -88,7 +89,7 @@ def _etf_en(etf: dict | None) -> dict | None:
 
 def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_at: str | None,
              world: dict | None = None, life: dict | None = None, etf: dict | None = None, etf_at: str | None = None,
-             overnight: dict | None = None) -> dict:
+             overnight: dict | None = None, themes: list[dict] | None = None) -> dict:
     """1분 시세 + 30분 뉴스 + 정기·긴급 브리핑을 화면용 한 덩어리로."""
     mode = B.mode_for(now, kr_last_trade_day(market))
     macro = []
@@ -137,9 +138,12 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         "valuation": F.valuation(FL.returns_by_code(now.date())),
         "exports": X.latest(),
         "retail": R.view(),
+        # 영어 테마 지도(대표 종목) · 한국 언론 영문판 뉴스
+        "themes": themes,
+        "kr_en": K.latest(),
         "updated": {"quotes": market["fetched_at"], "news": news_at, "briefing": brief["at"], "world": world["at"], "etf": etf_at},
         "errors": market.get("errors", []) + [f"해외 {e}" for e in world.get("errors", [])]
-        + list((life or {}).get("errors", [])) + EARN.errors() + F.errors() + FL.errors() + X.errors() + R.errors(),
+        + list((life or {}).get("errors", [])) + EARN.errors() + F.errors() + FL.errors() + X.errors() + R.errors() + K.errors(),
         "sources": [
             {"name": "네이버 증권", "what": "지수·환율·금리·유가·수급·시총 상위", "url": "https://m.stock.naver.com"},
             {"name": "업비트", "what": "비트코인 원화 시세", "url": "https://upbit.com"},

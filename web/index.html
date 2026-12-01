@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>worker's terminal</title>
 <meta name="description" content="출퇴근 3분 브리핑 주식 터미널: 오늘 시장이 왜 움직였고 무엇을 봐야 하는지 한 화면에.">
+<link rel="alternate" hreflang="ko" href="https://workersterminal.com/?lang=ko">
+<link rel="alternate" hreflang="en" href="https://workersterminal.com/?lang=en">
+<link rel="alternate" hreflang="x-default" href="https://workersterminal.com/">
+<meta property="og:site_name" content="worker's terminal">
+<meta property="og:title" content="worker's terminal">
+<meta property="og:description" content="출퇴근 3분 브리핑 주식 터미널: 오늘 시장이 왜 움직였고 무엇을 봐야 하는지 한 화면에.">
+<meta property="og:type" content="website">
 <script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
 <script>try{var m=localStorage.getItem("pt.disguise");var n=(localStorage.getItem("pt.lang")==="en"?{sheet:"Status_Report.xlsx",slides:"Work Report.pptx",mail:"Inbox - Mail"}:{sheet:"업무현황.xlsx",slides:"업무보고.pptx",mail:"받은편지함 - 메일"})[m];if(n){document.documentElement.classList.add("disguise-on");document.title=n;}}catch(e){}</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -138,6 +145,22 @@
           <div class="heat" id="heatGrid"></div>
         </section>
 
+        <!-- 테마 지도: 외국인이 한국 주식을 고르는 주제별 대표 종목(오늘 · 1주 · 1개월) -->
+        <section class="panel o12" id="themes" aria-labelledby="themesT" hidden>
+          <div class="ph">
+            <h2 id="themesT" data-icon="layers">테마 지도</h2>
+            <div class="act">
+              <div class="seg" role="tablist" aria-label="기간" id="themeSeg">
+                <button type="button" role="tab" data-tp="today">오늘</button>
+                <button type="button" role="tab" data-tp="w1">1주</button>
+                <button type="button" role="tab" data-tp="m1">1개월</button>
+              </div>
+            </div>
+          </div>
+          <div class="themes" id="themeGrid"></div>
+          <p class="pfoot" id="themesFoot">테마 값 = 대표 종목 등락의 평균 · 네이버 증권</p>
+        </section>
+
         <section class="panel o13" id="flows" aria-labelledby="flowsT">
           <div class="ph"><h2 id="flowsT" data-icon="users">수급</h2></div>
           <div class="pb flows" id="flowsBody"></div>
@@ -148,6 +171,8 @@
           <div class="ph">
             <h2 id="foreignT" data-icon="globe">외국인 투자자</h2>
             <div class="act">
+              <a class="text-btn" href="guide.html">한국 시장 101</a>
+              <a class="text-btn" href="groups.html">그룹 지도</a>
               <div class="seg" role="tablist" aria-label="기간" id="foreignSeg">
                 <button type="button" role="tab" data-fp="1">하루</button>
                 <button type="button" role="tab" data-fp="5">5일</button>
@@ -216,6 +241,14 @@
           <div class="ph"><h2 id="newsT" data-icon="news">핵심 이슈</h2><div class="act"><span class="chip" id="newsAi" hidden>AI 요약</span></div></div>
           <div class="card-date" id="newsDate"></div>
           <div class="news" id="newsList" lang="ko"></div>
+        </section>
+
+        <!-- 영어로 읽는 한국 뉴스: 한국 언론 영문판 RSS(영어 화면에서만) -->
+        <section class="panel o11" id="krnews" aria-labelledby="krnewsT" lang="en" hidden>
+          <div class="ph"><h2 id="krnewsT" data-icon="news">Korea news in English</h2></div>
+          <div class="card-date" id="krnewsDate"></div>
+          <ol class="fil" id="krnewsList"></ol>
+          <p class="pfoot">Yonhap · The Korea Herald · The Korea Times · KED Global · BusinessKorea (original English)</p>
         </section>
 
         <!-- 주요 공시: 시가총액 상위 회사의 큰 공시(DART)를 AI가 한 줄로 -->
@@ -332,9 +365,9 @@
 <nav class="tabbar" aria-label="탭">
   <a href="#brief" data-icon="thermo" data-for="brief fg semi">브리핑</a>
   <a href="#watch" data-icon="star" data-for="watch">관심</a>
-  <a href="#market" data-icon="chart" data-for="market heat flows etf foreign overnight valueup">시장</a>
+  <a href="#market" data-icon="chart" data-for="market heat flows etf foreign overnight valueup themes">시장</a>
   <a href="#rates" data-icon="percent" data-for="rates prices apt signals">생활</a>
-  <a href="#world" data-icon="news" data-for="world news cal filings">뉴스</a>
+  <a href="#world" data-icon="news" data-for="world news cal filings krnews">뉴스</a>
 </nav>
 
 <script src="i18n.js"></script>

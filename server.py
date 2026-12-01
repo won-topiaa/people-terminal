@@ -37,6 +37,9 @@ from terminal import etf as E
 from terminal import filings as FL
 from terminal import foreign as F
 from terminal import exports as X
+from terminal import groups as G
+from terminal import krnews as K
+from terminal import themes as TH
 from terminal import retail as R
 from terminal import life as L
 from terminal import names as N
@@ -127,6 +130,8 @@ def tick(now: datetime) -> None:
     FL.refresh_soon(now)    # 주요 공시(DART + AI 요약): 20분마다 뒤에서
     X.refresh_soon(now)     # 수출 잠정치(관세청 보도자료): 6시간(발표일 낮엔 1시간)마다
     R.refresh_soon(now)     # 개인 투자자 온도(금융투자협회 예탁금·신용융자): 6시간마다
+    K.refresh_soon(now)     # 영어로 읽는 한국 뉴스(한국 언론 영문판 RSS): 30분마다
+    G.refresh_soon(now)     # 그룹 지도(DART 최대주주 현황): 1주일마다
     try:
         state["overnight"] = F.overnight() or state["overnight"]  # EWY·ADR(5분 캐시)
     except Exception as e:
@@ -236,6 +241,7 @@ async def lifespan(_: FastAPI):
     FL.load()
     X.load()
     R.load()
+    G.load()
     task = asyncio.create_task(loop())
     yield
     task.cancel()
@@ -275,7 +281,16 @@ async def note_origin(request: Request, call_next):
 def _payload() -> dict:
     return build.assemble(state["market"], state["items"], state["brief"], S.now_kst(), state["news_at"],
                           state["world"], state["life"], E.summary(state["etf_rows"]) if state["etf_rows"] else None,
-                          etf_at=state["etf_at"], overnight=state["overnight"])
+                          etf_at=state["etf_at"], overnight=state["overnight"], themes=_themes())
+
+
+def _themes() -> list[dict] | None:
+    """테마 지도(대표 종목 묶음 시세 1분·일별 종가 30분 캐시). 못 받으면 빼고 화면은 그대로."""
+    try:
+        return TH.view({s["id"]: s for s in (state["etf_detail"] or {}).get("sectors", [])})
+    except Exception as e:
+        log.warning("테마 지도 실패: %s", type(e).__name__)
+        return None
 
 
 @app.get("/api/terminal")
@@ -331,6 +346,16 @@ def stock_page(code: str = Query("", max_length=6)) -> JSONResponse:
         return JSONResponse({"error": "잠시 뒤 다시 시도해 주세요."}, status_code=502)
 
 
+@app.get("/api/groups")
+def groups() -> JSONResponse:
+    """그룹 지도(web/groups.html): 계열사 시세·그룹 안 주주(DART)·우선주 괴리율."""
+    try:
+        return JSONResponse(G.view(), headers={"Cache-Control": "no-store"})
+    except Exception as e:
+        log.warning("그룹 지도 실패: %s", type(e).__name__)
+        return JSONResponse({"error": "잠시 뒤 다시 시도해 주세요."}, status_code=502)
+
+
 @app.get("/api/quotes")
 def stock_quotes(codes: str = Query("", max_length=400)) -> JSONResponse:  # 10개 × 미국 코드 최대 13자 + 쉼표
     return JSONResponse(WL.quotes(codes.split(",")), headers={"Cache-Control": "no-store"})
@@ -374,7 +399,7 @@ def health() -> dict:
     m = state["market"] or {}
     return {"quotes": m.get("fetched_at"), "news": state["news_at"],
             "briefing": (state["brief"] or {}).get("at"), "world": (state["world"] or {}).get("at"),
-            "earnings": EARN.status(), "foreign": F.status(), "filings": FL.status(), "exports": X.status(), "retail": R.status(), "errors": m.get("errors", []),
+            "earnings": EARN.status(), "foreign": F.status(), "filings": FL.status(), "exports": X.status(), "retail": R.status(), "groups": G.status(), "errors": m.get("errors", []),
             # 생활 경제 항목마다 마지막으로 새로 받은 시각(주기대로 갱신되는지 보려고) + 못 받은 것
             "life": {k: datetime.fromtimestamp(t, S.KST).isoformat(timespec="seconds") for k, t in sorted(L.stamps().items(), key=lambda x: x[1])},
             "life_errors": (state["life"] or {}).get("errors", [])}
@@ -402,21 +427,43 @@ def _ver(name: str) -> str | None:
     return hit[1]
 
 
-def page_html(name: str) -> str:
-    html = (WEB / name).read_text(encoding="utf-8")
+# 검색 노출: ?lang=en으로 열면 자바스크립트가 돌기 전 HTML부터 영어(html lang·제목·설명)
+EN_META = {
+    "index.html": ("worker's terminal — Korean stock market terminal in English",
+                   "KOSPI and KOSDAQ in one screen: AI market briefing, Korean stocks in US dollars, foreign investor flows, "
+                   "Korean ADRs overnight, filings summarized in English, value-up and export data."),
+    "etf.html": ("Korean ETF sectors · worker's terminal", "Sector returns and volatility of Korean ETFs: today, 1 month, 3 months."),
+    "stock.html": ("Korean stock · worker's terminal", "A Korean stock on one page: price in won and dollars, valuation, foreign ownership and flows, recent filings."),
+    "guide.html": ("Korea market 101 · worker's terminal", "Trading hours, price limits, settlement, taxes, accounts and short selling for foreign investors in Korean stocks."),
+    "groups.html": ("Korean business groups · worker's terminal", "Samsung, SK, Hyundai Motor, LG, Hanwha and HD Hyundai: who owns what, and preferred-share discounts."),
+}
+
+
+def localize(html: str, name: str, lang: str | None) -> str:
+    if lang != "en" or name not in EN_META:
+        return html
+    title, desc = EN_META[name]
+    html = html.replace('<html lang="ko">', '<html lang="en">', 1)
+    html = re.sub(r"<title>.*?</title>", f"<title>{title}</title>", html, count=1)
+    html = re.sub(r'(<meta (?:name="description"|property="og:description") content=")[^"]*(")', rf"\g<1>{desc}\g<2>", html)
+    return re.sub(r'(<meta property="og:title" content=")[^"]*(")', rf"\g<1>{title}\g<2>", html)
+
+
+def page_html(name: str, lang: str | None = None) -> str:
+    html = localize((WEB / name).read_text(encoding="utf-8"), name, lang)
     return ASSET.sub(lambda m: f'{m[1]}="{m[2]}?v={v}"' if (v := _ver(m[2])) else m[0], html)
 
 
 @app.get("/", include_in_schema=False)
-def home() -> HTMLResponse:
-    return HTMLResponse(page_html("index.html"), headers={"Cache-Control": "no-cache"})
+def home(lang: str | None = None) -> HTMLResponse:
+    return HTMLResponse(page_html("index.html", lang), headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/{page}.html", include_in_schema=False)
-def page(page: str) -> HTMLResponse:
+def page(page: str, lang: str | None = None) -> HTMLResponse:
     if not re.fullmatch(r"[\w-]+", page) or not (WEB / f"{page}.html").is_file():
         raise HTTPException(404)
-    return HTMLResponse(page_html(f"{page}.html"), headers={"Cache-Control": "no-cache"})
+    return HTMLResponse(page_html(f"{page}.html", lang), headers={"Cache-Control": "no-cache"})
 
 
 class FreshStatic(StaticFiles):

@@ -8,7 +8,7 @@ const EN_COPY = {
   "종목·지표 검색 → 관심에 추가": "Find stocks or indicators", "종목 검색": "Search stocks and indicators",
   "회사용 화면": "Office view", "엑셀": "Sheet", "메일": "Mail",
   "누르면 업무 화면처럼 바뀝니다. ` 키(숫자 1 왼쪽)로 터미널과 오갑니다": "Switch to an office-style view. Press ` (left of 1) to go back and forth.",
-  "하루 브리핑 노선": "Daily briefing schedule (KST)", "출근": "Morning", "장중": "Intraday", "퇴근": "Evening",
+  "하루 브리핑 노선": "Daily briefing schedule (KST)", "출근": "Pre-open", "장중": "Live", "퇴근": "Close",
   "출퇴근 3분 브리핑": "Three-minute market briefing", "불러오는 중": "Loading…", "아직 자료가 없습니다.": "No data yet.",
   "AI 요약": "AI summary", "AI 번역": "AI translation", "시장 온도": "Market temperature", "온도 계산법": "How the score is calculated",
   "공포": "Fear", "탐욕": "Greed", "중립": "Neutral", "극단적 공포": "Extreme fear", "극단적 탐욕": "Extreme greed",
@@ -27,11 +27,11 @@ const EN_COPY = {
   "섹터 값은 ETF 등락률의 중앙값 · 변동성은 최근 20거래일 하루 평균 움직임 · 레버리지·인버스 제외": "Sector returns are median ETF returns. Volatility is the standard deviation of daily returns over 20 trading days. Leveraged and inverse ETFs are excluded.",
   "정보 제공용이며 투자 권유가 아닙니다. 시세는 늦을 수 있습니다.": "For information only, not investment advice. Quotes may be delayed.",
   "출처": "Sources", "네이버 증권": "Naver Finance", "ETF 섹터 · worker's terminal": "ETF sectors · worker's terminal",
-  "출근 브리핑": "Morning briefing", "출근길 브리핑": "Morning briefing", "장중 브리핑": "Intraday briefing",
-  "퇴근 브리핑": "Evening briefing", "퇴근길 브리핑": "Evening briefing", "주말 브리핑": "Weekend briefing",
+  "출근 브리핑": "Before Korea opens", "출근길 브리핑": "Before Korea opens", "장중 브리핑": "Korea market live",
+  "퇴근 브리핑": "Korea close recap", "퇴근길 브리핑": "Korea close recap", "주말 브리핑": "Weekly recap",
   "미 증시 마감": "US market close", "국내 증시 진행 중": "Korean market open", "국내 증시 마감": "Korean market close",
   "한 주 정리": "Weekly recap", "주말 사이 소식": "Weekend news", "간밤 미국장 휴장": "US market closed overnight",
-  "출근하면서 꼭 보자": "Morning must-reads", "장중에 꼭 보자": "Intraday must-reads", "퇴근하면서 꼭 보자": "Evening must-reads",
+  "출근하면서 꼭 보자": "Before the open: must-reads", "장중에 꼭 보자": "Intraday must-reads", "퇴근하면서 꼭 보자": "After the close: must-reads",
   "주말에 꼭 보자": "Weekend must-reads", "꼭 볼 뉴스": "Must-reads", "거래 중": "Trading",
   "현재가": "Price", "등락": "Change", "30일": "30 days", "값": "Value", "지수": "Indices", "환율 (원)": "FX (KRW)",
   "금리·유가·코인": "Rates, oil & crypto", "환율": "FX", "심리": "Sentiment", "원자재": "Commodities", "코인": "Crypto",
@@ -110,12 +110,28 @@ const EN_COPY = {
   "지수·휴장": "Index & holidays", "핵심 숫자": "Key numbers", "최근 공시": "Recent filings",
   "최근 20거래일 외국인 순매수(억 원)": "Foreign net buying, last 20 sessions", "종목 코드가 없습니다.": "No stock code given.",
   "종목을 찾지 못했습니다.": "Stock not found.", "밸류업": "Value-up", "수출": "Exports", "개인 투자자 온도": "Retail investor gauges",
+  "테마 지도": "Korea themes", "1주": "1W", "테마 값 = 대표 종목 등락의 평균 · 네이버 증권": "Theme value = average move of its representative stocks · Naver Finance",
+  "한국 시장 101": "Korea 101", "그룹 지도": "Groups", "테마": "Themes",
   "달러로 본 지수": "Indices in US dollars", "외국인 순매수·순매도": "Foreign buying & selling",
   "코스피 ETF": "KOSPI ETF", "코스닥 ETF": "KOSDAQ ETF", "ETF": "ETF", "지표": "Indicator",
 };
 
+// 언어: 주소의 ?lang=en|ko(공유·검색 노출용, 고르면 기억) → 이 브라우저에 기억한 선택 → 브라우저 언어(한국어가 아니면 영어).
+// 토스 미니앱 안에선 늘 한국어로 시작한다(PT_TOSS는 toss-config.js가 먼저 정한다)
 let language = "ko";
-try { if (localStorage.getItem("pt.lang") === "en") language = "en"; } catch (_) { /* storage is optional */ }
+(() => {
+  let q = null, stored = null;
+  try { q = new URLSearchParams(location.search).get("lang"); } catch (_) { /* 주소 없음 */ }
+  try { stored = localStorage.getItem("pt.lang"); } catch (_) { /* storage is optional */ }
+  if (q === "en" || q === "ko") {
+    language = q;
+    try { localStorage.setItem("pt.lang", q); } catch (_) { /* 이번 화면만 */ }
+  } else if (stored === "en" || stored === "ko") language = stored;
+  else if (!window.PT_TOSS) {
+    const first = (navigator.languages && navigator.languages[0]) || navigator.language || "ko";
+    language = /^ko\b/i.test(first) ? "ko" : "en";
+  }
+})();
 document.documentElement.lang = language;
 const englishCopy = (ko) => Object.hasOwn(EN_COPY, ko) ? EN_COPY[ko] : ko;
 const t = (ko, en = englishCopy(ko)) => language === "en" ? en : ko;

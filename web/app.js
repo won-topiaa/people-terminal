@@ -731,6 +731,36 @@ function renderSignals(d) {
     "Exports: Korea Customs Service preliminary data (days 1–10, 1–20 and full month) · Retail gauges: KOFIA · Not trading signals");
 }
 
+// ---------- 테마 지도: 테마별 대표 종목(평균 등락) · 오늘/1주/1개월
+let themePeriod = "today";
+function themeCard(th) {
+  const key = themePeriod === "today" ? "change_pct" : themePeriod;
+  const v = th[themePeriod];
+  const stocks = [...th.stocks].filter((s) => s[key] != null).sort((a, b) => Math.abs(b[key]) - Math.abs(a[key])).slice(0, 3);
+  return h("div", { class: "th" },
+    h("div", { class: "th-h" }, h("b", { text: language === "en" ? th.name_en : th.name }), h("span", { class: `th-v ${tone(v)}`, text: pct(v) })),
+    h("p", { class: "th-why", text: language === "en" ? th.why_en : th.why }),
+    ...stocks.map((s) => link(stockUrl(s.code), { class: "th-s" }, h("span", { text: nameOf(s) }), h("span", { class: tone(s[key]), text: pct(s[key]) }))));
+}
+function renderThemes(d) {
+  const th = d.themes || [];
+  $("#themes").hidden = !th.length;
+  if (!th.length) return;
+  for (const b of document.querySelectorAll("#themeSeg button")) b.setAttribute("aria-selected", String(b.dataset.tp === themePeriod));
+  $("#themeGrid").replaceChildren(...[...th].sort((a, b) => (b[themePeriod] ?? -99) - (a[themePeriod] ?? -99)).map(themeCard));
+}
+
+// ---------- 영어로 읽는 한국 뉴스(영어 화면에서만): 한국 언론 영문판 원문
+function renderKrNews(d) {
+  const items = (d.kr_en || {}).items || [];
+  $("#krnews").hidden = language !== "en" || !items.length;
+  if ($("#krnews").hidden) return;
+  panelTime("#krnewsDate", d.kr_en.at, "수집");
+  $("#krnewsList").replaceChildren(...items.slice(0, 10).map((x) => h("li", { class: "fi" },
+    h("div", { class: "fi-top" }, h("span", { class: "ci-tag", text: x.source }), h("span", { class: "fi-d", text: ago(x.published, d.now) })),
+    link(x.link, { class: "fi-sum" }, x.title))));
+}
+
 // ---------- 꼭 볼 뉴스 (국내 뉴스 묶음). 칸 이름은 시간대에 맞춰: 출근하면서 · 장중에 · 퇴근하면서 꼭 보자
 const MUST = { MORNING: "출근하면서 꼭 보자", LIVE: "장중에 꼭 보자", EVENING: "퇴근하면서 꼭 보자", WEEKEND: "주말에 꼭 보자" };
 function renderNews(d) {
@@ -864,7 +894,7 @@ function render(d, languageChange = false) {
   renderBrief(d); renderTickers(d); renderFG(d); renderSemi(d); renderMarket(d);
   if (languageChange) renderWatch(); else refreshWatch(true);
   renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
-  renderForeign(d); renderOvernight(d); renderFilings(d); renderValueup(d); renderSignals(d);
+  renderForeign(d); renderOvernight(d); renderFilings(d); renderValueup(d); renderSignals(d); renderThemes(d); renderKrNews(d);
   renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
   if (typeof renderDisguise === "function") renderDisguise(d);  // 회사용 위장 화면(disguise.js)
   if (typeof renderMobile === "function") renderMobile(d, !languageChange);
@@ -934,7 +964,7 @@ function pickPanel(id, scroll = true) {
 }
 // 위쪽 메뉴 하나가 여러 칸을 맡는다(메뉴 = 묶음의 첫 칸). 지수 칩·관심 검색으로 고른 칸도 그 묶음 메뉴가 켜진다
 const NAV_GROUP = { brief: ["brief"], watch: ["watch"], market: ["market", "etf", "flows"], foreign: ["foreign", "overnight", "valueup"],
-  fg: ["fg", "semi", "apt"], rates: ["rates", "prices", "signals"], heat: ["heat"], news: ["news", "world", "filings"], cal: ["cal"] };
+  fg: ["fg", "semi", "apt"], rates: ["rates", "prices", "signals"], heat: ["heat", "themes"], news: ["news", "world", "filings", "krnews"], cal: ["cal"] };
 function navOn(id) {
   document.querySelectorAll('.tb-nav a[href^="#"]').forEach((a) => {
     const on = (NAV_GROUP[a.getAttribute("href").slice(1)] || []).includes(id);
@@ -999,6 +1029,7 @@ for (const m of ["KR", "US"]) $(`#tab${m}`).addEventListener("click", () => { he
 document.querySelectorAll("#heatCur button").forEach((b) => b.addEventListener("click", () => { heatCur = b.dataset.cur; if (DATA) renderHeat(); }));
 document.querySelectorAll("#foreignSeg button").forEach((b) => b.addEventListener("click", () => { foreignPeriod = b.dataset.fp; if (DATA) renderForeign(DATA); }));
 document.querySelectorAll("#valueSeg button").forEach((b) => b.addEventListener("click", () => { valueSort = b.dataset.vs; if (DATA) renderValueup(DATA); }));
+document.querySelectorAll("#themeSeg button").forEach((b) => b.addEventListener("click", () => { themePeriod = b.dataset.tp; if (DATA) renderThemes(DATA); }));
 syncTabs();
 $("#footContact").replaceWith(contactBox());
 load();

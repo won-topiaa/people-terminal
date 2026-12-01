@@ -26,6 +26,12 @@ STOCK = {"code": "017670", "name": "SK텔레콤", "name_en": "SK Telecom", "tick
          "overnight": {"price": 27.49, "change_pct": 1.59}, "earnings": None, "naver": "https://m.stock.naver.com/x",
          "filings": [{"rcept_no": "1", "date": "20261029", "title": "현금ㆍ현물배당결정", "kind": "dividend", "kind_ko": "배당", "kind_en": "Dividend",
                       "summary_ko": None, "summary_en": None, "by": "rules", "url": "https://dart.fss.or.kr/x"}]}
+GROUPS = {"at": NOW, "groups": [{"id": "samsung", "name": "삼성", "name_en": "Samsung", "members": [
+    {"code": "005930", "name": "삼성전자", "name_en": "Samsung Electronics", "change_pct": 1.5, "report": "2026-11014", "related": 19.69,
+     "owners": [{"code": "032830", "name": "삼성생명", "name_en": "Samsung Life Insurance", "pct": 8.51}]},
+    {"code": "028260", "name": "삼성물산", "name_en": "Samsung C&T", "change_pct": 3.8, "report": "2026-11014", "related": 37.72, "owners": []}]}],
+    "prefs": [{"common": "005930", "pref": "005935", "name": "삼성전자", "name_en": "Samsung Electronics", "pref_name": "삼성전자우",
+               "common_price": 194600, "pref_price": 159200, "discount": 18.2}]}
 ETF = {"at": NOW, "sectors": [{"id": "semi", "name": "반도체", "today": 1, "m1": 2,
        "m3": 3, "count": 1, "etfs": [{"name": "ETF A", "vol": 1}]}]}
 
@@ -40,7 +46,8 @@ class WebLanguageTest(unittest.TestCase):
         cls.addClassCleanup(cls.browser.close)
 
     def setUp(self):
-        context = self.browser.new_context(viewport={"width": 1440, "height": 900})
+        # 한국어 브라우저로(언어를 고른 적이 없으면 브라우저 언어를 따른다 — 영어 브라우저 시험은 따로)
+        context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
         self.addCleanup(context.close)
         self.offline = False
         self.data = DATA
@@ -53,7 +60,7 @@ class WebLanguageTest(unittest.TestCase):
 
     def serve(self, route):
         path = route.request.url.removeprefix(SITE).partition("?")[0]
-        payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": [], "api/stock": STOCK}.get(path)
+        payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": [], "api/stock": STOCK, "api/groups": GROUPS}.get(path)
         if payload is not None and not self.offline:
             route.fulfill(content_type="application/json", body=json.dumps(payload))
         elif path == "" or path in {p.name for p in WEB.iterdir() if p.is_file()}:
@@ -67,7 +74,7 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.locator("#stories h3").inner_text(), STORY["title_ko"])
         page.locator("#languageBtn").click()
         self.assertEqual(page.locator("html").get_attribute("lang"), "en")
-        self.assertEqual(page.locator("#boardTitle").inner_text(), "Evening briefing")
+        self.assertEqual(page.locator("#boardTitle").inner_text(), "Korea close recap")
         self.assertEqual(page.locator("#lines").inner_text(), "브리핑 원문")
         self.assertEqual(page.locator("#stories h3").inner_text(), STORY["title"])
         self.assertEqual(page.locator("#stories .st-sum").inner_text(), STORY["summary"])
@@ -209,6 +216,53 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("Market closed", page.locator("#calList").inner_text())
         for sel in ("#valueup", "#signals", "#cal"):
             self.assertEqual(page.locator(sel).evaluate(hangul), [], sel)
+
+    def test_english_browser_opens_in_english_and_lang_param_wins(self):
+        context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="en-US")
+        self.addCleanup(context.close)
+        context.route("**/*", self.serve)
+        page = context.new_page()
+        page.goto(SITE)
+        self.assertEqual(page.locator("html").get_attribute("lang"), "en")
+        self.assertEqual(page.locator("#boardTitle").inner_text(), "Korea close recap")
+        page.goto(SITE + "?lang=ko")
+        self.assertEqual(page.locator("html").get_attribute("lang"), "ko")
+        page.goto(SITE)  # ?lang=ko를 기억한다
+        self.assertEqual(page.locator("html").get_attribute("lang"), "ko")
+
+    def test_groups_guide_themes_and_english_news(self):
+        hangul = """(root) => { const out = [], w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          while (w.nextNode()) { const el = w.currentNode.parentElement;
+            if (/[가-힣]/.test(w.currentNode.data) && el.offsetParent !== null && !el.closest('.language-btn')) out.push(w.currentNode.data.trim()); }
+          return out; }"""
+        page = self.page
+        page.add_init_script('localStorage.setItem("pt.lang", "en")')
+        page.goto(SITE + "groups.html")
+        page.locator("#grGrid .tr").first.wait_for()
+        grid = page.locator("#grGrid").inner_text()
+        self.assertIn("Owned by Samsung Life Insurance 8.51%", grid)
+        self.assertIn("Largest holder & related parties: 19.69% · 2026 Q3 report", grid)
+        self.assertIn("Group holding company", grid)
+        self.assertIn("18.2%", page.locator("#pfTbl").inner_text())
+        self.assertEqual(page.locator("main").evaluate(hangul), [])
+        page.goto(SITE + "guide.html")
+        self.assertEqual(page.locator("h1").inner_text(), "Korea market 101")
+        self.assertIn("T+2", page.locator("main").inner_text())
+        self.assertEqual([x for x in page.locator("main").evaluate(hangul) if "이코노미스트" not in x and "증권거래세율" not in x], [])
+        page.locator("#languageBtn").click()
+        self.assertEqual(page.locator("h1").inner_text(), "한국 시장 101")
+        page.locator("#languageBtn").click()
+        self.data = {**DATA,
+            "themes": [{"id": "ships", "name": "조선", "name_en": "Shipbuilding", "why": "수주", "why_en": "Orders.", "today": 4.0, "w1": 10.0, "m1": -9.0,
+                        "stocks": [{"code": "042660", "name": "한화오션", "name_en": "Hanwha Ocean", "change_pct": 4.85, "w1": 15.3, "m1": -2.0}]}],
+            "kr_en": {"at": NOW, "items": [{"title": "Seoul stocks rise for 4th day", "link": "https://en.yna.co.kr/x", "source": "Yonhap", "published": NOW}]}}
+        page.goto(SITE)
+        self.assertIn("Hanwha Ocean", page.locator("#themeGrid").inner_text())
+        self.assertEqual(page.locator('#themeGrid a[href="stock.html?code=042660"]').count(), 1)
+        self.assertTrue(page.locator("#krnews").is_visible())
+        self.assertIn("Seoul stocks rise for 4th day", page.locator("#krnewsList").inner_text())
+        page.locator("#languageBtn").click()
+        self.assertFalse(page.locator("#krnews").is_visible())  # 한국어 화면엔 영문 뉴스 칸이 없다
 
     def test_mobile_switch_preserves_tab_and_survives_refresh(self):
         page = self.page

@@ -252,7 +252,8 @@ function mMarket(d) {
     h("span", null, h("b", { text: t("같이 보면 좋은 지표") }), h("small", { text: `${BUNDLES.slice(0, 3).map((b) => t(b.name)).join(" · ")} ${t(`외 ${BUNDLES.length - 3}개`, `and ${BUNDLES.length - 3} more`)}` })), icon("chevR")));
   if (show("idx")) out.push(h("article", { class: "m-card" }, mHead("지수"),
     h("div", { class: "m-list" }, d.indices.map((q) => mRow(q.name, q.key === ".VIX" ? "공포지수" : "", fmt(q.value), mChg(q.change_pct), q.url, q.key, q.as_of)))));
-  if (show("foreign")) out.push(...[mUsdCard(d), mOvernightCard(d), mForeignCard(d)].filter(Boolean));
+  if (show("foreign")) out.push(...[mUsdCard(d), mOvernightCard(d), mForeignCard(d)].filter(Boolean),
+    h("div", { class: "m-pills" }, link("guide.html", { class: "m-pill" }, h("b", { text: t("한국 시장 101") })), link("groups.html", { class: "m-pill" }, h("b", { text: t("그룹 지도") }))));
   if (show("value") && d.valuation) out.push(mValueCard(d));
   if (show("fx")) out.push(h("article", { class: "m-card" }, mHead("환율 · 금리 · 유가 · 코인"),
     h("div", { class: "m-list" },
@@ -270,6 +271,14 @@ function mMarket(d) {
     rows.push(mRow("시장 온도", "이 터미널", String(t.score ?? "-"), mBand(d.briefing.label), null, "temp", d.briefing.at));
     out.push(h("article", { class: "m-card" }, mHead("투자 심리"), h("div", { class: "m-list" }, rows)));
     if (d.retail) out.push(mRetailCard(d));
+  }
+  if (show("sector") && (d.themes || []).length) {
+    out.push(h("article", { class: "m-card" }, mHead("테마 지도"),
+      h("div", { class: "m-list" }, [...d.themes].sort((a, b) => (b.today ?? -99) - (a.today ?? -99)).map((th) => {
+        const top = [...th.stocks].filter((s) => s.change_pct != null).sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct))[0];
+        return mRow(language === "en" ? th.name_en : th.name, top ? `${nameOf(top)} ${pct(top.change_pct)} · ${t("1주", "1W")} ${pct(th.w1)}` : "",
+          "", mChg(th.today), top ? stockUrl(top.code) : null);
+      }))));
   }
   if (show("sector")) {
     const e = d.etf || {};
@@ -307,7 +316,15 @@ function mMarket(d) {
 // 이슈 태그: 영어 화면이면 영어 태그(영어 제목은 있는데 영어 태그가 없으면 한국어 태그는 빼고)
 const mTags = (c) => (language === "en" ? ((c.tags_en || []).length ? c.tags_en : c.headline_en ? [] : c.tags || []) : c.tags || []);
 function mNews(d) {
-  const out = [mChips("news", [["kr", "국내 이슈"], ["world", "해외 기사"], ["filings", "공시"], ["cal", "일정·실적"]])];
+  const chips = [["kr", "국내 이슈"], ["world", "해외 기사"], ["filings", "공시"], ["cal", "일정·실적"]];
+  if (language === "en" && (d.kr_en || {}).items) chips.splice(1, 0, ["kren", "Korea (EN)"]);  // 한국 언론 영문판(영어 화면만)
+  if (mChip.news === "kren" && language !== "en") mChip.news = "kr";
+  const out = [mChips("news", chips)];
+  if (mChip.news === "kren") {
+    out.push(dataTime(d.kr_en.at, "수집"), ...d.kr_en.items.map((x) => link(x.link, { class: "m-card m-story" },
+      h("span", { class: "m-meta" }, h("i", { text: x.source }), ago(x.published, d.now)), h("b", { text: x.title }))));
+    return out;
+  }
   if (mChip.news === "filings") {
     const items = d.filings?.items || [];
     if (items.length) out.push(dataTime(d.filings.at, "수집"));
@@ -389,7 +406,7 @@ function renderMobile(d, auto = false) {
     h("a", { class: "m-brand", href: "./" }, $(".logo") ? $(".logo").cloneNode(true) : null, h("span", { text: "worker's terminal" })),
     h("span", { class: "m-clock" }, d ? hm(d.now) : "", LIVE && !(d && d.stale) ? h("i", { class: "m-live", title: t("1분마다 갱신", "Updates every minute") }) : null),
     mLanguage, theme);
-  const newsTitle = mChip.news === "cal" ? t("주요 일정") : mChip.news === "filings" ? t("주요 공시")
+  const newsTitle = mChip.news === "cal" ? t("주요 일정") : mChip.news === "filings" ? t("주요 공시") : mChip.news === "kren" ? "Korea news in English"
     : mChip.news === "world" && language === "en" ? t("해외 기사") : mustTitle(d);
   const title = mTab === "today"
     ? h("div", { class: "m-hello" }, h("h1", { text: t(d ? (M_HELLO[d.mode] || "브리핑") : "불러오는 중") }), h("p", { text: day }))

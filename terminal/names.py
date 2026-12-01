@@ -51,6 +51,12 @@ SEED = {
     "키움증권": "Kiwoom Securities", "삼성증권": "Samsung Securities", "대한항공": "Korean Air", "하이브": "HYBE",
     "LG유플러스": "LG Uplus", "카카오뱅크": "KakaoBank", "두산": "Doosan", "한화": "Hanwha Corp.",
     "현대글로비스": "Hyundai Glovis", "S-Oil": "S-Oil", "LS": "LS Corp.", "한국가스공사": "KOGAS",
+    # 테마 지도·그룹 지도 종목(2026-12)
+    "이수페타시스": "ISU Petasys", "리노공업": "Leeno Industrial", "LIG디펜스앤에어로스페이스": "LIG Defense & Aerospace",
+    "LIG넥스원": "LIG Nex1", "한전기술": "KEPCO E&C", "에이피알": "APR", "코스맥스": "Cosmax", "한국콜마": "Kolmar Korea",
+    "실리콘투": "Silicon2", "JYP Ent.": "JYP Entertainment", "에스엠": "SM Entertainment", "유한양행": "Yuhan",
+    "현대제철": "Hyundai Steel", "한화생명": "Hanwha Life Insurance", "LG디스플레이": "LG Display", "삼성E&A": "Samsung E&A",
+    "LG생활건강": "LG H&H", "엔씨소프트": "NCSOFT", "넷마블": "Netmarble",
 }
 # 미국: 네이버 영어 이름보다 짧고 흔한 이름(티커 → 이름)
 US_SHORT = {"GOOGL": "Alphabet", "GOOG": "Alphabet", "AMZN": "Amazon", "META": "Meta", "SPCX": "SpaceX",

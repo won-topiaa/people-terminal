@@ -1064,6 +1064,9 @@ class ServerTickTest(unittest.TestCase):
             stub(server.FL, "refresh_soon")
             stub(server.X, "refresh_soon")
             stub(server.R, "refresh_soon")
+            stub(server.K, "refresh_soon")
+            stub(server.G, "refresh_soon")
+            stub(server.TH, "view", return_value=[])
             stub(server.F, "overnight", return_value=None)
             stub(server.B, "ai_briefing", return_value=None)
             save = stub(server, "_save")
@@ -1096,6 +1099,9 @@ class ServerTickTest(unittest.TestCase):
             (server.FL, "refresh_soon"): lambda now: None,
             (server.X, "refresh_soon"): lambda now: None,
             (server.R, "refresh_soon"): lambda now: None,
+            (server.K, "refresh_soon"): lambda now: None,
+            (server.G, "refresh_soon"): lambda now: None,
+            (server.TH, "view"): lambda sectors=None: [],
             (server.F, "overnight"): lambda: None,
         }
         saved = {k: getattr(*k) for k in patches}
@@ -1140,6 +1146,9 @@ class ServerTickTest(unittest.TestCase):
                     (server.FL, "refresh_soon", lambda now: None),
                     (server.X, "refresh_soon", lambda now: None),
                     (server.R, "refresh_soon", lambda now: None),
+                    (server.K, "refresh_soon", lambda now: None),
+                    (server.G, "refresh_soon", lambda now: None),
+                    (server.TH, "view", lambda sectors=None: []),
                     (server.F, "overnight", lambda: None),
                     (server, "_save", lambda *a: None),
                 ):
@@ -1368,3 +1377,58 @@ class SecondTierTest(unittest.TestCase):
             self.assertEqual(len(FL.for_code("005490", date(2026, 12, 1))), 2)    # 종목 한 장: 120일 안 공시 모두
         finally:
             FL._DATA = saved
+
+
+class ThirdTierTest(unittest.TestCase):
+    """테마 지도 · 그룹 지도 · 영문 한국 뉴스 · 검색 노출(영어 HTML)."""
+
+    def test_group_holders_exact_names_total_and_self(self):
+        from terminal import groups as G
+        corp = {"032830": {"corp_name": "삼성생명"}, "028260": {"corp_name": "삼성물산"}, "000880": {"corp_name": "한화"},
+                "005930": {"corp_name": "삼성전자"}, "402340": {"corp_name": "SK스퀘어"}}
+        rows = [{"nm": "삼성생명보험㈜", "stock_knd": "보통주", "trmend_posesn_stock_qota_rt": "8.51"},
+                {"nm": "삼성물산㈜", "stock_knd": "보통주", "trmend_posesn_stock_qota_rt": "5.11"},
+                {"nm": "삼성물산㈜", "stock_knd": "보통주", "trmend_posesn_stock_qota_rt": "5.11"},   # 같은 표가 두 번
+                {"nm": "삼성생명공익재단", "stock_knd": "보통주", "trmend_posesn_stock_qota_rt": "0.07"},  # 재단은 계열사 아님
+                {"nm": "삼성전자㈜", "stock_knd": "보통주", "trmend_posesn_stock_qota_rt": "10.0"},      # 자기 자신(자사주)
+                {"nm": "이재용", "stock_knd": "우선주", "trmend_posesn_stock_qota_rt": "0.02"},
+                {"nm": "계", "stock_knd": "보통주", "trmend_posesn_stock_qota_rt": "19.69"},
+                {"nm": "계", "stock_knd": "합 계", "trmend_posesn_stock_qota_rt": "19.69"}]
+        got = G.holders_of(rows, corp, "005930")
+        self.assertEqual(got, {"firms": [{"code": "032830", "pct": 8.51}, {"code": "028260", "pct": 5.11}], "related": 19.69})
+        self.assertEqual(G.holders_of([{"nm": "에스케이스퀘어 주식회사", "stock_knd": "보통주식", "trmend_posesn_stock_qota_rt": "20.5"}], corp)["firms"],
+                         [{"code": "402340", "pct": 20.5}])  # 한글로 적은 영문 머리·'보통주식'
+
+    def test_theme_changes(self):
+        from terminal import themes as T
+        cs = [100.0 + i for i in range(25)]  # 100 … 124
+        self.assertEqual(T._back(cs, 130.0, 5), round((130 / 119 - 1) * 100, 2))
+        self.assertIsNone(T._back(cs[:3], 130.0, 5))
+        self.assertEqual(T._avg([1.0, None, 3.0]), 2.0)
+        self.assertEqual({th[5] for th in T.THEMES} - {"semi", "battery", "ship", "defense", "power", "consumer", "content", "bio"}, set())
+
+    def test_krnews_drops_fake_times_and_caps_sources(self):
+        from terminal import krnews as K
+        now = at("2026-12-01 18:00")
+        same = at("2026-12-01 17:27")
+        items = [{"source": "Korea Times", "title": f"Story {i}", "link": f"k{i}", "published": same} for i in range(5)]
+        items += [{"source": "Yonhap", "title": "Seoul stocks rise", "link": "y1", "published": at("2026-12-01 16:41")},
+                  {"source": "Korea Herald", "title": "Seoul stocks rise!", "link": "h1", "published": at("2026-12-01 16:14")},
+                  {"source": "Yonhap", "title": "Old news", "link": "y2", "published": at("2026-11-28 10:00")}]
+        got = K.pick(items, now)
+        self.assertEqual([x["link"] for x in got[:1]], ["y1"])                 # 시각이 있는 글이 먼저
+        self.assertNotIn("h1", [x["link"] for x in got])                        # 같은 제목은 하나만
+        self.assertNotIn("y2", [x["link"] for x in got])                        # 36시간 넘은 글은 빼고
+        self.assertEqual(sum(1 for x in got if x["source"] == "Korea Times"), K.PER_SOURCE)
+        self.assertTrue(all(x["published"] is None for x in got if x["source"] == "Korea Times"))  # 똑같은 시각은 믿지 않는다
+        self.assertTrue(K.MARKET.search("Seoul stocks rise for 4th day"))
+        self.assertIsNone(K.MARKET.search("Seoul Philharmonic to perform carol"))
+
+    def test_english_html_for_search_engines(self):
+        import server
+        html = server.page_html("index.html", "en")
+        self.assertIn('<html lang="en">', html)
+        self.assertIn("Korean stock market terminal in English", html)
+        self.assertIn('hreflang="en"', html)
+        self.assertIn('<html lang="ko">', server.page_html("index.html"))
+        self.assertIn("Korea market 101", server.page_html("guide.html", "en"))
