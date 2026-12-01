@@ -111,7 +111,9 @@ function eok(v) {
 }
 // 바깥 주소(http·https)는 새 창, 이 사이트 안의 쪽(etf.html#semi 같은)은 같은 창. 그 밖(javascript: 등)은 글자만.
 const isWeb = (u) => typeof u === "string" && /^https?:\/\//.test(u);
-const isPage = (u) => typeof u === "string" && /^[\w-]+\.html(#[\w-]*)?$/.test(u);
+const isPage = (u) => typeof u === "string" && /^[\w-]+\.html(\?[\w=&-]*)?(#[\w-]*)?$/.test(u);
+// 국내 종목 한 장(stock.html). 코드가 이상하면 null(→ 링크 없이 글자만)
+const stockUrl = (code) => (typeof code === "string" && /^[0-9][0-9A-Z]{5}$/.test(code) ? `stock.html?code=${code}` : null);
 function link(href, attrs, ...kids) {
   if (isWeb(href)) return h("a", { href, target: "_blank", rel: "noopener noreferrer", ...attrs }, ...kids);
   if (isPage(href)) return h("a", { href, ...attrs }, ...kids);

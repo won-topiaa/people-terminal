@@ -13,7 +13,7 @@ if (!/^https:\/\/[^/]+\/$/.test(API) && !/^http:\/\/localhost:\d+\/$/.test(API))
 if (!existsSync(new URL('bridge.js', DIST))) throw new Error('dist/bridge.js가 없습니다 — vite build를 먼저');
 
 // 회사용 위장 화면·휴대폰 미리보기(iframe)·개인정보처리방침은 묶지 않는다(방침은 서버 주소로 링크)
-const FILES = ['i18n.js', 'common.js', 'app.js', 'mobile.js', 'etf.js', 'style.css', 'mobile.css', 'favicon.svg', 'apple-touch-icon.png'];
+const FILES = ['i18n.js', 'common.js', 'app.js', 'mobile.js', 'etf.js', 'stock.js', 'style.css', 'mobile.css', 'favicon.svg', 'apple-touch-icon.png'];
 for (const f of FILES) copyFileSync(new URL(f, WEB), new URL(f, DIST));
 
 // 숫자 글꼴(JetBrains Mono, OFL)은 묶음 안에 넣는다. 웹은 jsdelivr에서 받지만 토스 묶음은 <head>에 바깥 주소를 둘 수 없다.
@@ -30,7 +30,7 @@ writeFileSync(new URL('fonts.css', DIST), `/* JetBrains Mono (SIL Open Font Lice
 
 // API 서버에 미리 연결(첫 요청의 DNS·TLS 시간을 화면 그리기와 겹친다)
 const HEAD = `<link rel="preconnect" href="${API}" crossorigin>\n<script src="toss-config.js"></script>\n<script src="bridge.js"></script>\n</head>`;
-for (const page of ['index.html', 'etf.html']) {
+for (const page of ['index.html', 'etf.html', 'stock.html']) {
   let html = readFileSync(new URL(page, WEB), 'utf8');
   html = html
     .replace(/^<script>try\{var m=localStorage\.getItem\("pt\.disguise"\).*<\/script>\n/m, '')

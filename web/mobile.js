@@ -101,6 +101,34 @@ function mForeignCard(d) {
     h("p", { class: "m-aicap", text: t("코스피 시가총액 상위 50종목", "Top 50 KOSPI stocks by market cap") }));
 }
 
+function mValueCard(d) {
+  const v = d.valuation;
+  const rows = [...v.rows].filter((r) => r.pbr != null).sort((a, b) => a.pbr - b.pbr).slice(0, 5);
+  const ret = v.rows.filter((r) => r.returns.length).sort((a, b) => b.returns[0].date.localeCompare(a.returns[0].date)).slice(0, 5);
+  const row = (r) => mRow(nameOf(r), `PER ${xTimes(r.per)} · ${t("배당", "yield")} ${r.div == null ? "-" : `${fmt(r.div, 2)}%`}`, `PBR ${xTimes(r.pbr)}`, null, stockUrl(r.code));
+  return h("article", { class: "m-card" }, mHead("밸류업·주주환원"),
+    h("p", { class: "m-aicap", text: t(`상위 50 PBR ${xTimes(v.pbr)} · PER ${xTimes(v.per)} · 배당 ${v.div}% · PBR 1배 미만 ${v.below_book}종목`,
+      `Top-50 PBR ${xTimes(v.pbr)} · PER ${xTimes(v.per)} · yield ${v.div}% · ${v.below_book} below book`) }),
+    h("small", { class: "m-sub", text: t("PBR 낮은 순", "Lowest PBR") }), h("div", { class: "m-list" }, rows.map(row)),
+    ret.length ? h("small", { class: "m-sub", text: t("최근 주주환원 공시", "Recent shareholder-return filings") }) : null,
+    ret.length ? h("div", { class: "m-list" }, ret.map((r) => mRow(nameOf(r), r.returns.map((x) => `${language === "en" ? x.kind_en : x.kind_ko} ${md(ymd8(x.date))}`).join(" · "),
+      "", null, stockUrl(r.code)))) : null);
+}
+function mRetailCard(d) {
+  const r = d.retail, chg = (x) => mChg(x.m1, x.m1 == null ? "-" : `${x.m1 > 0 ? "+" : ""}${x.m1}%`);
+  return h("article", { class: "m-card" }, mHead("개인 투자자 온도"),
+    h("div", { class: "m-list" },
+      r.deposit ? mRow(t("투자자예탁금", "Investor deposits"), t("1개월 변화", "1-month change"), trillion(r.deposit.value), chg(r.deposit)) : null,
+      r.credit ? mRow(t("신용거래융자", "Margin loans"), t("1개월 변화", "1-month change"), trillion(r.credit.value), chg(r.credit)) : null),
+    h("p", { class: "m-aicap", text: t(`${md((r.deposit || r.credit).date)} 기준 · 금융투자협회 · 매수·매도 신호가 아닙니다`, `As of ${md((r.deposit || r.credit).date)} · KOFIA · not a trading signal`) }));
+}
+function mExportsCard(d) {
+  const rel = d.exports.releases.slice(0, 3), top = rel[0], note = language === "en" ? top.summary_en : top.summary_ko;
+  return h("article", { class: "m-card" }, mHead(t("수출(관세청 잠정치)", "Exports (customs, preliminary)"), null, !!note && top.by === "ai"),
+    h("div", { class: "m-list" }, rel.map((e) => mRow(exportPeriod(e), t(`일평균 ${pct(e.daily_avg_yoy)}`, `per day ${pct(e.daily_avg_yoy)}`), usdBn(e.exports), mChg(e.exports_yoy), e.url))),
+    note ? h("p", { class: "m-aicap", text: note }) : null);
+}
+
 // ---------------------------------------------------------------- 오늘
 
 function mToday(d) {
@@ -213,7 +241,7 @@ function mWatch() {
 
 function mMarket(d) {
   const L = d.life || {}, c = mChip.market, show = (k) => c === "all" || c === k, out = [];
-  out.push(mChips("market", [["all", "전체"], ["idx", "지수"], ["foreign", "외국인"], ["fx", "환율·금리"], ["mood", "심리"], ["pair", "같이 보기"], ["sector", "섹터"], ["life", "생활"]]));
+  out.push(mChips("market", [["all", "전체"], ["idx", "지수"], ["foreign", "외국인"], ["value", "밸류업"], ["fx", "환율·금리"], ["mood", "심리"], ["pair", "같이 보기"], ["sector", "섹터"], ["life", "생활"]]));
   if (c === "pair") {
     out.push(h("p", { class: "m-aicap", text: t("따로 보면 헷갈리고, 같이 보면 이해가 쉬운 지표들입니다. 지난 기록일 뿐 앞일을 알려 주진 않습니다.", "Read these indicators together for context. Historical relationships do not predict future moves.") }),
       ...BUNDLES.map((b) => mBundle(b, d)));
@@ -225,6 +253,7 @@ function mMarket(d) {
   if (show("idx")) out.push(h("article", { class: "m-card" }, mHead("지수"),
     h("div", { class: "m-list" }, d.indices.map((q) => mRow(q.name, q.key === ".VIX" ? "공포지수" : "", fmt(q.value), mChg(q.change_pct), q.url, q.key, q.as_of)))));
   if (show("foreign")) out.push(...[mUsdCard(d), mOvernightCard(d), mForeignCard(d)].filter(Boolean));
+  if (show("value") && d.valuation) out.push(mValueCard(d));
   if (show("fx")) out.push(h("article", { class: "m-card" }, mHead("환율 · 금리 · 유가 · 코인"),
     h("div", { class: "m-list" },
       ...(L.fx || []).map((q) => mRow(q.name, "원", fmt(q.value, q.value < 300 ? 2 : 1), mChg(q.change_pct), q.url, q.key === "usdkrw" ? "usd" : q.key, q.as_of)),
@@ -240,6 +269,7 @@ function mMarket(d) {
     const t = (d.briefing || {}).temperature || {};
     rows.push(mRow("시장 온도", "이 터미널", String(t.score ?? "-"), mBand(d.briefing.label), null, "temp", d.briefing.at));
     out.push(h("article", { class: "m-card" }, mHead("투자 심리"), h("div", { class: "m-list" }, rows)));
+    if (d.retail) out.push(mRetailCard(d));
   }
   if (show("sector")) {
     const e = d.etf || {};
@@ -266,6 +296,7 @@ function mMarket(d) {
     if (L.us_prices) rows.push(cpiRow(L.us_prices, "미국 소비자물가", "us_cpi"));
     if (L.house && !TOSS) rows.push(mRow("서울 아파트 공포탐욕", "", String(Math.round(L.house.seoul.score)), mBand(L.house.seoul.band), L.house.url, "apt", L.house.month));
     out.push(h("article", { class: "m-card" }, mHead("생활 경제"), h("div", { class: "m-list" }, rows)));
+    if (d.exports) out.push(mExportsCard(d));
   }
   out.push(fullTerminalButton());
   return out;

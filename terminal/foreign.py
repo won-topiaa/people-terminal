@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -27,7 +28,7 @@ PATH = S.CACHE / "foreign.json"
 TOP = 50                       # 수급을 보는 코스피 시가총액 상위 종목 수
 EVERY = timedelta(hours=1)     # 종목별 수급(하루 한 번 바뀜)
 RETRY = timedelta(minutes=20)  # 못 받았을 때
-LIMIT_EVERY = timedelta(hours=6)  # 외국인 한도 소진율(천천히 바뀜)
+INFO_EVERY = timedelta(hours=6)  # 종목 요약(외국인 한도 소진율·PER·PBR·배당 — 천천히 바뀜)
 OVERNIGHT_TTL = 300            # EWY·ADR 시세(미국 장중엔 5분마다)
 
 # (네이버 해외 코드, 티커, 국내 종목 코드). ADR 1주가 국내 몇 주인지(비율)는 회사마다 달라 값 비교는 하지 않고 등락만 본다
@@ -36,7 +37,7 @@ ADRS = [("EWY", "EWY", None), ("SKHY.O", "SKHY", "000660"), ("KB", "KB", "105560
         ("KT", "KT", "030200"), ("LPL", "LPL", "034220")]
 EWY_NAME = ("아이셰어즈 MSCI 한국 ETF", "iShares MSCI South Korea ETF")
 
-_DATA: dict = {"at": None, "date": None, "rows": [], "limits_at": None, "limits": {}, "errors": []}
+_DATA: dict = {"at": None, "date": None, "rows": [], "info_at": None, "info": {}, "errors": []}
 _lock = threading.Lock()
 _running = False
 _tried: datetime | None = None
@@ -119,15 +120,30 @@ def _trend(code: str) -> list[dict]:
     return S._json(f"{S.NAVER_M}/api/stock/{code}/trend?pageSize=21")
 
 
-def _limit_rate(code: str) -> float | None:
-    d = S._json(f"{S.NAVER_M}/api/stock/{code}/integration")
-    return next((_pct(t.get("value")) for t in d.get("totalInfos", []) if t.get("code") == "foreignRate"), None)
+def _val(v) -> float | None:
+    """'6.05배' · '3.09%' · '5,913원' · 'N/A' → 숫자."""
+    return S.num(re.sub(r"[^\d.\-]", "", str(v or "")) or None)
 
 
-def stock_row(leader: dict, trend: list[dict], limit_rate: float | None = None) -> dict | None:
-    """종목 하나: 마지막 거래일 외국인 순매수(억 원), 5거래일 합, 보유 비율과 20거래일 변화, 한도 소진율."""
+def info_of(total_infos: list[dict]) -> dict:
+    """네이버 종목 요약(totalInfos) → 외국인 소진율·PER·추정 PER·PBR·배당수익률·주당배당금·52주 고저."""
+    t = {x.get("code"): x.get("value") for x in total_infos or []}
+    return {"foreign_rate": _val(t.get("foreignRate")), "per": _val(t.get("per")), "cns_per": _val(t.get("cnsPer")),
+            "pbr": _val(t.get("pbr")), "div": _val(t.get("dividendYieldRatio")), "dps": _val(t.get("dividend")),
+            "high52": _val(t.get("highPriceOf52Weeks")), "low52": _val(t.get("lowPriceOf52Weeks"))}
+
+
+def stock_info(code: str) -> dict:
+    return info_of(S._json(f"{S.NAVER_M}/api/stock/{code}/integration").get("totalInfos"))
+
+
+def stock_row(leader: dict, trend: list[dict], info: dict | None = None) -> dict | None:
+    """종목 하나: 마지막 거래일 외국인 순매수(억 원), 5거래일 합, 보유 비율과 20거래일 변화, 한도 소진율,
+    그리고 밸류업 판에 쓰는 PER·추정 PER·PBR·배당수익률·시가총액(억 원)."""
     if not trend:
         return None
+    info = info or {}
+    limit_rate = info.get("foreign_rate")
     day = lambda r: (_int(r.get("foreignerPureBuyQuant")) or 0) * (S.num(r.get("closePrice")) or 0) / 1e8
     hold = _pct(trend[0].get("foreignerHoldRatio"))
     old = _pct(trend[20].get("foreignerHoldRatio")) if len(trend) > 20 else None
@@ -138,6 +154,8 @@ def stock_row(leader: dict, trend: list[dict], limit_rate: float | None = None) 
             "net": round(day(trend[0]), 1), "net5": round(sum(day(r) for r in trend[:5]), 1),
             "hold": hold, "hold_chg20": round(hold - old, 2) if hold is not None and old is not None else None,
             "limit_rate": limit_rate if limited else None,
+            "cap": leader.get("cap"), "per": info.get("per"), "cns_per": info.get("cns_per"), "pbr": info.get("pbr"),
+            "div": info.get("div"),
             "url": f"https://m.stock.naver.com/domestic/stock/{leader['code']}/total"}
 
 
@@ -154,20 +172,20 @@ def refresh(now: datetime) -> dict:
             return []
     with ThreadPoolExecutor(max_workers=8) as ex:
         trends = list(ex.map(trend, leaders))
-    limits = dict(_DATA.get("limits") or {})
-    stale = not _DATA.get("limits_at") or now - datetime.fromisoformat(_DATA["limits_at"]) >= LIMIT_EVERY
+    infos = dict(_DATA.get("info") or {})
+    stale = not _DATA.get("info_at") or now - datetime.fromisoformat(_DATA["info_at"]) >= INFO_EVERY
     if stale:
-        def rate(r):
+        def one(r):
             try:
-                return r["code"], _limit_rate(r["code"])
+                return r["code"], stock_info(r["code"])
             except Exception:
-                return r["code"], limits.get(r["code"])
+                return r["code"], infos.get(r["code"])
         with ThreadPoolExecutor(max_workers=8) as ex:
-            limits.update({c: v for c, v in ex.map(rate, leaders) if v is not None})
-    rows = [x for x in (stock_row(r, t, limits.get(r["code"])) for r, t in zip(leaders, trends)) if x]
+            infos.update({c: v for c, v in ex.map(one, leaders) if v})
+    rows = [x for x in (stock_row(r, t, infos.get(r["code"])) for r, t in zip(leaders, trends)) if x]
     dates = sorted({r["date"] for r in rows if r["date"]})
     data = {"at": now.isoformat(timespec="seconds"), "date": dates[-1] if dates else None, "rows": rows,
-            "limits_at": now.isoformat(timespec="seconds") if stale else _DATA.get("limits_at"), "limits": limits,
+            "info_at": now.isoformat(timespec="seconds") if stale else _DATA.get("info_at"), "info": infos,
             "errors": [f"외국인 종목 수급: {len(errs)}종목 못 읽음({errs[0]})"] if errs else []}
     if not rows and _DATA.get("rows"):  # 통째로 못 받았으면 지난 자료를 둔다
         data = {**_DATA, "errors": [f"외국인 종목 수급: 못 읽음({errs[0] if errs else '빈 응답'})"]}
@@ -194,6 +212,8 @@ def _save(obj) -> None:
 def stale(now: datetime) -> bool:
     if _tried and now - _tried < RETRY:
         return False
+    if _DATA.get("rows") and not _DATA.get("info_at"):  # 밸류업 판 이전 저장본(PER·PBR 없음): 바로 다시
+        return True
     try:
         return now - datetime.fromisoformat(_DATA["at"]) >= (RETRY if _DATA.get("errors") else EVERY)
     except (TypeError, KeyError, ValueError):
@@ -231,6 +251,72 @@ def flows() -> dict | None:
         return None
     return {"at": d.get("at"), "date": d.get("date"),
             "rows": [{**r, "name_en": r.get("name_en") or N.en(r["name"])} for r in d["rows"]]}
+
+
+def valuation(returns: dict[str, list[dict]] | None = None) -> dict | None:
+    """밸류업·코리아 디스카운트 판: 시가총액 상위 50종목의 PER·PBR·배당수익률과 최근 주주환원 공시.
+    합계 PER·PBR = 시가총액 합 ÷ (각 종목 시가총액 ÷ PER) 합(시가총액 가중 조화평균, 적자 종목 PER은 뺀다)."""
+    rows = [r for r in _DATA.get("rows") or [] if r.get("cap")]
+    if not rows or not any(r.get("pbr") for r in rows):
+        return None
+    def agg(key):
+        xs = [(r["cap"], r[key]) for r in rows if r.get(key) and r[key] > 0]
+        return round(sum(c for c, _ in xs) / sum(c / v for c, v in xs), 2) if xs else None
+    divs = [(r["cap"], r["div"]) for r in rows if r.get("div") is not None]
+    returns = returns or {}
+    return {"date": _DATA.get("info_at"), "n": len(rows), "per": agg("per"), "cns_per": agg("cns_per"), "pbr": agg("pbr"),
+            "div": round(sum(c * v for c, v in divs) / sum(c for c, _ in divs), 2) if divs else None,
+            "below_book": sum(1 for r in rows if r.get("pbr") and r["pbr"] < 1),
+            "rows": [{k: r.get(k) for k in ("code", "name", "cap", "per", "cns_per", "pbr", "div", "url")}
+                     | {"name_en": r.get("name_en") or N.en(r["name"]), "returns": returns.get(r["code"], [])[:3]} for r in rows]}
+
+
+# ---------------------------------------------------------------- 종목 한 장(stock.html, /api/stock)
+
+_PAGE = S.TTLCache(300)
+PAGE_TTL = 60
+INFO_TTL = 3600
+TREND_TTL = 1800
+
+
+def _eok_of(text) -> float | None:
+    """'1,124조 2,394억' → 11242394(억 원)."""
+    m = re.match(r"\s*(?:([\d,]+)조)?\s*(?:([\d,]+)억)?", str(text or ""))
+    if not m or not (m.group(1) or m.group(2)):
+        return None
+    n = lambda g: float((g or "0").replace(",", ""))
+    return n(m.group(1)) * 10000 + n(m.group(2))
+
+
+def stock_page(code: str, fx: float | None, today, extra: dict | None = None) -> dict:
+    """국내 종목 하나를 외국인 눈으로: 원화·달러 가격과 시총, PER·PBR·배당, 외국인 보유·한도·20거래일 수급,
+    (extra로 받는) 최근 공시·실적일. 바깥 호출은 종목마다 캐시해 사용자가 많이 열어도 네이버에 덜 묻는다."""
+    def get():
+        q = WL.quote(code)
+        if q.get("error") or q.get("price") is None:
+            raise LookupError(q.get("error") or "no price")
+        integ = _PAGE.get(f"info:{code}", INFO_TTL, lambda: S._json(f"{S.NAVER_M}/api/stock/{code}/integration"))
+        info = info_of(integ.get("totalInfos"))
+        cap = _eok_of(next((t.get("value") for t in integ.get("totalInfos", []) if t.get("code") == "marketValue"), None))
+        trend = _PAGE.get(f"trend:{code}", TREND_TTL, lambda: _trend(code))
+        row = stock_row({"code": code, "name": q["name"], "cap": cap}, trend, info) or {}
+        flows = [{"date": str(r.get("bizdate") or ""), "net": round((_int(r.get("foreignerPureBuyQuant")) or 0) * (S.num(r.get("closePrice")) or 0) / 1e8, 1),
+                  "hold": _pct(r.get("foreignerHoldRatio"))} for r in reversed(trend[:20])]
+        adr = next((a for a in ADRS if a[2] == code), None)
+        return {"code": code, "name": q["name"], "name_en": q.get("name_en"), "market": q.get("market"),
+                "ticker": f"{code}.{'KQ' if q.get('market') == 'KOSDAQ' else 'KS'}",
+                "price": q["price"], "change_pct": q.get("change_pct"), "as_of": q.get("as_of"), "status": q.get("status"),
+                "spark": q.get("spark"), "naver": q.get("url"),
+                "cap": cap, **{k: info.get(k) for k in ("per", "cns_per", "pbr", "div", "dps", "high52", "low52")},
+                "hold": row.get("hold"), "hold_chg20": row.get("hold_chg20"), "limit_rate": row.get("limit_rate"),
+                "net": row.get("net"), "net5": row.get("net5"), "flows": flows,
+                "adr": {"ticker": adr[1], "code": adr[0]} if adr else None}
+    page = dict(_PAGE.get(f"page:{code}", PAGE_TTL, get))
+    if fx:  # 달러로: 가격·시총(억 원 → 달러)
+        page["fx"] = fx
+        page["price_usd"] = round(page["price"] / fx, 2)
+        page["cap_usd_bn"] = round(page["cap"] * 1e8 / fx / 1e9, 1) if page.get("cap") else None
+    return {**page, **(extra or {})}
 
 
 def errors() -> list[str]:

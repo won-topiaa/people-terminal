@@ -544,7 +544,7 @@ function renderHeat() {
     const mix = p === 0 ? 0 : Math.round(18 + Math.min(Math.abs(p) / 4, 1) * 70);
     const bg = mix ? `color-mix(in srgb, var(--heat-${p > 0 ? "up" : "down"}) ${mix}%, var(--tile))` : "var(--tile)";
     const size = i < 2 ? "big" : i < 6 ? "wide" : "";
-    return link(r.url, { class: `tile ${size} ${mix > 45 ? "light" : ""}`, style: `background:${bg}`, title: `${nameOf(r)} ${pct(p)}${inUsd ? t(" (달러 기준)", " (in USD)") : ""}` },
+    return link((heatMarket === "KR" && stockUrl(r.code)) || r.url, { class: `tile ${size} ${mix > 45 ? "light" : ""}`, style: `background:${bg}`, title: `${nameOf(r)} ${pct(p)}${inUsd ? t(" (달러 기준)", " (in USD)") : ""}` },
       h("span", { class: "t-name", text: nameOf(r) }), h("span", { class: "t-pct", text: pct(p) }));
   }));
 }
@@ -579,7 +579,7 @@ const pp2 = (v) => (v == null ? "-" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%p`);
 const sinceText = (iso) => t(`${md(iso)}부터`, `Since ${new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`);
 // 종목 행: 이름 · (보유 비율) · 순매수 금액 · 비고
 function foreignRows(rows, key, n) {
-  return rows.slice(0, n).map((r) => link(r.url, { class: "tr" },
+  return rows.slice(0, n).map((r) => link(stockUrl(r.code) || r.url, { class: "tr" },
     h("span", { class: "nm" }, h("b", { text: nameOf(r) }), r.hold != null ? h("small", { text: t(`보유 ${r.hold.toFixed(1)}%`, `owns ${r.hold.toFixed(1)}%`) }) : null),
     cell(`c ${tone(r[key])}`, eok(r[key])),
     cell(`c muted`, r.hold_chg20 == null ? "" : pp2(r.hold_chg20))));
@@ -618,7 +618,7 @@ function renderForeign(d) {
     const lim = f.rows.filter((r) => r.limit_rate != null).sort((a, b) => b.limit_rate - a.limit_rate);
     if (lim.length) {
       out.push(h("div", { class: "tr band" }, h("span", { text: t("외국인 한도가 있는 종목", "Stocks with a foreign ownership cap") }), h("span", { text: t("보유", "Owned") }), h("span", { text: t("한도 소진", "Cap used") })),
-        ...lim.map((r) => link(r.url, { class: "tr" }, h("span", { class: "nm" }, h("b", { text: nameOf(r) })),
+        ...lim.map((r) => link(stockUrl(r.code) || r.url, { class: "tr" }, h("span", { class: "nm" }, h("b", { text: nameOf(r) })),
           cell("v", `${r.hold.toFixed(1)}%`), cell(`c ${r.limit_rate >= 90 ? "down" : "muted"}`, `${r.limit_rate.toFixed(1)}%`))));
     }
   }
@@ -659,10 +659,76 @@ function renderFilings(d) {
   $("#filingsList").replaceChildren(...items.slice(0, 8).map((x) => {
     const line = filingLine(x);
     return h("li", { class: "fi" },
-      h("div", { class: "fi-top" }, h("b", { text: language === "en" ? x.corp_en || x.corp : x.corp }),
+      h("div", { class: "fi-top" }, link(stockUrl(x.code), { class: "fi-co" }, h("b", { text: language === "en" ? x.corp_en || x.corp : x.corp })),
         h("span", { class: `ci-tag k-${x.kind}`, text: language === "en" ? x.kind_en : x.kind_ko }), h("span", { class: "fi-d", text: md(ymd8(x.date)) })),
       link(x.url, { class: "fi-sum", lang: line.lang }, line.text));
   }));
+}
+
+// ---------- 밸류업·코리아 디스카운트: 상위 50 PER·PBR·배당 + 최근 주주환원 공시
+let valueSort = "pbr";
+const trillion = (eok) => (eok == null ? "-" : t(`${fmt(eok / 10000, 1)}조 원`, `₩${fmt(eok / 10000, 1)}tn`));
+const xTimes = (v) => (v == null ? "-" : `${fmt(v, 2)}${t("배", "x")}`);
+const retTag = (r) => h("span", { class: "rtag", title: `${md(ymd8(r.date))} ${language === "en" ? r.kind_en : r.title}`, text: language === "en" ? r.kind_en : r.kind_ko });
+function renderValueup(d) {
+  const v = d.valuation;
+  $("#valueup").hidden = !v;
+  if (!v) return;
+  panelTime("#valueDate", v.date, "기준");
+  const pair = (label, value) => h("span", null, `${label} `, h("b", { text: value }));
+  $("#valueSum").replaceChildren(pair(t("상위 50 PBR", "Top-50 PBR"), xTimes(v.pbr)), pair("PER", xTimes(v.per)),
+    v.cns_per ? pair(t("추정 PER", "Fwd PER"), xTimes(v.cns_per)) : "", pair(t("배당", "Yield"), v.div == null ? "-" : `${fmt(v.div, 2)}%`),
+    pair(t("PBR 1배 미만", "Below book"), t(`${v.below_book}종목`, `${v.below_book} stocks`)));
+  for (const b of document.querySelectorAll("#valueSeg button")) b.setAttribute("aria-selected", String(b.dataset.vs === valueSort));
+  const has = (x) => x != null;
+  const rows = [...v.rows].filter((r) => (valueSort === "pbr" ? has(r.pbr) : valueSort === "div" ? has(r.div) : r.returns.length));
+  rows.sort((a, b) => (valueSort === "pbr" ? a.pbr - b.pbr : valueSort === "div" ? b.div - a.div : b.returns[0].date.localeCompare(a.returns[0].date)));
+  $("#valueTbl").replaceChildren(h("div", { class: "tr head" }, h("span"), h("span", { text: "PBR" }), h("span", { text: "PER" }), h("span", { text: t("배당", "Yield") })),
+    ...(rows.length ? rows.slice(0, 10).map((r) => link(stockUrl(r.code) || r.url, { class: "tr" },
+      h("span", { class: "nm" }, h("b", { text: nameOf(r) }), ...r.returns.slice(0, 2).map(retTag)),
+      cell(`v ${r.pbr != null && r.pbr < 1 ? "down" : ""}`, xTimes(r.pbr)), cell("v", xTimes(r.per)), cell("v", r.div == null ? "-" : `${fmt(r.div, 2)}%`)))
+      : [h("p", { class: "empty-note", text: t("최근 90일 주주환원 공시가 없습니다.", "No shareholder-return filings in the last 90 days.") })]));
+  $("#valueFoot").textContent = t("코스피 시가총액 상위 50종목 · PBR 1배 미만 = 장부가치보다 싸게 거래 · 이름표 = 최근 90일 자사주·배당·밸류업 공시 · 네이버 증권·DART",
+    "Top 50 KOSPI stocks · PBR below 1 = trades under book value · tags = buyback, dividend or value-up filings in the last 90 days · Naver Finance, DART");
+}
+
+// ---------- 한국 경제 신호: 수출 잠정치(관세청) · 개인 투자자 온도(예탁금·신용융자, 금융투자협회)
+function exportPeriod(x) {
+  const s = new Date(`${x.start}T00:00:00Z`), e = new Date(`${x.end}T00:00:00Z`);
+  if (x.kind === "month") return language === "en" ? s.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }) : `${s.getUTCFullYear()}년 ${s.getUTCMonth() + 1}월`;
+  return language === "en" ? `${s.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })} 1–${e.getUTCDate()}` : `${s.getUTCMonth() + 1}월 1~${e.getUTCDate()}일`;
+}
+const usdBn = (v) => (v == null ? "-" : language === "en" ? `$${fmt(v / 10, 1)}bn` : `${fmt(v, 0)}억$`);
+function renderSignals(d) {
+  const x = d.exports, r = d.retail;
+  $("#signals").hidden = !x && !r;
+  if (!x && !r) return;
+  const rel = (x && x.releases) || [];
+  $("#exportsTbl").replaceChildren(...(rel.length ? [h("div", { class: "tr band" }, h("span", { text: t("수출(관세청 잠정치)", "Exports (customs, preliminary)") }),
+    h("span", { text: t("수출", "Exports") }), h("span", { text: t("전년 대비", "YoY") }), h("span", { text: t("일평균", "Per day") })),
+  ...rel.slice(0, 3).map((e) => link(e.url, { class: "tr" }, h("span", { class: "nm" }, h("b", { text: exportPeriod(e) }),
+    e.semis_yoy != null ? h("small", { text: t(`반도체 ${pct(e.semis_yoy)}`, `chips ${pct(e.semis_yoy)}`) }) : null),
+  cell("v", usdBn(e.exports)), cell(`c ${tone(e.exports_yoy)}`, pct(e.exports_yoy)), cell(`c ${tone(e.daily_avg_yoy)}`, pct(e.daily_avg_yoy))))] : []));
+  const top = rel[0], note = top && (language === "en" ? top.summary_en : top.summary_ko);
+  $("#exportsNote").hidden = !note;
+  $("#exportsNote").textContent = note || "";
+  $("#exportsAi").hidden = !note || top.by !== "ai";
+  const rows = [];
+  if (r) {
+    rows.push(h("div", { class: "tr band" }, h("span", { text: t("개인 투자자 온도", "Retail investor gauges") }), h("span"),
+      h("span", { text: t("1주", "1W") }), h("span", { text: t("1개월", "1M") }), h("span", { text: t("60일", "60D") })));
+    const line = (name, sub, x) => h("div", { class: "tr" }, h("span", { class: "nm col" }, h("b", { text: name }), sub ? h("small", { text: sub }) : null),
+      cell("v", trillion(x.value)), cell(`c ${tone(x.w1)}`, x.w1 == null ? "-" : `${x.w1 > 0 ? "+" : ""}${x.w1}%`),
+      cell(`c ${tone(x.m1)}`, x.m1 == null ? "-" : `${x.m1 > 0 ? "+" : ""}${x.m1}%`), spark(x.spark));
+    if (r.deposit) rows.push(line(t("투자자예탁금", "Investor deposits"), t("주식 살 대기 자금", "cash in brokerage accounts"), r.deposit));
+    if (r.credit) rows.push(line(t("신용거래융자", "Margin loans"), t(`코스피 ${trillion(r.credit.kospi)} · 코스닥 ${trillion(r.credit.kosdaq)}`,
+      `KOSPI ${trillion(r.credit.kospi)} · KOSDAQ ${trillion(r.credit.kosdaq)}`), r.credit));
+    if (r.credit_to_deposit != null) rows.push(h("p", { class: "fx-note", text: t(`예탁금 대비 신용융자 ${r.credit_to_deposit}% · ${md((r.deposit || r.credit).date)} 기준(하루 늦게 나옵니다)`,
+      `Margin loans are ${r.credit_to_deposit}% of deposits · as of ${md((r.deposit || r.credit).date)} (published a day later)`) }));
+  }
+  $("#retailTbl").replaceChildren(...rows);
+  $("#signalsFoot").textContent = t("수출: 관세청 수출입 현황(잠정치, 매달 1~10일·1~20일·한 달) · 개인 투자자 온도: 금융투자협회 · 매수·매도 신호가 아닙니다",
+    "Exports: Korea Customs Service preliminary data (days 1–10, 1–20 and full month) · Retail gauges: KOFIA · Not trading signals");
 }
 
 // ---------- 꼭 볼 뉴스 (국내 뉴스 묶음). 칸 이름은 시간대에 맞춰: 출근하면서 · 장중에 · 퇴근하면서 꼭 보자
@@ -755,13 +821,15 @@ function when(e) {
 }
 // 경제 일정(별 3개)과 주요 기업 실적을 한 줄로(서버가 날짜·시각 순으로 묶어 준다). 예전 서버면 경제 일정만
 const calEvents = (d) => d.schedule || (d.checkpoints || []).map((e) => ({ ...e, kind: "macro" }));
-const earnTag = (e) => (e.kind === "earnings" ? (e.country === "KR" ? t("국내 실적", "Korean earnings") : t("미국 실적", "US earnings")) : "");
+const earnTag = (e) => (e.kind === "earnings" ? (e.country === "KR" ? t("국내 실적", "Korean earnings") : t("미국 실적", "US earnings"))
+  : e.kind === "index" ? (e.tag === "holiday" ? t("휴장", "Market closed") : t("지수 이벤트", "Index event")) : "");
 const eventTitle = (e) => language === "en" ? e.title_en || (e.kind === "earnings" && e.ticker ? `${e.ticker} earnings` : t(e.title)) : e.title;
 let calKind = "all";
 function renderCal(d) {
   for (const b of document.querySelectorAll("#calSeg button")) b.setAttribute("aria-selected", String(b.dataset.cal === calKind));
   const cps = calEvents(d).filter((e) => calKind === "all" || e.kind === calKind).slice(0, 8);
-  const none = calKind === "earnings" ? t("30일 안에 날짜가 정해진 실적 발표가 없습니다", "No confirmed earnings dates in the next 30 days") : t("일정 없음", "No events");
+  const none = calKind === "earnings" ? t("30일 안에 날짜가 정해진 실적 발표가 없습니다", "No confirmed earnings dates in the next 30 days")
+    : calKind === "index" ? t("30일 안에 지수 이벤트·휴장이 없습니다", "No index events or market holidays in the next 30 days") : t("일정 없음", "No events");
   $("#calList").replaceChildren(...(cps.length ? cps.map((e) => h("li", { class: "ci" },
     h("span", { class: `dday ${e.d_day <= 3 ? "soon" : ""}`, text: e.d_day === 0 ? "D-day" : `D-${e.d_day}` }),
     h("div", null,
@@ -796,7 +864,7 @@ function render(d, languageChange = false) {
   renderBrief(d); renderTickers(d); renderFG(d); renderSemi(d); renderMarket(d);
   if (languageChange) renderWatch(); else refreshWatch(true);
   renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
-  renderForeign(d); renderOvernight(d); renderFilings(d);
+  renderForeign(d); renderOvernight(d); renderFilings(d); renderValueup(d); renderSignals(d);
   renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
   if (typeof renderDisguise === "function") renderDisguise(d);  // 회사용 위장 화면(disguise.js)
   if (typeof renderMobile === "function") renderMobile(d, !languageChange);
@@ -865,8 +933,8 @@ function pickPanel(id, scroll = true) {
   return true;
 }
 // 위쪽 메뉴 하나가 여러 칸을 맡는다(메뉴 = 묶음의 첫 칸). 지수 칩·관심 검색으로 고른 칸도 그 묶음 메뉴가 켜진다
-const NAV_GROUP = { brief: ["brief"], watch: ["watch"], market: ["market", "etf", "flows"], foreign: ["foreign", "overnight"],
-  fg: ["fg", "semi", "apt"], rates: ["rates", "prices"], heat: ["heat"], news: ["news", "world", "filings"], cal: ["cal"] };
+const NAV_GROUP = { brief: ["brief"], watch: ["watch"], market: ["market", "etf", "flows"], foreign: ["foreign", "overnight", "valueup"],
+  fg: ["fg", "semi", "apt"], rates: ["rates", "prices", "signals"], heat: ["heat"], news: ["news", "world", "filings"], cal: ["cal"] };
 function navOn(id) {
   document.querySelectorAll('.tb-nav a[href^="#"]').forEach((a) => {
     const on = (NAV_GROUP[a.getAttribute("href").slice(1)] || []).includes(id);
@@ -930,6 +998,7 @@ window.addEventListener("resize", syncStories);
 for (const m of ["KR", "US"]) $(`#tab${m}`).addEventListener("click", () => { heatMarket = m; if (DATA) renderHeat(); });
 document.querySelectorAll("#heatCur button").forEach((b) => b.addEventListener("click", () => { heatCur = b.dataset.cur; if (DATA) renderHeat(); }));
 document.querySelectorAll("#foreignSeg button").forEach((b) => b.addEventListener("click", () => { foreignPeriod = b.dataset.fp; if (DATA) renderForeign(DATA); }));
+document.querySelectorAll("#valueSeg button").forEach((b) => b.addEventListener("click", () => { valueSort = b.dataset.vs; if (DATA) renderValueup(DATA); }));
 syncTabs();
 $("#footContact").replaceWith(contactBox());
 load();

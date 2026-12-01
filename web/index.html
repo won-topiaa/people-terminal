@@ -225,6 +225,24 @@
           <ol class="fil" id="filingsList"></ol>
           <p class="pfoot">코스피 시가총액 상위 50종목 · 최근 7일 · DART</p>
         </section>
+
+        <!-- 밸류업·코리아 디스카운트: 상위 50 PER·PBR·배당 + 최근 주주환원 공시(자사주·배당·밸류업) -->
+        <section class="panel o18" id="valueup" aria-labelledby="valueupT" hidden>
+          <div class="ph">
+            <h2 id="valueupT" data-icon="building">밸류업·주주환원</h2>
+            <div class="act">
+              <div class="seg" role="tablist" aria-label="정렬" id="valueSeg">
+                <button type="button" role="tab" data-vs="pbr">PBR 낮은 순</button>
+                <button type="button" role="tab" data-vs="div">배당 높은 순</button>
+                <button type="button" role="tab" data-vs="ret">주주환원</button>
+              </div>
+            </div>
+          </div>
+          <div class="card-date" id="valueDate"></div>
+          <div class="v-sum" id="valueSum"></div>
+          <div class="tbl vu" id="valueTbl"></div>
+          <p class="pfoot" id="valueFoot">코스피 시가총액 상위 50종목 · 네이버 증권 · DART</p>
+        </section>
       </div>
 
       <!-- 오른쪽 열: 금리 · 물가 · 아파트 공포탐욕지수 · ETF 섹터 · 주요 일정 -->
@@ -265,6 +283,7 @@
                 <button type="button" role="tab" data-cal="all">전체</button>
                 <button type="button" role="tab" data-cal="macro">경제</button>
                 <button type="button" role="tab" data-cal="earnings">실적</button>
+                <button type="button" role="tab" data-cal="index">지수·휴장</button>
               </div>
             </div>
           </div>
@@ -278,6 +297,15 @@
           <div class="big" id="ewyBig"></div>
           <div class="tbl q" id="adrTbl"></div>
           <p class="pfoot" id="krHours"></p>
+        </section>
+
+        <!-- 한국 경제 신호: 수출 잠정치(관세청 10일·20일·월) · 개인 투자자 온도(예탁금·신용융자) -->
+        <section class="panel o19" id="signals" aria-labelledby="signalsT" hidden>
+          <div class="ph"><h2 id="signalsT" data-icon="chart">한국 경제 신호</h2><div class="act"><span class="chip" id="exportsAi" hidden>AI 요약</span></div></div>
+          <div class="tbl ex" id="exportsTbl"></div>
+          <p class="fx-note" id="exportsNote" hidden></p>
+          <div class="tbl rt" id="retailTbl"></div>
+          <p class="pfoot" id="signalsFoot">관세청 수출입 현황(잠정치) · 금융투자협회</p>
         </section>
       </div>
 
@@ -304,8 +332,8 @@
 <nav class="tabbar" aria-label="탭">
   <a href="#brief" data-icon="thermo" data-for="brief fg semi">브리핑</a>
   <a href="#watch" data-icon="star" data-for="watch">관심</a>
-  <a href="#market" data-icon="chart" data-for="market heat flows etf foreign overnight">시장</a>
-  <a href="#rates" data-icon="percent" data-for="rates prices apt">생활</a>
+  <a href="#market" data-icon="chart" data-for="market heat flows etf foreign overnight valueup">시장</a>
+  <a href="#rates" data-icon="percent" data-for="rates prices apt signals">생활</a>
   <a href="#world" data-icon="news" data-for="world news cal filings">뉴스</a>
 </nav>
 

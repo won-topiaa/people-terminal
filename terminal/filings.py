@@ -37,6 +37,10 @@ RETRY = timedelta(minutes=20)
 SHOW = 30              # 화면에 싣는 개수
 BODY = 2500            # AI에 보내는 본문 글자 수
 ASK = 12               # 한 번에 묻는 공시 수
+# 주주환원 공시(자사주·배당·밸류업)는 밸류업 판에 '최근 주주환원'으로 쓰려고 더 오래 둔다. 처음 한 번 BACKFILL일을 거슬러 받는다
+RETURN_KINDS = {"buyback", "dividend", "valueup"}
+KEEP_RETURN = 120
+BACKFILL = 90
 
 # (종류, 공시 이름 정규식, 한국어 이름표, 영어 이름표). 위에서부터 먼저 맞는 것
 KINDS = [
@@ -191,6 +195,20 @@ def refresh(now: datetime) -> dict:
     fresh = [x for x in pick(rows, codes) if x["rcept_no"] not in items]
     for x in fresh:
         items[x["rcept_no"]] = {**x, "summary_ko": None, "summary_en": None, "by": "rules"}
+    backfilled = _DATA.get("backfilled")
+    if not backfilled:  # 처음 한 번: 지난 BACKFILL일의 주주환원 공시(제목·이름표만, AI는 묻지 않는다)
+        old, d = [], today - timedelta(days=BACKFILL)
+        try:
+            while d < start:
+                if d.weekday() < 5:
+                    old += _list_day(d)
+                d += timedelta(days=1)
+            for x in pick(old, codes):
+                if x["kind"] in RETURN_KINDS and x["rcept_no"] not in items:
+                    items[x["rcept_no"]] = {**x, "summary_ko": None, "summary_en": None, "by": "rules", "asked": True}
+            backfilled = today.isoformat()
+        except Exception as e:
+            errs.append(f"지난 공시 {type(e).__name__}")
     # 본문 + AI는 아직 요약이 없는 최근 것부터 ASK개씩(한 번 갱신에 한 묶음)
     todo = [v for v in sorted(items.values(), key=lambda v: v["rcept_no"], reverse=True)
             if v.get("by") == "rules" and not v.get("asked")][:ASK]
@@ -214,9 +232,11 @@ def refresh(now: datetime) -> dict:
         for v in todo:
             v.pop("body", None)
     cut = (today - timedelta(days=KEEP)).strftime("%Y%m%d")
-    items = {k: v for k, v in items.items() if (v.get("date") or "") >= cut}
+    cut_ret = (today - timedelta(days=KEEP_RETURN)).strftime("%Y%m%d")
+    items = {k: v for k, v in items.items()
+             if (v.get("date") or "") >= (cut_ret if v.get("kind") in RETURN_KINDS else cut)}
     return {"at": now.isoformat(timespec="seconds"), "through": today.isoformat() if not errs else _DATA.get("through"),
-            "items": items, "errors": [f"공시: {', '.join(errs[:3])}"] if errs else []}
+            "backfilled": backfilled, "items": items, "errors": [f"공시: {', '.join(errs[:3])}"] if errs else []}
 
 
 def load() -> None:
@@ -280,6 +300,25 @@ def recent(today: date, limit: int = SHOW) -> dict | None:
     return {"at": _DATA.get("at"),
             "items": [{**{k: v.get(k) for k in keep}, "corp_en": N.en(v.get("corp")),
                        "url": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={v['rcept_no']}"} for v in items]}
+
+
+def returns_by_code(today: date, days: int = BACKFILL) -> dict[str, list[dict]]:
+    """종목 코드 → 최근 주주환원 공시(자사주·배당·밸류업), 새것부터. 밸류업 판·종목 페이지가 쓴다."""
+    cut = (today - timedelta(days=days)).strftime("%Y%m%d")
+    out: dict[str, list[dict]] = {}
+    for v in sorted((_DATA.get("items") or {}).values(), key=lambda v: v["rcept_no"], reverse=True):
+        if v.get("kind") in RETURN_KINDS and (v.get("date") or "") >= cut:
+            out.setdefault(v["code"], []).append({k: v.get(k) for k in ("kind", "kind_ko", "kind_en", "date", "title", "rcept_no")})
+    return out
+
+
+def for_code(code: str, today: date, days: int = KEEP_RETURN) -> list[dict]:
+    """종목 페이지: 그 회사의 공시(남아 있는 것), 새것부터."""
+    cut = (today - timedelta(days=days)).strftime("%Y%m%d")
+    keep = ("rcept_no", "date", "title", "kind", "kind_ko", "kind_en", "summary_ko", "summary_en", "by")
+    return [{**{k: v.get(k) for k in keep}, "url": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={v['rcept_no']}"}
+            for v in sorted((_DATA.get("items") or {}).values(), key=lambda v: v["rcept_no"], reverse=True)
+            if v.get("code") == code and (v.get("date") or "") >= cut]
 
 
 def errors() -> list[str]:

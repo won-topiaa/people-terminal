@@ -104,6 +104,12 @@ const EN_COPY = {
   "코스피 시가총액 상위 50종목 · 네이버 증권": "Top 50 KOSPI stocks by market cap · Naver Finance",
   "주요 공시": "Key filings", "코스피 시가총액 상위 50종목 · 최근 7일 · DART": "Top 50 KOSPI stocks · last 7 days · DART (Korean filings)",
   "밤사이 미국에서 본 한국": "Korea in US trading", "공시": "Filings",
+  "밸류업·주주환원": "Value-up & shareholder returns", "정렬": "Sort", "PBR 낮은 순": "Lowest PBR", "배당 높은 순": "Highest yield", "주주환원": "Payouts",
+  "코스피 시가총액 상위 50종목 · 네이버 증권 · DART": "Top 50 KOSPI stocks · Naver Finance · DART",
+  "한국 경제 신호": "Korea signals", "관세청 수출입 현황(잠정치) · 금융투자협회": "Korea Customs Service preliminary trade data · KOFIA",
+  "지수·휴장": "Index & holidays", "핵심 숫자": "Key numbers", "최근 공시": "Recent filings",
+  "최근 20거래일 외국인 순매수(억 원)": "Foreign net buying, last 20 sessions", "종목 코드가 없습니다.": "No stock code given.",
+  "종목을 찾지 못했습니다.": "Stock not found.", "밸류업": "Value-up", "수출": "Exports", "개인 투자자 온도": "Retail investor gauges",
   "달러로 본 지수": "Indices in US dollars", "외국인 순매수·순매도": "Foreign buying & selling",
   "코스피 ETF": "KOSPI ETF", "코스닥 ETF": "KOSDAQ ETF", "ETF": "ETF", "지표": "Indicator",
 };

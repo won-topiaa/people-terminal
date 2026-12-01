@@ -16,10 +16,12 @@ from . import briefing as B
 from . import earnings as EARN
 from . import sources as S
 from . import etf as E
+from . import exports as X
 from . import filings as FL
 from . import foreign as F
 from . import life as L
 from . import names as N
+from . import retail as R
 from . import world as W
 
 
@@ -72,7 +74,7 @@ def _us_rates(market: dict, life: dict, rates: dict | None, checkpoints: list[di
 def schedule(today, checkpoints: list[dict], limit: int = 40) -> list[dict]:
     """주요 일정 칸: 경제 일정(별 3개, 8개까지)과 실적(30일 안, 회사마다 하나라 31개까지)을 날짜·시각 순으로.
     kind로 화면이 나눠 보여 준다. 실적 시즌에도 경제 일정이 잘리지 않게 넉넉히."""
-    macro = [{**e, "kind": "macro"} for e in checkpoints]
+    macro = [{"kind": "macro", **e} for e in checkpoints]  # 지수 이벤트·휴장은 calendar.json에 kind: index
     return sorted(macro + EARN.upcoming(today), key=EARN.order_key)[:limit]
 
 
@@ -102,7 +104,7 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
     t = brief.get("temperature") or {}
     if t.get("score") is not None:  # 저장된 옛 브리핑의 이름표도 지금 구간 이름으로
         brief = {**brief, "label": B.band(t["score"]), "temperature": {**t, "label": B.band(t["score"])}}
-    checkpoints = S.checkpoints(now.date(), limit=8)
+    checkpoints = S.checkpoints(now.date(), limit=12)
     order = [".INX", ".IXIC", ".DJI", ".VIX", "KOSPI", "KOSDAQ"] if mode == "MORNING" else ["KOSPI", "KOSDAQ", ".INX", ".IXIC", ".DJI", ".VIX"]
     indices = sorted(market["indices"], key=lambda q: order.index(q["key"]) if q["key"] in order else 99)
     return {
@@ -131,9 +133,13 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         "overnight": overnight,
         "foreign": F.flows(),
         "filings": FL.recent(now.date()),
+        # 밸류업 판(상위 50 PER·PBR·배당 + 최근 주주환원 공시) · 수출 잠정치(관세청) · 개인 투자자 온도(예탁금·신용융자)
+        "valuation": F.valuation(FL.returns_by_code(now.date())),
+        "exports": X.latest(),
+        "retail": R.view(),
         "updated": {"quotes": market["fetched_at"], "news": news_at, "briefing": brief["at"], "world": world["at"], "etf": etf_at},
         "errors": market.get("errors", []) + [f"해외 {e}" for e in world.get("errors", [])]
-        + list((life or {}).get("errors", [])) + EARN.errors() + F.errors() + FL.errors(),
+        + list((life or {}).get("errors", [])) + EARN.errors() + F.errors() + FL.errors() + X.errors() + R.errors(),
         "sources": [
             {"name": "네이버 증권", "what": "지수·환율·금리·유가·수급·시총 상위", "url": "https://m.stock.naver.com"},
             {"name": "업비트", "what": "비트코인 원화 시세", "url": "https://upbit.com"},

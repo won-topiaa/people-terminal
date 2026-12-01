@@ -18,6 +18,14 @@ DATA = {"now": NOW, "mode": "EVENING", "mode_label": "퇴근 브리핑", "briefi
     "temperature": {"score": 50}, "label": "중립", "lines": ["브리핑 원문"]},
     "indices": [{"key": "KOSPI", "name": "코스피", "value": 2500, "change_pct": 0.5}],
     "macro": [], "sources": [], "world": {"by": "ai", "articles": [STORY]}}
+STOCK = {"code": "017670", "name": "SK텔레콤", "name_en": "SK Telecom", "ticker": "017670.KS", "market": "KOSPI",
+         "price": 66900, "price_usd": 50.43, "change_pct": -0.74, "as_of": NOW, "spark": [1, 2, 3], "cap": 143695, "cap_usd_bn": 10.8,
+         "per": 10.9, "cns_per": 10.09, "pbr": 0.92, "div": None, "dps": None, "high52": 140300, "low52": 52200,
+         "hold": 35.0, "hold_chg20": -0.31, "limit_rate": 71.4, "net": 151.0, "net5": -147.0,
+         "flows": [{"date": "20261127", "net": -50.0}, {"date": "20261130", "net": 151.0}], "adr": {"ticker": "SKM", "code": "SKM"},
+         "overnight": {"price": 27.49, "change_pct": 1.59}, "earnings": None, "naver": "https://m.stock.naver.com/x",
+         "filings": [{"rcept_no": "1", "date": "20261029", "title": "현금ㆍ현물배당결정", "kind": "dividend", "kind_ko": "배당", "kind_en": "Dividend",
+                      "summary_ko": None, "summary_en": None, "by": "rules", "url": "https://dart.fss.or.kr/x"}]}
 ETF = {"at": NOW, "sectors": [{"id": "semi", "name": "반도체", "today": 1, "m1": 2,
        "m3": 3, "count": 1, "etfs": [{"name": "ETF A", "vol": 1}]}]}
 
@@ -45,7 +53,7 @@ class WebLanguageTest(unittest.TestCase):
 
     def serve(self, route):
         path = route.request.url.removeprefix(SITE).partition("?")[0]
-        payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": []}.get(path)
+        payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": [], "api/stock": STOCK}.get(path)
         if payload is not None and not self.offline:
             route.fulfill(content_type="application/json", body=json.dumps(payload))
         elif path == "" or path in {p.name for p in WEB.iterdir() if p.is_file()}:
@@ -158,6 +166,49 @@ class WebLanguageTest(unittest.TestCase):
         page.locator("#tabKR").click()
         page.locator('#heatCur [data-cur="USD"]').click()
         self.assertEqual(page.locator("#heatGrid .t-pct").first.inner_text(), "+1.08%")  # (1+1%) ÷ (1−0.08%) − 1
+
+    def test_stock_page_value_up_and_signals_in_english(self):
+        """종목 한 장 · 밸류업 판 · 한국 경제 신호(수출·개인 투자자 온도) · 지수·휴장 일정 — 영어 화면에 한글이 남지 않는다."""
+        hangul = """(root) => { const out = [], w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          while (w.nextNode()) { const el = w.currentNode.parentElement;
+            if (/[가-힣]/.test(w.currentNode.data) && el.offsetParent !== null && !el.closest('.language-btn')) out.push(w.currentNode.data.trim()); }
+          return out; }"""
+        page = self.page
+        page.add_init_script('localStorage.setItem("pt.lang", "en")')
+        page.goto(SITE + "stock.html?code=017670")
+        page.locator("#stKey .tr").first.wait_for()
+        self.assertEqual(page.locator("#stName").inner_text(), "SK Telecom")
+        self.assertIn("$50.43", page.locator("#stPrice").inner_text())
+        self.assertIn("₩14.4tn ($10.8bn)", page.locator("#stKey").inner_text())
+        self.assertIn("SKM $27.49 +1.59%", page.locator("#stKey").inner_text())
+        self.assertIn("71.4%", page.locator("#stFor").inner_text())
+        self.assertEqual(page.locator("#stBars .bar.up").count(), 1)
+        self.assertEqual([x for x in page.locator("main").evaluate(hangul) if x != "017670.KS · KOSPI · SK텔레콤"], [])  # 원래 이름 한 번만
+        self.data = {**DATA,
+            "valuation": {"date": NOW, "n": 2, "per": 6.5, "cns_per": 4.86, "pbr": 1.55, "div": 2.49, "below_book": 1, "rows": [
+                {"code": "005490", "name": "POSCO홀딩스", "name_en": "POSCO Holdings", "per": 17.8, "pbr": 0.35, "div": 3.28,
+                 "returns": [{"kind": "buyback", "kind_ko": "자사주", "kind_en": "Buyback", "date": "20261201", "title": "자기주식취득결정"}]},
+                {"code": "000660", "name": "SK하이닉스", "name_en": "SK hynix", "per": 4.8, "pbr": 2.9, "div": 1.8, "returns": []}]},
+            "exports": {"releases": [{"kind": "20d", "start": "2026-11-01", "end": "2026-11-20", "exports": 774.0, "exports_yoy": 101.5,
+                                      "daily_avg_yoy": 95.2, "summary_en": "Exports doubled.", "summary_ko": "수출이 두 배", "by": "ai", "url": "https://example.org"}]},
+            "retail": {"deposit": {"date": "2026-11-30", "value": 876794, "w1": 2.7, "m1": -3.1, "spark": [1, 2]},
+                       "credit": {"date": "2026-11-30", "value": 247624, "kospi": 191041, "kosdaq": 56583, "w1": -4.5, "m1": -15.2, "spark": [2, 1]},
+                       "credit_to_deposit": 28.2},
+            "schedule": [{"date": "2026-12-31", "time_kst": "", "title": "증시 휴장(연말)", "title_en": "Korean market closed (year-end)",
+                          "why": "쉽니다", "why_en": "Closed.", "kind": "index", "tag": "holiday", "d_day": 30, "source": "https://www.krx.co.kr"}]}
+        page.goto(SITE)
+        self.assertIn("Below book 1 stocks", page.locator("#valueSum").inner_text())
+        self.assertIn("POSCO Holdings", page.locator("#valueTbl").inner_text())
+        self.assertEqual(page.locator('#valueTbl a[href="stock.html?code=005490"]').count(), 1)
+        page.locator('#valueSeg [data-vs="ret"]').click()
+        self.assertEqual(page.locator("#valueTbl .rtag").inner_text(), "Buyback")
+        self.assertIn("Nov 1–20", page.locator("#exportsTbl").inner_text())
+        self.assertIn("$77.4bn", page.locator("#exportsTbl").inner_text())
+        self.assertIn("₩87.7tn", page.locator("#retailTbl").inner_text())
+        page.locator('#calSeg [data-cal="index"]').click()
+        self.assertIn("Market closed", page.locator("#calList").inner_text())
+        for sel in ("#valueup", "#signals", "#cal"):
+            self.assertEqual(page.locator(sel).evaluate(hangul), [], sel)
 
     def test_mobile_switch_preserves_tab_and_survives_refresh(self):
         page = self.page

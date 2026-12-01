@@ -36,6 +36,8 @@ from terminal import sources as S
 from terminal import etf as E
 from terminal import filings as FL
 from terminal import foreign as F
+from terminal import exports as X
+from terminal import retail as R
 from terminal import life as L
 from terminal import names as N
 from terminal import visits as VS
@@ -123,6 +125,8 @@ def tick(now: datetime) -> None:
     EARN.refresh_soon(now)  # 실적 발표일: 6시간마다 뒤에서(이번 화면은 지난 자료로)
     F.refresh_soon(now)     # 종목별 외국인 수급: 1시간마다 뒤에서
     FL.refresh_soon(now)    # 주요 공시(DART + AI 요약): 20분마다 뒤에서
+    X.refresh_soon(now)     # 수출 잠정치(관세청 보도자료): 6시간(발표일 낮엔 1시간)마다
+    R.refresh_soon(now)     # 개인 투자자 온도(금융투자협회 예탁금·신용융자): 6시간마다
     try:
         state["overnight"] = F.overnight() or state["overnight"]  # EWY·ADR(5분 캐시)
     except Exception as e:
@@ -230,6 +234,8 @@ async def lifespan(_: FastAPI):
     EARN.load()
     F.load()
     FL.load()
+    X.load()
+    R.load()
     task = asyncio.create_task(loop())
     yield
     task.cancel()
@@ -305,6 +311,26 @@ def stock_search(q: str = Query("", max_length=30)) -> JSONResponse:
         return JSONResponse([], status_code=502)
 
 
+@app.get("/api/stock")
+def stock_page(code: str = Query("", max_length=6)) -> JSONResponse:
+    """종목 한 장(web/stock.html): 국내 6자리 코드만."""
+    if not WL.KR_CODE.match(code):
+        return JSONResponse({"error": "국내 종목 코드(6자리)만 됩니다."}, status_code=400)
+    now = S.now_kst()
+    usd = next((q for q in (state["market"] or {}).get("macro", []) if q.get("key") == "usdkrw"), None)
+    name = WL.quote(code).get("name")
+    extra = {"filings": FL.for_code(code, now.date()),
+             "earnings": next((e for e in EARN.upcoming(now.date(), days=90, min_stars=0) if e.get("country") == "KR" and e.get("name") == name), None),
+             "overnight": next((a for a in ((state["overnight"] or {}).get("adrs") or []) if a.get("local") == code), None)}
+    try:
+        return JSONResponse(F.stock_page(code, (usd or {}).get("value"), now.date(), extra), headers={"Cache-Control": "no-store"})
+    except LookupError:
+        return JSONResponse({"error": "종목을 찾지 못했습니다."}, status_code=404)
+    except Exception as e:
+        log.warning("종목 한 장 실패: %s", type(e).__name__)
+        return JSONResponse({"error": "잠시 뒤 다시 시도해 주세요."}, status_code=502)
+
+
 @app.get("/api/quotes")
 def stock_quotes(codes: str = Query("", max_length=400)) -> JSONResponse:  # 10개 × 미국 코드 최대 13자 + 쉼표
     return JSONResponse(WL.quotes(codes.split(",")), headers={"Cache-Control": "no-store"})
@@ -348,7 +374,7 @@ def health() -> dict:
     m = state["market"] or {}
     return {"quotes": m.get("fetched_at"), "news": state["news_at"],
             "briefing": (state["brief"] or {}).get("at"), "world": (state["world"] or {}).get("at"),
-            "earnings": EARN.status(), "foreign": F.status(), "filings": FL.status(), "errors": m.get("errors", []),
+            "earnings": EARN.status(), "foreign": F.status(), "filings": FL.status(), "exports": X.status(), "retail": R.status(), "errors": m.get("errors", []),
             # 생활 경제 항목마다 마지막으로 새로 받은 시각(주기대로 갱신되는지 보려고) + 못 받은 것
             "life": {k: datetime.fromtimestamp(t, S.KST).isoformat(timespec="seconds") for k, t in sorted(L.stamps().items(), key=lambda x: x[1])},
             "life_errors": (state["life"] or {}).get("errors", [])}

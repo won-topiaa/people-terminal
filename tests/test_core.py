@@ -1062,6 +1062,8 @@ class ServerTickTest(unittest.TestCase):
             stub(server.EARN, "refresh_soon")
             stub(server.F, "refresh_soon")
             stub(server.FL, "refresh_soon")
+            stub(server.X, "refresh_soon")
+            stub(server.R, "refresh_soon")
             stub(server.F, "overnight", return_value=None)
             stub(server.B, "ai_briefing", return_value=None)
             save = stub(server, "_save")
@@ -1092,6 +1094,8 @@ class ServerTickTest(unittest.TestCase):
             (server.EARN, "refresh_soon"): lambda now: None,  # 시험에선 바깥에 묻지 않는다
             (server.F, "refresh_soon"): lambda now: None,
             (server.FL, "refresh_soon"): lambda now: None,
+            (server.X, "refresh_soon"): lambda now: None,
+            (server.R, "refresh_soon"): lambda now: None,
             (server.F, "overnight"): lambda: None,
         }
         saved = {k: getattr(*k) for k in patches}
@@ -1134,6 +1138,8 @@ class ServerTickTest(unittest.TestCase):
                     (server.EARN, "refresh_soon", lambda now: None),
                     (server.F, "refresh_soon", lambda now: None),
                     (server.FL, "refresh_soon", lambda now: None),
+                    (server.X, "refresh_soon", lambda now: None),
+                    (server.R, "refresh_soon", lambda now: None),
                     (server.F, "overnight", lambda: None),
                     (server, "_save", lambda *a: None),
                 ):
@@ -1269,12 +1275,12 @@ class ForeignViewTest(unittest.TestCase):
         trend = [{"bizdate": "20261130", "foreignerPureBuyQuant": "+1,000,000", "foreignerHoldRatio": "35.00%", "closePrice": "100,000"}] \
             + [{"foreignerPureBuyQuant": "-100,000", "foreignerHoldRatio": "34.50%", "closePrice": "90,000"}] * 20
         leader = {"code": "017670", "name": "SK텔레콤"}
-        r = F.stock_row(leader, trend, limit_rate=71.42)
+        r = F.stock_row(leader, trend, {"foreign_rate": 71.42, "pbr": 1.2})
         self.assertEqual((r["net"], r["date"]), (1000.0, "20261130"))   # 100만 주 × 10만 원 = 1,000억
         self.assertEqual(r["net5"], 1000.0 - 4 * 90.0)
         self.assertEqual(r["hold_chg20"], 0.5)
         self.assertEqual(r["limit_rate"], 71.42)                          # 보유 35% < 소진율 71% → 한도 있는 종목
-        self.assertIsNone(F.stock_row(leader, trend, limit_rate=35.0)["limit_rate"])  # 소진율 = 보유 비율 → 한도 없음
+        self.assertIsNone(F.stock_row(leader, trend, {"foreign_rate": 35.0})["limit_rate"])  # 소진율 = 보유 비율 → 한도 없음
         self.assertIsNone(F.stock_row(leader, []))
 
     def test_filings_pick_big_disclosures_of_top_companies(self):
@@ -1297,3 +1303,68 @@ class ForeignViewTest(unittest.TestCase):
         self.assertTrue(got[1]["corrected"])
         self.assertEqual(FL.kind_of("기업가치제고계획(자율공시)")[0], "valueup")
         self.assertIsNone(FL.kind_of("자기주식처분결과보고서"))
+
+
+class SecondTierTest(unittest.TestCase):
+    """밸류업 판 · 수출 잠정치 · 개인 투자자 온도 · 종목 한 장."""
+
+    def test_valuation_cap_weighted(self):
+        from terminal import foreign as F
+        saved = F._DATA
+        try:
+            F._DATA = {"info_at": "2026-12-01T17:00:00+09:00", "rows": [
+                {"code": "A", "name": "가", "cap": 300.0, "per": 10.0, "cns_per": 8.0, "pbr": 2.0, "div": 1.0},
+                {"code": "B", "name": "나", "cap": 100.0, "per": -5.0, "cns_per": None, "pbr": 0.5, "div": 5.0}]}
+            v = F.valuation({"B": [{"kind": "buyback", "date": "20261130"}]})
+            self.assertEqual(v["per"], 10.0)                                  # 적자(음수 PER)는 뺀다
+            self.assertEqual(v["pbr"], round(400 / (300 / 2.0 + 100 / 0.5), 2))  # 시가총액 가중 조화평균
+            self.assertEqual(v["div"], 2.0)                                   # (300·1 + 100·5) ÷ 400
+            self.assertEqual(v["below_book"], 1)
+            self.assertEqual(v["rows"][1]["returns"][0]["kind"], "buyback")
+        finally:
+            F._DATA = saved
+        self.assertEqual(F._eok_of("1,124조 2,394억"), 11242394)
+        self.assertEqual(F._eok_of("5,000억"), 5000)
+        self.assertIsNone(F._eok_of("N/A"))
+
+    def test_export_release_title_and_numbers(self):
+        from terminal import exports as X
+        self.assertEqual(X.title_period("2026년 11월 1일 ~ 11월 20일 수출입 현황 [잠정치]"), {"kind": "20d", "start": "2026-11-01", "end": "2026-11-20"})
+        self.assertEqual(X.title_period("2026년 11월 1일 ~ 11월 10일 수출입 현황 [잠정치]")["kind"], "10d")
+        self.assertEqual(X.title_period("2026년 12월 수출입 현황 [잠정치]"), {"kind": "month", "start": "2026-12-01", "end": "2026-12-31"})
+        self.assertIsNone(X.title_period("2026년 10월 월간 수출입 현황 [확정치]"))
+        text = ("◇ 동기간 수출은 774 억 달러 로 전년동기대비 101.5% 증가 , 수입은 503 억 달러 로 39.4% 감소 했으며 , "
+                "무역수지는 271 억 달러 흑자 를 기록 ※ 조업일수 [(’25) 15.5 일 , (’26) 16.0 일 ] 고려 시 "
+                "일평균수출액 [(’25.11.) 24.8, (’26.11.) 48.4 억 달러 ] 95.2% 증가")
+        self.assertEqual(X.parse(text), {"exports": 774.0, "exports_yoy": 101.5, "imports": 503.0, "imports_yoy": -39.4,
+                                         "balance": 271.0, "daily_avg": 48.4, "daily_avg_yoy": 95.2, "workdays": 16.0, "workdays_prev": 15.5})
+
+    def test_retail_series_and_changes(self):
+        from terminal import retail as R
+        rows = [{"TMPV1": f"202611{d:02d}", "TMPV2": 80000000 + d * 100000} for d in range(1, 26)]
+        s = R.series(rows, "TMPV2")
+        self.assertEqual((s[0]["date"], s[0]["TMPV2"]), ("2026-11-01", 801000))  # 백만 원 → 억 원
+        saved = R._DATA
+        try:
+            R._DATA = {"at": "x", "deposit": s, "credit": [{"date": "2026-11-25", "TMPV2": 247624, "TMPV3": 191041, "TMPV4": 56583}]}
+            v = R.view()
+            self.assertEqual(v["deposit"]["w1"], round((s[-1]["TMPV2"] / s[-6]["TMPV2"] - 1) * 100, 1))
+            self.assertIsNone(v["credit"]["w1"])                              # 하루치뿐이면 변화 없음
+            self.assertEqual(v["credit_to_deposit"], round(247624 / s[-1]["TMPV2"] * 100, 1))
+        finally:
+            R._DATA = saved
+
+    def test_shareholder_returns_by_code(self):
+        from datetime import date
+        from terminal import filings as FL
+        saved = FL._DATA
+        try:
+            FL._DATA = {"items": {
+                "1": {"rcept_no": "20261130000001", "date": "20261130", "code": "005490", "kind": "buyback", "kind_ko": "자사주", "kind_en": "Buyback", "title": "자기주식취득결정"},
+                "2": {"rcept_no": "20260801000001", "date": "20260801", "code": "005490", "kind": "dividend", "kind_ko": "배당", "kind_en": "Dividend", "title": "배당"},
+                "3": {"rcept_no": "20261130000002", "date": "20261130", "code": "005490", "kind": "contract", "kind_ko": "수주", "kind_en": "Contract", "title": "계약"}}}
+            got = FL.returns_by_code(date(2026, 12, 1))
+            self.assertEqual([x["kind"] for x in got["005490"]], ["buyback"])  # 90일 밖·주주환원 아닌 공시는 빼고
+            self.assertEqual(len(FL.for_code("005490", date(2026, 12, 1))), 2)    # 종목 한 장: 120일 안 공시 모두
+        finally:
+            FL._DATA = saved

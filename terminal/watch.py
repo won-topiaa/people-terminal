@@ -53,6 +53,7 @@ def _kr(code: str) -> dict:
                    f"{(today - timedelta(days=45)).strftime('%Y%m%d')}&endDateTime={today.strftime('%Y%m%d')}")
     price = S.num(b.get("closePrice"))
     return {"code": code, "nation": "KOR", "name": b.get("stockName"), "name_en": N.en(b.get("stockName")), "price": price,
+            "market": b.get("stockExchangeName"),
             "as_of": b.get("localTradedAt"),
             "price_text": f"{price:,.0f}원" if price is not None else "-",
             "change_pct": S.num(b.get("fluctuationsRatio")), "status": b.get("marketStatus"),
