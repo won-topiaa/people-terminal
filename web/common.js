@@ -39,22 +39,81 @@ function h(tag, attrs, ...kids) {
 }
 const tone = (v) => (v == null || v === 0 ? "flat" : v > 0 ? "up" : "down");
 const pct = (v) => (v == null ? "-" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%`);
-const fmt = (v, d = 2) => (v == null ? "-" : v.toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d }));
+const fmt = (v, d = 2) => (v == null ? "-" : v.toLocaleString(t("ko-KR", "en-US"), { minimumFractionDigits: d, maximumFractionDigits: d }));
+const localDay = (iso) => new Date(iso).toLocaleDateString(t("ko-KR", "en-US"), { month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Seoul" });
 function hm(iso) {
   if (!iso) return "-";
   const d = new Date(iso);
-  return d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Seoul" });
+  return d.toLocaleTimeString(t("ko-KR", "en-US"), { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Seoul" });
 }
+const kstStamp = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit",
+  day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const enMonth = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", year: "numeric" });
+function stampText(raw) {
+  if (!raw || typeof raw !== "string") return "";
+  const value = raw.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) return t(`${value.slice(0, 4)}년 ${Number(value.slice(5))}월`, enMonth.format(new Date(`${value}-01T00:00Z`)));
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  if (!/(Z|[+-]\d\d:\d\d)$/.test(value) || !Number.isFinite(Date.parse(value))) return "";
+  return `${kstStamp.format(new Date(value))} KST`;
+}
+// ---------- 내 시간대: 브라우저 시간대가 한국이 아니면(해외에서 보는 사람) 중요한 시각 옆에 그 사람 시각도 적는다.
+// 시험·확인용으로 localStorage pt.tz(예: America/New_York)로 바꿀 수 있다
+const TZ = (() => {
+  let z = "";
+  try { z = localStorage.getItem("pt.tz") || ""; } catch (_) { /* 저장 공간이 막혀도 기기 시간대 */ }
+  try { z = z || Intl.DateTimeFormat().resolvedOptions().timeZone || ""; new Intl.DateTimeFormat("en-US", { timeZone: z }); } catch (_) { z = ""; }
+  return z || "Asia/Seoul";
+})();
+const AWAY = TZ !== "Asia/Seoul";
+// 한국 시각(Date) → 내 시각 '2:00 PM EST' (날짜가 한국과 다르면 'Dec 9, 2:00 PM EST')
+function localClock(dt, withDay = true, zone = true) {
+  if (!AWAY || !(dt instanceof Date) || Number.isNaN(dt.getTime())) return "";
+  const loc = t("ko-KR", "en-US");
+  const day = (z) => dt.toLocaleDateString("sv-SE", { timeZone: z });
+  const time = dt.toLocaleTimeString(loc, { hour: "numeric", minute: "2-digit", timeZone: TZ, ...(zone ? { timeZoneName: "short" } : {}) });
+  return withDay && day(TZ) !== day("Asia/Seoul") ? `${dt.toLocaleDateString(loc, { month: "short", day: "numeric", timeZone: TZ })}, ${time}` : time;
+}
+// '2026-12-10' + '04:00'(한국 시각) → Date
+const kstDate = (ymd, hm) => new Date(`${ymd}T${hm}:00+09:00`);
+// 한국 장 시간(09:00~15:30 KST)을 내 시간대로 한 줄
+function krHoursText(ymd) {
+  const base = t("한국 증시 09:00~15:30 KST", "Korea market 09:00–15:30 KST");
+  if (!AWAY) return base;
+  return `${base} = ${localClock(kstDate(ymd, "09:00"), false, false)}–${localClock(kstDate(ymd, "15:30"), false)}`;
+}
+function dataTime(raw, label = "기준") {
+  const stamp = stampText(raw);
+  if (!stamp) return null;
+  const full = t(`${stamp} ${label}`, `${t(label)} ${stamp}`);
+  const el = h("time", { class: "data-time", datetime: raw.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3"), title: full, text: full });
+  if (label === "수집" && stamp.endsWith(" KST")) {
+    el.dataset.collected = raw;
+    showAge(el);
+  }
+  return el;
+}
+function showAge(el) {
+  const mins = Math.floor((Date.now() - Date.parse(el.dataset.collected)) / 60000);
+  el.textContent = mins >= 0 && mins < 60
+    ? (mins ? t(`${mins}분 전 수집`, `Fetched ${mins} min ago`) : t("방금 수집", "Just fetched")) : el.title;
+}
+const refreshAges = () => { if (!document.hidden) document.querySelectorAll("time[data-collected]").forEach(showAge); };
+setInterval(refreshAges, 60000);
+document.addEventListener("visibilitychange", refreshAges);
 function eok(v) {
   if (v == null) return "-";
   const a = Math.abs(Math.round(v));
+  if (language === "en") return `${v < 0 ? "−" : "+"}₩${fmt(a / 10, 1)}bn`;
   const jo = Math.floor(a / 10000), rest = a % 10000;
   const s = jo ? `${jo}조${rest ? ` ${rest.toLocaleString("ko-KR")}억` : ""}` : `${a.toLocaleString("ko-KR")}억`;
   return (v < 0 ? "-" : "+") + s;
 }
 // 바깥 주소(http·https)는 새 창, 이 사이트 안의 쪽(etf.html#semi 같은)은 같은 창. 그 밖(javascript: 등)은 글자만.
 const isWeb = (u) => typeof u === "string" && /^https?:\/\//.test(u);
-const isPage = (u) => typeof u === "string" && /^[\w-]+\.html(#[\w-]*)?$/.test(u);
+const isPage = (u) => typeof u === "string" && /^[\w-]+\.html(\?[\w=&-]*)?(#[\w-]*)?$/.test(u);
+// 국내 종목 한 장(stock.html). 코드가 이상하면 null(→ 링크 없이 글자만)
+const stockUrl = (code) => (typeof code === "string" && /^[0-9][0-9A-Z]{5}$/.test(code) ? `stock.html?code=${code}` : null);
 function link(href, attrs, ...kids) {
   if (isWeb(href)) return h("a", { href, target: "_blank", rel: "noopener noreferrer", ...attrs }, ...kids);
   if (isPage(href)) return h("a", { href, ...attrs }, ...kids);
@@ -112,6 +171,7 @@ const ICONS = {
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
   external: '<path d="M7 7h10v10"/><path d="M7 17 17 7"/>',
   chevL: '<path d="m15 18-6-6 6-6"/>',
   chevR: '<path d="m9 18 6-6-6-6"/>',
@@ -136,7 +196,7 @@ function initTheme(btn) {
   const paint = () => {
     const dark = cur() === "dark";
     btn.replaceChildren(icon(dark ? "sun" : "moon"));
-    btn.setAttribute("aria-label", dark ? "밝은 화면으로" : "어두운 화면으로");
+    btn.setAttribute("aria-label", dark ? t("밝은 화면으로", "Switch to light theme") : t("어두운 화면으로", "Switch to dark theme"));
     btn.title = btn.getAttribute("aria-label");
   };
   btn.addEventListener("click", () => {
@@ -145,7 +205,10 @@ function initTheme(btn) {
     paint();
   });
   paint();
+  return paint;
 }
+initLanguage($("#languageBtn"));
+document.addEventListener("pt:language", initTheme($("#themeBtn")));
 
 // ---------- 검색 칸 하나를 살린다(위쪽 검색창, 관심 칸). local(q)가 주는 지표를 먼저, 그 아래 서버 종목 검색. 고르면 onPick(항목)
 function bindSearch(input, list, onPick, local) {
@@ -157,8 +220,8 @@ function bindSearch(input, list, onPick, local) {
     list.hidden = false;
     list.replaceChildren(...(arr.length
       ? arr.map((it) => h("li", null, h("button", { type: "button", onmousedown: (e) => e.preventDefault(), onclick: () => pick(it) },
-          h("b", { text: it.name }), h("small", { text: it.market || "" }))))
-      : [h("li", { class: "empty", text: "결과 없음" })]));
+          h("b", { text: nameOf(it) }), h("small", { text: it.kind === "ind" ? indicatorGroup(it) : t(it.market || "") }))))
+      : [h("li", { class: "empty", text: t("결과 없음", "No results") })]));
   };
   input.addEventListener("input", () => {
     clearTimeout(timer);
@@ -190,7 +253,7 @@ const aiUsed = (d) => !!d && ((d.briefing || {}).by === "ai" || (d.world || {}).
 
 // ---------- 누적 방문자: 이 기기에서 오늘 처음 열 때만 서버에 한 번 알린다(서버엔 날짜별 숫자만 쌓임, 기기 정보는 안 보냄)
 let VISITS = null;  // {total, today} — /api/terminal(1분마다)과 방문 알림 응답이 채운다
-const visitsText = (v) => (v && v.total ? `누적 방문자 ${v.total.toLocaleString("ko-KR")}명 · 오늘 ${(v.today || 0).toLocaleString("ko-KR")}명` : "");
+const visitsText = (v) => (v && v.total ? t(`누적 방문자 ${fmt(v.total, 0)}명 · 오늘 ${fmt(v.today || 0, 0)}명`, `Total visits: ${fmt(v.total, 0)} · Today: ${fmt(v.today || 0, 0)}`) : "");
 function showVisits() {
   document.querySelectorAll("[data-visits]").forEach((el) => { el.textContent = visitsText(VISITS); el.hidden = !VISITS || !VISITS.total; });
 }
@@ -234,7 +297,7 @@ function contactBox() {
   mail.addEventListener("input", () => { agreeRow.hidden = !mail.value.trim(); });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const say = (t, bad) => { status.textContent = t; status.classList.toggle("bad", !!bad); };
+    const say = (message, bad) => { status.dataset.message = message; status.textContent = t(message); status.classList.toggle("bad", !!bad); };
     if (msg.value.trim().length < 2) { say("문의 내용을 적어 주세요.", true); msg.focus(); return; }
     if (mail.value.trim() && !agree.checked) { say("이메일을 적으면 수집·이용 동의가 필요합니다.", true); return; }
     send.disabled = true; say("보내는 중…");
@@ -251,5 +314,8 @@ function contactBox() {
     }
     send.disabled = false;
   });
-  return h("div", { class: "ct" }, open, form);
+  const box = h("div", { class: "ct" }, open, form);
+  bindStaticCopy(box);
+  document.addEventListener("pt:language", () => { status.textContent = t(status.dataset.message || ""); });
+  return box;
 }

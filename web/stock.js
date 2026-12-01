@@ -1,0 +1,116 @@
+"use strict";
+// 종목 한 장(stock.html?code=005930): 외국인 눈으로 본 국내 종목. 서버 /api/stock이 원화·달러 가격과 시총,
+// PER·PBR·배당, 외국인 보유·한도·20거래일 수급, 최근 공시·실적일을 모아 준다. 1분마다 다시 받는다.
+
+const CODE = (new URLSearchParams(location.search).get("code") || "").trim();
+let ST = null, LIVE = false;
+
+const won = (v) => (v == null ? "-" : language === "en" ? `₩${fmt(v, 0)}` : `${fmt(v, 0)}원`);
+// 억 원 → '1,128조 3,318억' / '₩1,128.3tn'
+function capText(eok, usdBn) {
+  if (eok == null) return "-";
+  if (language === "en") return `₩${fmt(eok / 10000, 1)}tn${usdBn != null ? ` ($${fmt(usdBn, 1)}bn)` : ""}`;
+  const jo = Math.floor(eok / 10000), rest = Math.round(eok % 10000);
+  return `${jo ? `${fmt(jo, 0)}조 ` : ""}${fmt(rest, 0)}억${usdBn != null ? ` ($${fmt(usdBn, 1)}bn)` : ""}`;
+}
+const times = (v) => (v == null ? "-" : t(`${fmt(v, 2)}배`, `${fmt(v, 2)}x`));
+// 한 줄: 이름(아래 작은 설명) · 값. 휴대폰 폭에서도 이름이 잘리지 않게 설명은 이름 밑에
+const row = (label, value, sub) => h("div", { class: "tr" }, h("span", { class: "nm col" }, h("b", { text: label }), sub ? h("small", { text: sub }) : null),
+  cell("v", value));
+const cell = (cls, text) => h("span", { class: cls, text });
+
+function render() {
+  const s = ST;
+  document.title = `${language === "en" ? s.name_en || s.name : s.name} · worker's terminal`;
+  $("#stName").textContent = language === "en" ? s.name_en || s.name : s.name;
+  $("#stName").lang = language === "en" && !s.name_en ? "ko" : language;
+  $("#stSub").textContent = [s.ticker, s.market, language === "en" && s.name_en ? s.name : null].filter(Boolean).join(" · ");
+  $("#stPrice").replaceChildren(
+    h("b", { class: "num", text: won(s.price) }),
+    s.price_usd != null ? h("span", { class: "muted", text: `$${fmt(s.price_usd, 2)}` }) : null,
+    h("span", { class: `c ${tone(s.change_pct)}`, text: pct(s.change_pct) }));
+  const sp = spark(s.spark);
+  sp.classList.add("wide");
+  $("#stDate").replaceChildren(...[dataTime(s.as_of)].filter(Boolean), sp);
+
+  const range = s.low52 != null && s.high52 != null ? `${won(s.low52)} ~ ${won(s.high52)}` : "-";
+  $("#stKey").replaceChildren(
+    row(t("시가총액", "Market cap"), capText(s.cap, s.cap_usd_bn)),
+    row("PER", times(s.per), s.cns_per != null ? t(`추정 ${fmt(s.cns_per, 2)}배`, `forward ${fmt(s.cns_per, 2)}x`) : ""),
+    row("PBR", times(s.pbr), s.pbr != null && s.pbr < 1 ? t("장부가치보다 싸게 거래", "trades below book value") : ""),
+    row(t("배당수익률", "Dividend yield"), s.div == null ? "-" : `${fmt(s.div, 2)}%`, s.dps != null ? t(`주당 ${fmt(s.dps, 0)}원`, `₩${fmt(s.dps, 0)} per share`) : ""),
+    row(t("52주 범위", "52-week range"), range),
+    ...(s.earnings ? [row(t("다음 실적 발표", "Next earnings"), when(s.earnings))] : []),
+    ...(s.adr ? [row("ADR", `${s.adr.ticker}${s.overnight ? ` $${fmt(s.overnight.price, 2)} ${pct(s.overnight.change_pct)}` : ""}`,
+      t("미국에 상장된 예탁증서", "US-listed depositary receipt"))] : []));
+
+  $("#stFor").replaceChildren(
+    row(t("외국인 보유", "Foreign ownership"), s.hold == null ? "-" : `${fmt(s.hold, 2)}%`,
+      s.hold_chg20 == null ? "" : t(`20거래일 ${pp2(s.hold_chg20)}`, `${pp2(s.hold_chg20)} over 20 sessions`)),
+    ...(s.limit_rate != null ? [row(t("외국인 한도 소진", "Foreign cap used"), `${fmt(s.limit_rate, 1)}%`,
+      t("한도가 차면 외국인은 더 살 수 없습니다", "Foreigners can't buy more once the cap is full"))] : []),
+    row(t("외국인 순매수(하루)", "Foreign net buy (1D)"), eok(s.net), s.flows?.length ? md(ymd8(s.flows[s.flows.length - 1].date)) : ""),
+    row(t("외국인 순매수(5거래일)", "Foreign net buy (5D)"), eok(s.net5)));
+  const flows = s.flows || [], max = Math.max(1, ...flows.map((f) => Math.abs(f.net)));
+  // 가운데 선 위로 순매수, 아래로 순매도(한국식 색: 빨강 매수, 파랑 매도)
+  const bar = (f) => h("span", { class: `bar ${tone(f.net)}`, style: `height:${Math.max(3, (Math.abs(f.net) / max) * 100)}%` });
+  $("#stBars").replaceChildren(...flows.map((f) => h("span", { class: "bcol", title: `${md(ymd8(f.date))} ${eok(f.net)}` },
+    h("span", { class: "btop" }, f.net > 0 ? bar(f) : null), h("span", { class: "bbot" }, f.net < 0 ? bar(f) : null))));
+  $("#stBarsCap").textContent = t("최근 20거래일 외국인 순매수(위: 순매수 · 아래: 순매도)", "Foreign net buying, last 20 sessions (up: buy · down: sell)");
+
+  const fil = s.filings || [];
+  $("#stFil").replaceChildren(...(fil.length ? fil.slice(0, 10).map((x) => {
+    const line = filingLine(x);
+    return h("li", { class: "fi" }, h("div", { class: "fi-top" }, h("span", { class: "ci-tag", text: language === "en" ? x.kind_en : x.kind_ko }),
+      h("span", { class: "fi-d", text: md(ymd8(x.date)) })), link(x.url, { class: "fi-sum", lang: line.lang }, line.text));
+  }) : [h("li", { class: "fi muted small", text: t("최근 큰 공시가 없거나 시가총액 상위 50종목 밖입니다. DART에서 볼 수 있습니다.",
+    "No recent key filings, or the company is outside the top 50 we track. See DART for all filings.") })]));
+  $("#stSrc").replaceChildren(`${t("출처")} `, link(s.naver, null, t("네이버 증권")), " · ",
+    link(`https://dart.fss.or.kr/dsab007/main.do?textCrpNm=${encodeURIComponent(s.name)}`, null, t("DART 공시", "DART filings (Korean)")));
+}
+
+// app.js에 있는 작은 도우미(이 쪽엔 app.js를 싣지 않는다)
+const pp2 = (v) => (v == null ? "-" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%p`);
+const ymd8 = (s) => (s && /^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : s || "");
+const md = (iso) => (iso ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}` : "");
+function filingLine(x) {
+  const sum = language === "en" ? x.summary_en : x.summary_ko;
+  if (sum) return { text: sum, lang: language };
+  return language === "en" ? { text: `${x.kind_en} filing · details in Korean on DART`, lang: "en" } : { text: x.title, lang: "ko" };
+}
+function when(e) {
+  const [y, m, d] = e.date.split("-").map(Number);
+  if (language === "en") {
+    const date = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+    return e.time_kst ? `${date} · ${t(e.time_kst)} KST` : date;
+  }
+  return `${m}/${d} ${e.time_kst || ""}`.trim();
+}
+
+function showError(msg) {
+  $("#stName").textContent = t(msg);
+  $("#stamp").textContent = "";
+}
+let retryTimer = null, loadFails = 0;
+async function load() {
+  clearTimeout(retryTimer);
+  if (!/^[0-9][0-9A-Z]{5}$/.test(CODE)) { showError("종목 코드가 없습니다."); return; }
+  try {
+    const r = await getJSON(`${API}api/stock?code=${encodeURIComponent(CODE)}`, { cache: "no-store" });
+    if (r.ok) {
+      ST = r.data; LIVE = true; loadFails = 0;
+      render();
+      const live = t("1분마다 갱신", "Updates every minute");
+      $("#stamp").replaceChildren(stampText(ST.as_of), h("span", { class: "live", title: live, "aria-label": live }));
+      return;
+    }
+    if (r.status === 400 || r.status === 404) { showError("종목을 찾지 못했습니다."); return; }
+  } catch (_) { /* 잠깐 끊김 */ }
+  if (!ST) showError("데이터를 불러오지 못했습니다.");
+  retryTimer = setTimeout(load, ST ? 15000 : retryIn(loadFails++));
+}
+
+mountIcons();
+document.addEventListener("pt:language", () => { if (ST) render(); });
+load();
+setInterval(() => { if (LIVE && document.visibilityState === "visible") load(); }, 60000);

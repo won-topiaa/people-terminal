@@ -7,14 +7,15 @@
 
 const D_KEY = "pt.disguise", D_LAST = "pt.disguise.last";
 const D_ORIG_TITLE = "worker's terminal", D_ORIG_FAV = "favicon.svg";
-const monthTag = () => `${new Date().getMonth() + 1}월`;
+// 영어 화면이면 위장 화면도 영어(파일 이름·메뉴·표 머리글·메일 제목까지). t(한국어, 영어)는 i18n.js
+const monthTag = () => t(`${new Date().getMonth() + 1}월`, new Date().toLocaleDateString("en-US", { month: "short" }));
 const svgUri = (inner) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${inner}</svg>`);
 const D_MODES = {
-  sheet: { title: () => `업무현황_${monthTag()}.xlsx`,
+  sheet: { title: () => t(`업무현황_${monthTag()}.xlsx`, `Status_Report_${monthTag()}.xlsx`),
     fav: svgUri('<rect width="32" height="32" rx="6" fill="#217346"/><path d="M8 11h16M8 16.5h16M8 22h16M14 8v17" stroke="#fff" stroke-width="2"/>') },
-  slides: { title: () => `${monthTag()} 업무보고.pptx`,
+  slides: { title: () => t(`${monthTag()} 업무보고.pptx`, `${monthTag()} Work Report.pptx`),
     fav: svgUri('<rect width="32" height="32" rx="6" fill="#c4502b"/><rect x="7.5" y="8.5" width="17" height="11.5" rx="1.5" fill="#fff"/><path d="M16 20v4M12 25h8" stroke="#fff" stroke-width="2" stroke-linecap="round"/>') },
-  mail: { title: () => "받은편지함 - 메일",
+  mail: { title: () => t("받은편지함 - 메일", "Inbox - Mail"),
     fav: svgUri('<rect width="32" height="32" rx="6" fill="#1d5fae"/><rect x="6.5" y="9.5" width="19" height="13" rx="2" fill="#fff"/><path d="m7.5 10.5 8.5 6.5 8.5-6.5" stroke="#1d5fae" stroke-width="2" fill="none"/>') },
 };
 const dRead = (k) => { try { return localStorage.getItem(k) || ""; } catch (_) { return ""; } };
@@ -49,7 +50,7 @@ function viewMenu(anchor) {
   closeDMenus();
   if (open) return;
   const r = anchor.getBoundingClientRect();
-  const items = [["", "기본 보기"], ["sheet", "표 보기"], ["slides", "슬라이드 보기"], ["mail", "메일 보기"]];
+  const items = [["", t("기본 보기", "Default view")], ["sheet", t("표 보기", "Sheet view")], ["slides", t("슬라이드 보기", "Slide view")], ["mail", t("메일 보기", "Mail view")]];
   const drop = h("div", { class: "dz-drop", role: "menu", style: `left:${Math.min(r.left, innerWidth - 190)}px;top:${r.bottom + 2}px` },
     ...items.map(([m, label]) => h("button", { type: "button", role: "menuitem", class: m === dMode ? "on" : "", onclick: () => setDisguise(m) }, label)));
   document.body.append(drop);
@@ -62,86 +63,96 @@ const sgn = (v) => (v == null ? "" : `${v > 0 ? "+" : ""}${v}`);
 
 function sections(d) {
   if (!d) return [];
-  const L = d.life || {}, b = d.briefing || {}, t = b.temperature || {};
-  const day = when({ date: d.now.slice(0, 10), time_kst: "" });  // 11/19(목) — 서버 시각은 한국 시간
+  const L = d.life || {}, b = d.briefing || {}, temp = b.temperature || {};
+  const day = when({ date: d.now.slice(0, 10), time_kst: "" });  // 11/19(목) · Thu, Nov 19 — 서버 시각은 한국 시간
   const out = [];
   const c = cellOf;
 
-  const sum = [[c("기준"), c(`${day} ${hm(d.now)}`)], [c("시장 온도"), c(`${t.score ?? "-"} / 100 (${b.label || "-"})`)],
-    ...(b.lines || []).map((l, i) => [c(`요약 ${i + 1}`), c(l)])];
+  const sum = [[c(t("기준")), c(`${day} ${hm(d.now)}`)], [c(t("시장 온도")), c(`${temp.score ?? "-"} / 100 (${t(b.label || "-")})`)],
+    ...briefLines(b).list.map((l, i) => [c(t(`요약 ${i + 1}`, `Summary ${i + 1}`)), c(l)])];
   const week = d.mode === "WEEKEND" ? ((d.week || {}).indices || []) : [];
-  if (week.length) sum.push([c("이번 주"), c(week.map((q) => `${q.name} ${pct(q.change_pct)}`).join(" · "))]);
-  else if (d.us && d.mode !== "MORNING") sum.push([c("미국장"), c(d.us.indices.map((q) => `${q.name} ${pct(q.change_pct)}`).join(" · "))]);
-  out.push({ name: "요약", sender: "일일 리포트", subject: `[일일] ${day} 현황 요약`, title: `일일 현황 (${day})`, head: ["항목", "내용"], widths: [110, 620], rows: sum });
+  if (week.length) sum.push([c(t("이번 주")), c(week.map((q) => `${t(q.name)} ${pct(q.change_pct)}`).join(" · "))]);
+  else if (d.us && d.mode !== "MORNING") sum.push([c(t("미국장")), c(d.us.indices.map((q) => `${t(q.name)} ${pct(q.change_pct)}`).join(" · "))]);
+  out.push({ id: "sum", name: t("요약", "Summary"), sender: t("일일 리포트", "Daily Report"), subject: t(`[일일] ${day} 현황 요약`, `[Daily] Status summary · ${day}`),
+    title: t(`일일 현황 (${day})`, `Daily status (${day})`), head: [t("항목", "Item"), t("내용", "Details")], widths: [110, 620], rows: sum });
 
   const mk = [];
-  d.indices.forEach((q) => mk.push([c("지수"), c(q.name), c(fmt(q.value)), c(pct(q.change_pct), tone(q.change_pct))]));
-  (L.fx || []).forEach((q) => mk.push([c("환율"), c(q.name), c(fmt(q.value, q.value < 300 ? 2 : 1)), c(pct(q.change_pct), tone(q.change_pct))]));
-  d.macro.filter((q) => q.key !== "usdkrw").forEach((q) => mk.push([c("금리·유가·코인"), c(q.name), c(q.value_text),
+  d.indices.forEach((q) => mk.push([c(t("지수", "Index")), c(t(q.name)), c(fmt(q.value)), c(pct(q.change_pct), tone(q.change_pct))]));
+  (L.fx || []).forEach((q) => mk.push([c(t("환율")), c(t(q.name)), c(fmt(q.value, q.value < 300 ? 2 : 1)), c(pct(q.change_pct), tone(q.change_pct))]));
+  d.macro.filter((q) => q.key !== "usdkrw").forEach((q) => mk.push([c(t("금리·유가·코인")), c(t(q.name)), c(quoteValue(q)),
     c(q.change_text, q.key === "us10y" ? tone(q.change) : tone(q.change_pct))]));
-  out.push({ name: "시장", sender: "시장 데이터", subject: `${day} 시장 데이터`, title: "시장 현황", head: ["구분", "항목", "현재가", "등락"], widths: [110, 140, 120, 90], rows: mk });
+  out.push({ id: "market", name: t("시장", "Markets"), sender: t("시장 데이터", "Market Data"), subject: t(`${day} 시장 데이터`, `Market data · ${day}`),
+    title: t("시장 현황"), head: [t("구분", "Category"), t("항목", "Item"), t("현재가"), t("등락")], widths: [110, 140, 120, 90], rows: mk });
 
   const gz = [], fg = L.fear_greed, sm = L.semi;
   if (fg) {
-    gz.push([c("공포탐욕지수"), c("기존 · CNN"), c(fg.cnn.score), c(fg.cnn.band), c(sgn(fg.cnn.change), tone(fg.cnn.change))]);
-    fg.rfg.forEach((x) => gz.push([c("공포탐욕지수"), c(`실질 · ${x.name}`), c(x.score), c(x.band), c(sgn(x.change), tone(x.change))]));
+    gz.push([c(t("공포탐욕지수")), c(t("기존 · CNN")), c(fg.cnn.score), c(t(fg.cnn.band)), c(sgn(fg.cnn.change), tone(fg.cnn.change))]);
+    fg.rfg.forEach((x) => gz.push([c(t("공포탐욕지수")), c(t(`실질 · ${x.name}`, `Real · ${t(x.name)}`)), c(x.score), c(t(x.band)), c(sgn(x.change), tone(x.change))]));
   }
   if (sm) {
-    gz.push([c("반도체 공포탐욕"), c("합계"), c(sm.score), c(sm.band), c(sgn(sm.change), tone(sm.change))]);
-    sm.markets.forEach((m) => gz.push([c("반도체 공포탐욕"), c(m.key === "US" ? "미국" : "국내"), c(m.score), c(m.band), c(sgn(m.change), tone(m.change))]));
+    gz.push([c(t("반도체 공포탐욕")), c(t("합계")), c(sm.score), c(t(sm.band)), c(sgn(sm.change), tone(sm.change))]);
+    sm.markets.forEach((m) => gz.push([c(t("반도체 공포탐욕")), c(t(m.key === "US" ? "미국" : "국내")), c(m.score), c(t(m.band)), c(sgn(m.change), tone(m.change))]));
   }
-  gz.push([c("시장 온도"), c("종합"), c(t.score ?? "-"), c(b.label || "-"), c("")]);
-  out.push({ name: "지표", sender: "지표 모니터링", subject: "지표 점검 결과 공유", title: "심리 지표", head: ["구분", "항목", "점수", "구간", "전일"], widths: [130, 140, 70, 100, 70], rows: gz });
+  gz.push([c(t("시장 온도")), c(t("종합", "Overall")), c(temp.score ?? "-"), c(t(b.label || "-")), c("")]);
+  out.push({ id: "mood", name: t("지표", "Indicators"), sender: t("지표 모니터링", "Indicator Monitoring"), subject: t("지표 점검 결과 공유", "Indicator check results"),
+    title: t("심리 지표", "Sentiment indicators"), head: [t("구분", "Category"), t("항목", "Item"), t("점수", "Score"), t("구간", "Zone"), t("전일", "1D")],
+    widths: [130, 140, 70, 100, 70], rows: gz });
 
-  const lf = [];
+  const lf = [], changed = (at) => (at ? t(`${md(at)} 변경`, `Changed ${md(at)}`) : "");
   if (L.rates) {
     const r = L.rates;
-    lf.push([c("금리"), c("기준금리"), c(`${r.base.value.toFixed(2)}%`), c(r.base.changed_at ? `${md(r.base.changed_at)} 변경` : ""), c("")]);
-    r.items.forEach((x) => { const dd = x.key === "ktb3y" ? 3 : 2; lf.push([c("금리"), c(x.name), c(`${x.value.toFixed(dd)}%`), c(pp(x.change, dd), tone(x.change)), c(x.key === "ktb3y" ? md(x.as_of) : mon(x.as_of))]); });
+    lf.push([c(t("금리")), c(t("기준금리")), c(`${r.base.value.toFixed(2)}%`), c(changed(r.base.changed_at)), c("")]);
+    r.items.forEach((x) => { const dd = x.key === "ktb3y" ? 3 : 2; lf.push([c(t("금리")), c(t(x.name)), c(`${x.value.toFixed(dd)}%`), c(pp(x.change, dd), tone(x.change)), c(x.key === "ktb3y" ? md(x.as_of) : mon(x.as_of))]); });
   }
   const u = L.us_rates;
   if (u) {
-    lf.push([c("금리(미국)"), c("기준금리"), c(fedRange(u.policy)), c(u.policy.changed_at ? `${md(u.policy.changed_at)} 변경` : ""), c("")]);
-    u.items.forEach((x) => { const dd = bondDd(x.key); lf.push([c("금리(미국)"), c(x.name), c(`${x.value.toFixed(dd)}%`), c(pp(x.change, dd), tone(x.change)), c(md(x.as_of))]); });
+    if (u.policy) lf.push([c(t("금리(미국)", "Rates (US)")), c(t("미국 기준금리")), c(fedRange(u.policy)), c(changed(u.policy.changed_at)), c("")]);
+    u.items.forEach((x) => { const dd = bondDd(x.key); lf.push([c(t("금리(미국)", "Rates (US)")), c(t(x.name)), c(`${x.value.toFixed(dd)}%`), c(pp(x.change, dd), tone(x.change)), c(md(x.as_of))]); });
   }
-  if (L.prices) [L.prices.cpi, ...L.prices.items].forEach((x) => lf.push([c("물가"), c(x.name), c(`${x.value.toFixed(1)}%`), c(pp(x.change, 1), tone(x.change)), c(mon(x.as_of))]));
-  if (L.us_prices) [L.us_prices.cpi, ...L.us_prices.items].forEach((x) => lf.push([c("물가(미국)"), c(x.name), c(`${x.value.toFixed(1)}%`), c(pp(x.change, 1), tone(x.change)), c(mon(x.as_of))]));
-  if (L.house) [L.house.seoul, ...L.house.regions.slice(0, 4)].forEach((x) => lf.push([c("아파트 공포탐욕"), c(x.name), c(Math.round(x.score)), c(x.band), c(mon(L.house.month))]));
-  out.push({ name: "생활", sender: "경영지원팀", subject: "금리·물가 동향", title: "금리 · 물가 · 부동산", head: ["구분", "항목", "값", "변화", "기준"], widths: [130, 120, 80, 100, 70], rows: lf });
+  if (L.prices) [L.prices.cpi, ...L.prices.items].forEach((x) => lf.push([c(t("물가")), c(t(x.name)), c(`${x.value.toFixed(1)}%`), c(pp(x.change, 1), tone(x.change)), c(mon(x.as_of))]));
+  if (L.us_prices) [L.us_prices.cpi, ...L.us_prices.items].forEach((x) => lf.push([c(t("물가(미국)", "Inflation (US)")), c(t(x.name)), c(`${x.value.toFixed(1)}%`), c(pp(x.change, 1), tone(x.change)), c(mon(x.as_of))]));
+  if (L.house) [L.house.seoul, ...L.house.regions.slice(0, 4)].forEach((x) => lf.push([c(t("아파트 공포탐욕", "Apartment sentiment")), c(t(x.name)), c(Math.round(x.score)), c(t(x.band)), c(mon(L.house.month))]));
+  out.push({ id: "life", name: t("생활", "Economy"), sender: t("경영지원팀", "Business Support"), subject: t("금리·물가 동향", "Rates & inflation update"),
+    title: t("금리 · 물가 · 부동산", "Rates · Inflation · Housing"), head: [t("구분", "Category"), t("항목", "Item"), t("값"), t("변화", "Change"), t("기준", "As of")],
+    widths: [130, 120, 80, 100, 70], rows: lf });
 
   const wl = [];
   (typeof WATCH !== "undefined" ? WATCH : []).forEach((w) => {
     const v = watchView(w);
-    wl.push([c(w.kind === "ind" ? "관심 지표" : "관심 종목"), c(v.name, "", v.url || ""), c(v.value), c(v.chg, v.tone)]);
+    wl.push([c(w.kind === "ind" ? t("관심 지표", "Indicator") : t("관심 종목", "Stock")), c(v.name, "", v.url || ""), c(v.value), c(v.chg, v.tone)]);
   });
   const e = d.etf || {};
-  (e.up || []).forEach((s) => wl.push([c("오른 섹터"), c(`${s.name} (${s.lead.name})`), c(""), c(pct(s.today), tone(s.today))]));
-  (e.down || []).forEach((s) => wl.push([c("내린 섹터"), c(`${s.name} (${s.lead.name})`), c(""), c(pct(s.today), tone(s.today))]));
-  out.push({ name: "관심", sender: "관심 항목 알림", subject: "관심 항목 현황", title: "관심 항목", head: ["구분", "이름", "현재가", "등락"], widths: [100, 300, 120, 90], rows: wl });
+  (e.up || []).forEach((s) => wl.push([c(t("오른 섹터", "Gaining sector")), c(`${t(s.name)} (${nameOf(s.lead)})`), c(""), c(pct(s.today), tone(s.today))]));
+  (e.down || []).forEach((s) => wl.push([c(t("내린 섹터", "Declining sector")), c(`${t(s.name)} (${nameOf(s.lead)})`), c(""), c(pct(s.today), tone(s.today))]));
+  out.push({ id: "watch", name: t("관심"), sender: t("관심 항목 알림", "Watchlist Alerts"), subject: t("관심 항목 현황", "Watchlist status"),
+    title: t("관심 항목", "Watchlist"), head: [t("구분", "Type"), t("이름", "Name"), t("현재가"), t("등락")], widths: [100, 300, 120, 90], rows: wl });
 
   const nw = [];
-  (b.clusters || []).forEach((cl) => nw.push([c("국내"), c(cl.headline, "", ((cl.articles || [])[0] || {}).link || ""), c(`기사 ${cl.count}건`)]));
-  ((d.world || {}).articles || []).forEach((a) => nw.push([c("해외"), c(a.title_ko || a.title, "", a.link), c(a.source)]));
-  out.push({ name: "뉴스", sender: "뉴스 클리핑", subject: `뉴스 클리핑 (${nw.length}건)`, title: "뉴스 클리핑", head: ["구분", "제목", "출처"], widths: [60, 620, 130], rows: nw });
+  (b.clusters || []).forEach((cl) => nw.push([c(t("국내", "Korea")), c(enOr(cl.headline, cl.headline_en), "", ((cl.articles || [])[0] || {}).link || ""),
+    c(t(`기사 ${cl.count}건`, `${cl.count} articles`))]));
+  ((d.world || {}).articles || []).forEach((a) => nw.push([c(t("해외", "World")), c(language === "en" ? a.title || a.title_ko : a.title_ko || a.title, "", a.link), c(a.source)]));
+  out.push({ id: "news", name: t("뉴스"), sender: t("뉴스 클리핑", "News Clipping"), subject: t(`뉴스 클리핑 (${nw.length}건)`, `News clipping (${nw.length})`),
+    title: t("뉴스 클리핑", "News clipping"), head: [t("구분", "Type"), t("제목", "Headline"), t("출처", "Source")], widths: [60, 620, 130], rows: nw });
 
-  const cl = calEvents(d).slice(0, 10).map((ev) => [c(ev.d_day === 0 ? "D-day" : `D-${ev.d_day}`), c(when(ev)), c(ev.title, "", ev.source), c(ev.why)]);
-  out.push({ name: "일정", sender: "일정 알림", subject: "다가오는 주요 일정 안내", title: "주요 일정", head: ["D-day", "일시", "일정", "내용"], widths: [70, 140, 170, 420], rows: cl });
+  const cl = calEvents(d).slice(0, 10).map((ev) => [c(ev.d_day === 0 ? "D-day" : `D-${ev.d_day}`), c(when(ev)), c(eventTitle(ev), "", ev.source), c(enOr(ev.why, ev.why_en))]);
+  out.push({ id: "cal", name: t("일정"), sender: t("일정 알림", "Calendar"), subject: t("다가오는 주요 일정 안내", "Upcoming key events"),
+    title: t("주요 일정"), head: ["D-day", t("일시", "When"), t("일정", "Event"), t("내용", "Details")], widths: [70, 140, 170, 420], rows: cl });
   return out;
 }
 
 const plain = (row) => row.map((x) => x.v).filter(Boolean).join(" · ");
 function cellNode(tag, x, attrs = {}) {
   const cls = [x.tone && x.tone !== "flat" ? `dz-${x.tone}` : "", x.link ? "dz-link" : "", attrs.class || ""].filter(Boolean).join(" ");
-  return h(tag, { ...attrs, class: cls || null, title: x.link ? "두 번 누르면 원문" : null,
+  return h(tag, { ...attrs, class: cls || null, title: x.link ? t("두 번 누르면 원문", "Double-click to open the source") : null,
     ondblclick: x.link && isWeb(x.link) ? () => window.open(x.link, "_blank", "noopener") : null }, x.v);  // 기사 주소는 바깥 RSS라 http(s)만
 }
 function dTable(sec, max) {
   const rows = max ? sec.rows.slice(0, max) : sec.rows;
   return h("table", { class: "dz-table" },
-    max && sec.rows.length > max ? h("caption", { text: `외 ${sec.rows.length - max}건` }) : null,
-    h("thead", null, h("tr", null, sec.head.map((t) => h("th", { text: t })))),
+    max && sec.rows.length > max ? h("caption", { text: t(`외 ${sec.rows.length - max}건`, `+${sec.rows.length - max} more`) }) : null,
+    h("thead", null, h("tr", null, sec.head.map((x) => h("th", { text: x })))),
     h("tbody", null, rows.length ? rows.map((r) => h("tr", null, r.map((x) => cellNode("td", x))))
-      : [h("tr", null, h("td", { colspan: sec.head.length, text: "내용 없음" }))]));
+      : [h("tr", null, h("td", { colspan: sec.head.length, text: t("내용 없음", "No data") }))]));
 }
 // ---------------------------------------------------------------- 사무용 프로그램 틀(제목 줄 · 탭 줄 · 리본)
 // 데스크톱 스프레드시트·프레젠테이션 프로그램의 흔한 모양. 상표·로고·제품 이름은 넣지 않는다.
@@ -217,18 +228,20 @@ const rb = {
     h("div", { class: "rb-label" }, h("span", { text: label }), h("i", { class: "rb-launch", text: "↘" }))),
 };
 
+const OF_TAB = { 파일: "File", 홈: "Home", 삽입: "Insert", "페이지 레이아웃": "Page Layout", 수식: "Formulas", 데이터: "Data", 검토: "Review",
+  보기: "View", 도움말: "Help", 디자인: "Design", 전환: "Transitions", 애니메이션: "Animations", "슬라이드 쇼": "Slide Show" };
 function officeTop(app, file, tabs) {
   return [
     h("div", { class: "of-title" },
       h("span", { class: "of-qa" }, icon("save"), icon("undo"), icon("redo"), h("i", { text: "▾" })),
-      h("span", { class: "of-file", text: `${file}  -  저장됨` }),
-      h("span", { class: "of-win" }, h("span", { class: "of-user", text: "나" }), icon("rOpts"), icon("wMin"), icon("wMax"), icon("x"))),
+      h("span", { class: "of-file", text: `${file}  -  ${t("저장됨", "Saved")}` }),
+      h("span", { class: "of-win" }, h("span", { class: "of-user", text: t("나", "Me") }), icon("rOpts"), icon("wMin"), icon("wMax"), icon("x"))),
     h("div", { class: "of-tabs" },
-      tabs.map((t) => t === "보기"
-        ? h("button", { type: "button", class: "dz-menu of-tab", onclick: (e) => viewMenu(e.currentTarget) }, t)
-        : h("span", { class: `of-tab${t === "홈" ? " on" : ""}`, text: t })),
-      h("span", { class: "of-tell" }, icon("bulb"), h("span", { text: "수행할 작업을 알려 주세요" })),
-      h("span", { class: "of-share" }, icon("share"), h("span", { text: "공유" }))),
+      tabs.map((k) => k === "보기"
+        ? h("button", { type: "button", class: "dz-menu of-tab", onclick: (e) => viewMenu(e.currentTarget) }, t(k, OF_TAB[k]))
+        : h("span", { class: `of-tab${k === "홈" ? " on" : ""}`, text: t(k, OF_TAB[k] || k) })),
+      h("span", { class: "of-tell" }, icon("bulb"), h("span", { text: t("수행할 작업을 알려 주세요", "Tell me what you want to do") })),
+      h("span", { class: "of-share" }, icon("share"), h("span", { text: t("공유", "Share") }))),
   ];
 }
 const zoomBar = (views) => h("span", { class: "of-zoom" }, views.map((v, k) => h("span", { class: `of-view${k === 0 ? " on" : ""}` }, icon(v))),
@@ -237,10 +250,10 @@ const zoomBar = (views) => h("span", { class: "of-zoom" }, views.map((v, k) => h
 // ---------------------------------------------------------------- 스프레드시트
 
 const COLS = "ABCDEFGHIJKLMN".split("");
-const NUMLIKE = /^[+\-−]?[$₩]?[\d,]+(\.\d+)?(%p?|원|만 원)?$|^[+\-]?\d+(\.\d+)?$/;
+const NUMLIKE = /^[+\-−]?[$₩]?[\d,]+(\.\d+)?(%p?|원|만 원|bn)?$|^[+\-]?\d+(\.\d+)?$/;
 function renderSheet(S) {
-  const sec = S.find((s) => s.name === dState.sheet) || S[0] || { name: "Sheet1", title: "", head: [], rows: [], widths: [] };
-  dState.sheet = sec.name;
+  const sec = S.find((s) => s.id === dState.sheet) || S[0] || { id: "", name: "Sheet1", title: "", head: [], rows: [], widths: [] };
+  dState.sheet = sec.id;
   // 칸 배치: 1행 제목, 3행 표 머리글(필터 단추), 4행부터 줄무늬 표
   const grid = [];
   grid[0] = [cellOf(sec.title)];
@@ -266,17 +279,18 @@ function renderSheet(S) {
         return cellNode("td", x, { class: cls, onclick: () => pick(r, c) });
       })))));
   const numSel = NUMLIKE.test(sel.v.trim()) && cr > 2 ? parseFloat(sel.v.replace(/[^\d.\-]/g, "")) : null;
+  const A = t("가", "A"), font = t("맑은 고딕", "Arial");
   const ribbon = h("div", { class: "of-ribbon xl" },
-    rb.group("클립보드", rb.big("clip", "붙여넣기"), rb.stack(rb.sm("scissors", "잘라내기"), rb.sm("copy", "복사", true), rb.sm("brush", "서식 복사"))),
-    rb.group("글꼴", rb.col(rb.row(rb.box("맑은 고딕", 128), rb.box("11", 44), rb.txt("가↑"), rb.txt("가↓")),
-      rb.row(rb.txt("가", "b"), rb.txt("가", "i"), rb.txt("가", "u", true), rb.sm("borders", "", true), rb.color("bucket", "#ffff00"), rb.color("alignJ", "#ff0000"), rb.txt("내천", "s", true)))),
-    rb.group("맞춤", rb.col(rb.row(rb.sm("vTop"), rb.sm("vMid"), rb.sm("vBot"), rb.sm("orient", "", true), rb.sm("wrap", "텍스트 줄 바꿈")),
-      rb.row(rb.sm("alignL"), rb.sm("alignC"), rb.sm("alignR"), rb.sm("indDec"), rb.sm("indInc"), rb.sm("merge", "병합하고 가운데 맞춤", true)))),
-    rb.group("표시 형식", rb.col(rb.row(rb.box("일반", 132)), rb.row(rb.txt("₩", "", true), rb.txt("%"), rb.txt(","), rb.txt(".0→.00"), rb.txt(".00→.0")))),
-    rb.group("스타일", rb.big("cond", "조건부 서식"), rb.big("tbl", "표 서식"), rb.big("palette", "셀 스타일")),
-    rb.group("셀", rb.big("plusSq", "삽입"), rb.big("minusSq", "삭제"), rb.big("gear", "서식")),
-    rb.group("편집", rb.stack(rb.sm("sigma", "자동 합계", true), rb.sm("down", "채우기", true), rb.sm("eraser", "지우기", true)),
-      rb.big("sortf", "정렬 및 필터"), rb.big("search", "찾기 및 선택")));
+    rb.group(t("클립보드", "Clipboard"), rb.big("clip", t("붙여넣기", "Paste")), rb.stack(rb.sm("scissors", t("잘라내기", "Cut")), rb.sm("copy", t("복사", "Copy"), true), rb.sm("brush", t("서식 복사", "Format Painter")))),
+    rb.group(t("글꼴", "Font"), rb.col(rb.row(rb.box(font, 128), rb.box("11", 44), rb.txt(`${A}↑`), rb.txt(`${A}↓`)),
+      rb.row(rb.txt(t("가", "B"), "b"), rb.txt(t("가", "I"), "i"), rb.txt(t("가", "U"), "u", true), rb.sm("borders", "", true), rb.color("bucket", "#ffff00"), rb.color("alignJ", "#ff0000"), rb.txt(t("내천", "abc"), "s", true)))),
+    rb.group(t("맞춤", "Alignment"), rb.col(rb.row(rb.sm("vTop"), rb.sm("vMid"), rb.sm("vBot"), rb.sm("orient", "", true), rb.sm("wrap", t("텍스트 줄 바꿈", "Wrap Text"))),
+      rb.row(rb.sm("alignL"), rb.sm("alignC"), rb.sm("alignR"), rb.sm("indDec"), rb.sm("indInc"), rb.sm("merge", t("병합하고 가운데 맞춤", "Merge & Center"), true)))),
+    rb.group(t("표시 형식", "Number"), rb.col(rb.row(rb.box(t("일반", "General"), 132)), rb.row(rb.txt(t("₩", "$"), "", true), rb.txt("%"), rb.txt(","), rb.txt(".0→.00"), rb.txt(".00→.0")))),
+    rb.group(t("스타일", "Styles"), rb.big("cond", t("조건부 서식", "Conditional Formatting")), rb.big("tbl", t("표 서식", "Format as Table")), rb.big("palette", t("셀 스타일", "Cell Styles"))),
+    rb.group(t("셀", "Cells"), rb.big("plusSq", t("삽입", "Insert")), rb.big("minusSq", t("삭제", "Delete")), rb.big("gear", t("서식", "Format"))),
+    rb.group(t("편집", "Editing"), rb.stack(rb.sm("sigma", t("자동 합계", "AutoSum"), true), rb.sm("down", t("채우기", "Fill"), true), rb.sm("eraser", t("지우기", "Clear"), true)),
+      rb.big("sortf", t("정렬 및 필터", "Sort & Filter")), rb.big("search", t("찾기 및 선택", "Find & Select"))));
   return h("div", { class: "dz-app of xl-app" },
     ...officeTop("sheet", D_MODES.sheet.title(), ["파일", "홈", "삽입", "페이지 레이아웃", "수식", "데이터", "검토", "보기", "도움말"]),
     ribbon,
@@ -287,11 +301,11 @@ function renderSheet(S) {
     h("div", { class: "dz-gridwrap" }, table),
     h("div", { class: "xl-tabs" },
       h("span", { class: "xl-tabnav" }, h("span", { text: "◀" }), h("span", { text: "▶" })),
-      S.map((s) => h("button", { type: "button", class: s.name === sec.name ? "on" : null, onclick: () => { dState.sheet = s.name; dState.cell = [3, 0]; renderDisguise(DATA); } }, s.name)),
+      S.map((s) => h("button", { type: "button", class: s.id === sec.id ? "on" : null, onclick: () => { dState.sheet = s.id; dState.cell = [3, 0]; renderDisguise(DATA); } }, s.name)),
       h("span", { class: "xl-plus", text: "⊕" })),
     h("div", { class: "of-status" },
-      h("span", { text: "준비" }),
-      h("span", { class: "of-sum", text: numSel != null && Number.isFinite(numSel) ? `평균: ${sel.v}    개수: 1    합계: ${sel.v}` : (sel.v ? "개수: 1" : "") }),
+      h("span", { text: t("준비", "Ready") }),
+      h("span", { class: "of-sum", text: numSel != null && Number.isFinite(numSel) ? t(`평균: ${sel.v}    개수: 1    합계: ${sel.v}`, `Average: ${sel.v}    Count: 1    Sum: ${sel.v}`) : (sel.v ? t("개수: 1", "Count: 1") : "") }),
       zoomBar(["vNormal", "vPage", "vBreak"])));
 }
 
@@ -299,45 +313,46 @@ function renderSheet(S) {
 
 function slideContent(sec, i) {
   if (i === 0) {
-    const d = DATA || {}, day = d.now ? new Date(d.now).toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric", timeZone: "Asia/Seoul" }) : "";
-    return [h("div", { class: "pp-cover" }, h("h1", { text: "시장 동향 보고" }), h("p", { text: day }))];
+    const d = DATA || {}, day = d.now ? new Date(d.now).toLocaleDateString(t("ko-KR", "en-US"), { year: "numeric", month: "long", day: "numeric", timeZone: "Asia/Seoul" }) : "";
+    return [h("div", { class: "pp-cover" }, h("h1", { text: t("시장 동향 보고", "Market Update") }), h("p", { text: day }))];
   }
-  if (sec.name === "요약") {
+  if (sec.id === "sum") {
     return [h("h2", { text: sec.title }), h("ul", { class: "pp-bullets" }, sec.rows.slice(1).map((r) => h("li", null, h("b", { text: `${r[0].v}: ` }), r[1].v)))];
   }
   return [h("h2", { text: sec.title }), dTable(sec, 8)];
 }
 function renderSlides(S) {
-  const slides = [{ name: "표지", title: "시장 동향 보고" }, ...S];
+  const slides = [{ id: "cover", name: t("표지", "Cover"), title: t("시장 동향 보고", "Market Update") }, ...S];
   const i = Math.min(dState.slide, slides.length - 1);
   dState.slide = i;
   const go = (k) => { dState.slide = k; renderDisguise(DATA); };
-  const notes = i === 0 || slides[i].name === "요약" ? ((DATA || {}).briefing || {}).lines || [] : [];
+  const notes = i === 0 || slides[i].id === "sum" ? briefLines((DATA || {}).briefing || {}).list : [];
+  const A = t("가", "A");
   const ribbon = h("div", { class: "of-ribbon pp" },
-    rb.group("클립보드", rb.big("clip", "붙여넣기"), rb.stack(rb.sm("scissors", "잘라내기"), rb.sm("copy", "복사", true), rb.sm("brush", "서식 복사"))),
-    rb.group("슬라이드", rb.big("slideNew", "새 슬라이드"), rb.stack(rb.sm("layout", "레이아웃", true), rb.sm("rotate", "다시 설정"), rb.sm("folder", "구역", true))),
-    rb.group("글꼴", rb.col(rb.row(rb.box("맑은 고딕 (본문)", 150), rb.box("18", 44), rb.txt("가↑"), rb.txt("가↓"), rb.sm("eraser")),
-      rb.row(rb.txt("가", "b"), rb.txt("가", "i"), rb.txt("가", "u"), rb.txt("abc", "st"), rb.txt("S", "sh"), rb.txt("가↔", "", true), rb.txt("Aa", "", true), rb.color("alignJ", "#c00000")))),
-    rb.group("단락", rb.col(rb.row(rb.sm("listB", "", true), rb.sm("listN", "", true), rb.sm("indDec"), rb.sm("indInc"), rb.sm("spacing", "", true)),
+    rb.group(t("클립보드", "Clipboard"), rb.big("clip", t("붙여넣기", "Paste")), rb.stack(rb.sm("scissors", t("잘라내기", "Cut")), rb.sm("copy", t("복사", "Copy"), true), rb.sm("brush", t("서식 복사", "Format Painter")))),
+    rb.group(t("슬라이드", "Slides"), rb.big("slideNew", t("새 슬라이드", "New Slide")), rb.stack(rb.sm("layout", t("레이아웃", "Layout"), true), rb.sm("rotate", t("다시 설정", "Reset")), rb.sm("folder", t("구역", "Section"), true))),
+    rb.group(t("글꼴", "Font"), rb.col(rb.row(rb.box(t("맑은 고딕 (본문)", "Arial (Body)"), 150), rb.box("18", 44), rb.txt(`${A}↑`), rb.txt(`${A}↓`), rb.sm("eraser")),
+      rb.row(rb.txt(t("가", "B"), "b"), rb.txt(t("가", "I"), "i"), rb.txt(t("가", "U"), "u"), rb.txt("abc", "st"), rb.txt("S", "sh"), rb.txt(`${A}↔`, "", true), rb.txt("Aa", "", true), rb.color("alignJ", "#c00000")))),
+    rb.group(t("단락", "Paragraph"), rb.col(rb.row(rb.sm("listB", "", true), rb.sm("listN", "", true), rb.sm("indDec"), rb.sm("indInc"), rb.sm("spacing", "", true)),
       rb.row(rb.sm("alignL"), rb.sm("alignC"), rb.sm("alignR"), rb.sm("alignJ"), rb.sm("cols", "", true), rb.sm("textdir", "", true)))),
-    rb.group("그리기", h("span", { class: "pp-shapes" }, ["▭", "○", "△", "⬠", "▷", "☆", "⬭", "◇", "⎔", "{ }", "↗", "⌒"].map((g) => h("i", { text: g }))),
-      rb.big("layers", "정렬"), rb.big("palette", "빠른 스타일"), rb.stack(rb.color("bucket", "#4472c4"), rb.color("brush", "#2f528f"), rb.sm("shapes", "", true))),
-    rb.group("편집", rb.stack(rb.sm("search", "찾기"), rb.sm("replace", "바꾸기", true), rb.sm("pointer", "선택", true))));
+    rb.group(t("그리기", "Drawing"), h("span", { class: "pp-shapes" }, ["▭", "○", "△", "⬠", "▷", "☆", "⬭", "◇", "⎔", "{ }", "↗", "⌒"].map((g) => h("i", { text: g }))),
+      rb.big("layers", t("정렬", "Arrange")), rb.big("palette", t("빠른 스타일", "Quick Styles")), rb.stack(rb.color("bucket", "#4472c4"), rb.color("brush", "#2f528f"), rb.sm("shapes", "", true))),
+    rb.group(t("편집", "Editing"), rb.stack(rb.sm("search", t("찾기", "Find")), rb.sm("replace", t("바꾸기", "Replace"), true), rb.sm("pointer", t("선택", "Select"), true))));
   return h("div", { class: "dz-app of pp-app" },
     ...officeTop("slides", D_MODES.slides.title(), ["파일", "홈", "삽입", "디자인", "전환", "애니메이션", "슬라이드 쇼", "검토", "보기", "도움말"]),
     ribbon,
     h("div", { class: "pp-body" },
       // 썸네일은 큰 슬라이드와 같은 1000px 크기로 그려 줄여 보인다(격자 칸 너비에 맞추면 글자 크기가 0으로 계산됐다)
       h("div", { class: "pp-thumbs" }, slides.map((s, k) => h("div", { role: "button", tabindex: 0, class: `pp-thumb${k === i ? " on" : ""}`,
-        onclick: () => go(k), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(k); } }, "aria-label": `슬라이드 ${k + 1}` },
+        onclick: () => go(k), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(k); } }, "aria-label": t(`슬라이드 ${k + 1}`, `Slide ${k + 1}`) },
         h("span", { class: "pp-num", text: k + 1 }),
         h("div", { class: "pp-frame" }, h("div", { class: "pp-canvas pp-mini" }, ...slideContent(s, k)))))),
       h("div", { class: "dz-stage pp-stage" },
         h("div", { class: "pp-canvas" }, ...slideContent(slides[i], i)),
-        h("div", { class: `pp-notes${notes.length ? "" : " empty"}`, text: notes.length ? notes.join("\n") : "슬라이드 노트를 추가하려면 클릭하십시오" }))),
+        h("div", { class: `pp-notes${notes.length ? "" : " empty"}`, text: notes.length ? notes.join("\n") : t("슬라이드 노트를 추가하려면 클릭하십시오", "Click to add notes") }))),
     h("div", { class: "of-status" },
-      h("span", null, h("span", { text: `슬라이드 ${i + 1}/${slides.length}` }), h("span", { class: "of-sep", text: "한국어" })),
-      h("span", { class: "of-mid" }, h("span", null, icon("notes"), " 슬라이드 노트"), h("span", null, icon("comment"), " 메모")),
+      h("span", null, h("span", { text: t(`슬라이드 ${i + 1}/${slides.length}`, `Slide ${i + 1} of ${slides.length}`) }), h("span", { class: "of-sep", text: t("한국어", "English (United States)") })),
+      h("span", { class: "of-mid" }, h("span", null, icon("notes"), ` ${t("슬라이드 노트", "Notes")}`), h("span", null, icon("comment"), ` ${t("메모", "Comments")}`)),
       zoomBar(["vNormal", "vSorter", "vRead", "vShow"])));
 }
 
@@ -369,7 +384,8 @@ const AVATAR = ["#1a73e8", "#e8710a", "#188038", "#a142f4", "#d93025", "#12b5cb"
 const ampm = (iso) => {
   if (!iso) return "";
   const [hh, mm] = hm(iso).split(":").map(Number);
-  return `${hh < 12 ? "오전" : "오후"} ${hh % 12 || 12}:${String(mm).padStart(2, "0")}`;
+  const clock = `${hh % 12 || 12}:${String(mm).padStart(2, "0")}`;
+  return t(`${hh < 12 ? "오전" : "오후"} ${clock}`, `${clock} ${hh < 12 ? "AM" : "PM"}`);
 };
 const gIcon = (name, label, onclick) => h("button", { type: "button", class: "gm-ib", "aria-label": label, title: label, onclick }, icon(name));
 
@@ -383,39 +399,39 @@ function renderMail(S) {
   const avatar = (name, k) => h("span", { class: "gm-av", style: `background:${AVATAR[k % AVATAR.length]}`, text: (name || "?").slice(0, 1) });
 
   const top = h("div", { class: "gm-top" },
-    gIcon("menu", "기본 메뉴"),
-    h("span", { class: "gm-brand" }, h("img", { src: D_MODES.mail.fav, alt: "", width: 26, height: 26 }), h("span", { text: "메일" })),
-    h("div", { class: "gm-search" }, icon("search"), h("span", { text: "메일 검색" }), icon("sliders")),
-    h("div", { class: "gm-right" }, gIcon("help", "지원"),
-      gIcon("gear", "보기 설정", (e) => viewMenu(e.currentTarget)), gIcon("apps", "앱"), h("span", { class: "gm-me", text: "나" })));
+    gIcon("menu", t("기본 메뉴", "Main menu")),
+    h("span", { class: "gm-brand" }, h("img", { src: D_MODES.mail.fav, alt: "", width: 26, height: 26 }), h("span", { text: t("메일", "Mail") })),
+    h("div", { class: "gm-search" }, icon("search"), h("span", { text: t("메일 검색", "Search mail") }), icon("sliders")),
+    h("div", { class: "gm-right" }, gIcon("help", t("지원", "Support")),
+      gIcon("gear", t("보기 설정", "Settings"), (e) => viewMenu(e.currentTarget)), gIcon("apps", t("앱", "Apps")), h("span", { class: "gm-me", text: t("나", "Me") })));
 
   const nav = h("nav", { class: "gm-nav" },
-    h("span", { class: "gm-compose" }, icon("pencil"), h("span", { text: "편지쓰기" })),
-    ...[["inbox", "받은편지함", unread || ""], ["star", "별표편지함", ""], ["clock", "다시 알림 항목", ""], ["send", "보낸편지함", ""],
-      ["file", "임시보관함", ""], ["chevD", "더보기", ""]].map(([ic, n, k], j) =>
+    h("span", { class: "gm-compose" }, icon("pencil"), h("span", { text: t("편지쓰기", "Compose") })),
+    ...[["inbox", t("받은편지함", "Inbox"), unread || ""], ["star", t("별표편지함", "Starred"), ""], ["clock", t("다시 알림 항목", "Snoozed"), ""], ["send", t("보낸편지함", "Sent"), ""],
+      ["file", t("임시보관함", "Drafts"), ""], ["chevD", t("더보기", "More"), ""]].map(([ic, n, k], j) =>
       h("div", { class: `gm-folder${j === 0 ? " on" : ""}` }, icon(ic), h("span", { text: n }), h("b", { text: k }))),
-    h("div", { class: "gm-labels" }, h("span", { text: "라벨" }), h("span", { class: "gm-plus", text: "+" })),
-    ...["업무", "보고"].map((n) => h("div", { class: "gm-folder" }, icon("tag"), h("span", { text: n }), h("b"))));
+    h("div", { class: "gm-labels" }, h("span", { text: t("라벨", "Labels") }), h("span", { class: "gm-plus", text: "+" })),
+    ...[t("업무", "Work"), t("보고", "Reports")].map((n) => h("div", { class: "gm-folder" }, icon("tag"), h("span", { text: n }), h("b"))));
 
   let main;
   if (dState.mailOpen && S[i]) {
     const sec = S[i];
     main = h("div", { class: "gm-main" },
-      h("div", { class: "gm-tools" }, gIcon("arrowL", "받은편지함으로 돌아가기", back), gIcon("archive", "보관처리", back),
-        gIcon("trash", "삭제", back), gIcon("envelope", "읽지 않음으로 표시", back), gIcon("clock", "다시 알림"), gIcon("more", "더보기"),
+      h("div", { class: "gm-tools" }, gIcon("arrowL", t("받은편지함으로 돌아가기", "Back to Inbox"), back), gIcon("archive", t("보관처리", "Archive"), back),
+        gIcon("trash", t("삭제", "Delete"), back), gIcon("envelope", t("읽지 않음으로 표시", "Mark as unread"), back), gIcon("clock", t("다시 알림", "Snooze")), gIcon("more", t("더보기", "More")),
         h("span", { class: "gm-count", text: `${i + 1} / ${S.length}` })),
       h("div", { class: "gm-read" },
-        h("div", { class: "gm-subj" }, h("h1", { text: sec.subject }), h("span", { class: "gm-chip", text: "받은편지함" })),
+        h("div", { class: "gm-subj" }, h("h1", { text: sec.subject }), h("span", { class: "gm-chip", text: t("받은편지함", "Inbox") })),
         h("div", { class: "gm-from" }, avatar(sec.sender, i),
-          h("div", null, h("b", { text: sec.sender }), h("small", { text: "나에게 ▾" })),
-          h("span", { class: "gm-when", text: time }), gIcon("star", "별표"), gIcon("reply", "답장"), gIcon("more", "더보기")),
-        h("div", { class: "gm-body" }, h("p", { text: "공유드립니다." }), dTable(sec)),
-        h("div", { class: "gm-replies" }, h("span", { class: "gm-pill" }, icon("reply"), "답장"), h("span", { class: "gm-pill" }, icon("forward"), "전달"))));
+          h("div", null, h("b", { text: sec.sender }), h("small", { text: t("나에게 ▾", "to me ▾") })),
+          h("span", { class: "gm-when", text: time }), gIcon("star", t("별표", "Star")), gIcon("reply", t("답장", "Reply")), gIcon("more", t("더보기", "More"))),
+        h("div", { class: "gm-body" }, h("p", { text: t("공유드립니다.", "Sharing this for your reference.") }), dTable(sec)),
+        h("div", { class: "gm-replies" }, h("span", { class: "gm-pill" }, icon("reply"), t("답장", "Reply")), h("span", { class: "gm-pill" }, icon("forward"), t("전달", "Forward")))));
   } else {
     main = h("div", { class: "gm-main" },
-      h("div", { class: "gm-tools" }, h("span", { class: "gm-check" }, icon("square"), icon("chevD")), gIcon("refresh", "새로고침"), gIcon("more", "더보기"),
+      h("div", { class: "gm-tools" }, h("span", { class: "gm-check" }, icon("square"), icon("chevD")), gIcon("refresh", t("새로고침", "Refresh")), gIcon("more", t("더보기", "More")),
         h("span", { class: "gm-count", text: S.length ? `1–${S.length}/${S.length}` : "" })),
-      h("div", { class: "gm-cats" }, [["inbox", "기본"], ["tag", "프로모션"], ["users", "소셜"]].map(([ic, n], j) =>
+      h("div", { class: "gm-cats" }, [["inbox", t("기본", "Primary")], ["tag", t("프로모션", "Promotions")], ["users", t("소셜", "Social")]].map(([ic, n], j) =>
         h("span", { class: j === 0 ? "on" : null }, icon(ic), n))),
       h("div", { class: "gm-list" }, S.map((s, k) => h("button", { type: "button",
         class: ["gm-row", dState.read.has(k) ? "read" : "", k === i ? "focus" : ""].filter(Boolean).join(" "), onclick: () => open(k) },
@@ -478,6 +494,9 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("click", (e) => {
   if (!e.target.closest(".dz-drop, .dz-menu, .gm-ib")) closeDMenus();
 });
+
+// 언어를 바꾸면 탭 제목(파일 이름)도 그 말로. 표·메일은 app.js render()가 다시 그린다
+document.addEventListener("pt:language", () => { if (dMode) document.title = D_MODES[dMode].title(); });
 
 // 터미널 위쪽 막대의 '회사용 화면 엑셀 · PPT · 메일': 누르면 바로 그 모양으로
 document.querySelectorAll(".dz-pick [data-dz]").forEach((b) => b.addEventListener("click", () => setDisguise(b.dataset.dz)));

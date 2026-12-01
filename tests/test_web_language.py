@@ -1,0 +1,364 @@
+"""Optional browser checks for the static terminal; requests never leave the fixture."""
+import json
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+try:
+    from playwright.sync_api import sync_playwright
+except ModuleNotFoundError:
+    sync_playwright = None
+
+WEB = Path(__file__).resolve().parents[1] / "web"
+SITE = "http://terminal.test/"
+STORY = {"title": "Original headline", "title_ko": "번역 제목", "summary": "Original summary",
+         "summary_ko": "번역 요약", "source": "Example", "link": "https://example.org/story"}
+NOW = "2026-11-24T16:00:00+09:00"
+DATA = {"now": NOW, "mode": "EVENING", "mode_label": "퇴근 브리핑", "briefing": {
+    "temperature": {"score": 50}, "label": "중립", "lines": ["브리핑 원문"]},
+    "indices": [{"key": "KOSPI", "name": "코스피", "value": 2500, "change_pct": 0.5}],
+    "macro": [], "sources": [], "world": {"by": "ai", "articles": [STORY]}}
+STOCK = {"code": "017670", "name": "SK텔레콤", "name_en": "SK Telecom", "ticker": "017670.KS", "market": "KOSPI",
+         "price": 66900, "price_usd": 50.43, "change_pct": -0.74, "as_of": NOW, "spark": [1, 2, 3], "cap": 143695, "cap_usd_bn": 10.8,
+         "per": 10.9, "cns_per": 10.09, "pbr": 0.92, "div": None, "dps": None, "high52": 140300, "low52": 52200,
+         "hold": 35.0, "hold_chg20": -0.31, "limit_rate": 71.4, "net": 151.0, "net5": -147.0,
+         "flows": [{"date": "20261127", "net": -50.0}, {"date": "20261130", "net": 151.0}], "adr": {"ticker": "SKM", "code": "SKM"},
+         "overnight": {"price": 27.49, "change_pct": 1.59}, "earnings": None, "naver": "https://m.stock.naver.com/x",
+         "filings": [{"rcept_no": "1", "date": "20261029", "title": "현금ㆍ현물배당결정", "kind": "dividend", "kind_ko": "배당", "kind_en": "Dividend",
+                      "summary_ko": None, "summary_en": None, "by": "rules", "url": "https://dart.fss.or.kr/x"}]}
+GROUPS = {"at": NOW, "groups": [{"id": "samsung", "name": "삼성", "name_en": "Samsung", "members": [
+    {"code": "005930", "name": "삼성전자", "name_en": "Samsung Electronics", "change_pct": 1.5, "report": "2026-11014", "related": 19.69,
+     "owners": [{"code": "032830", "name": "삼성생명", "name_en": "Samsung Life Insurance", "pct": 8.51}]},
+    {"code": "028260", "name": "삼성물산", "name_en": "Samsung C&T", "change_pct": 3.8, "report": "2026-11014", "related": 37.72, "owners": []}]}],
+    "prefs": [{"common": "005930", "pref": "005935", "name": "삼성전자", "name_en": "Samsung Electronics", "pref_name": "삼성전자우",
+               "common_price": 194600, "pref_price": 159200, "discount": 18.2}]}
+ETF = {"at": NOW, "sectors": [{"id": "semi", "name": "반도체", "today": 1, "m1": 2,
+       "m3": 3, "count": 1, "etfs": [{"name": "ETF A", "vol": 1}]}]}
+
+
+@unittest.skipUnless(sync_playwright, "optional: install playwright and its Chromium browser")
+class WebLanguageTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.driver = sync_playwright().start()
+        cls.addClassCleanup(cls.driver.stop)
+        cls.browser = cls.driver.chromium.launch()
+        cls.addClassCleanup(cls.browser.close)
+
+    def setUp(self):
+        # 한국어 브라우저로(언어를 고른 적이 없으면 브라우저 언어를 따른다 — 영어 브라우저 시험은 따로)
+        context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
+        self.addCleanup(context.close)
+        self.offline = False
+        self.data = DATA
+        context.route("**/*", self.serve)
+        self.page = context.new_page()
+        errors = []
+        self.page.on("pageerror", lambda error: errors.append(str(error)))
+        self.addCleanup(self.assertEqual, errors, [])
+        self.page.set_default_timeout(5000)
+
+    def serve(self, route):
+        path = route.request.url.removeprefix(SITE).partition("?")[0]
+        payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": [], "api/stock": STOCK, "api/groups": GROUPS}.get(path)
+        if payload is not None and not self.offline:
+            route.fulfill(content_type="application/json", body=json.dumps(payload))
+        elif path == "" or path in {p.name for p in WEB.iterdir() if p.is_file()}:
+            route.fulfill(path=WEB / (path or "index.html"))
+        else:
+            route.fulfill(status=404, body="")
+
+    def test_watchlist_world_and_etf_share_the_preference(self):
+        page = self.page
+        page.goto(SITE)
+        self.assertEqual(page.locator("#stories h3").inner_text(), STORY["title_ko"])
+        page.locator("#languageBtn").click()
+        self.assertEqual(page.locator("html").get_attribute("lang"), "en")
+        self.assertEqual(page.locator("#boardTitle").inner_text(), "Korea close recap")
+        self.assertEqual(page.locator("#lines").inner_text(), "브리핑 원문")
+        self.assertEqual(page.locator("#stories h3").inner_text(), STORY["title"])
+        self.assertEqual(page.locator("#stories .st-sum").inner_text(), STORY["summary"])
+        page.locator("#watchInput").fill("bitcoin")
+        page.locator("#watchResults button").first.click()
+        self.assertEqual(page.locator("#watchTbl b").inner_text(), "Bitcoin")
+        page.reload()
+        self.assertEqual(page.locator("#watchTbl b").inner_text(), "Bitcoin")
+        page.locator('#etf a[href="etf.html"]').click()
+        page.locator("#semi button").click()
+        page.locator('[data-p="m1"]').click()
+        self.assertEqual(page.locator(".sx-name b").inner_text(), "Semiconductors")
+        page.locator("#languageBtn").click()
+        self.assertEqual(page.locator(".sx-name b").inner_text(), "반도체")
+        self.assertTrue(page.locator("#semi table").is_visible())
+        self.assertEqual(page.locator('[data-p="m1"]').get_attribute("aria-selected"), "true")
+        page.locator(".back").click()
+        self.assertEqual(page.locator("#watchTbl b").inner_text(), "비트코인")
+        self.assertEqual(page.locator("#stories h3").inner_text(), STORY["title_ko"])
+
+    def test_english_copy_from_server_and_office_views(self):
+        """영어 화면: 서버의 영어판(…_en·name_en)을 쓰고, 회사용 화면(표·슬라이드·메일)에도 한글이 남지 않는다."""
+        self.data = {**DATA,
+            "briefing": {**DATA["briefing"], "by": "ai", "lines_en": ["English line"], "lines_en_by": "ai",
+                         "temperature": {"score": 50, "components": [{"name": "외국인 순매수", "value": "+5,733억", "score": 70, "note": ""}]},
+                         "clusters": [{"headline": "한글 제목", "headline_en": "English headline", "summary": "한글 요약",
+                                       "summary_en": "English summary", "tags": ["#코스피"], "tags_en": ["#KOSPI"], "count": 2,
+                                       "articles": [{"link": "https://example.org/a", "title": "기사", "source": "출처"}]}]},
+            "leaders": {"KR": [{"name": "삼성전자", "name_en": "Samsung Electronics", "change_pct": 1.0}], "US": []},
+            "schedule": [{"date": "2026-12-04", "time_kst": "22:30", "title": "미 고용보고서", "title_en": "US jobs report",
+                          "why": "한글 설명", "why_en": "English why", "kind": "macro", "d_day": 3, "source": "https://www.bls.gov"}]}
+        page = self.page
+        page.add_init_script('localStorage.setItem("pt.lang", "en")')
+        page.goto(SITE)
+        self.assertEqual(page.locator("#lines").inner_text(), "English line")
+        self.assertFalse(page.locator(".source-language").is_visible())
+        self.assertEqual(page.locator("#heatGrid .t-name").inner_text(), "Samsung Electronics")
+        self.assertEqual(page.locator("#newsList .ni-h").inner_text(), "English headline")
+        self.assertEqual(page.locator("#newsList .tag").inner_text(), "#KOSPI")
+        self.assertEqual(page.locator("#calList .ci-why").inner_text(), "English why")
+        self.assertIn("+₩573.3bn", page.locator("#tempComps").text_content())  # 접힌 칸(details) 안
+        hangul = """(root) => { const out = [], w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          while (w.nextNode()) { const el = w.currentNode.parentElement;
+            if (/[가-힣]/.test(w.currentNode.data) && el.offsetParent !== null && !el.closest('.language-btn')) out.push(w.currentNode.data.trim()); }
+          return out; }"""
+        self.assertEqual(page.locator(".board").evaluate(hangul), [])
+        for mode, title in (("sheet", "Status_Report_"), ("slides", "Work Report.pptx"), ("mail", "Inbox - Mail")):
+            page.evaluate(f"setDisguise('{mode}')")
+            self.assertIn(title, page.title())
+            self.assertEqual(page.locator("#disguise").evaluate(hangul), [], mode)
+        page.keyboard.press("`")
+        self.assertEqual(page.title(), "worker's terminal")
+
+    def test_foreign_investor_panels_and_local_time(self):
+        """외국인 눈으로: 달러 기준 지수 · 밤사이 EWY·ADR · 종목별 외국인 수급 · 공시, 해외 시간대의 현지 시각."""
+        self.data = {**DATA, "leaders": {"KR": [{"name": "삼성전자", "name_en": "Samsung Electronics", "change_pct": 1.0}], "US": []},
+            "usd_view": {"fx": {"value": 1326.0, "change_pct": -0.08}, "rows": [
+                {"key": "KOSPI", "name": "코스피", "krw": 1.21, "usd": 1.29, "fx_effect": 0.08,
+                 "month": {"from": "2026-10-21", "krw": -7.86, "usd": -7.76, "fx": -0.11}}]},
+            "overnight": {"ewy": {"ticker": "EWY", "name": "EWY", "price": 144.75, "change_pct": 6.54, "as_of": "2026-11-30T16:00:00-05:00", "status": "CLOSE"},
+                          "adrs": [{"ticker": "SKHY", "name": "SK하이닉스 ADR", "name_en": "SK hynix", "price": 127.46, "change_pct": 6.66,
+                                    "as_of": "2026-11-30T16:00:00-05:00", "url": "https://example.org/skhy"}]},
+            "foreign": {"date": "20261130", "rows": [
+                {"code": "000660", "name": "SK하이닉스", "name_en": "SK hynix", "net": 14919.3, "net5": 20000.0, "hold": 49.5, "hold_chg20": 0.82, "limit_rate": None},
+                {"code": "017670", "name": "SK텔레콤", "name_en": "SK Telecom", "net": -47.1, "net5": -10.0, "hold": 35.0, "hold_chg20": -0.1, "limit_rate": 71.4}]},
+            "filings": {"at": NOW, "items": [
+                {"rcept_no": "1", "date": "20261201", "corp": "POSCO홀딩스", "corp_en": "POSCO Holdings", "kind": "buyback", "kind_ko": "자사주",
+                 "kind_en": "Buyback", "title": "자기주식취득결정", "summary_ko": "자사주 2,500억 원 매입", "summary_en": "Buys back ₩250bn", "by": "ai",
+                 "url": "https://dart.fss.or.kr/x"},
+                {"rcept_no": "2", "date": "20261130", "corp": "카카오", "corp_en": "Kakao", "kind": "buyback", "kind_ko": "자사주",
+                 "kind_en": "Buyback", "title": "주식소각결정", "summary_ko": None, "summary_en": None, "by": "rules", "url": "https://dart.fss.or.kr/y"}]},
+            "schedule": [{"date": "2026-12-10", "time_kst": "04:00", "title": "FOMC 금리 결정", "title_en": "FOMC rate decision",
+                          "why": "설명", "why_en": "Why", "kind": "macro", "d_day": 9, "source": "https://example.org"}]}
+        context = self.browser.new_context(viewport={"width": 1440, "height": 900}, timezone_id="America/New_York")
+        self.addCleanup(context.close)
+        context.route("**/*", self.serve)
+        page = context.new_page()
+        page.add_init_script('localStorage.setItem("pt.lang", "en")')
+        page.goto(SITE)
+        usd = page.locator("#usdTbl").inner_text()
+        self.assertIn("+1.29%", usd)
+        self.assertIn("Since Oct 21", usd)
+        self.assertIn("SK hynix", page.locator("#foreignTbl").inner_text())
+        self.assertIn("+₩1,491.9bn", page.locator("#foreignTbl").inner_text())
+        self.assertIn("71.4%", page.locator("#foreignTbl").inner_text())          # 외국인 한도 소진율
+        page.locator('#foreignSeg [data-fp="5"]').click()
+        self.assertIn("+₩2,000.0bn", page.locator("#foreignTbl").inner_text())   # 5거래일 합
+        self.assertIn("+6.54%", page.locator("#ewyBig").inner_text())
+        self.assertIn("SK hynix", page.locator("#adrTbl").inner_text())
+        self.assertIn("7:00 PM–1:30 AM EST", page.locator("#krHours").inner_text())  # 한국 장 시간을 뉴욕 시각으로
+        fil = page.locator("#filingsList").inner_text()
+        self.assertIn("Buys back ₩250bn", fil)
+        self.assertIn("Buyback filing · details in Korean on DART", fil)          # 영어 요약이 없으면 영어 안내
+        self.assertIn("(Dec 9, 2:00 PM EST)", page.locator("#calList").inner_text())
+        self.assertIn("EST", page.locator("#stamp").inner_text())
+        page.locator("#tabKR").click()
+        page.locator('#heatCur [data-cur="USD"]').click()
+        self.assertEqual(page.locator("#heatGrid .t-pct").first.inner_text(), "+1.08%")  # (1+1%) ÷ (1−0.08%) − 1
+
+    def test_stock_page_value_up_and_signals_in_english(self):
+        """종목 한 장 · 밸류업 판 · 한국 경제 신호(수출·개인 투자자 온도) · 지수·휴장 일정 — 영어 화면에 한글이 남지 않는다."""
+        hangul = """(root) => { const out = [], w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          while (w.nextNode()) { const el = w.currentNode.parentElement;
+            if (/[가-힣]/.test(w.currentNode.data) && el.offsetParent !== null && !el.closest('.language-btn')) out.push(w.currentNode.data.trim()); }
+          return out; }"""
+        page = self.page
+        page.add_init_script('localStorage.setItem("pt.lang", "en")')
+        page.goto(SITE + "stock.html?code=017670")
+        page.locator("#stKey .tr").first.wait_for()
+        self.assertEqual(page.locator("#stName").inner_text(), "SK Telecom")
+        self.assertIn("$50.43", page.locator("#stPrice").inner_text())
+        self.assertIn("₩14.4tn ($10.8bn)", page.locator("#stKey").inner_text())
+        self.assertIn("SKM $27.49 +1.59%", page.locator("#stKey").inner_text())
+        self.assertIn("71.4%", page.locator("#stFor").inner_text())
+        self.assertEqual(page.locator("#stBars .bar.up").count(), 1)
+        self.assertEqual([x for x in page.locator("main").evaluate(hangul) if x != "017670.KS · KOSPI · SK텔레콤"], [])  # 원래 이름 한 번만
+        self.data = {**DATA,
+            "valuation": {"date": NOW, "n": 2, "per": 6.5, "cns_per": 4.86, "pbr": 1.55, "div": 2.49, "below_book": 1, "rows": [
+                {"code": "005490", "name": "POSCO홀딩스", "name_en": "POSCO Holdings", "per": 17.8, "pbr": 0.35, "div": 3.28,
+                 "returns": [{"kind": "buyback", "kind_ko": "자사주", "kind_en": "Buyback", "date": "20261201", "title": "자기주식취득결정"}]},
+                {"code": "000660", "name": "SK하이닉스", "name_en": "SK hynix", "per": 4.8, "pbr": 2.9, "div": 1.8, "returns": []}]},
+            "exports": {"releases": [{"kind": "20d", "start": "2026-11-01", "end": "2026-11-20", "exports": 774.0, "exports_yoy": 101.5,
+                                      "daily_avg_yoy": 95.2, "summary_en": "Exports doubled.", "summary_ko": "수출이 두 배", "by": "ai", "url": "https://example.org"}]},
+            "retail": {"deposit": {"date": "2026-11-30", "value": 876794, "w1": 2.7, "m1": -3.1, "spark": [1, 2]},
+                       "credit": {"date": "2026-11-30", "value": 247624, "kospi": 191041, "kosdaq": 56583, "w1": -4.5, "m1": -15.2, "spark": [2, 1]},
+                       "credit_to_deposit": 28.2},
+            "schedule": [{"date": "2026-12-31", "time_kst": "", "title": "증시 휴장(연말)", "title_en": "Korean market closed (year-end)",
+                          "why": "쉽니다", "why_en": "Closed.", "kind": "index", "tag": "holiday", "d_day": 30, "source": "https://www.krx.co.kr"}]}
+        page.goto(SITE)
+        self.assertIn("Below book 1 stocks", page.locator("#valueSum").inner_text())
+        self.assertIn("POSCO Holdings", page.locator("#valueTbl").inner_text())
+        self.assertEqual(page.locator('#valueTbl a[href="stock.html?code=005490"]').count(), 1)
+        page.locator('#valueSeg [data-vs="ret"]').click()
+        self.assertEqual(page.locator("#valueTbl .rtag").inner_text(), "Buyback")
+        self.assertIn("Nov 1–20", page.locator("#exportsTbl").inner_text())
+        self.assertIn("$77.4bn", page.locator("#exportsTbl").inner_text())
+        self.assertIn("₩87.7tn", page.locator("#retailTbl").inner_text())
+        page.locator('#calSeg [data-cal="index"]').click()
+        self.assertIn("Market closed", page.locator("#calList").inner_text())
+        for sel in ("#valueup", "#signals", "#cal"):
+            self.assertEqual(page.locator(sel).evaluate(hangul), [], sel)
+
+    def test_english_browser_opens_in_english_and_lang_param_wins(self):
+        context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="en-US")
+        self.addCleanup(context.close)
+        context.route("**/*", self.serve)
+        page = context.new_page()
+        page.goto(SITE)
+        self.assertEqual(page.locator("html").get_attribute("lang"), "en")
+        self.assertEqual(page.locator("#boardTitle").inner_text(), "Korea close recap")
+        page.goto(SITE + "?lang=ko")
+        self.assertEqual(page.locator("html").get_attribute("lang"), "ko")
+        page.goto(SITE)  # ?lang=ko를 기억한다
+        self.assertEqual(page.locator("html").get_attribute("lang"), "ko")
+
+    def test_groups_guide_themes_and_english_news(self):
+        hangul = """(root) => { const out = [], w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          while (w.nextNode()) { const el = w.currentNode.parentElement;
+            if (/[가-힣]/.test(w.currentNode.data) && el.offsetParent !== null && !el.closest('.language-btn')) out.push(w.currentNode.data.trim()); }
+          return out; }"""
+        page = self.page
+        page.add_init_script('localStorage.setItem("pt.lang", "en")')
+        page.goto(SITE + "groups.html")
+        page.locator("#grGrid .tr").first.wait_for()
+        grid = page.locator("#grGrid").inner_text()
+        self.assertIn("Owned by Samsung Life Insurance 8.51%", grid)
+        self.assertIn("Largest holder & related parties: 19.69% · 2026 Q3 report", grid)
+        self.assertIn("Group holding company", grid)
+        self.assertIn("18.2%", page.locator("#pfTbl").inner_text())
+        self.assertEqual(page.locator("main").evaluate(hangul), [])
+        page.goto(SITE + "guide.html")
+        self.assertEqual(page.locator("h1").inner_text(), "Korea market 101")
+        self.assertIn("T+2", page.locator("main").inner_text())
+        self.assertEqual([x for x in page.locator("main").evaluate(hangul) if "이코노미스트" not in x and "증권거래세율" not in x], [])
+        page.locator("#languageBtn").click()
+        self.assertEqual(page.locator("h1").inner_text(), "한국 시장 101")
+        page.locator("#languageBtn").click()
+        self.data = {**DATA,
+            "themes": [{"id": "ships", "name": "조선", "name_en": "Shipbuilding", "why": "수주", "why_en": "Orders.", "today": 4.0, "w1": 10.0, "m1": -9.0,
+                        "stocks": [{"code": "042660", "name": "한화오션", "name_en": "Hanwha Ocean", "change_pct": 4.85, "w1": 15.3, "m1": -2.0}]}],
+            "kr_en": {"at": NOW, "items": [{"title": "Seoul stocks rise for 4th day", "link": "https://en.yna.co.kr/x", "source": "Yonhap", "published": NOW}]}}
+        page.goto(SITE)
+        self.assertIn("Hanwha Ocean", page.locator("#themeGrid").inner_text())
+        self.assertEqual(page.locator('#themeGrid a[href="stock.html?code=042660"]').count(), 1)
+        self.assertTrue(page.locator("#krnews").is_visible())
+        self.assertIn("Seoul stocks rise for 4th day", page.locator("#krnewsList").inner_text())
+        page.locator("#languageBtn").click()
+        self.assertFalse(page.locator("#krnews").is_visible())  # 한국어 화면엔 영문 뉴스 칸이 없다
+
+    def test_mobile_switch_preserves_tab_and_survives_refresh(self):
+        page = self.page
+        page.set_viewport_size({"width": 360, "height": 800})
+        page.goto(SITE)
+        page.get_by_role("button", name="뉴스", exact=True).last.click()
+        page.get_by_role("tab", name="해외 기사").click()
+        page.get_by_role("button", name="Switch to English").click()
+        self.assertEqual(page.locator("#m .m-story b").inner_text(), STORY["title"])
+        page.evaluate("render(DATA)")
+        self.assertEqual(page.locator('.m-nav [aria-current="page"]').inner_text(), "News")
+        self.assertEqual(page.locator("#m .m-story p").inner_text(), STORY["summary"])
+        page.get_by_role("button", name="한국어로 전환").click()
+        self.assertEqual(page.locator("#m .m-story b").inner_text(), STORY["title_ko"])
+
+    def test_source_dates_and_temperature_comparison(self):
+        self.data = {**DATA, "updated": {"quotes": "2026-11-24T15:59:00+09:00"},
+                     "indices": [{**DATA["indices"][0], "as_of": "2026-11-23T16:00:00-05:00"}],
+                     "briefing": {**DATA["briefing"], "at": NOW, "previous": {"at": "2026-11-24T12:00+09:00", "score": 55}},
+                     "life": {"prices": {"cpi": {"value": 2.1, "as_of": "2026-10"}, "items": []},
+                              "us_prices": {"cpi": {"value": 3.0, "as_of": "2026-09"}, "items": []}}}
+        page = self.page
+        page.clock.set_fixed_time(datetime.fromisoformat(NOW))
+        page.goto(SITE)
+        self.assertEqual(page.locator("#marketDate").inner_text(), "1분 전 수집")
+        self.assertIn("2026-11-24 06:00 KST", page.locator("#marketTbl time").inner_text())
+        self.assertEqual(page.locator("#pricesDate").inner_text(), "2026년 10월 기준")
+        page.locator('#pricesSeg [data-c="US"]').click()
+        self.assertEqual(page.locator("#pricesDate").inner_text(), "2026년 9월 기준")
+        self.assertIn("5점 하락", page.locator("#briefChange").inner_text())
+        page.clock.set_fixed_time(datetime.fromisoformat("2026-11-24T17:00:00+09:00"))
+        page.locator("#languageBtn").click()
+        self.assertEqual(page.locator("#marketDate").inner_text(), "Fetched 2026-11-24 15:59 KST")
+        self.assertIn("down 5 points", page.locator("#briefChange").inner_text())
+        self.assertEqual(page.locator("#pricesDate").inner_text(), "As of Sep 2026")
+        page.set_viewport_size({"width": 360, "height": 800})
+        self.assertIn("down 5 points", page.locator(".m-hero .brief-change").inner_text())
+        page.evaluate("render({...DATA, briefing: {...DATA.briefing, temperature: {score: 55}}})")
+        self.assertIn("unchanged", page.locator(".m-hero .brief-change").inner_text())
+        page.evaluate("render({...DATA, briefing: {...DATA.briefing, temperature: {score: 60}}})")
+        self.assertIn("up 5 points", page.locator(".m-hero .brief-change").inner_text())
+        page.evaluate("render({...DATA, briefing: {...DATA.briefing, previous: null}, updated: {}})")
+        self.assertFalse(page.locator(".m-hero .brief-change").is_visible())
+        self.assertFalse(page.locator("#marketDate time").count())
+
+    def test_new_macro_indicators_render_on_desktop_and_mobile(self):
+        self.data = {**DATA, "life": {
+            "usd_broad": {"name": "미 연준 광의 달러지수", "key": "usd_broad", "value": 121.2,
+                          "change_pct": 0.66, "as_of": "2026-11-24", "spark": [120.0, 120.5, 121.2],
+                          "url": "https://fred.stlouisfed.org/series/DTWEXBGS"},
+            "us_rates": {"policy": {"low": 3.75, "high": 4.0, "as_of": "2026-11-19"},
+                         "items": [
+                             {"key": "us2y", "name": "미 국채 2년", "value": 4.5, "change": 0.01, "as_of": "2026-11-24"},
+                             {"key": "us10y", "name": "미 국채 10년", "value": 4.25, "change": -0.02, "as_of": "2026-11-24"},
+                             {"key": "us10y2y", "name": "미 국채 장단기 금리차 (10Y-2Y)", "value": -0.25,
+                              "change": -0.03, "as_of": "2026-11-24"}], "gap": None}},
+            "updated": {"quotes": NOW}}
+        page = self.page
+        page.add_init_script("""localStorage.setItem("pt.watch.v1", JSON.stringify([
+          {kind:"ind",code:"ind:usd_broad",name:"미 연준 광의 달러지수",market:"지표 · 환율"},
+          {kind:"ind",code:"ind:us10y2y",name:"미 국채 장단기 금리차 (10Y-2Y)",market:"지표 · 금리"}
+        ]));""")
+        page.goto(SITE)
+        self.assertIn("미 연준 광의 달러지수", page.locator("#marketTbl").inner_text())
+        self.assertIn("121.2", page.locator("#marketTbl").inner_text())
+        self.assertIn("121.2", page.locator("#watchTbl").inner_text())
+        self.assertIn("-0.250%p", page.locator("#watchTbl").inner_text())
+        self.assertIn("-0.250%p", page.locator("#ratesTbl").inner_text())
+        page.set_viewport_size({"width": 360, "height": 800})
+        page.evaluate("mGo('market')")
+        page.get_by_role("tab", name="환율·금리").click()
+        self.assertIn("미 연준 광의 달러지수", page.locator("#m").inner_text())
+        page.get_by_role("tab", name="생활").click()
+        self.assertIn("미 국채 장단기 금리차", page.locator("#m").inner_text())
+
+    def test_treasury_spread_renders_without_fed_policy_data(self):
+        self.data = {**DATA, "life": {"us_rates": {"policy": None, "items": [
+            {"key": "us2y", "name": "미 국채 2년", "value": 4.5, "change": 0.01, "as_of": "2026-11-24"},
+            {"key": "us10y", "name": "미 국채 10년", "value": 4.25, "change": -0.02, "as_of": "2026-11-24"},
+            {"key": "us10y2y", "name": "미 국채 장단기 금리차 (10Y-2Y)", "value": -0.25,
+             "change": -0.03, "as_of": "2026-11-24"}], "gap": None}}}
+        page = self.page
+        page.goto(SITE)
+        self.assertIn("-0.250%p", page.locator("#ratesTbl").inner_text())
+        self.assertFalse(page.locator("#ratesBig").is_visible())
+        page.set_viewport_size({"width": 360, "height": 800})
+        page.evaluate("mGo('market')")
+        page.get_by_role("tab", name="생활").click()
+        self.assertIn("미 국채 장단기 금리차", page.locator("#m").inner_text())
+
+    def test_offline_switch_with_storage_blocked(self):
+        self.offline = True
+        page = self.page
+        page.add_init_script("Object.defineProperty(window, 'localStorage', {get() { throw new DOMException('Blocked', 'SecurityError'); }});")
+        page.goto(SITE)
+        page.get_by_text("데이터를 불러오지 못했습니다.", exact=True).wait_for()
+        page.locator("#languageBtn").click()
+        self.assertEqual(page.locator("#stamp").inner_text(), "Could not load data.")
+        self.assertEqual(page.locator("#q").get_attribute("placeholder"), "Find stocks or indicators")

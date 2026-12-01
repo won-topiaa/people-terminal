@@ -270,6 +270,7 @@ def kr_leaders(n: int = 20) -> list[dict]:
 
 def us_leaders(n: int = 20) -> list[dict]:
     """나스닥 + 뉴욕거래소 시총 상위를 합쳐 n개."""
+    from . import names  # names가 이 모듈(CACHE)을 불러 쓰므로 여기서
     rows, seen = [], set()
     for ex, size in (("NASDAQ", n), ("NYSE", n // 2)):
         d = _json(f"{NAVER_API}/stock/exchange/{ex}/marketValue?page=1&pageSize={size}")
@@ -280,6 +281,7 @@ def us_leaders(n: int = 20) -> list[dict]:
             seen.add(name)
             rows.append({
                 "name": name, "code": s.get("symbolCode"), "reuters": s.get("reutersCode"),
+                "name_en": names.us_name(s.get("stockNameEng"), s.get("symbolCode")),
                 "change_pct": _signed(num(s.get("fluctuationsRatioRaw") or s.get("fluctuationsRatio")),
                                       s.get("compareToPreviousPrice")),
                 "price": num(s.get("closePriceRaw")), "cap": num(s.get("marketValueRaw")),
@@ -365,7 +367,7 @@ def checkpoints(today: date, days: int = 30, limit: int = 4) -> list[dict]:
         d = date.fromisoformat(e["date"])
         left = (d - today).days
         if 0 <= left <= days and e.get("stars", 0) >= 3:
-            out.append({**e, "d_day": left})
+            out.append({**e, "d_day": left, "calendar_as_of": data.get("updated")})
     out.sort(key=lambda e: (e["date"], e.get("time_kst", "")))
     return out[:limit]
 

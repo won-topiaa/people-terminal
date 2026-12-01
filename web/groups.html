@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>그룹 지도 · worker's terminal</title>
+<meta name="description" content="삼성·SK·현대차·LG·한화·HD현대: 누가 무엇을 가졌나(DART 최대주주 현황)와 우선주 괴리율.">
+<script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#ECEDF2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B0C11" media="(prefers-color-scheme: dark)">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@5.2.8/index.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar solo">
+  <nav class="tb-pill tb-nav" aria-label="메뉴">
+    <a class="brand" href="./" title="worker's terminal"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" width="28" height="28"><rect width="32" height="32" rx="8" fill="#0B1220"/><path d="M7 11 L12 16 L7 21" fill="none" stroke="#35C48F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="15" y="17" width="3" height="5" rx="1" fill="#E8EDF4" opacity="0.5"/><rect x="19.5" y="13" width="3" height="9" rx="1" fill="#E8EDF4" opacity="0.78"/><rect x="24" y="8.5" width="3" height="13.5" rx="1" fill="#35C48F"/></svg></span><span class="brand-t">worker's terminal</span></a>
+    <a class="tb-link" href="./">터미널</a>
+    <a class="tb-link" href="guide.html">한국 시장 101</a>
+    <a class="tb-link on" href="groups.html" aria-current="page">그룹 지도</a>
+    <a class="tb-link" href="etf.html">ETF 섹터</a>
+  </nav>
+  <div class="tb-pill tb-right">
+    <p class="clock" id="stamp">불러오는 중</p>
+    <button type="button" class="icon-btn language-btn" id="languageBtn">EN</button>
+    <button type="button" class="icon-btn" id="themeBtn"></button>
+  </div>
+</header>
+
+<main class="page groups">
+  <a class="text-btn back" href="./">← 터미널</a>
+  <div class="page-head"><h1 id="grTitle">그룹 지도</h1></div>
+  <p class="muted small" id="grIntro">한국 대기업 그룹(재벌)의 상장 계열사를 누가 얼마나 가졌는지. 지분은 각 회사 정기보고서의 최대주주 현황(DART)입니다.</p>
+  <div class="grp-grid" id="grGrid"></div>
+  <section class="panel" aria-labelledby="pfT">
+    <div class="ph"><h2 id="pfT">우선주 괴리율</h2></div>
+    <div class="tbl pf" id="pfTbl"></div>
+    <p class="pfoot" id="pfFoot">괴리율 = 1 − 우선주 값 ÷ 보통주 값. 우선주는 의결권이 없어 보통주보다 싸게 거래됩니다.</p>
+  </section>
+  <footer class="foot">
+    <p>정보 제공용이며 투자 권유가 아닙니다. 시세는 늦을 수 있습니다.</p>
+    <p id="grSrc">출처 <a href="https://dart.fss.or.kr" target="_blank" rel="noopener noreferrer">DART</a> · <a href="https://m.stock.naver.com" target="_blank" rel="noopener noreferrer">네이버 증권</a></p>
+  </footer>
+</main>
+
+<script src="i18n.js"></script>
+<script src="common.js"></script>
+<script src="groups.js"></script>
+</body>
+</html>

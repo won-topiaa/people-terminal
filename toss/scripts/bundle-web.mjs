@@ -13,7 +13,7 @@ if (!/^https:\/\/[^/]+\/$/.test(API) && !/^http:\/\/localhost:\d+\/$/.test(API))
 if (!existsSync(new URL('bridge.js', DIST))) throw new Error('dist/bridge.js가 없습니다 — vite build를 먼저');
 
 // 회사용 위장 화면·휴대폰 미리보기(iframe)·개인정보처리방침은 묶지 않는다(방침은 서버 주소로 링크)
-const FILES = ['common.js', 'app.js', 'mobile.js', 'etf.js', 'style.css', 'mobile.css', 'favicon.svg', 'apple-touch-icon.png'];
+const FILES = ['i18n.js', 'common.js', 'app.js', 'mobile.js', 'etf.js', 'stock.js', 'guide.js', 'groups.js', 'style.css', 'mobile.css', 'favicon.svg', 'apple-touch-icon.png'];
 for (const f of FILES) copyFileSync(new URL(f, WEB), new URL(f, DIST));
 
 // 숫자 글꼴(JetBrains Mono, OFL)은 묶음 안에 넣는다. 웹은 jsdelivr에서 받지만 토스 묶음은 <head>에 바깥 주소를 둘 수 없다.
@@ -30,7 +30,7 @@ writeFileSync(new URL('fonts.css', DIST), `/* JetBrains Mono (SIL Open Font Lice
 
 // API 서버에 미리 연결(첫 요청의 DNS·TLS 시간을 화면 그리기와 겹친다)
 const HEAD = `<link rel="preconnect" href="${API}" crossorigin>\n<script src="toss-config.js"></script>\n<script src="bridge.js"></script>\n</head>`;
-for (const page of ['index.html', 'etf.html']) {
+for (const page of ['index.html', 'etf.html', 'stock.html', 'guide.html', 'groups.html']) {
   let html = readFileSync(new URL(page, WEB), 'utf8');
   html = html
     .replace(/^<script>try\{var m=localStorage\.getItem\("pt\.disguise"\).*<\/script>\n/m, '')
@@ -39,6 +39,8 @@ for (const page of ['index.html', 'etf.html']) {
     // 바깥 CDN 글꼴(Pretendard, jsdelivr)은 묶지 않는다: 화면을 막는 스타일시트라 CDN이 느리거나 막힌 곳에선
     // 첫 화면이 그만큼 늦는다(2026-11-20 검수 반려 '최초 접속 20초 초과'). 토스 안에선 기기 기본 글꼴을 쓴다
     .replace(/^<link rel="preconnect" href="https:\/\/cdn\.jsdelivr\.net" crossorigin>\n/m, '')
+    // 검색 노출용 언어별 주소(hreflang)는 웹에만(토스 <head>엔 바깥 주소를 두지 않는다)
+    .replace(/^<link rel="alternate" hreflang="[^"]+" href="https:[^"]+">\n/gm, '')
     .replace(/^<link rel="stylesheet" href="https:\/\/cdn\.jsdelivr\.net\/[^"]+">\n/gm, '')
     // 숫자 글꼴은 묶음 안의 fonts.css로(위에서 만든다)
     .replace('<link rel="stylesheet" href="style.css">', '<link rel="stylesheet" href="fonts.css">\n<link rel="stylesheet" href="style.css">');
