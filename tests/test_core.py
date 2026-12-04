@@ -645,17 +645,18 @@ class LifeTest(unittest.TestCase):
 
 
 class KoreaInsightTest(unittest.TestCase):
-    def test_dollar_return_uses_only_matching_days(self):
-        from terminal import build
-        m = {"indices": [{"key": "KOSPI", "days": ["2026-11-18", "2026-11-19", "2026-11-20"],
-                          "spark": [100, 110, 120]}],
-             "macro": [{"key": "usdkrw", "days": ["2026-11-18", "2026-11-20", "2026-11-21"],
-                        "spark": [1000, 1200, 1300]}]}
-        result = build.usd_kospi_return(m)
-        self.assertEqual((result["from"], result["to"], result["observations"]), ("2026-11-18", "2026-11-20", 2))
+    def test_dollar_return_reuses_production_view(self):
+        from terminal import build, foreign
+        days = [f"2026-11-{n:02}" for n in range(1, 11)]
+        m = {"indices": [{"key": "KOSPI", "name": "KOSPI", "days": days, "spark": [100] * 9 + [120],
+                          "as_of": "2026-11-10", "change_pct": 1}],
+             "macro": [{"key": "usdkrw", "days": days, "spark": [1000] * 9 + [1200],
+                        "as_of": "2026-11-10", "change_pct": 1}]}
+        result = build.usd_kospi_return(m, foreign.usd_view(m))
+        self.assertEqual((result["from"], result["to"]), ("2026-11-01", "2026-11-10"))
         self.assertEqual((result["krw_pct"], result["usd_pct"]), (20.0, 0.0))
-        m["macro"][0]["spark"] = [1000, 0, 1300]
-        self.assertIsNone(build.usd_kospi_return(m))
+        m["macro"][0]["days"] = days[:-1] + ["2026-11-11"]
+        self.assertIsNone(build.usd_kospi_return(m, foreign.usd_view(m)))
 
     def test_english_lines_are_only_used_when_complete(self):
         from unittest.mock import patch
@@ -664,9 +665,12 @@ class KoreaInsightTest(unittest.TestCase):
         with patch.object(B, "ai_briefing", return_value=b):
             result = B.make_briefing("LIVE", market(), [], at("2026-11-19T12:00"), "정기")
             self.assertEqual(result["lines_en"], ["One", "Two", "Three"])
+            self.assertEqual(result["lines_en_by"], "ai")
             b.three_line_summary_en = ["One", ""]
             result = B.make_briefing("LIVE", market(), [], at("2026-11-19T12:00"), "정기")
-            self.assertNotIn("lines_en", result)
+            self.assertTrue(result["lines_en"])
+            self.assertNotEqual(result.get("lines_en_by"), "ai")
+            self.assertNotIn("One", result["lines_en"])
 
     def test_flow_history_updates_and_survives_reload(self):
         import tempfile
@@ -1117,6 +1121,14 @@ class ServerTickTest(unittest.TestCase):
             stub(server.L, "collect", return_value={})
             stub(server.E, "fetch_list", return_value=[])
             stub(server.EARN, "refresh_soon")
+            stub(server.F, "refresh_soon")
+            stub(server.FL, "refresh_soon")
+            stub(server.X, "refresh_soon")
+            stub(server.R, "refresh_soon")
+            stub(server.K, "refresh_soon")
+            stub(server.G, "refresh_soon")
+            stub(server.TH, "view", return_value=[])
+            stub(server.F, "overnight", return_value=None)
             stub(server.B, "ai_briefing", return_value=None)
             save = stub(server, "_save")
             server.tick(now)  # 재시작 직후 빈 시세가 어제 저장된 브리핑을 덮지 않는다
@@ -1144,6 +1156,14 @@ class ServerTickTest(unittest.TestCase):
             (server.B, "make_briefing"): lambda *a: calls.append("brief") or {},
             (server, "_save"): lambda *a: None,
             (server.EARN, "refresh_soon"): lambda now: None,  # 시험에선 바깥에 묻지 않는다
+            (server.F, "refresh_soon"): lambda now: None,
+            (server.FL, "refresh_soon"): lambda now: None,
+            (server.X, "refresh_soon"): lambda now: None,
+            (server.R, "refresh_soon"): lambda now: None,
+            (server.K, "refresh_soon"): lambda now: None,
+            (server.G, "refresh_soon"): lambda now: None,
+            (server.TH, "view"): lambda sectors=None: [],
+            (server.F, "overnight"): lambda: None,
         }
         saved = {k: getattr(*k) for k in patches}
         old_state = dict(server.state)
@@ -1183,6 +1203,14 @@ class ServerTickTest(unittest.TestCase):
                     (server.W, "world_top", lambda now, prev=None: calls.append(now) or
                      {"articles": [{"link": "x"}], "by": "ai", "errors": [], "at": now.isoformat()}),
                     (server.EARN, "refresh_soon", lambda now: None),
+                    (server.F, "refresh_soon", lambda now: None),
+                    (server.FL, "refresh_soon", lambda now: None),
+                    (server.X, "refresh_soon", lambda now: None),
+                    (server.R, "refresh_soon", lambda now: None),
+                    (server.K, "refresh_soon", lambda now: None),
+                    (server.G, "refresh_soon", lambda now: None),
+                    (server.TH, "view", lambda sectors=None: []),
+                    (server.F, "overnight", lambda: None),
                     (server, "_save", lambda *a: None),
                 ):
                     stack.enter_context(mock.patch.object(mod, name, fn))
@@ -1203,3 +1231,326 @@ class ServerTickTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EnglishTest(unittest.TestCase):
+    """영어 화면용 글(…_en)·이름(name_en)에 한글이 섞이지 않는지."""
+
+    def assertNoHangul(self, texts):
+        for s in texts:
+            self.assertIsNone(B.HANGUL.search(s or ""), s)
+
+    def test_rule_lines_en_follow_each_mode(self):
+        from terminal import names as NM
+        m = market(kospi=1.2, kosdaq=-0.4, foreign=7303.0)
+        m["indices"] += [
+            {"key": ".INX", "name": "S&P 500", "value": 7000.0, "change_pct": 0.65, "status": "CLOSE", "as_of": "2026-11-27T16:00:00-05:00"},
+            {"key": ".IXIC", "name": "나스닥", "value": 24000.0, "change_pct": 1.45, "status": "CLOSE", "as_of": "2026-11-27T16:00:00-05:00"},
+        ]
+        m["macro"] = [{"key": "usdkrw", "name": "환율", "value": 1324.4, "change_pct": -0.2},
+                      {"key": "us10y", "name": "미 국채 10년", "value": 4.984, "change": 0.058}]
+        m["leaders"] = {"KR": [{"name": "삼성생명", "change_pct": 4.8}, {"name": "현대모비스", "change_pct": -4.1}],
+                        "US": [{"name": "앤트로픽", "name_en": "Anthropic", "change_pct": 15.9}, {"name": "월마트", "name_en": "Walmart", "change_pct": -2.3}]}
+        self.assertEqual(NM.en("삼성생명"), "Samsung Life Insurance")
+        live = B.rule_lines_en("LIVE", m, [])
+        self.assertEqual(live[0], "KOSPI +1.20%, KOSDAQ -0.40%: higher at the close.")
+        # 순매수·순매도 1위만(기관 2,000억 순매수는 외국인 7,303억보다 작아 빠진다)
+        self.assertEqual(live[1], "Foreign investors net bought ₩730.3bn; retail investors net sold ₩100.0bn.")
+        self.assertIn("Samsung Life Insurance +4.80%", live[2])
+        morning = B.rule_lines_en("MORNING", m, [{"headline": "코스피", "headline_en": "KOSPI rallies"}])
+        self.assertEqual(morning[1], "1 of 2 US large caps rose; Anthropic +15.90%, Walmart -2.30%.")
+        self.assertEqual(morning[2], "Top story: KOSPI rallies")
+        quiet = B.rule_lines_en("MORNING", m, [], quiet="weekend")
+        self.assertEqual(quiet[0], "US markets were closed for the weekend. Nasdaq +1.45% on Nov 27 (Fri).")
+        for mode in ("MORNING", "LIVE", "EVENING", "WEEKEND"):
+            self.assertNoHangul(B.rule_lines_en(mode, m, [{"headline": "한글 제목"}]))  # 영어 제목이 없으면 그 줄은 뺀다
+
+    def test_briefing_carries_english_and_reason(self):
+        from unittest import mock
+        with mock.patch.object(B, "ai_briefing", return_value=None):
+            b = B.make_briefing("LIVE", market(), [], at("2026-11-18 10:00"), "정기")
+        self.assertEqual(b["reason_en"], "Scheduled")
+        self.assertEqual(len(b["lines_en"]), len(b["lines"]))
+        self.assertNoHangul(b["lines_en"])
+        marks = B.surge_marks(market(kospi=-1.6, foreign=-5200), "d", "en")
+        self.assertEqual(sorted(marks.values()), ["Foreign investors net sold ₩520.0bn", "KOSPI -1.60%"])
+
+    def test_ai_clusters_drop_english_with_hangul(self):
+        c = B.NewsCluster(headline="코스피 상승", summary="요약", related_tags=["#코스피"], article_ids=[1],
+                          headline_en="KOSPI rises", summary_en="요약 그대로", related_tags_en=["#KOSPI", "#코스피"])
+        b = B.CommuterBriefing(three_line_summary=["a", "b", "c"], three_line_summary_en=["a", "b", "c"], macro_comments=[], top_news=[c])
+        out = B._ai_clusters(b, [{"id": 1, "title": "t", "source": "s"}])[0]
+        self.assertEqual((out["headline_en"], out["summary_en"], out["tags_en"]), ("KOSPI rises", None, ["#KOSPI"]))
+
+    def test_us_names_drop_legal_suffixes(self):
+        from terminal import names as NM
+        cases = {("Apple Inc.", "AAPL"): "Apple", ("Micron Technology  Inc.", "MU"): "Micron Technology",
+                 ("Eli Lilly and Company", "LLY"): "Eli Lilly", ("JPMorgan Chase & Co.", "JPM"): "JPMorgan Chase",
+                 ("Taiwan Semiconductor Manufacturing Company Limited ADR", "TSM"): "TSMC",
+                 ("The Home Depot  Inc.", "HD"): "Home Depot", ("Johnson & Johnson", "JNJ"): "Johnson & Johnson",
+                 ("Alphabet Inc. Class A", "GOOGL.O"): "Alphabet", ("Anthropic  PBC", "ANT"): "Anthropic"}
+        for (eng, sym), want in cases.items():
+            self.assertEqual(NM.us_name(eng, sym.split(".")[0]), want)
+        self.assertEqual(NM.en("SK"), "SK Inc.")      # 한글 없는 이름도 SEED가 먼저
+        self.assertEqual(NM.en("KODEX 200"), "KODEX 200")
+        self.assertIsNone(NM.en("처음 보는 회사"))
+
+    def test_earnings_english_for_every_company(self):
+        from terminal import earnings as EARN
+        self.assertEqual(set(EARN.EN), {t for t, *_ in EARN.US} | {c for c, *_ in EARN.KR})
+        self.assertEqual(EARN.english({"ticker": "MRVL"})["title_en"], "Marvell earnings")
+        self.assertEqual(EARN.english({"name": "삼성전자", "country": "KR"})["name_en"], "Samsung Electronics")
+        self.assertNoHangul(v for pair in EARN.EN.values() for v in pair)
+
+    def test_calendar_events_have_english(self):
+        import json
+        from pathlib import Path
+        cal = json.loads((Path(__file__).resolve().parents[1] / "data" / "calendar.json").read_text(encoding="utf-8"))
+        for e in cal["events"]:
+            self.assertTrue(e.get("title_en") and e.get("why_en"), e["title"])
+            self.assertNoHangul([e["title_en"], e["why_en"]])
+
+
+class OldBriefingEnglishTest(unittest.TestCase):
+    def test_saved_briefing_without_english_gets_rule_lines(self):
+        from terminal import build
+        b = {"mode": "LIVE", "at": "2026-11-18T10:00+09:00", "by": "ai", "lines": ["한", "글", "줄"], "clusters": [],
+             "macro_comments": {}, "temperature": {"score": 50, "components": []}, "label": "중립"}
+        m = {**market(), "fetched_at": "2026-11-18T10:00:00+09:00"}
+        out = build.assemble(m, [], b, at("2026-11-18 10:00"), None)
+        self.assertTrue(out["briefing"]["lines_en"])
+        self.assertIsNone(B.HANGUL.search(" ".join(out["briefing"]["lines_en"])))
+        self.assertNotIn("lines_en", b)  # 저장본은 건드리지 않는다
+
+
+class ForeignViewTest(unittest.TestCase):
+    """외국인 눈으로: 달러 기준 등락 · 종목별 외국인 수급 · 공시 고르기."""
+
+    def test_usd_view_today_and_window(self):
+        from terminal import foreign as F
+        days = [f"2026-11-{d:02d}" for d in range(1, 13)]
+        m = {"indices": [{"key": "KOSPI", "name": "코스피", "change_pct": 1.21, "spark": [100.0] * 11 + [110.0], "days": days}],
+             "macro": [{"key": "usdkrw", "value": 1326.0, "change_pct": -0.08, "spark": [1300.0] * 11 + [1313.0], "days": days}]}
+        v = F.usd_view(m)
+        r = v["rows"][0]
+        self.assertEqual(r["usd"], round((1.0121 / 0.9992 - 1) * 100, 2))  # 원화가 강해지면 달러로 본 수익이 크다
+        self.assertEqual(r["fx_effect"], round(r["usd"] - 1.21, 2))
+        self.assertEqual(r["month"]["from"], "2026-11-01")
+        self.assertEqual((r["month"]["krw"], r["month"]["fx"]), (10.0, 1.0))
+        self.assertEqual(r["month"]["usd"], round((1.10 / 1.01 - 1) * 100, 2))
+        self.assertIsNone(F.usd_view({"indices": [], "macro": []}))
+
+    def test_stock_row_net_buy_and_ownership_cap(self):
+        from terminal import foreign as F
+        trend = [{"bizdate": "20261130", "foreignerPureBuyQuant": "+1,000,000", "foreignerHoldRatio": "35.00%", "closePrice": "100,000"}] \
+            + [{"foreignerPureBuyQuant": "-100,000", "foreignerHoldRatio": "34.50%", "closePrice": "90,000"}] * 20
+        leader = {"code": "017670", "name": "SK텔레콤"}
+        r = F.stock_row(leader, trend, {"foreign_rate": 71.42, "pbr": 1.2})
+        self.assertEqual((r["net"], r["date"]), (1000.0, "20261130"))   # 100만 주 × 10만 원 = 1,000억
+        self.assertEqual(r["net5"], 1000.0 - 4 * 90.0)
+        self.assertEqual(r["hold_chg20"], 0.5)
+        self.assertEqual(r["limit_rate"], 71.42)                          # 보유 35% < 소진율 71% → 한도 있는 종목
+        self.assertIsNone(F.stock_row(leader, trend, {"foreign_rate": 35.0})["limit_rate"])  # 소진율 = 보유 비율 → 한도 없음
+        self.assertIsNone(F.stock_row(leader, []))
+
+    def test_filings_pick_big_disclosures_of_top_companies(self):
+        from terminal import filings as FL
+        rows = [
+            {"stock_code": "005380", "corp_name": "현대자동차", "report_nm": "영업(잠정)실적(공정공시)", "rcept_no": "20261201800598", "rcept_dt": "20261201"},
+            {"stock_code": "005490", "corp_name": "POSCO홀딩스", "report_nm": "주요사항보고서(자기주식취득결정)", "rcept_no": "20261201000100", "rcept_dt": "20261201"},
+            {"stock_code": "005490", "corp_name": "POSCO홀딩스", "report_nm": "자기주식취득결과보고서", "rcept_no": "20261201000101", "rcept_dt": "20261201"},
+            {"stock_code": "010140", "corp_name": "삼성중공업", "report_nm": "단일판매ㆍ공급계약체결", "rcept_no": "20261201000200", "rcept_dt": "20261201"},
+            {"stock_code": "010140", "corp_name": "삼성중공업", "report_nm": "[기재정정]단일판매ㆍ공급계약체결", "rcept_no": "20261201000300", "rcept_dt": "20261201"},
+            {"stock_code": "999999", "corp_name": "작은회사", "report_nm": "주식소각결정", "rcept_no": "20261201000400", "rcept_dt": "20261201"},
+            {"stock_code": "005930", "corp_name": "삼성전자", "report_nm": "임원ㆍ주요주주특정증권등소유상황보고서", "rcept_no": "20261201000500", "rcept_dt": "20261201"},
+        ]
+        codes = {"005380": "현대차", "005490": "POSCO홀딩스", "010140": "삼성중공업", "005930": "삼성전자"}
+        got = FL.pick(rows, codes)
+        # 접수 번호 순(새것부터). 시각이 없어 같은 날 안에선 거래소 공시(…80…)가 먼저 온다. 회사 이름은 화면 이름(현대차)
+        self.assertEqual([(x["corp"], x["kind"]) for x in got],
+                         [("현대차", "earnings"), ("삼성중공업", "contract"), ("POSCO홀딩스", "buyback")])
+        self.assertEqual(got[1]["rcept_no"], "20261201000300")  # 같은 날 같은 공시의 정정본만
+        self.assertTrue(got[1]["corrected"])
+        self.assertEqual(FL.kind_of("기업가치제고계획(자율공시)")[0], "valueup")
+        self.assertIsNone(FL.kind_of("자기주식처분결과보고서"))
+
+
+class SecondTierTest(unittest.TestCase):
+    """밸류업 판 · 수출 잠정치 · 개인 투자자 온도 · 종목 한 장."""
+
+    def test_valuation_cap_weighted(self):
+        from terminal import foreign as F
+        saved = F._DATA
+        try:
+            F._DATA = {"info_at": "2026-12-01T17:00:00+09:00", "rows": [
+                {"code": "A", "name": "가", "cap": 300.0, "per": 10.0, "cns_per": 8.0, "pbr": 2.0, "div": 1.0},
+                {"code": "B", "name": "나", "cap": 100.0, "per": -5.0, "cns_per": None, "pbr": 0.5, "div": 5.0}]}
+            v = F.valuation({"B": [{"kind": "buyback", "date": "20261130"}]})
+            self.assertEqual(v["per"], 10.0)                                  # 적자(음수 PER)는 뺀다
+            self.assertEqual(v["pbr"], round(400 / (300 / 2.0 + 100 / 0.5), 2))  # 시가총액 가중 조화평균
+            self.assertEqual(v["div"], 2.0)                                   # (300·1 + 100·5) ÷ 400
+            self.assertEqual(v["below_book"], 1)
+            self.assertEqual(v["rows"][1]["returns"][0]["kind"], "buyback")
+        finally:
+            F._DATA = saved
+        self.assertEqual(F._eok_of("1,124조 2,394억"), 11242394)
+        self.assertEqual(F._eok_of("5,000억"), 5000)
+        self.assertIsNone(F._eok_of("N/A"))
+
+    def test_export_release_title_and_numbers(self):
+        from terminal import exports as X
+        self.assertEqual(X.title_period("2026년 11월 1일 ~ 11월 20일 수출입 현황 [잠정치]"), {"kind": "20d", "start": "2026-11-01", "end": "2026-11-20"})
+        self.assertEqual(X.title_period("2026년 11월 1일 ~ 11월 10일 수출입 현황 [잠정치]")["kind"], "10d")
+        self.assertEqual(X.title_period("2026년 12월 수출입 현황 [잠정치]"), {"kind": "month", "start": "2026-12-01", "end": "2026-12-31"})
+        self.assertIsNone(X.title_period("2026년 10월 월간 수출입 현황 [확정치]"))
+        text = ("◇ 동기간 수출은 774 억 달러 로 전년동기대비 101.5% 증가 , 수입은 503 억 달러 로 39.4% 감소 했으며 , "
+                "무역수지는 271 억 달러 흑자 를 기록 ※ 조업일수 [(’25) 15.5 일 , (’26) 16.0 일 ] 고려 시 "
+                "일평균수출액 [(’25.11.) 24.8, (’26.11.) 48.4 억 달러 ] 95.2% 증가")
+        self.assertEqual(X.parse(text), {"exports": 774.0, "exports_yoy": 101.5, "imports": 503.0, "imports_yoy": -39.4,
+                                         "balance": 271.0, "daily_avg": 48.4, "daily_avg_yoy": 95.2, "workdays": 16.0, "workdays_prev": 15.5})
+
+    def test_retail_series_and_changes(self):
+        from terminal import retail as R
+        rows = [{"TMPV1": f"202611{d:02d}", "TMPV2": 80000000 + d * 100000} for d in range(1, 26)]
+        s = R.series(rows, "TMPV2")
+        self.assertEqual((s[0]["date"], s[0]["TMPV2"]), ("2026-11-01", 801000))  # 백만 원 → 억 원
+        saved = R._DATA
+        try:
+            R._DATA = {"at": "x", "deposit": s, "credit": [{"date": "2026-11-25", "TMPV2": 247624, "TMPV3": 191041, "TMPV4": 56583}]}
+            v = R.view()
+            self.assertEqual(v["deposit"]["w1"], round((s[-1]["TMPV2"] / s[-6]["TMPV2"] - 1) * 100, 1))
+            self.assertIsNone(v["credit"]["w1"])                              # 하루치뿐이면 변화 없음
+            self.assertEqual(v["credit_to_deposit"], round(247624 / s[-1]["TMPV2"] * 100, 1))
+        finally:
+            R._DATA = saved
+
+    def test_shareholder_returns_by_code(self):
+        from datetime import date
+        from terminal import filings as FL
+        saved = FL._DATA
+        try:
+            FL._DATA = {"items": {
+                "1": {"rcept_no": "20261130000001", "date": "20261130", "code": "005490", "kind": "buyback", "kind_ko": "자사주", "kind_en": "Buyback", "title": "자기주식취득결정"},
+                "2": {"rcept_no": "20260801000001", "date": "20260801", "code": "005490", "kind": "dividend", "kind_ko": "배당", "kind_en": "Dividend", "title": "배당"},
+                "3": {"rcept_no": "20261130000002", "date": "20261130", "code": "005490", "kind": "contract", "kind_ko": "수주", "kind_en": "Contract", "title": "계약"}}}
+            got = FL.returns_by_code(date(2026, 12, 1))
+            self.assertEqual([x["kind"] for x in got["005490"]], ["buyback"])  # 90일 밖·주주환원 아닌 공시는 빼고
+            self.assertEqual(len(FL.for_code("005490", date(2026, 12, 1))), 2)    # 종목 한 장: 120일 안 공시 모두
+        finally:
+            FL._DATA = saved
+
+
+class ThirdTierTest(unittest.TestCase):
+    """테마 지도 · 그룹 지도 · 영문 한국 뉴스 · 검색 노출(영어 HTML)."""
+
+    def test_group_holders_exact_names_total_and_self(self):
+        from terminal import groups as G
+        corp = {"032830": {"corp_name": "삼성생명"}, "028260": {"corp_name": "삼성물산"}, "000880": {"corp_name": "한화"},
+                "005930": {"corp_name": "삼성전자"}, "402340": {"corp_name": "SK스퀘어"}}
+        rows = [{"nm": "삼성생명보험㈜", "stock_knd": "보통주", "trmend_posesn_stock_qota_rt": "8.51"},
+                {"nm": "삼성물산㈜", "stock_knd": "보통주", "trmend_posesn_stock_qota_rt": "5.11"},
+                {"nm": "삼성물산㈜", "stock_knd": "보통주", "trmend_posesn_stock_qota_rt": "5.11"},   # 같은 표가 두 번
+                {"nm": "삼성생명공익재단", "stock_knd": "보통주", "trmend_posesn_stock_qota_rt": "0.07"},  # 재단은 계열사 아님
+                {"nm": "삼성전자㈜", "stock_knd": "보통주", "trmend_posesn_stock_qota_rt": "10.0"},      # 자기 자신(자사주)
+                {"nm": "이재용", "stock_knd": "우선주", "trmend_posesn_stock_qota_rt": "0.02"},
+                {"nm": "계", "stock_knd": "보통주", "trmend_posesn_stock_qota_rt": "19.69"},
+                {"nm": "계", "stock_knd": "합 계", "trmend_posesn_stock_qota_rt": "19.69"}]
+        got = G.holders_of(rows, corp, "005930")
+        self.assertEqual(got, {"firms": [{"code": "032830", "pct": 8.51}, {"code": "028260", "pct": 5.11}], "related": 19.69})
+        self.assertEqual(G.holders_of([{"nm": "에스케이스퀘어 주식회사", "stock_knd": "보통주식", "trmend_posesn_stock_qota_rt": "20.5"}], corp)["firms"],
+                         [{"code": "402340", "pct": 20.5}])  # 한글로 적은 영문 머리·'보통주식'
+
+    def test_theme_changes(self):
+        from terminal import themes as T
+        cs = [100.0 + i for i in range(25)]  # 100 … 124
+        self.assertEqual(T._back(cs, 130.0, 5), round((130 / 119 - 1) * 100, 2))
+        self.assertIsNone(T._back(cs[:3], 130.0, 5))
+        self.assertEqual(T._avg([1.0, None, 3.0]), 2.0)
+        self.assertEqual({th[5] for th in T.THEMES} - {"semi", "battery", "ship", "defense", "power", "consumer", "content", "bio"}, set())
+
+    def test_krnews_drops_fake_times_and_caps_sources(self):
+        from terminal import krnews as K
+        now = at("2026-12-01 18:00")
+        same = at("2026-12-01 17:27")
+        items = [{"source": "Korea Times", "title": f"Story {i}", "link": f"k{i}", "published": same} for i in range(5)]
+        items += [{"source": "Yonhap", "title": "Seoul stocks rise", "link": "y1", "published": at("2026-12-01 16:41")},
+                  {"source": "Korea Herald", "title": "Seoul stocks rise!", "link": "h1", "published": at("2026-12-01 16:14")},
+                  {"source": "Yonhap", "title": "Old news", "link": "y2", "published": at("2026-11-28 10:00")}]
+        got = K.pick(items, now)
+        self.assertEqual([x["link"] for x in got[:1]], ["y1"])                 # 시각이 있는 글이 먼저
+        self.assertNotIn("h1", [x["link"] for x in got])                        # 같은 제목은 하나만
+        self.assertNotIn("y2", [x["link"] for x in got])                        # 36시간 넘은 글은 빼고
+        self.assertEqual(sum(1 for x in got if x["source"] == "Korea Times"), K.PER_SOURCE)
+        self.assertTrue(all(x["published"] is None for x in got if x["source"] == "Korea Times"))  # 똑같은 시각은 믿지 않는다
+        self.assertTrue(K.MARKET.search("Seoul stocks rise for 4th day"))
+        self.assertIsNone(K.MARKET.search("Seoul Philharmonic to perform carol"))
+
+    def test_english_html_for_search_engines(self):
+        import server
+        html = server.page_html("index.html", "en")
+        self.assertIn('<html lang="en">', html)
+        self.assertIn("Korean stock market terminal in English", html)
+        self.assertIn('hreflang="en"', html)
+        self.assertIn('<html lang="ko">', server.page_html("index.html"))
+        self.assertIn("Korea market 101", server.page_html("guide.html", "en"))
+
+
+class ReviewFixTest(unittest.TestCase):
+    """2026-12-01 코드 점검에서 나온 문제들."""
+
+    def test_groups_fall_back_to_last_year_quarterly_and_keep_old(self):
+        from datetime import date
+        from unittest import mock
+        from terminal import groups as G
+        asked = []
+
+        class R:
+            def __init__(self, d): self.d = d
+            def json(self): return self.d
+
+        def dart(path, **p):
+            asked.append((p["bsns_year"], p["reprt_code"]))
+            ok = (p["bsns_year"], p["reprt_code"]) == ("2026", "11014")
+            return R({"status": "000" if ok else "013", "list": [{"nm": "계", "stock_knd": "보통주", "trmend_posesn_stock_qota_rt": "20.0"}] if ok else []})
+        with mock.patch.object(G.EARN, "_dart", side_effect=dart):
+            rows, rep = G._latest("x", date(2027, 1, 10))  # 1월: 올해 보고서도 지난해 사업보고서도 아직 없다
+        self.assertEqual(rep, "2026-11014")
+        self.assertEqual(asked[:4], [("2027", "11014"), ("2027", "11012"), ("2027", "11013"), ("2026", "11011")])
+        saved = G._DATA
+        try:
+            G._DATA = {"holders": {"005930": {"firms": [{"code": "032830", "pct": 8.51}], "related": 19.69, "report": "2026-11014"}}}
+            with mock.patch.dict("os.environ", {"DART_KEY": "k"}), \
+                 mock.patch.object(G, "corp_codes", return_value={"005930": {"corp_code": "1", "corp_name": "삼성전자"}}), \
+                 mock.patch.object(G, "_latest", return_value=([], "")):
+                d = G.refresh(at("2027-01-10 10:00"))
+            self.assertEqual(d["holders"]["005930"]["related"], 19.69)  # 못 찾았으면 지난번 지분을 지우지 않는다
+        finally:
+            G._DATA = saved
+
+    def test_usd_view_needs_same_day(self):
+        from terminal import foreign as F
+        days = [f"2026-11-{d:02d}" for d in range(1, 13)]
+        kospi = {"key": "KOSPI", "name": "코스피", "change_pct": 1.0, "as_of": "2026-11-12T16:15:00+09:00", "spark": [100.0] * 12, "days": days}
+        usd = {"key": "usdkrw", "value": 1400.0, "change_pct": 0.5, "as_of": "2026-11-13T09:00:00+09:00", "spark": [1300.0] * 11 + [1400.0],
+               "days": days[1:] + ["2026-11-13"]}
+        self.assertIsNone(F.usd_view({"indices": [kospi], "macro": [usd]}))   # 지수는 12일, 환율은 13일 → 오늘 칸은 섞지 않는다
+        self.assertEqual(F._window(kospi, usd)["fx"], 0.0)                    # 1개월은 지수 마지막 날(12일)의 환율로 맞춘다(13일 1400이 아니라)
+        self.assertIsNone(F._window(kospi, {**usd, "days": days[1:-1] + ["2026-11-13", "2026-11-14"]}))  # 그날 환율이 없으면 빼고
+
+    def test_correction_replaces_earlier_filing_of_another_day(self):
+        from terminal import filings as FL
+        items = {v["rcept_no"]: v for v in (
+            {"rcept_no": "20261128000001", "code": "005490", "title": "주요사항보고서(자기주식취득결정)", "date": "20261128"},
+            {"rcept_no": "20261127000001", "code": "010140", "title": "단일판매ㆍ공급계약체결", "date": "20261127"},
+            {"rcept_no": "20261128000009", "code": "010140", "title": "단일판매ㆍ공급계약체결", "date": "20261128"})}
+        fresh = [{"rcept_no": "20261201000001", "code": "005490", "title": "[기재정정]주요사항보고서(자기주식취득결정)", "corrected": True,
+                  "base": "주요사항보고서(자기주식취득결정)"}]
+        items[fresh[0]["rcept_no"]] = fresh[0]
+        FL.drop_corrected(items, fresh)
+        self.assertEqual(sorted(items), ["20261127000001", "20261128000009", "20261201000001"])  # 정정 전 것만 빠지고 다른 계약 둘은 그대로
+
+    def test_us_rates_without_fed_policy_goes_to_partial(self):
+        from terminal import build
+        self.assertEqual(build._us_rates_keys({"policy": None, "items": [1]}), {"us_rates": None, "us_rates_partial": {"policy": None, "items": [1]}})
+        self.assertEqual(build._us_rates_keys({"policy": {"low": 3.75}}), {"us_rates": {"policy": {"low": 3.75}}})
+        self.assertEqual(build._us_rates_keys(None), {"us_rates": None})

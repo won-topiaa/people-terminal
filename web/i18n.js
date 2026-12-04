@@ -7,8 +7,8 @@ const EN_COPY = {
   "공포탐욕": "Fear & Greed", "금리·물가": "Rates & CPI", "대장주": "Market leaders", "주요 지수": "Key indices",
   "종목·지표 검색 → 관심에 추가": "Find stocks or indicators", "종목 검색": "Search stocks and indicators",
   "회사용 화면": "Office view", "엑셀": "Sheet", "메일": "Mail",
-  "누르면 업무 화면처럼 바뀝니다. ` 키(숫자 1 왼쪽)로 터미널과 오갑니다": "Open an office view (Korean). Press ` to return to the terminal.",
-  "하루 브리핑 노선": "Daily briefing schedule (KST)", "출근": "Morning", "장중": "Intraday", "퇴근": "Evening",
+  "누르면 업무 화면처럼 바뀝니다. ` 키(숫자 1 왼쪽)로 터미널과 오갑니다": "Switch to an office-style view. Press ` (left of 1) to go back and forth.",
+  "하루 브리핑 노선": "Daily briefing schedule (KST)", "출근": "Pre-open", "장중": "Live", "퇴근": "Close",
   "출퇴근 3분 브리핑": "Three-minute market briefing", "불러오는 중": "Loading…", "아직 자료가 없습니다.": "No data yet.",
   "AI 요약": "AI summary", "AI 번역": "AI translation", "시장 온도": "Market temperature", "온도 계산법": "How the score is calculated",
   "공포": "Fear", "탐욕": "Greed", "중립": "Neutral", "극단적 공포": "Extreme fear", "극단적 탐욕": "Extreme greed",
@@ -27,11 +27,11 @@ const EN_COPY = {
   "섹터 값은 ETF 등락률의 중앙값 · 변동성은 최근 20거래일 하루 평균 움직임 · 레버리지·인버스 제외": "Sector returns are median ETF returns. Volatility is the standard deviation of daily returns over 20 trading days. Leveraged and inverse ETFs are excluded.",
   "정보 제공용이며 투자 권유가 아닙니다. 시세는 늦을 수 있습니다.": "For information only, not investment advice. Quotes may be delayed.",
   "출처": "Sources", "네이버 증권": "Naver Finance", "ETF 섹터 · worker's terminal": "ETF sectors · worker's terminal",
-  "출근 브리핑": "Morning briefing", "출근길 브리핑": "Morning briefing", "장중 브리핑": "Intraday briefing",
-  "퇴근 브리핑": "Evening briefing", "퇴근길 브리핑": "Evening briefing", "주말 브리핑": "Weekend briefing",
+  "출근 브리핑": "Before Korea opens", "출근길 브리핑": "Before Korea opens", "장중 브리핑": "Korea market live",
+  "퇴근 브리핑": "Korea close recap", "퇴근길 브리핑": "Korea close recap", "주말 브리핑": "Weekly recap",
   "미 증시 마감": "US market close", "국내 증시 진행 중": "Korean market open", "국내 증시 마감": "Korean market close",
   "한 주 정리": "Weekly recap", "주말 사이 소식": "Weekend news", "간밤 미국장 휴장": "US market closed overnight",
-  "출근하면서 꼭 보자": "Morning must-reads", "장중에 꼭 보자": "Intraday must-reads", "퇴근하면서 꼭 보자": "Evening must-reads",
+  "출근하면서 꼭 보자": "Before the open: must-reads", "장중에 꼭 보자": "Intraday must-reads", "퇴근하면서 꼭 보자": "After the close: must-reads",
   "주말에 꼭 보자": "Weekend must-reads", "꼭 볼 뉴스": "Must-reads", "거래 중": "Trading",
   "현재가": "Price", "등락": "Change", "30일": "30 days", "값": "Value", "지수": "Indices", "환율 (원)": "FX (KRW)",
   "금리·유가·코인": "Rates, oil & crypto", "환율": "FX", "심리": "Sentiment", "원자재": "Commodities", "코인": "Crypto",
@@ -94,13 +94,65 @@ const EN_COPY = {
   "외국인 순매수": "Net foreign buying", "+1조 100점, -1조 0점": "+₩1tn scores 100; −₩1tn scores 0", "12 이하 100점, 35 이상 0점": "100 at 12 or below; 0 at 35 or above",
   "금통위 금리 결정": "Bank of Korea rate decision", "미 고용보고서": "US jobs report",
   "FOMC 금리 결정": "FOMC rate decision", "미 소비자물가(CPI)": "US Consumer Price Index (CPI)",
+  "서울": "Seoul", "경기": "Gyeonggi", "인천": "Incheon", "부산": "Busan", "대구": "Daegu", "대전": "Daejeon",
+  "광주": "Gwangju", "울산": "Ulsan", "세종": "Sejong", "강원": "Gangwon", "충북": "North Chungcheong", "충남": "South Chungcheong",
+  "전북": "North Jeolla", "전남": "South Jeolla", "경북": "North Gyeongsang", "경남": "South Gyeongsang", "제주": "Jeju",
+  "코스피 수급": "KOSPI flows", "코스닥 수급": "KOSDAQ flows", "코스피 대장주": "KOSPI leaders", "미국 대장주": "US leaders",
+  "미 10년물": "US 10Y", "WTI": "WTI", "시장 공포지수": "Market fear gauge", "실시간": "Real time",
+  "외국인 투자자": "Foreign investors", "하루": "1D", "5일": "5D", "통화": "Currency", "수급 기준": "Flows as of",
+  "국내 종목 등락을 원화 또는 달러 기준으로": "Show Korean stock moves in won or in US dollars",
+  "코스피 시가총액 상위 50종목 · 네이버 증권": "Top 50 KOSPI stocks by market cap · Naver Finance",
+  "주요 공시": "Key filings", "코스피 시가총액 상위 50종목 · 최근 7일 · DART": "Top 50 KOSPI stocks · last 7 days · DART (Korean filings)",
+  "밤사이 미국에서 본 한국": "Korea in US trading", "공시": "Filings",
+  "밸류업·주주환원": "Value-up & shareholder returns", "정렬": "Sort", "PBR 낮은 순": "Lowest PBR", "배당 높은 순": "Highest yield", "주주환원": "Payouts",
+  "코스피 시가총액 상위 50종목 · 네이버 증권 · DART": "Top 50 KOSPI stocks · Naver Finance · DART",
+  "한국 경제 신호": "Korea signals", "관세청 수출입 현황(잠정치) · 금융투자협회": "Korea Customs Service preliminary trade data · KOFIA",
+  "지수·휴장": "Index & holidays", "핵심 숫자": "Key numbers", "최근 공시": "Recent filings",
+  "최근 20거래일 외국인 순매수(억 원)": "Foreign net buying, last 20 sessions", "종목 코드가 없습니다.": "No stock code given.",
+  "종목을 찾지 못했습니다.": "Stock not found.", "밸류업": "Value-up", "수출": "Exports", "개인 투자자 온도": "Retail investor gauges",
+  "테마 지도": "Korea themes", "1주": "1W", "테마 값 = 대표 종목 등락의 평균 · 네이버 증권": "Theme value = average move of its representative stocks · Naver Finance",
+  "한국 시장 101": "Korea 101", "그룹 지도": "Groups", "테마": "Themes",
+  "달러로 본 지수": "Indices in US dollars", "외국인 순매수·순매도": "Foreign buying & selling",
+  "코스피 ETF": "KOSPI ETF", "코스닥 ETF": "KOSDAQ ETF", "ETF": "ETF", "지표": "Indicator",
 };
 
+// 언어: 주소의 ?lang=en|ko(공유·검색 노출용, 고르면 기억) → 이 브라우저에 기억한 선택 → 브라우저 언어(한국어가 아니면 영어).
+// 토스 미니앱 안에선 늘 한국어로 시작한다(PT_TOSS는 toss-config.js가 먼저 정한다)
 let language = "ko";
-try { if (localStorage.getItem("pt.lang") === "en") language = "en"; } catch (_) { /* storage is optional */ }
+(() => {
+  let q = null, stored = null;
+  try { q = new URLSearchParams(location.search).get("lang"); } catch (_) { /* 주소 없음 */ }
+  try { stored = localStorage.getItem("pt.lang"); } catch (_) { /* storage is optional */ }
+  if (q === "en" || q === "ko") {
+    language = q;
+    try { localStorage.setItem("pt.lang", q); } catch (_) { /* 이번 화면만 */ }
+  } else if (stored === "en" || stored === "ko") language = stored;
+  else if (!window.PT_TOSS) {
+    const first = (navigator.languages && navigator.languages[0]) || navigator.language || "ko";
+    language = /^ko\b/i.test(first) ? "ko" : "en";
+  }
+})();
 document.documentElement.lang = language;
 const englishCopy = (ko) => Object.hasOwn(EN_COPY, ko) ? EN_COPY[ko] : ko;
 const t = (ko, en = englishCopy(ko)) => language === "en" ? en : ko;
+// 서버가 영어판(…_en)을 같이 주는 글(브리핑·이슈·일정 설명): 영어 화면이면 영어판, 없으면 한국어 원문.
+// langOf는 그 글의 lang 속성(읽어 주기·글꼴이 맞게)
+const enOr = (ko, en) => (language === "en" && en ? en : ko);
+const langOf = (ko, en) => (language === "en" && en ? "en" : "ko");
+// 종목·ETF 이름: 영어 화면이면 서버의 name_en(서버도 모르면 한국어 이름 그대로)
+const nameOf = (x) => (!x ? "" : language === "en" && x.name_en ? x.name_en : t(x.name || ""));
+// 서버가 한국어 단위로 적어 보낸 값을 영어 화면에선 영어식으로: +5,733억 → +₩573.3bn · 50점 → 50 · 1,324.9원 → ₩1,324.9
+function tv(s) {
+  if (language !== "en" || typeof s !== "string") return s;
+  const m = s.trim().match(/^([+\-−]?)\s*(?:([\d,]+)조)?\s*(?:([\d,]+)억)?\s*(?:원)?$/);
+  if (m && (m[2] || m[3])) {
+    const n = (k) => Number((k || "0").replace(/,/g, ""));
+    const bn = (n(m[2]) * 10000 + n(m[3])) / 10;
+    return `${m[1] === "-" ? "−" : m[1]}₩${bn.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}bn`;
+  }
+  return s.replace(/^([+\-]?[\d,.]+)점$/, "$1").replace(/^([\d,.]+)\s?원$/, "₩$1")
+    .replace(/^([\d,.]+)만 원$/, (_, v) => `₩${(Number(v.replace(/,/g, "")) * 1e4).toLocaleString("en-US")}`);
+}
 
 // Bind only the original HTML (before live data) or an authored form. Updating
 // text nodes in place preserves inline icons, links, focus and unsent input.

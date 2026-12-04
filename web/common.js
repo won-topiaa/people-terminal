@@ -57,6 +57,31 @@ function stampText(raw) {
   if (!/(Z|[+-]\d\d:\d\d)$/.test(value) || !Number.isFinite(Date.parse(value))) return "";
   return `${kstStamp.format(new Date(value))} KST`;
 }
+// ---------- 내 시간대: 브라우저 시간대가 한국이 아니면(해외에서 보는 사람) 중요한 시각 옆에 그 사람 시각도 적는다.
+// 시험·확인용으로 localStorage pt.tz(예: America/New_York)로 바꿀 수 있다
+const TZ = (() => {
+  let z = "";
+  try { z = localStorage.getItem("pt.tz") || ""; } catch (_) { /* 저장 공간이 막혀도 기기 시간대 */ }
+  try { z = z || Intl.DateTimeFormat().resolvedOptions().timeZone || ""; new Intl.DateTimeFormat("en-US", { timeZone: z }); } catch (_) { z = ""; }
+  return z || "Asia/Seoul";
+})();
+const AWAY = TZ !== "Asia/Seoul";
+// 한국 시각(Date) → 내 시각 '2:00 PM EST' (날짜가 한국과 다르면 'Dec 9, 2:00 PM EST')
+function localClock(dt, withDay = true, zone = true) {
+  if (!AWAY || !(dt instanceof Date) || Number.isNaN(dt.getTime())) return "";
+  const loc = t("ko-KR", "en-US");
+  const day = (z) => dt.toLocaleDateString("sv-SE", { timeZone: z });
+  const time = dt.toLocaleTimeString(loc, { hour: "numeric", minute: "2-digit", timeZone: TZ, ...(zone ? { timeZoneName: "short" } : {}) });
+  return withDay && day(TZ) !== day("Asia/Seoul") ? `${dt.toLocaleDateString(loc, { month: "short", day: "numeric", timeZone: TZ })}, ${time}` : time;
+}
+// '2026-12-10' + '04:00'(한국 시각) → Date
+const kstDate = (ymd, hm) => new Date(`${ymd}T${hm}:00+09:00`);
+// 한국 장 시간(09:00~15:30 KST)을 내 시간대로 한 줄
+function krHoursText(ymd) {
+  const base = t("한국 증시 09:00~15:30 KST", "Korea market 09:00–15:30 KST");
+  if (!AWAY) return base;
+  return `${base} = ${localClock(kstDate(ymd, "09:00"), false, false)}–${localClock(kstDate(ymd, "15:30"), false)}`;
+}
 function dataTime(raw, label = "기준") {
   const stamp = stampText(raw);
   if (!stamp) return null;
@@ -86,7 +111,9 @@ function eok(v) {
 }
 // 바깥 주소(http·https)는 새 창, 이 사이트 안의 쪽(etf.html#semi 같은)은 같은 창. 그 밖(javascript: 등)은 글자만.
 const isWeb = (u) => typeof u === "string" && /^https?:\/\//.test(u);
-const isPage = (u) => typeof u === "string" && /^[\w-]+\.html(#[\w-]*)?$/.test(u);
+const isPage = (u) => typeof u === "string" && /^[\w-]+\.html(\?[\w=&-]*)?(#[\w-]*)?$/.test(u);
+// 국내 종목 한 장(stock.html). 코드가 이상하면 null(→ 링크 없이 글자만)
+const stockUrl = (code) => (typeof code === "string" && /^[0-9][0-9A-Z]{5}$/.test(code) ? `stock.html?code=${code}` : null);
 function link(href, attrs, ...kids) {
   if (isWeb(href)) return h("a", { href, target: "_blank", rel: "noopener noreferrer", ...attrs }, ...kids);
   if (isPage(href)) return h("a", { href, ...attrs }, ...kids);
@@ -144,6 +171,7 @@ const ICONS = {
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
   external: '<path d="M7 7h10v10"/><path d="M7 17 17 7"/>',
   chevL: '<path d="m15 18-6-6 6-6"/>',
   chevR: '<path d="m9 18 6-6-6-6"/>',
@@ -192,7 +220,7 @@ function bindSearch(input, list, onPick, local) {
     list.hidden = false;
     list.replaceChildren(...(arr.length
       ? arr.map((it) => h("li", null, h("button", { type: "button", onmousedown: (e) => e.preventDefault(), onclick: () => pick(it) },
-          h("b", { text: it.kind === "ind" ? t(it.name) : it.name }), h("small", { text: it.kind === "ind" ? indicatorGroup(it) : it.market || "" }))))
+          h("b", { text: nameOf(it) }), h("small", { text: it.kind === "ind" ? indicatorGroup(it) : t(it.market || "") }))))
       : [h("li", { class: "empty", text: t("결과 없음", "No results") })]));
   };
   input.addEventListener("input", () => {

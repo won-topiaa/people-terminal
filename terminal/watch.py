@@ -11,6 +11,7 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
+from . import names as N
 from . import sources as S
 
 MAX = 10  # 화면의 관심 최대 개수(web/app.js WMAX)와 같게. 모두 종목이어도 시세를 다 준다
@@ -38,7 +39,7 @@ def search(q: str, limit: int = 8) -> list[dict]:
         code = it.get("code") if it.get("nationCode") == "KOR" else it.get("reutersCode")
         if it.get("nationCode") not in ("KOR", "USA") or not code or not nation(code):
             continue
-        out.append({"code": code, "name": it.get("name"), "market": (it.get("typeName") if it["nationCode"] == "KOR" else it.get("typeCode")) or "",
+        out.append({"code": code, "name": it.get("name"), "name_en": N.en(it.get("name")), "market": (it.get("typeName") if it["nationCode"] == "KOR" else it.get("typeCode")) or "",
                     "nation": it["nationCode"]})
         if len(out) >= limit:
             break
@@ -51,7 +52,8 @@ def _kr(code: str) -> dict:
     h = S._history(f"{S.NAVER_API}/chart/domestic/item/{code}/day?startDateTime="
                    f"{(today - timedelta(days=45)).strftime('%Y%m%d')}&endDateTime={today.strftime('%Y%m%d')}")
     price = S.num(b.get("closePrice"))
-    return {"code": code, "nation": "KOR", "name": b.get("stockName"), "price": price,
+    return {"code": code, "nation": "KOR", "name": b.get("stockName"), "name_en": N.en(b.get("stockName")), "price": price,
+            "market": b.get("stockExchangeName"),
             "as_of": b.get("localTradedAt"),
             "price_text": f"{price:,.0f}원" if price is not None else "-",
             "change_pct": S.num(b.get("fluctuationsRatio")), "status": b.get("marketStatus"),
@@ -68,7 +70,8 @@ def _us(code: str) -> dict:
     change = S.num(b.get("fluctuationsRatio"))
     if b.get("marketStatus") == "PREOPEN" and not change:
         change = S._us_last_change(code)  # 개장 전엔 0으로 비어 있어 직전 거래일 등락을 쓴다
-    return {"code": code, "nation": "USA", "name": b.get("stockName"), "price": price,
+    name_en = N.us_name(b.get("stockNameEng"), code.split(".")[0])
+    return {"code": code, "nation": "USA", "name": b.get("stockName"), "name_en": name_en, "price": price,
             "as_of": b.get("localTradedAt"),
             "price_text": f"${price:,.2f}" if price is not None else "-",
             "change_pct": change, "status": b.get("marketStatus"),

@@ -254,6 +254,7 @@ html:not([lang="en"]) .source-language, .source-language:has(+ #lines:empty) { d
 .col { display: contents; }
 .o1 { order: 1; } .o2 { order: 2; } .o3 { order: 3; } .o4 { order: 4; } .o5 { order: 5; } .o6 { order: 6; }
 .o7 { order: 7; } .o8 { order: 8; } .o9 { order: 9; } .o10 { order: 10; } .o11 { order: 11; } .o12 { order: 12; } .o13 { order: 13; } .o14 { order: 14; }
+.o15 { order: 15; } .o16 { order: 16; } .o17 { order: 17; } .o18 { order: 18; } .o19 { order: 19; } .o20 { order: 20; } .o21 { order: 21; }
 .foot { order: 99; }
 @media (min-width: 820px) {
   .board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
@@ -365,6 +366,21 @@ a.nm:hover b { text-decoration: underline; }
 .tbl.kv .tr { grid-template-columns: minmax(0, 1fr) auto 74px; }
 .tbl.s .tr { grid-template-columns: minmax(0, 1fr) auto; }
 .tbl.s .tr:not(.band) { min-height: 46px; }
+/* 외국인 투자자: 달러로 본 지수(이름 · 원화 · 달러 · 환율 효과)와 종목별 외국인 순매수(이름 · 금액 · 20일 보유 변화) */
+.tbl.fx .tr { grid-template-columns: minmax(0, 1fr) 62px 62px 72px; }
+.tbl.fx .tr.sub { min-height: 24px; padding-block: 0 4px; border-top: 0; font-size: 12px; }
+.tbl.fl2 { border-top: 1px solid var(--line); }
+.tbl.fl2 .tr { grid-template-columns: minmax(0, 1fr) auto 64px; }
+.fx-note { margin: 0; padding: 2px 14px 8px; font-size: 11.5px; color: var(--muted); }
+/* 주요 공시 */
+.fil { list-style: none; margin: 0; padding: 0; }
+.fi { padding: 10px 14px; border-top: 1px solid var(--line); }
+.fi:first-child { border-top: 0; }
+.fi-top { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; }
+.fi-top b { min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.fi-d { margin-left: auto; flex: none; color: var(--faint); font: 11.5px var(--mono); }
+.fi-sum { display: block; margin-top: 4px; color: var(--ink-2); font-size: 12.5px; line-height: 1.5; text-decoration: none; }
+a.fi-sum:hover { text-decoration: underline; }
 .del { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 13px; background: none; color: var(--muted); cursor: pointer; }
 .del .ic { width: 14px; height: 14px; }
 .del:hover { background: var(--band); color: var(--ink); }
@@ -552,4 +568,61 @@ html[lang="en"] .fl-row { grid-template-columns: 72px minmax(0, 1fr) 88px; }
 
 /* 토스 미니앱의 ETF 섹터 쪽: 이름·뒤로가기는 토스 내비게이션 바가 맡는다(우리 것과 겹치면 안 됨) */
 html.toss .topbar.solo, html.toss .page > .back { display: none !important; }
+/* 밸류업 판: 이름 · PBR · PER · 배당 */
+.v-sum { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 2px 14px 10px; font-size: 12.5px; color: var(--muted); }
+.v-sum b { color: var(--ink); font-family: var(--mono); font-weight: 600; }
+.tbl.vu .tr { grid-template-columns: minmax(0, 1fr) 54px 54px 54px; }
+.nm .rtag { flex: none; padding: 0 6px; border-radius: 999px; background: var(--band); color: var(--ink-2); font-size: 10.5px; font-weight: 600; }
+/* 한국 경제 신호: 수출(기간 · 수출 · 전년 대비 · 일평균) · 개인 투자자 온도(이름 · 값 · 1주 · 1개월 · 흐름) */
+.tbl.ex .tr { grid-template-columns: minmax(0, 1fr) 70px 64px 70px; }
+.tbl.rt { border-top: 1px solid var(--line); }
+.tbl.rt .tr { grid-template-columns: minmax(0, 1fr) auto 48px 52px 52px; }
+/* 종목 한 장(stock.html) */
+.page.stock .page-head { align-items: flex-end; margin-bottom: 8px; }
+.st-price { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.st-price .num { font: 600 22px var(--mono); letter-spacing: -0.02em; }
+.st-price .muted { font: 13px var(--mono); }
+.st-price .c { font: 600 14px var(--mono); }
+.page.stock .spark.wide { height: 54px; margin: 6px 0 10px; }
+.st-grid { display: grid; gap: 8px; }
+@media (min-width: 820px) { .st-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } .st-wide { grid-column: 1 / -1; } }
+.st-bars { display: flex; gap: 3px; height: 84px; padding: 6px 14px; }
+.st-bars .bcol { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.st-bars .btop, .st-bars .bbot { flex: 1; display: flex; }
+.st-bars .btop { align-items: flex-end; border-bottom: 1px solid var(--line); }
+.st-bars .bbot { align-items: flex-start; }
+.st-bars .bar { width: 100%; border-radius: 2px; background: var(--flat); }
+.st-bars .bar.up { background: var(--up); }
+.st-bars .bar.down { background: var(--down); }
 
+.fi-co { min-width: 0; overflow: hidden; color: inherit; text-decoration: none; }
+a.fi-co:hover b { text-decoration: underline; }
+.tbl.sk .tr { grid-template-columns: minmax(0, 1fr) auto; min-height: 44px; }
+.tbl.sk .nm small { white-space: normal; }
+/* 한국 시장 101(guide.html): 한국어·영어 두 벌 중 지금 언어만 */
+html[lang="en"] [data-l="ko"], html:not([lang="en"]) [data-l="en"] { display: none !important; }
+.guide .gd-grid { display: grid; gap: 8px; margin: 8px 0; }
+@media (min-width: 820px) { .guide .gd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+.gd-list { margin: 0; padding: 4px 14px 12px 32px; font-size: 13.5px; line-height: 1.6; color: var(--ink-2); }
+.gd-list li + li { margin-top: 6px; }
+.gd-src { padding-left: 14px; list-style: none; font-size: 12.5px; }
+.gd-local { margin: 6px 0; padding: 8px 12px; border-radius: 12px; background: var(--band); font: 600 12.5px var(--mono); }
+
+
+/* 테마 지도: 테마 카드(이름 · 평균 등락 · 대표 종목 셋) */
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); gap: 6px; padding: 4px 12px 12px; }
+.th { display: flex; flex-direction: column; gap: 4px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--band); min-width: 0; }
+.th-h { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.th-h b { font-size: 13px; font-weight: 650; min-width: 0; line-height: 1.3; }
+.th-v { font: 600 15px var(--mono); }
+.th-why { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+.th-s { display: flex; justify-content: space-between; gap: 6px; color: inherit; font-size: 12px; text-decoration: none; min-width: 0; }
+.th-s span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.th-s span:last-child { flex: none; font-family: var(--mono); }
+a.th-s:hover span:first-child { text-decoration: underline; }
+/* 그룹 지도(groups.html) */
+.grp-grid { display: grid; gap: 8px; margin: 8px 0; }
+@media (min-width: 820px) { .grp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+.tbl.gr .tr { grid-template-columns: minmax(0, 1fr) 64px; align-items: start; padding-block: 8px; }
+.tbl.gr .own { display: block; margin-top: 2px; color: var(--muted); font-size: 11.5px; white-space: normal; }
+.tbl.pf .tr { grid-template-columns: minmax(0, 1fr) 90px 90px 70px; }

@@ -12,7 +12,9 @@ const M_TABS = [["today", "오늘", "thermo"], ["watch", "관심", "star"], ["ma
 const M_HELLO = { MORNING: "출근길 브리핑", LIVE: "장중 브리핑", EVENING: "퇴근길 브리핑", WEEKEND: "주말 브리핑" };
 // 뉴스 이름은 시간대에 맞춰서
 const M_MUST = { MORNING: "출근하면서 꼭 보자", LIVE: "장중에 꼭 보자", EVENING: "퇴근하면서 꼭 보자", WEEKEND: "주말에 꼭 보자" };
-const mustTitle = (d) => t((d && M_MUST[d.mode]) || "꼭 볼 뉴스") + t("", " (Korean)");
+// 영어 화면인데 이슈 묶음에 영어판이 없으면(AI가 못 쓴 때) 한국어라고 알린다
+const mustTitle = (d) => t((d && M_MUST[d.mode]) || "꼭 볼 뉴스")
+  + (language === "en" && ((d?.briefing?.clusters || [])[0] || { headline_en: 1 }).headline_en ? "" : t("", " (Korean)"));
 
 const mChg = (v, text) => h("span", { class: `m-chg ${tone(v)}`, text: text ?? pct(v) });
 const mBand = (label) => h("span", { class: `m-band ${TEMP_TONE[label] || "flat"}`, text: t(label || "-") });
@@ -63,6 +65,70 @@ function mChips(kind, items) {
     "aria-selected": String(mChip[kind] === k), onclick: () => { mChip[kind] = k; renderMobile(DATA); } }, t(label))));
 }
 
+// ---------------------------------------------------------------- 외국인 눈으로(app.js renderForeign·renderOvernight와 같은 자료)
+
+function mUsdCard(d) {
+  const u = d.usd_view;
+  if (!u) return null;
+  return h("article", { class: "m-card" }, mHead("달러로 본 지수"),
+    h("div", { class: "m-list" }, u.rows.map((r) => mRow(r.name, `${t("원화", "KRW")} ${pct(r.krw)} · ${t("환율 효과", "FX")} ${pp2(r.fx_effect)}`,
+      t("달러 기준", "in USD"), mChg(r.usd), null, null, r.as_of))),
+    h("p", { class: "m-aicap", text: t(`원/달러 ${fmt(u.fx.value, 1)}원 (${pct(u.fx.change_pct)}) · 원화가 강해지면 달러로 본 수익이 커집니다`,
+      `USD/KRW ${fmt(u.fx.value, 1)} (${pct(u.fx.change_pct)}). A stronger won lifts returns in dollars.`) }));
+}
+// n개만(오늘 탭): EWY + 가장 크게 움직인 ADR. 머리줄의 '전체'는 시장 탭 '외국인'으로
+function mOvernightCard(d, n) {
+  const o = d.overnight;
+  if (!o) return null;
+  let rows = [o.ewy, ...(o.adrs || [])].filter(Boolean);
+  if (n) rows = [rows[0], ...rows.slice(1).sort((a, b) => Math.abs(b.change_pct || 0) - Math.abs(a.change_pct || 0)).slice(0, n - 1)];
+  const lead = rows[0];
+  const more = n ? h("button", { type: "button", class: "m-more", onclick: () => { mChip.market = "foreign"; mGo("market"); } }, t("전체"), icon("chevR")) : null;
+  return h("article", { class: "m-card" }, mHead("밤사이 미국에서 본 한국", more),
+    h("small", { class: "m-sub", text: lead.status === "OPEN" ? t("미국 거래 중", "US market open") : t(`미국 ${md(lead.as_of)} 마감`, `US close ${md(lead.as_of)}`) }),
+    h("div", { class: "m-list" }, rows.map((a) => mRow(a.ticker === "EWY" ? t("EWY · MSCI 한국 ETF", "EWY · MSCI Korea ETF") : nameOf(a), a.ticker === "EWY" ? "" : a.ticker,
+      `$${fmt(a.price)}`, mChg(a.change_pct), a.url))),
+    h("p", { class: "m-aicap", text: krHoursText(d.now.slice(0, 10)) }));
+}
+function mForeignCard(d) {
+  const f = d.foreign;
+  if (!f) return null;
+  const by = [...f.rows].sort((a, b) => b.net - a.net);
+  const row = (r) => mRow(nameOf(r), r.hold != null ? t(`외국인 보유 ${r.hold.toFixed(1)}%`, `foreign-owned ${r.hold.toFixed(1)}%`) : "", "", mChg(r.net, eok(r.net)), r.url);
+  return h("article", { class: "m-card" }, mHead("외국인 순매수·순매도"), dataTime(ymd8(f.date), "수급 기준"),
+    h("small", { class: "m-sub", text: t("순매수 상위", "Top foreign buying") }), h("div", { class: "m-list" }, by.filter((r) => r.net > 0).slice(0, 5).map(row)),
+    h("small", { class: "m-sub", text: t("순매도 상위", "Top foreign selling") }), h("div", { class: "m-list" }, by.reverse().filter((r) => r.net < 0).slice(0, 5).map(row)),
+    h("p", { class: "m-aicap", text: t("코스피 시가총액 상위 50종목", "Top 50 KOSPI stocks by market cap") }));
+}
+
+function mValueCard(d) {
+  const v = d.valuation;
+  const rows = [...v.rows].filter((r) => r.pbr != null).sort((a, b) => a.pbr - b.pbr).slice(0, 5);
+  const ret = v.rows.filter((r) => r.returns.length).sort((a, b) => b.returns[0].date.localeCompare(a.returns[0].date)).slice(0, 5);
+  const row = (r) => mRow(nameOf(r), `PER ${xTimes(r.per)} · ${t("배당", "yield")} ${r.div == null ? "-" : `${fmt(r.div, 2)}%`}`, `PBR ${xTimes(r.pbr)}`, null, stockUrl(r.code));
+  return h("article", { class: "m-card" }, mHead("밸류업·주주환원"),
+    h("p", { class: "m-aicap", text: t(`상위 50 PBR ${xTimes(v.pbr)} · PER ${xTimes(v.per)} · 배당 ${v.div == null ? "-" : `${fmt(v.div, 2)}%`} · PBR 1배 미만 ${v.below_book}종목`,
+      `Top-50 PBR ${xTimes(v.pbr)} · PER ${xTimes(v.per)} · yield ${v.div == null ? "-" : `${fmt(v.div, 2)}%`} · ${v.below_book} below book`) }),
+    h("small", { class: "m-sub", text: t("PBR 낮은 순", "Lowest PBR") }), h("div", { class: "m-list" }, rows.map(row)),
+    ret.length ? h("small", { class: "m-sub", text: t("최근 주주환원 공시", "Recent shareholder-return filings") }) : null,
+    ret.length ? h("div", { class: "m-list" }, ret.map((r) => mRow(nameOf(r), r.returns.map((x) => `${language === "en" ? x.kind_en : x.kind_ko} ${md(ymd8(x.date))}`).join(" · "),
+      "", null, stockUrl(r.code)))) : null);
+}
+function mRetailCard(d) {
+  const r = d.retail, chg = (x) => mChg(x.m1, x.m1 == null ? "-" : `${x.m1 > 0 ? "+" : ""}${x.m1}%`);
+  return h("article", { class: "m-card" }, mHead("개인 투자자 온도"),
+    h("div", { class: "m-list" },
+      r.deposit ? mRow(t("투자자예탁금", "Investor deposits"), t("1개월 변화", "1-month change"), trillion(r.deposit.value), chg(r.deposit)) : null,
+      r.credit ? mRow(t("신용거래융자", "Margin loans"), t("1개월 변화", "1-month change"), trillion(r.credit.value), chg(r.credit)) : null),
+    h("p", { class: "m-aicap", text: t(`${md((r.deposit || r.credit).date)} 기준 · 금융투자협회 · 매수·매도 신호가 아닙니다`, `As of ${md((r.deposit || r.credit).date)} · KOFIA · not a trading signal`) }));
+}
+function mExportsCard(d) {
+  const rel = d.exports.releases.slice(0, 3), top = rel[0], note = language === "en" ? top.summary_en : top.summary_ko;
+  return h("article", { class: "m-card" }, mHead(t("수출(관세청 잠정치)", "Exports (customs, preliminary)"), null, !!note && top.by === "ai"),
+    h("div", { class: "m-list" }, rel.map((e) => mRow(exportPeriod(e), t(`일평균 ${pct(e.daily_avg_yoy)}`, `per day ${pct(e.daily_avg_yoy)}`), usdBn(e.exports), mChg(e.exports_yoy), e.url))),
+    note ? h("p", { class: "m-aicap", text: note }) : null);
+}
+
 // ---------------------------------------------------------------- 오늘
 
 function mToday(d) {
@@ -77,23 +143,28 @@ function mToday(d) {
       text: q.key === "us10y" ? q.change_text : null, url: q.url, at: q.as_of }))].filter(Boolean);
   const fg = L.fear_greed, sm = L.semi, us = d.us;
   const week = d.mode === "WEEKEND" ? ((d.week || {}).indices || []) : [];  // 주말엔 미국장 줄 대신 한 주 등락
-  const out = [], change = briefChange(b);
-  const translated = language === "en" && Array.isArray(b.lines_en) && b.lines_en.length === (b.lines || []).length && b.lines_en.length > 0;
+  const out = [], change = briefChange(b), lines = briefLines(b);
 
   out.push(h("article", { class: "m-card m-hero" },
     h("div", { class: "m-temp" }, h("span", { class: "m-num", text: temp.score ?? "--" }),
-      h("div", null, mBand(b.label), b.by === "ai" ? mAi("AI 요약") : null, h("small", { text: t("시장 온도 · 100점 만점") }), dataTime(b.at, "작성"))),
+      h("div", null, mBand(b.label), briefAi(b) ? mAi("AI 요약") : null, h("small", { text: t("시장 온도 · 100점 만점") }), dataTime(b.at, "작성"))),
     h("div", { class: "m-bar", "aria-hidden": "true" }, h("span", { style: `left:${temp.score ?? 50}%` })),
     change ? h("p", { class: "brief-change", text: change }) : null,
-    language === "en" && !translated && b.lines?.length ? h("small", { text: "Briefing in Korean" }) : null,
-    h("ol", { class: "m-lines", lang: translated ? "en" : "ko" }, (translated ? b.lines_en : (b.lines || [])).map((l) => h("li", { text: l }))),
+    language === "en" && lines.lang === "ko" && lines.list.length ? h("small", { text: "Briefing in Korean" }) : null,
+    h("ol", { class: "m-lines", lang: lines.lang }, lines.list.map((l) => h("li", { text: l }))),
     week.length ? h("p", { class: "m-us" }, h("b", { text: t("이번 주") }), ...week.flatMap((q) => [" · ", `${t(q.name)} `, mChg(q.change_pct)]))
       : us && d.mode !== "MORNING" && d.mode !== "WEEKEND" ? h("p", { class: "m-us" }, h("b", { text: us.open ? t("미국장 거래 중", "US market open") : t(`미국장 ${md(us.date)} 마감`, `US close: ${md(us.date)}`) }),
         ...us.indices.slice(0, 2).flatMap((q) => [" · ", `${t(q.name)} `, mChg(q.change_pct)])) : null));
 
+  // 영어 화면: 코스피·코스닥 칸에 달러 기준 등락도(외국인은 달러로 수익을 센다)
+  const usdRow = (key) => language === "en" && (d.usd_view?.rows || []).find((r) => r.key === key);
   out.push(h("div", { class: "m-tiles" }, idx.map((q) => link(q.url, { class: "m-tile" },
     h("span", { class: "m-tn" }, t(q.name), q.status === "OPEN" ? h("i", { class: "m-live", title: t("거래 중") }) : null),
-    h("b", { class: "m-tv", text: fmt(q.value) }), mChg(q.change_pct), spark(q.spark), dataTime(q.as_of)))));
+    h("b", { class: "m-tv", text: fmt(q.value) }), mChg(q.change_pct),
+    usdRow(q.key) ? h("small", { class: "m-usd" }, "in USD ", h("span", { class: tone(usdRow(q.key).usd), text: pct(usdRow(q.key).usd) })) : null,
+    spark(q.spark), dataTime(q.as_of)))));
+  // 아침(간밤 미국장 뒤)·영어 화면: 밤사이 미국에서 거래된 한국(EWY·ADR)
+  if (d.overnight && (d.mode === "MORNING" || language === "en")) out.push(mOvernightCard(d, 4));
   if (chips.length) out.push(h("div", { class: "m-pills" }, chips.map((c) => link(c.url, { class: "m-pill" },
     h("span", null, t(c.name), dataTime(c.at)), h("b", { text: c.value }), mChg(c.v, c.text)))));
 
@@ -117,7 +188,8 @@ function mToday(d) {
   const toNews = h("button", { type: "button", class: "m-more", onclick: () => { mChip.news = "kr"; mGo("news"); } }, t("뉴스"), icon("chevR"));
   if (issues.length) out.push(h("article", { class: "m-card" }, mHead(mustTitle(d), toNews, b.clusters_by === "ai"),
     dataTime(b.at, "작성"),
-    h("ol", { class: "m-issues", lang: "ko" }, issues.map((c) => h("li", null, link(((c.articles || [])[0] || {}).link, null, c.headline))))));
+    h("ol", { class: "m-issues" }, issues.map((c) => h("li", { lang: langOf(c.headline, c.headline_en) },
+      link(((c.articles || [])[0] || {}).link, null, enOr(c.headline, c.headline_en)))))));
 
   // 주말·미국장이 쉰 출근 시간엔 다음 주(이번 주) 일정을 모두(실적 포함). 평소엔 가장 가까운 경제 일정과
   // 가장 가까운 큰 실적(별 3개) 하나씩
@@ -131,7 +203,7 @@ function mToday(d) {
   const near = [cal.find((e) => e.kind === "macro"), cal.find((e) => e.kind === "earnings" && e.stars >= 3)].filter(Boolean)
     .sort((a, b) => a.d_day - b.d_day);
   // 늘 머리줄의 '전체'로 뉴스 탭 '일정·실적'에 갈 수 있게(토스 안에선 전체 일정을 보는 유일한 길)
-  if (we) out.push(evCard(t(`${we.label} 일정`, we.label === "다음 주" ? "Next week's events" : "This week's events"), we.events.slice(0, 4)));
+  if (we) out.push(evCard(t(`${we.label} 일정`, { "다음 주": "Next week's events", "이번 주": "This week's events" }[we.label] || "Next big event"), we.events.slice(0, 4)));
   else if (near.length) out.push(evCard("다음 일정", near));
 
   out.push(fullTerminalButton());
@@ -172,7 +244,7 @@ function mWatch() {
 
 function mMarket(d) {
   const L = d.life || {}, c = mChip.market, show = (k) => c === "all" || c === k, out = [];
-  out.push(mChips("market", [["all", "전체"], ["idx", "지수"], ["fx", "환율·금리"], ["mood", "심리"], ["pair", "같이 보기"], ["sector", "섹터"], ["life", "생활"]]));
+  out.push(mChips("market", [["all", "전체"], ["idx", "지수"], ["foreign", "외국인"], ["value", "밸류업"], ["fx", "환율·금리"], ["mood", "심리"], ["pair", "같이 보기"], ["sector", "섹터"], ["life", "생활"]]));
   if (c === "pair") {
     out.push(h("p", { class: "m-aicap", text: t("따로 보면 헷갈리고, 같이 보면 이해가 쉬운 지표들입니다. 지난 기록일 뿐 앞일을 알려 주진 않습니다.", "Read these indicators together for context. Historical relationships do not predict future moves.") }),
       ...BUNDLES.map((b) => mBundle(b, d)));
@@ -183,6 +255,9 @@ function mMarket(d) {
     h("span", null, h("b", { text: t("같이 보면 좋은 지표") }), h("small", { text: `${BUNDLES.slice(0, 3).map((b) => t(b.name)).join(" · ")} ${t(`외 ${BUNDLES.length - 3}개`, `and ${BUNDLES.length - 3} more`)}` })), icon("chevR")));
   if (show("idx")) out.push(h("article", { class: "m-card" }, mHead("지수"),
     h("div", { class: "m-list" }, d.indices.map((q) => mRow(q.name, q.key === ".VIX" ? "공포지수" : "", fmt(q.value), mChg(q.change_pct), q.url, q.key, q.as_of)))));
+  if (show("foreign")) out.push(...[mUsdCard(d), mOvernightCard(d), mForeignCard(d)].filter(Boolean),
+    h("div", { class: "m-pills" }, link("guide.html", { class: "m-pill" }, h("b", { text: t("한국 시장 101") })), link("groups.html", { class: "m-pill" }, h("b", { text: t("그룹 지도") }))));
+  if (show("value") && d.valuation) out.push(mValueCard(d));
   if (show("fx")) out.push(h("article", { class: "m-card" }, mHead("환율 · 금리 · 유가 · 코인"),
     h("div", { class: "m-list" },
       ...(L.fx || []).map((q) => mRow(q.name, "원", fmt(q.value, q.value < 300 ? 2 : 1), mChg(q.change_pct), q.url, q.key === "usdkrw" ? "usd" : q.key, q.as_of)),
@@ -198,14 +273,23 @@ function mMarket(d) {
     const t = (d.briefing || {}).temperature || {};
     rows.push(mRow("시장 온도", "이 터미널", String(t.score ?? "-"), mBand(d.briefing.label), null, "temp", d.briefing.at));
     out.push(h("article", { class: "m-card" }, mHead("투자 심리"), h("div", { class: "m-list" }, rows)));
+    if (d.retail) out.push(mRetailCard(d));
+  }
+  if (show("sector") && (d.themes || []).length) {
+    out.push(h("article", { class: "m-card" }, mHead("테마 지도"),
+      h("div", { class: "m-list" }, [...d.themes].sort((a, b) => (b.today ?? -99) - (a.today ?? -99)).map((th) => {
+        const top = [...th.stocks].filter((s) => s.change_pct != null).sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct))[0];
+        return mRow(language === "en" ? th.name_en : th.name, top ? `${nameOf(top)} ${pct(top.change_pct)} · ${t("1주", "1W")} ${pct(th.w1)}` : "",
+          "", mChg(th.today), top ? stockUrl(top.code) : null);
+      }))));
   }
   if (show("sector")) {
     const e = d.etf || {};
     out.push(h("article", { class: "m-card" }, mHead("ETF 섹터", h("a", { class: "m-more", href: "etf.html" }, t("전체"), icon("chevR"))),
       dataTime(d.updated?.etf, "수집"),
       h("div", { class: "m-list" },
-        ...(e.up || []).map((s) => mRow(s.name, s.lead.name, "", mChg(s.today), `etf.html#${s.id}`)),
-        ...(e.down || []).map((s) => mRow(s.name, s.lead.name, "", mChg(s.today), `etf.html#${s.id}`)))));
+        ...(e.up || []).map((s) => mRow(s.name, nameOf(s.lead), "", mChg(s.today), `etf.html#${s.id}`)),
+        ...(e.down || []).map((s) => mRow(s.name, nameOf(s.lead), "", mChg(s.today), `etf.html#${s.id}`)))));
   }
   if (show("life")) {
     const rows = [];
@@ -224,6 +308,7 @@ function mMarket(d) {
     if (L.us_prices) rows.push(cpiRow(L.us_prices, "미국 소비자물가", "us_cpi"));
     if (L.house && !TOSS) rows.push(mRow("서울 아파트 공포탐욕", "", String(Math.round(L.house.seoul.score)), mBand(L.house.seoul.band), L.house.url, "apt", L.house.month));
     out.push(h("article", { class: "m-card" }, mHead("생활 경제"), h("div", { class: "m-list" }, rows)));
+    if (d.exports) out.push(mExportsCard(d));
   }
   out.push(fullTerminalButton());
   return out;
@@ -231,8 +316,30 @@ function mMarket(d) {
 
 // ---------------------------------------------------------------- 뉴스
 
+// 이슈 태그: 영어 화면이면 영어 태그(영어 제목은 있는데 영어 태그가 없으면 한국어 태그는 빼고)
+const mTags = (c) => (language === "en" ? ((c.tags_en || []).length ? c.tags_en : c.headline_en ? [] : c.tags || []) : c.tags || []);
 function mNews(d) {
-  const out = [mChips("news", [["kr", "국내 이슈"], ["world", "해외 기사"], ["cal", "일정·실적"]])];
+  const chips = [["kr", "국내 이슈"], ["world", "해외 기사"], ["filings", "공시"], ["cal", "일정·실적"]];
+  if (language === "en" && (d.kr_en || {}).items) chips.splice(1, 0, ["kren", "Korea (EN)"]);  // 한국 언론 영문판(영어 화면만)
+  if (mChip.news === "kren" && (language !== "en" || !((d.kr_en || {}).items || []).length)) mChip.news = "kr";
+  const out = [mChips("news", chips)];
+  if (mChip.news === "kren") {
+    out.push(dataTime(d.kr_en.at, "수집"), ...d.kr_en.items.map((x) => link(x.link, { class: "m-card m-story" },
+      h("span", { class: "m-meta" }, h("i", { text: x.source }), ago(x.published, d.now)), h("b", { text: x.title }))));
+    return out;
+  }
+  if (mChip.news === "filings") {
+    const items = d.filings?.items || [];
+    if (items.length) out.push(dataTime(d.filings.at, "수집"));
+    out.push(...(items.length ? items.map((x) => {
+      const line = filingLine(x);
+      return link(x.url, { class: "m-card m-story m-fil" },
+        h("span", { class: "m-meta" }, h("i", { text: language === "en" ? x.kind_en : x.kind_ko }), md(ymd8(x.date))),
+        h("b", { text: language === "en" ? x.corp_en || x.corp : x.corp }),
+        h("p", { lang: line.lang, text: line.text }));
+    }) : [h("p", { class: "m-empty", text: t("최근 7일 주요 공시가 없습니다.", "No key filings in the last 7 days.") })]));
+    return out;
+  }
   if (mChip.news === "cal") {
     // 30일 안의 경제 일정과 주요 기업 실적(토스 안에선 전체 터미널이 없어 여기서 다 본다)
     const evs = calEvents(d);
@@ -240,15 +347,15 @@ function mNews(d) {
       h("span", { class: `m-dday ${e.d_day <= 3 ? "soon" : ""}`, text: e.d_day === 0 ? "D-day" : `D-${e.d_day}` }),
       h("span", { class: "m-nt" }, h("b", { text: eventTitle(e) }), h("small", { text: [when(e), earnTag(e)].filter(Boolean).join(" · ") }),
         dataTime(e.calendar_as_of, "일정표 기준"),
-        e.why ? h("span", { class: "m-why", lang: "ko", text: e.why }) : null)))
+        e.why ? h("span", { class: "m-why", lang: langOf(e.why, e.why_en), text: enOr(e.why, e.why_en) }) : null)))
       : [h("p", { class: "m-empty", text: t("30일 안에 정해진 일정이 없습니다.", "No confirmed events in the next 30 days.") })]));
     return out;
   }
   if (mChip.news === "kr") {
     if (d.briefing?.clusters?.length) out.push(dataTime(d.briefing.at, "작성"));
     out.push(...((d.briefing || {}).clusters || []).map((c) => link(((c.articles || [])[0] || {}).link, { class: "m-card m-story" },
-      h("b", { lang: "ko", text: c.headline }),
-      h("span", { class: "m-meta" }, ...(c.tags || []).slice(0, 2).map((tag) => h("i", { lang: "ko", text: tag })), t(`기사 ${c.count}건`, `Articles: ${c.count}`)))));
+      h("b", { lang: langOf(c.headline, c.headline_en), text: enOr(c.headline, c.headline_en) }),
+      h("span", { class: "m-meta" }, ...mTags(c).slice(0, 2).map((tag) => h("i", { text: tag })), t(`기사 ${c.count}건`, `Articles: ${c.count}`)))));
   } else {
     if (d.world?.articles?.length) out.push(dataTime(d.updated?.world, "수집"));
     out.push(...(((d.world || {}).articles) || []).map((a) => {
@@ -263,7 +370,9 @@ function mNews(d) {
 }
 
 // 뉴스 탭(국내 이슈·해외 기사)을 AI가 묶고 옮겼으면 제목 옆에 AI 표시만(2026-11-22 사용자: 설명 문장은 빼고 표시만)
-const newsAi = (d) => mChip.news === "kr" ? (d.briefing || {}).clusters_by === "ai" : language === "ko" && mChip.news === "world" && (d.world || {}).by === "ai";
+const newsAi = (d) => mChip.news === "kr" ? (d.briefing || {}).clusters_by === "ai"
+  : mChip.news === "filings" ? (d.filings?.items || []).some((x) => x.by === "ai" && (language === "en" ? x.summary_en : x.summary_ko))
+    : language === "ko" && mChip.news === "world" && (d.world || {}).by === "ai";
 
 // ---------------------------------------------------------------- 틀 · 그리기
 
@@ -300,7 +409,8 @@ function renderMobile(d, auto = false) {
     h("a", { class: "m-brand", href: "./" }, $(".logo") ? $(".logo").cloneNode(true) : null, h("span", { text: "worker's terminal" })),
     h("span", { class: "m-clock" }, d ? hm(d.now) : "", LIVE && !(d && d.stale) ? h("i", { class: "m-live", title: t("1분마다 갱신", "Updates every minute") }) : null),
     mLanguage, theme);
-  const newsTitle = mChip.news === "cal" ? t("주요 일정") : mChip.news === "world" && language === "en" ? t("해외 기사") : mustTitle(d);
+  const newsTitle = mChip.news === "cal" ? t("주요 일정") : mChip.news === "filings" ? t("주요 공시") : mChip.news === "kren" ? "Korea news in English"
+    : mChip.news === "world" && language === "en" ? t("해외 기사") : mustTitle(d);
   const title = mTab === "today"
     ? h("div", { class: "m-hello" }, h("h1", { text: t(d ? (M_HELLO[d.mode] || "브리핑") : "불러오는 중") }), h("p", { text: day }))
     : h("div", { class: "m-hello" }, h("h1", null, { watch: t("관심"), market: t("시장"), news: newsTitle }[mTab],
@@ -310,7 +420,7 @@ function renderMobile(d, auto = false) {
   root.replaceChildren(head, title, h("main", { class: "m-body" }, ...body, h("p", { class: "m-note", text: aiUsed(d) ? `${t(M_NOTE)} ${t(AI_NOTE)}` : t(M_NOTE) }),
       h("div", { class: "m-foot" }, h("p", { "data-visits": true, hidden: !visitsText(VISITS), text: visitsText(VISITS) }),
         // 토스 안에선 PC·웹의 전체 터미널로 가는 길(웹에선 이미 그 사이트라 안 보임). 바깥 링크라 openURL로 열린다
-        TOSS ? h("p", { class: "m-site" }, link(SITE_URL, null, "더 자세히 보기 · workersterminal.com")) : null, M_CONTACT)),
+        TOSS ? h("p", { class: "m-site" }, link(SITE_URL, null, t("더 자세히 보기 · workersterminal.com", "More on workersterminal.com"))) : null, M_CONTACT)),
     h("nav", { class: "m-nav", "aria-label": t("탭") }, M_TABS.map(([k, label, ic]) => h("button", { type: "button",
       class: k === mTab ? "on" : null, "aria-current": k === mTab ? "page" : null, onclick: () => mGo(k) }, icon(ic), h("span", { text: t(label) })))));
   initTheme(theme);

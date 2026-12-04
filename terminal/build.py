@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
 from datetime import datetime
 
@@ -17,7 +16,13 @@ from . import briefing as B
 from . import earnings as EARN
 from . import sources as S
 from . import etf as E
+from . import exports as X
+from . import krnews as K
+from . import filings as FL
+from . import foreign as F
 from . import life as L
+from . import names as N
+from . import retail as R
 from . import world as W
 
 
@@ -26,28 +31,15 @@ def kr_last_trade_day(market: dict) -> str | None:
     return (q or {}).get("as_of", "")[:10] or None
 
 
-def usd_kospi_return(market: dict) -> dict | None:
-    """같은 날짜의 지수와 원/달러 일별 값으로 계산한 가격지수 수익률."""
+def usd_kospi_return(market: dict, usd_view: dict | None) -> dict | None:
+    """기존 달러 기준 지수 계산을 인사이트 카드 형태로 전달한다."""
     kospi = B.find(market["indices"], "KOSPI") or {}
-    fx = B.find(market["macro"], "usdkrw") or {}
-
-    def points(q):
-        days, values = q.get("days") or [], q.get("spark") or []
-        if len(days) != len(values):
-            return {}
-        return {day: value for day, value in zip(days, values)
-                if isinstance(day, str) and isinstance(value, (int, float))
-                and not isinstance(value, bool) and math.isfinite(value) and value > 0}
-
-    indices, rates = points(kospi), points(fx)
-    days = sorted(indices.keys() & rates.keys())
-    if len(days) < 2:
+    row = B.find((usd_view or {}).get("rows", []), "KOSPI") or {}
+    month = row.get("month")
+    days = kospi.get("days") or []
+    if not month or not days:
         return None
-    start, end = days[0], days[-1]
-    return {"from": start, "to": end,
-            "krw_pct": round((indices[end] / indices[start] - 1) * 100, 2),
-            "usd_pct": round(((indices[end] / rates[end]) / (indices[start] / rates[start]) - 1) * 100, 2),
-            "observations": len(days)}
+    return {"from": month["from"], "to": days[-1], "krw_pct": month["krw"], "usd_pct": month["usd"]}
 
 
 def _life(market: dict, life: dict | None, checkpoints: list[dict]) -> dict:
@@ -62,7 +54,15 @@ def _life(market: dict, life: dict | None, checkpoints: list[dict]) -> dict:
     return {"rates": rates, "fx": [{k: q.get(k) for k in ("key", "name", "value", "change", "change_pct", "spark", "url", "status", "as_of")} for q in fx],
             "usd_broad": life.get("usd_broad"), "semiconductor_exports": life.get("semiconductor_exports"),
             "house": life.get("house"), "prices": life.get("prices"), "fear_greed": life.get("fg"),
-            "semi": life.get("semi"), "us_rates": _us_rates(market, life, rates, checkpoints), "us_prices": life.get("us_prices")}
+            "semi": life.get("semi"), **_us_rates_keys(_us_rates(market, life, rates, checkpoints)), "us_prices": life.get("us_prices")}
+
+
+def _us_rates_keys(u: dict | None) -> dict:
+    """연준 금리(policy)가 있으면 us_rates, 없으면(뉴욕 연준을 못 읽은 때) us_rates_partial로 보낸다.
+    예전 화면(검토 중인 토스 묶음)은 us_rates가 있으면 policy를 바로 읽어 null이면 멈춘다. 새 화면은 둘 다 읽는다."""
+    if u and not u.get("policy"):
+        return {"us_rates": None, "us_rates_partial": u}
+    return {"us_rates": u}
 
 
 def _us_rates(market: dict, life: dict, rates: dict | None, checkpoints: list[dict]) -> dict | None:
@@ -94,12 +94,21 @@ def _us_rates(market: dict, life: dict, rates: dict | None, checkpoints: list[di
 def schedule(today, checkpoints: list[dict], limit: int = 40) -> list[dict]:
     """주요 일정 칸: 경제 일정(별 3개, 8개까지)과 실적(30일 안, 회사마다 하나라 31개까지)을 날짜·시각 순으로.
     kind로 화면이 나눠 보여 준다. 실적 시즌에도 경제 일정이 잘리지 않게 넉넉히."""
-    macro = [{**e, "kind": "macro"} for e in checkpoints]
+    macro = [{"kind": "macro", **e} for e in checkpoints]  # 지수 이벤트·휴장은 calendar.json에 kind: index
     return sorted(macro + EARN.upcoming(today), key=EARN.order_key)[:limit]
+
+
+def _etf_en(etf: dict | None) -> dict | None:
+    """ETF 섹터 요약의 대표 ETF에 영어 이름(아는 것만)."""
+    if not etf:
+        return etf
+    lead = lambda s: {**s, "lead": {**s["lead"], "name_en": N.en(s["lead"].get("name"))}} if s.get("lead") else s
+    return {**etf, "up": [lead(s) for s in etf.get("up", [])], "down": [lead(s) for s in etf.get("down", [])]}
 
 
 def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_at: str | None,
              world: dict | None = None, life: dict | None = None, etf: dict | None = None, etf_at: str | None = None,
+             overnight: dict | None = None, themes: list[dict] | None = None,
              flow_history: list[dict] | None = None) -> dict:
     """1분 시세 + 30분 뉴스 + 정기·긴급 브리핑을 화면용 한 덩어리로."""
     mode = B.mode_for(now, kr_last_trade_day(market))
@@ -111,11 +120,14 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
                       "today": (brief.get("by") == "ai" and brief["macro_comments"].get(q["key"])) or B.macro_today(q)})
     world = world or {"at": None, "by": "rules", "articles": [], "errors": []}
     brief = {k: v for k, v in brief.items() if k != "seen"}  # 새 소식 가리개는 서버만 쓴다
+    if "lines_en" not in brief:  # 영어판이 생기기 전에 저장된 브리핑: 다음 정기 브리핑까지 규칙 영어 3줄로
+        brief["lines_en"] = B.rule_lines_en(mode, market, brief.get("clusters") or [])
     t = brief.get("temperature") or {}
     if t.get("score") is not None:  # 저장된 옛 브리핑의 이름표도 지금 구간 이름으로
         brief = {**brief, "label": B.band(t["score"]), "temperature": {**t, "label": B.band(t["score"])}}
     all_checkpoints = S.checkpoints(now.date(), limit=100)
-    checkpoints = all_checkpoints[:8]
+    checkpoints = all_checkpoints[:12]
+    usd_view = F.usd_view(market)
     order = [".INX", ".IXIC", ".DJI", ".VIX", "KOSPI", "KOSDAQ"] if mode == "MORNING" else ["KOSPI", "KOSDAQ", ".INX", ".IXIC", ".DJI", ".VIX"]
     indices = sorted(market["indices"], key=lambda q: order.index(q["key"]) if q["key"] in order else 99)
     return {
@@ -131,18 +143,31 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         "indices": indices,
         "macro": macro,
         "flows": market["flows"],
-        "korea_insight": {"usd_return": usd_kospi_return(market), "foreign_flow": flow_history or [],
+        "korea_insight": {"usd_return": usd_kospi_return(market, usd_view), "foreign_flow": flow_history or [],
                           "events": [e for e in all_checkpoints if e.get("country") == "KR"]},
-        "leaders": market["leaders"],
+        "leaders": {m: [{**r, "name_en": r.get("name_en") or N.en(r.get("name"))} for r in rows]
+                    for m, rows in market["leaders"].items()},
         "heatmap_default": "US" if mode == "MORNING" else "KR",
         "world": {"by": world["by"], "articles": world["articles"]},
         "life": _life(market, life, checkpoints),
-        "etf": etf or {"up": [], "down": []},
+        "etf": _etf_en(etf) or {"up": [], "down": []},
         "checkpoints": checkpoints[:4],  # 예전 화면(검토 중인 토스 묶음)용. 새 화면은 schedule을 쓴다
         "schedule": schedule(now.date(), checkpoints),
+        # 외국인 눈으로 본 한국: 달러 기준 등락 · 밤사이 EWY·ADR · 종목별 외국인 수급 · 주요 공시(영어 요약)
+        "usd_view": usd_view,
+        "overnight": overnight,
+        "foreign": F.flows(),
+        "filings": FL.recent(now.date()),
+        # 밸류업 판(상위 50 PER·PBR·배당 + 최근 주주환원 공시) · 수출 잠정치(관세청) · 개인 투자자 온도(예탁금·신용융자)
+        "valuation": F.valuation(FL.returns_by_code(now.date())),
+        "exports": X.latest(),
+        "retail": R.view(),
+        # 영어 테마 지도(대표 종목) · 한국 언론 영문판 뉴스
+        "themes": themes,
+        "kr_en": K.latest(),
         "updated": {"quotes": market["fetched_at"], "news": news_at, "briefing": brief["at"], "world": world["at"], "etf": etf_at},
         "errors": market.get("errors", []) + [f"해외 {e}" for e in world.get("errors", [])]
-        + list((life or {}).get("errors", [])) + EARN.errors(),
+        + list((life or {}).get("errors", [])) + EARN.errors() + F.errors() + FL.errors() + X.errors() + R.errors() + K.errors(),
         "sources": [
             {"name": "네이버 증권", "what": "지수·환율·금리·유가·수급·시총 상위", "url": "https://m.stock.naver.com"},
             {"name": "업비트", "what": "비트코인 원화 시세", "url": "https://upbit.com"},

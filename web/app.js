@@ -36,14 +36,18 @@ function briefChange(b) {
     : delta < 0 ? t(`${points}점 하락`, `down ${points} ${points === 1 ? "point" : "points"}`) : t("변동 없음", "unchanged");
   return t(`시장 온도 ${move} · 직전 브리핑(${at}) 대비`, `Market temperature ${move} since the previous briefing (${at})`);
 }
+// 3줄: 영어 화면이면 서버의 영어 3줄(lines_en), 없으면(예전 저장 브리핑) 한국어 원문
+const briefLines = (b) => (language === "en" && (b.lines_en || []).length ? { list: b.lines_en, lang: "en" } : { list: b.lines || [], lang: "ko" });
+// 'AI 요약' 표시: 지금 보이는 3줄을 AI가 썼을 때만(영어 3줄이 규칙으로 만든 것이면 표시 안 함)
+const briefAi = (b) => (briefLines(b).lang === "en" && language === "en" ? b.lines_en_by === "ai" : b.by === "ai");
 function renderBrief(d) {
   const b = d.briefing, temp = b.temperature || {};
   $("#boardTitle").textContent = t(d.mode_label);
   $("#boardTitle").title = [t(d.mode_sub), b.at ? t(`${hm(b.at)} 작성`, `Written at ${hm(b.at)} KST`) : ""].filter(Boolean).join(" · ");
   const urgent = /^긴급/.test(b.reason || "");  // 주말 새 소식으로 다시 쓴 건 긴급이 아니다
   $("#urgent").hidden = !urgent;
-  if (urgent) $("#urgent").textContent = language === "ko" ? b.reason : b.reason.replace(/^긴급/, "Alert").replace("코스피", "KOSPI").replace("코스닥", "KOSDAQ");
-  $("#aiChip").hidden = b.by !== "ai";
+  if (urgent) $("#urgent").textContent = language === "ko" ? b.reason : b.reason_en || "Alert";
+  $("#aiChip").hidden = !briefAi(b);
   $("#tempScore").textContent = temp.score ?? "--";
   $("#tempBand").textContent = t(b.label || "-");
   $("#tempBand").className = `band-chip ${TEMP_TONE[b.label] || "flat"}`;
@@ -52,14 +56,13 @@ function renderBrief(d) {
   $("#briefChange").textContent = change;
   $("#briefChange").hidden = !change;
   $("#thermoMark").style.left = `${temp.score ?? 50}%`;
-  const translated = language === "en" && Array.isArray(b.lines_en) && b.lines_en.length === (b.lines || []).length && b.lines_en.length > 0;
-  const lines = translated ? b.lines_en : (b.lines || []);
-  $("#briefLanguage").hidden = language !== "en" || translated || !lines.length;
-  $("#lines").lang = translated ? "en" : "ko";
-  $("#lines").replaceChildren(...lines.map((l) => h("li", { text: l })));
+  const lines = briefLines(b);
+  $("#lines").lang = lines.lang;
+  $("#lines").replaceChildren(...lines.list.map((l) => h("li", { text: l })));
+  $(".source-language").hidden = !(language === "en" && lines.lang === "ko" && lines.list.length);  // 영어판이 없을 때만 'Briefing in Korean'
   $("#tempComps").replaceChildren(...(temp.components || []).map((c) => h("li", null,
     h("span", null, t(c.name), c.note ? h("small", { text: t(c.note) }) : null),
-    h("span", { class: "muted", text: c.value }), h("b", { text: c.score }))));
+    h("span", { class: "muted", text: tv(c.value) }), h("b", { text: c.score }))));
   renderUS(d);
   renderWeek(d);
   const order = ["MORNING", "LIVE", "EVENING"], at = order.indexOf(d.mode);
@@ -125,7 +128,7 @@ function renderUS(d) {
   $("#usIdx").replaceChildren(...us.indices.map((q) => link(q.url, null, h("b", { text: t(q.name) }), h("span", { class: `c ${tone(q.change_pct)}`, text: pct(q.change_pct) }))));
   const L = us.leaders || {}, parts = [];
   if (L.n) parts.push(t(`대형주 ${L.n}개 중 ${L.up}개 상승`, `${L.up} of ${L.n} large caps rose`));
-  const mover = (label, r) => (r ? [" · ", `${label} `, link(r.url, { class: tone(r.change_pct) }, `${r.name} ${pct(r.change_pct)}`)] : []);
+  const mover = (label, r) => (r ? [" · ", `${label} `, link(r.url, { class: tone(r.change_pct) }, `${nameOf(r)} ${pct(r.change_pct)}`)] : []);
   $("#usLine").replaceChildren(...parts, ...mover(t("강세", "Strongest"), L.best), ...mover(t("약세", "Weakest"), L.worst));
   $("#usLine").hidden = !parts.length;
 }
@@ -171,7 +174,7 @@ function renderSemi(d) {
       h("b", { text: g.score }))))));
   $("#semiComps").replaceChildren(...s.markets.flatMap((m) => [h("li", { class: "grp", text: t(m.name) }),
     ...m.groups.flatMap((g) => [h("li", { class: "sub", text: `${t(g.name)} ${g.score}${g.weight !== 1 ? ` (${t("무게", "weight")} ${g.weight})` : ""}` }),
-      ...g.items.map((c) => h("li", null, h("span", { text: t(c.name) }), h("span", { class: "muted", text: c.value }), h("b", { text: c.score ?? "-" })))])]));
+      ...g.items.map((c) => h("li", null, h("span", { text: t(c.name) }), h("span", { class: "muted", text: tv(c.value) }), h("b", { text: c.score ?? "-" })))])]));
 }
 
 // ---------- 시장 현황: 지수 · 환율 · 금리·유가·코인을 묶음 표 하나로
@@ -300,7 +303,8 @@ function watchView(w) {
   }
   const q = watchQuotes[w.code] || {};
   const value = language === "en" && q.nation === "KOR" && q.price != null ? `₩${fmt(q.price, 0)}` : q.price_text || "-";
-  return { name: q.name || w.name, sub: t(w.market || ""), value, chg: pct(q.change_pct), tone: tone(q.change_pct), spark: q.spark, url: q.url, at: q.as_of };
+  const name = language === "en" ? q.name_en || w.name_en || q.name || w.name : q.name || w.name;
+  return { name, sub: t(w.market || ""), value, chg: pct(q.change_pct), tone: tone(q.change_pct), spark: q.spark, url: q.url, at: q.as_of };
 }
 function loadWatch() {
   try {
@@ -358,7 +362,8 @@ function note(text) {
 function addWatch(it) {
   if (isWatched(it.code)) { note(t("이미 있습니다", "Already on your watchlist")); return; }
   if (WATCH.length >= WMAX) { note(t(`${WMAX}개까지 넣을 수 있습니다`, `Watchlist limit: ${WMAX}`)); return; }
-  WATCH.push(it.kind === "ind" ? { kind: "ind", code: it.code, name: it.name, market: it.market } : { code: it.code, name: it.name, market: it.market || "" });
+  WATCH.push(it.kind === "ind" ? { kind: "ind", code: it.code, name: it.name, market: it.market }
+    : { code: it.code, name: it.name, ...(it.name_en ? { name_en: it.name_en } : {}), market: it.market || "" });
   saveWatch();
   toggleWatchSearch(false);
   refreshWatch();
@@ -555,23 +560,30 @@ function renderEtf(d) {
   const e = d.etf || {};
   panelTime("#etfDate", d.updated?.etf, "수집");
   const rows = (list) => (list.length ? list.map((s) => h("a", { class: "tr", href: `etf.html#${s.id}` },
-    h("span", { class: "nm col" }, h("b", { text: t(s.name) }), h("small", { text: s.lead.name })),
+    h("span", { class: "nm col" }, h("b", { text: t(s.name) }), h("small", { text: nameOf(s.lead) })),
     cell(`c ${tone(s.today)}`, pct(s.today)))) : [h("p", { class: "empty-note", text: t("없음") })]);
   $("#etfTbl").replaceChildren(band("오른 섹터"), ...rows(e.up || []), band("내린 섹터"), ...rows(e.down || []));
 }
 
 // ---------- 대장주 히트맵 (한국식 색: 빨강 상승, 파랑 하락)
+// 원화 등락 r% · 원/달러 변화 fx% → 달러 기준 등락%(서버 terminal/foreign.py usd_view와 같은 식)
+const usdPct = (r, fx) => (r == null || fx == null ? r : ((1 + r / 100) / (1 + fx / 100) - 1) * 100);
+let heatCur = "KRW";
 function renderHeat() {
   const rows = (DATA.leaders || {})[heatMarket] || [];
   panelTime("#heatDate", rows.length ? DATA.updated?.quotes : null, "수집");
   for (const m of ["KR", "US"]) $(`#tab${m}`).setAttribute("aria-selected", String(m === heatMarket));
+  const fx = DATA.usd_view?.fx?.change_pct;
+  $("#heatCur").hidden = heatMarket !== "KR" || fx == null;  // 국내 종목만: 원화 ↔ 달러 기준
+  const inUsd = !$("#heatCur").hidden && heatCur === "USD";
+  for (const b of document.querySelectorAll("#heatCur button")) b.setAttribute("aria-selected", String(b.dataset.cur === (inUsd ? "USD" : "KRW")));
   $("#heatGrid").replaceChildren(...rows.map((r, i) => {
-    const p = r.change_pct ?? 0;
+    const raw = inUsd ? usdPct(r.change_pct, fx) : r.change_pct, p = raw ?? 0;  // 색 계산만 0으로, 글자는 '-'로
     const mix = p === 0 ? 0 : Math.round(18 + Math.min(Math.abs(p) / 4, 1) * 70);
     const bg = mix ? `color-mix(in srgb, var(--heat-${p > 0 ? "up" : "down"}) ${mix}%, var(--tile))` : "var(--tile)";
     const size = i < 2 ? "big" : i < 6 ? "wide" : "";
-    return link(r.url, { class: `tile ${size} ${mix > 45 ? "light" : ""}`, style: `background:${bg}`, title: `${r.name} ${pct(r.change_pct)}` },
-      h("span", { class: "t-name", text: r.name }), h("span", { class: "t-pct", text: pct(r.change_pct) }));
+    return link((heatMarket === "KR" && stockUrl(r.code)) || r.url, { class: `tile ${size} ${mix > 45 ? "light" : ""}`, style: `background:${bg}`, title: `${nameOf(r)} ${pct(raw)}${inUsd ? t(" (달러 기준)", " (in USD)") : ""}` },
+      h("span", { class: "t-name", text: nameOf(r) }), h("span", { class: "t-pct", text: pct(raw) }));
   }));
 }
 
@@ -598,20 +610,210 @@ function renderFlows(d) {
   }));
 }
 
+// ---------- 외국인 투자자: 달러로 본 지수 · 종목별 외국인 순매수·순매도(코스피 시총 상위 50) · 외국인 한도 소진율
+let foreignPeriod = "1";
+const ymd8 = (s) => (s && /^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : s || "");
+const pp2 = (v) => (v == null ? "-" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%p`);
+const sinceText = (iso) => t(`${md(iso)}부터`, `Since ${new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`);
+// 종목 행: 이름 · (보유 비율) · 순매수 금액 · 비고
+function foreignRows(rows, key, n) {
+  return rows.slice(0, n).map((r) => link(stockUrl(r.code) || r.url, { class: "tr" },
+    h("span", { class: "nm" }, h("b", { text: nameOf(r) }), r.hold != null ? h("small", { text: t(`보유 ${r.hold.toFixed(1)}%`, `owns ${r.hold.toFixed(1)}%`) }) : null),
+    cell(`c ${tone(r[key])}`, eok(r[key])),
+    cell(`c muted`, r.hold_chg20 == null ? "" : pp2(r.hold_chg20))));
+}
+function renderForeign(d) {
+  const u = d.usd_view, f = d.foreign;
+  $("#foreign").hidden = !u && !f;
+  if (!u && !f) return;
+  panelTime("#foreignDate", f?.date ? ymd8(f.date) : null, "수급 기준");
+  const usd = [];
+  if (u) {
+    const fx = u.fx;
+    usd.push(h("div", { class: "tr band" }, h("span", { text: t("달러로 본 지수", "Indices in US dollars") }),
+      h("span", { text: t("원화", "KRW") }), h("span", { text: t("달러", "USD") }), h("span", { text: t("환율 효과", "FX effect") })));
+    for (const r of u.rows) {
+      usd.push(h("div", { class: "tr" }, h("span", { class: "nm" }, h("b", { text: t(r.name) }), h("small", { text: t("오늘") })),
+        cell(`c ${tone(r.krw)}`, pct(r.krw)), cell(`c ${tone(r.usd)}`, pct(r.usd)), cell("c muted", pp2(r.fx_effect))));
+      if (r.month) usd.push(h("div", { class: "tr sub" }, h("span", { class: "nm" }, h("small", { text: sinceText(r.month.from) })),
+        cell(`c ${tone(r.month.krw)}`, pct(r.month.krw)), cell(`c ${tone(r.month.usd)}`, pct(r.month.usd)), cell("c muted", pp2(r.month.usd - r.month.krw))));
+    }
+    usd.push(h("p", { class: "fx-note" }, t(`원/달러 ${fmt(fx.value, 1)}원 (${pct(fx.change_pct)}) · 원화가 강해지면 달러로 본 수익이 커집니다`,
+      `USD/KRW ${fmt(fx.value, 1)} (${pct(fx.change_pct)}). A stronger won lifts returns in dollars.`)));
+  }
+  $("#usdTbl").replaceChildren(...usd);
+  for (const b of document.querySelectorAll("#foreignSeg button")) b.setAttribute("aria-selected", String(b.dataset.fp === foreignPeriod));
+  $("#foreignSeg").hidden = !f;
+  const out = [];
+  if (f) {
+    const key = foreignPeriod === "5" ? "net5" : "net";
+    const head = (ko, en) => h("div", { class: "tr band" }, h("span", { text: t(ko, en) }), h("span", { text: t("순매수", "Net buy") }), h("span", { text: t("20일 보유", "20D own") }));
+    const by = [...f.rows].sort((a, b) => b[key] - a[key]);
+    out.push(head(foreignPeriod === "5" ? "외국인 순매수 상위 · 5거래일" : "외국인 순매수 상위", foreignPeriod === "5" ? "Top foreign buying · 5 days" : "Top foreign buying"),
+      ...foreignRows(by.filter((r) => r[key] > 0), key, 5),
+      head(foreignPeriod === "5" ? "외국인 순매도 상위 · 5거래일" : "외국인 순매도 상위", foreignPeriod === "5" ? "Top foreign selling · 5 days" : "Top foreign selling"),
+      ...foreignRows(by.reverse().filter((r) => r[key] < 0), key, 5));
+    const lim = f.rows.filter((r) => r.limit_rate != null).sort((a, b) => b.limit_rate - a.limit_rate);
+    if (lim.length) {
+      out.push(h("div", { class: "tr band" }, h("span", { text: t("외국인 한도가 있는 종목", "Stocks with a foreign ownership cap") }), h("span", { text: t("보유", "Owned") }), h("span", { text: t("한도 소진", "Cap used") })),
+        ...lim.map((r) => link(stockUrl(r.code) || r.url, { class: "tr" }, h("span", { class: "nm" }, h("b", { text: nameOf(r) })),
+          cell("v", `${r.hold.toFixed(1)}%`), cell(`c ${r.limit_rate >= 90 ? "down" : "muted"}`, `${r.limit_rate.toFixed(1)}%`))));
+    }
+  }
+  $("#foreignTbl").replaceChildren(...out);
+  $("#foreignFoot").textContent = t("코스피 시가총액 상위 50종목 · 네이버 증권 · 20일 보유 = 외국인 보유 비율 20거래일 변화",
+    "Top 50 KOSPI stocks by market cap · Naver Finance · 20D own = change in foreign ownership over 20 sessions");
+}
+
+// ---------- 밤사이 미국에서 본 한국: EWY(아이셰어즈 MSCI 한국 ETF) · 한국 기업 ADR. 한국장이 닫힌 사이의 신호
+function renderOvernight(d) {
+  const o = d.overnight, rows = o ? [o.ewy, ...(o.adrs || [])].filter(Boolean) : [];
+  $("#overnight").hidden = !rows.length;
+  if (!rows.length) return;
+  const lead = rows[0];
+  $("#overnightDate").textContent = lead.status === "OPEN" ? t("미국 거래 중", "US market open")
+    : t(`미국 ${md(lead.as_of)} 마감`, `US close ${md(lead.as_of)}`);
+  const e = o.ewy;
+  $("#ewyBig").replaceChildren(...(e ? [h("span", { class: `num ${tone(e.change_pct)}`, text: pct(e.change_pct) }),
+    h("small", { text: t("EWY · MSCI 한국 ETF", "EWY · MSCI Korea ETF") }), h("span", { class: "c muted", text: `$${fmt(e.price)}` })] : []));
+  $("#adrTbl").replaceChildren(h("div", { class: "tr head" }, h("span", { text: t("한국 기업 ADR", "Korean ADRs") }), h("span", { text: t("미국 종가", "US close") }), h("span", { text: t("등락") }), h("span", { text: t("30일") })),
+    ...(o.adrs || []).map((a) => link(a.url, { class: "tr" }, h("span", { class: "nm" }, h("b", { text: nameOf(a) }), h("small", { text: a.ticker })),
+      cell("v", `$${fmt(a.price)}`), cell(`c ${tone(a.change_pct)}`, pct(a.change_pct)), spark(a.spark))));
+  $("#krHours").textContent = `${krHoursText(d.now.slice(0, 10))} · ${t("ADR은 1주가 국내 몇 주인지 회사마다 달라 등락만 봅니다", "ADR share ratios differ, so compare moves, not prices")}`;
+}
+
+// ---------- 주요 공시(DART): 시가총액 상위 회사의 실적·자사주·배당·계약 등. AI가 한 줄로(없으면 공시 제목)
+function filingLine(x) {
+  const sum = language === "en" ? x.summary_en : x.summary_ko;
+  if (sum) return { text: sum, lang: language };
+  return language === "en" ? { text: `${x.kind_en} filing · details in Korean on DART`, lang: "en" } : { text: x.title, lang: "ko" };
+}
+function renderFilings(d) {
+  const items = d.filings?.items || [];
+  $("#filings").hidden = !items.length;
+  if (!items.length) return;
+  panelTime("#filingsDate", d.filings.at, "수집");
+  $("#filingsAi").hidden = !items.some((x) => x.by === "ai" && (language === "en" ? x.summary_en : x.summary_ko));
+  $("#filingsList").replaceChildren(...items.slice(0, 8).map((x) => {
+    const line = filingLine(x);
+    return h("li", { class: "fi" },
+      h("div", { class: "fi-top" }, link(stockUrl(x.code), { class: "fi-co" }, h("b", { text: language === "en" ? x.corp_en || x.corp : x.corp })),
+        h("span", { class: `ci-tag k-${x.kind}`, text: language === "en" ? x.kind_en : x.kind_ko }), h("span", { class: "fi-d", text: md(ymd8(x.date)) })),
+      link(x.url, { class: "fi-sum", lang: line.lang }, line.text));
+  }));
+}
+
+// ---------- 밸류업·코리아 디스카운트: 상위 50 PER·PBR·배당 + 최근 주주환원 공시
+let valueSort = "pbr";
+const trillion = (eok) => (eok == null ? "-" : t(`${fmt(eok / 10000, 1)}조 원`, `₩${fmt(eok / 10000, 1)}tn`));
+const xTimes = (v) => (v == null ? "-" : `${fmt(v, 2)}${t("배", "x")}`);
+const retTag = (r) => h("span", { class: "rtag", title: `${md(ymd8(r.date))} ${language === "en" ? r.kind_en : r.title}`, text: language === "en" ? r.kind_en : r.kind_ko });
+function renderValueup(d) {
+  const v = d.valuation;
+  $("#valueup").hidden = !v;
+  if (!v) return;
+  panelTime("#valueDate", v.date, "기준");
+  const pair = (label, value) => h("span", null, `${label} `, h("b", { text: value }));
+  $("#valueSum").replaceChildren(pair(t("상위 50 PBR", "Top-50 PBR"), xTimes(v.pbr)), pair("PER", xTimes(v.per)),
+    v.cns_per ? pair(t("추정 PER", "Fwd PER"), xTimes(v.cns_per)) : "", pair(t("배당", "Yield"), v.div == null ? "-" : `${fmt(v.div, 2)}%`),
+    pair(t("PBR 1배 미만", "Below book"), t(`${v.below_book}종목`, `${v.below_book} stocks`)));
+  for (const b of document.querySelectorAll("#valueSeg button")) b.setAttribute("aria-selected", String(b.dataset.vs === valueSort));
+  const has = (x) => x != null;
+  const rows = [...v.rows].filter((r) => (valueSort === "pbr" ? has(r.pbr) : valueSort === "div" ? has(r.div) : r.returns.length));
+  rows.sort((a, b) => (valueSort === "pbr" ? a.pbr - b.pbr : valueSort === "div" ? b.div - a.div : b.returns[0].date.localeCompare(a.returns[0].date)));
+  $("#valueTbl").replaceChildren(h("div", { class: "tr head" }, h("span"), h("span", { text: "PBR" }), h("span", { text: "PER" }), h("span", { text: t("배당", "Yield") })),
+    ...(rows.length ? rows.slice(0, 10).map((r) => link(stockUrl(r.code) || r.url, { class: "tr" },
+      h("span", { class: "nm" }, h("b", { text: nameOf(r) }), ...r.returns.slice(0, 2).map(retTag)),
+      cell(`v ${r.pbr != null && r.pbr < 1 ? "down" : ""}`, xTimes(r.pbr)), cell("v", xTimes(r.per)), cell("v", r.div == null ? "-" : `${fmt(r.div, 2)}%`)))
+      : [h("p", { class: "empty-note", text: t("최근 90일 주주환원 공시가 없습니다.", "No shareholder-return filings in the last 90 days.") })]));
+  $("#valueFoot").textContent = t("코스피 시가총액 상위 50종목 · PBR 1배 미만 = 장부가치보다 싸게 거래 · 이름표 = 최근 90일 자사주·배당·밸류업 공시 · 네이버 증권·DART",
+    "Top 50 KOSPI stocks · PBR below 1 = trades under book value · tags = buyback, dividend or value-up filings in the last 90 days · Naver Finance, DART");
+}
+
+// ---------- 한국 경제 신호: 수출 잠정치(관세청) · 개인 투자자 온도(예탁금·신용융자, 금융투자협회)
+function exportPeriod(x) {
+  const s = new Date(`${x.start}T00:00:00Z`), e = new Date(`${x.end}T00:00:00Z`);
+  if (x.kind === "month") return language === "en" ? s.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }) : `${s.getUTCFullYear()}년 ${s.getUTCMonth() + 1}월`;
+  return language === "en" ? `${s.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })} 1–${e.getUTCDate()}` : `${s.getUTCMonth() + 1}월 1~${e.getUTCDate()}일`;
+}
+const usdBn = (v) => (v == null ? "-" : language === "en" ? `$${fmt(v / 10, 1)}bn` : `${fmt(v, 0)}억$`);
+function renderSignals(d) {
+  const x = d.exports, r = d.retail;
+  $("#signals").hidden = !x && !r;
+  if (!x && !r) return;
+  const rel = (x && x.releases) || [];
+  $("#exportsTbl").replaceChildren(...(rel.length ? [h("div", { class: "tr band" }, h("span", { text: t("수출(관세청 잠정치)", "Exports (customs, preliminary)") }),
+    h("span", { text: t("수출", "Exports") }), h("span", { text: t("전년 대비", "YoY") }), h("span", { text: t("일평균", "Per day") })),
+  ...rel.slice(0, 3).map((e) => link(e.url, { class: "tr" }, h("span", { class: "nm" }, h("b", { text: exportPeriod(e) }),
+    e.semis_yoy != null ? h("small", { text: t(`반도체 ${pct(e.semis_yoy)}`, `chips ${pct(e.semis_yoy)}`) }) : null),
+  cell("v", usdBn(e.exports)), cell(`c ${tone(e.exports_yoy)}`, pct(e.exports_yoy)), cell(`c ${tone(e.daily_avg_yoy)}`, pct(e.daily_avg_yoy))))] : []));
+  const top = rel[0], note = top && (language === "en" ? top.summary_en : top.summary_ko);
+  $("#exportsNote").hidden = !note;
+  $("#exportsNote").textContent = note || "";
+  $("#exportsAi").hidden = !note || top.by !== "ai";
+  const rows = [];
+  if (r) {
+    rows.push(h("div", { class: "tr band" }, h("span", { text: t("개인 투자자 온도", "Retail investor gauges") }), h("span"),
+      h("span", { text: t("1주", "1W") }), h("span", { text: t("1개월", "1M") }), h("span", { text: t("60일", "60D") })));
+    const line = (name, sub, x) => h("div", { class: "tr" }, h("span", { class: "nm col" }, h("b", { text: name }), sub ? h("small", { text: sub }) : null),
+      cell("v", trillion(x.value)), cell(`c ${tone(x.w1)}`, x.w1 == null ? "-" : `${x.w1 > 0 ? "+" : ""}${x.w1}%`),
+      cell(`c ${tone(x.m1)}`, x.m1 == null ? "-" : `${x.m1 > 0 ? "+" : ""}${x.m1}%`), spark(x.spark));
+    if (r.deposit) rows.push(line(t("투자자예탁금", "Investor deposits"), t("주식 살 대기 자금", "cash in brokerage accounts"), r.deposit));
+    if (r.credit) rows.push(line(t("신용거래융자", "Margin loans"), t(`코스피 ${trillion(r.credit.kospi)} · 코스닥 ${trillion(r.credit.kosdaq)}`,
+      `KOSPI ${trillion(r.credit.kospi)} · KOSDAQ ${trillion(r.credit.kosdaq)}`), r.credit));
+    if (r.credit_to_deposit != null) rows.push(h("p", { class: "fx-note", text: t(`예탁금 대비 신용융자 ${r.credit_to_deposit}% · ${md((r.deposit || r.credit).date)} 기준(하루 늦게 나옵니다)`,
+      `Margin loans are ${r.credit_to_deposit}% of deposits · as of ${md((r.deposit || r.credit).date)} (published a day later)`) }));
+  }
+  $("#retailTbl").replaceChildren(...rows);
+  $("#signalsFoot").textContent = t("수출: 관세청 수출입 현황(잠정치, 매달 1~10일·1~20일·한 달) · 개인 투자자 온도: 금융투자협회 · 매수·매도 신호가 아닙니다",
+    "Exports: Korea Customs Service preliminary data (days 1–10, 1–20 and full month) · Retail gauges: KOFIA · Not trading signals");
+}
+
+// ---------- 테마 지도: 테마별 대표 종목(평균 등락) · 오늘/1주/1개월
+let themePeriod = "today";
+function themeCard(th) {
+  const key = themePeriod === "today" ? "change_pct" : themePeriod;
+  const v = th[themePeriod];
+  const stocks = [...th.stocks].filter((s) => s[key] != null).sort((a, b) => Math.abs(b[key]) - Math.abs(a[key])).slice(0, 3);
+  return h("div", { class: "th" },
+    h("div", { class: "th-h" }, h("b", { text: language === "en" ? th.name_en : th.name }), h("span", { class: `th-v ${tone(v)}`, text: pct(v) })),
+    h("p", { class: "th-why", text: language === "en" ? th.why_en : th.why }),
+    ...stocks.map((s) => link(stockUrl(s.code), { class: "th-s" }, h("span", { text: nameOf(s) }), h("span", { class: tone(s[key]), text: pct(s[key]) }))));
+}
+function renderThemes(d) {
+  const th = d.themes || [];
+  $("#themes").hidden = !th.length;
+  if (!th.length) return;
+  for (const b of document.querySelectorAll("#themeSeg button")) b.setAttribute("aria-selected", String(b.dataset.tp === themePeriod));
+  $("#themeGrid").replaceChildren(...[...th].sort((a, b) => (b[themePeriod] ?? -99) - (a[themePeriod] ?? -99)).map(themeCard));
+}
+
+// ---------- 영어로 읽는 한국 뉴스(영어 화면에서만): 한국 언론 영문판 원문
+function renderKrNews(d) {
+  const items = (d.kr_en || {}).items || [];
+  $("#krnews").hidden = language !== "en" || !items.length;
+  if ($("#krnews").hidden) return;
+  panelTime("#krnewsDate", d.kr_en.at, "수집");
+  $("#krnewsList").replaceChildren(...items.slice(0, 10).map((x) => h("li", { class: "fi" },
+    h("div", { class: "fi-top" }, h("span", { class: "ci-tag", text: x.source }), h("span", { class: "fi-d", text: ago(x.published, d.now) })),
+    link(x.link, { class: "fi-sum" }, x.title))));
+}
+
 // ---------- 꼭 볼 뉴스 (국내 뉴스 묶음). 칸 이름은 시간대에 맞춰: 출근하면서 · 장중에 · 퇴근하면서 꼭 보자
 const MUST = { MORNING: "출근하면서 꼭 보자", LIVE: "장중에 꼭 보자", EVENING: "퇴근하면서 꼭 보자", WEEKEND: "주말에 꼭 보자" };
 function renderNews(d) {
   panelTime("#newsDate", d.briefing.clusters?.length ? d.briefing.at : null, "작성");
-  $("#newsT").lastChild.textContent = t(MUST[d.mode] || "꼭 볼 뉴스") + t("", " (Korean)");
   const cs = d.briefing.clusters || [];
+  $("#newsT").lastChild.textContent = t(MUST[d.mode] || "꼭 볼 뉴스") + (language === "en" && cs.length && !cs[0].headline_en ? " (Korean)" : "");
   $("#newsAi").hidden = d.briefing.clusters_by !== "ai";
   $("#newsList").replaceChildren(...cs.map((c) => {
     const [lead, ...rest] = c.articles || [];
+    const tags = language === "en" && (c.tags_en || []).length ? c.tags_en : language === "en" && c.headline_en ? [] : c.tags || [];
     return h("article", { class: "ni" },
-      link(lead && lead.link, { class: "ni-h" }, c.headline),
-      c.summary ? h("p", { class: "ni-sum", text: c.summary }) : null,
-      !c.summary && rest.length ? h("ul", { class: "ni-rel" }, rest.slice(0, 2).map((a) => h("li", null, link(a.link, null, a.title), h("small", { text: a.source })))) : null,
-      h("div", { class: "ni-meta" }, (c.tags || []).map((tag) => h("span", { class: "tag", text: tag })), h("span", { lang: language, text: t(`기사 ${c.count}건`, `Articles: ${c.count}`) })));
+      link(lead && lead.link, { class: "ni-h", lang: langOf(c.headline, c.headline_en) }, enOr(c.headline, c.headline_en)),
+      c.summary ? h("p", { class: "ni-sum", lang: langOf(c.summary, c.summary_en), text: enOr(c.summary, c.summary_en) }) : null,
+      !c.summary && rest.length ? h("ul", { class: "ni-rel", lang: "ko" }, rest.slice(0, 2).map((a) => h("li", null, link(a.link, null, a.title), h("small", { text: a.source })))) : null,
+      h("div", { class: "ni-meta" }, tags.map((tag) => h("span", { class: "tag", text: tag })), h("span", { lang: language, text: t(`기사 ${c.count}건`, `Articles: ${c.count}`) })));
   }));
 }
 
@@ -676,31 +878,38 @@ function goStory(dir) {
 // ---------- 주요 일정
 function when(e) {
   const [y, m, d] = e.date.split("-").map(Number);
+  // 시각이 정해진 일정은 해외에서 보는 사람에게 그 사람 시각도('새벽'·'밤'처럼 말로 된 시각은 그대로)
+  const local = /^\d{2}:\d{2}$/.test(e.time_kst || "") ? localClock(kstDate(e.date, e.time_kst)) : "";
   if (language === "en") {
     const date = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
-    return e.time_kst ? `${date} · ${t(e.time_kst)} KST` : date;
+    return e.time_kst ? `${date} · ${t(e.time_kst)} KST${local ? ` (${local})` : ""}` : date;
   }
   const day = DAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
-  return `${m}/${d}(${day}) ${e.time_kst || ""}`.trim();
+  return `${m}/${d}(${day}) ${e.time_kst || ""}${local ? ` (${local})` : ""}`.trim();
 }
 // 경제 일정(별 3개)과 주요 기업 실적을 한 줄로(서버가 날짜·시각 순으로 묶어 준다). 예전 서버면 경제 일정만
 const calEvents = (d) => d.schedule || (d.checkpoints || []).map((e) => ({ ...e, kind: "macro" }));
-const earnTag = (e) => (e.kind === "earnings" ? (e.country === "KR" ? t("국내 실적", "Korean earnings") : t("미국 실적", "US earnings")) : "");
-const eventTitle = (e) => language === "en" && e.kind === "earnings" && e.name ? `${e.ticker || e.name} earnings` : t(e.title);
+const earnTag = (e) => (e.kind === "earnings" ? (e.country === "KR" ? t("국내 실적", "Korean earnings") : t("미국 실적", "US earnings"))
+  : e.kind === "index" ? (e.tag === "holiday" ? t("휴장", "Market closed") : t("지수 이벤트", "Index event")) : "");
+const eventTitle = (e) => language === "en" ? e.title_en || (e.kind === "earnings" && e.ticker ? `${e.ticker} earnings` : t(e.title)) : e.title;
 let calKind = "all";
 function renderCal(d) {
   for (const b of document.querySelectorAll("#calSeg button")) b.setAttribute("aria-selected", String(b.dataset.cal === calKind));
   const cps = calEvents(d).filter((e) => calKind === "all" || e.kind === calKind).slice(0, 8);
-  const none = calKind === "earnings" ? t("30일 안에 날짜가 정해진 실적 발표가 없습니다", "No confirmed earnings dates in the next 30 days") : t("일정 없음", "No events");
+  const none = calKind === "earnings" ? t("30일 안에 날짜가 정해진 실적 발표가 없습니다", "No confirmed earnings dates in the next 30 days")
+    : calKind === "index" ? t("30일 안에 지수 이벤트·휴장이 없습니다", "No index events or market holidays in the next 30 days") : t("일정 없음", "No events");
   $("#calList").replaceChildren(...(cps.length ? cps.map((e) => h("li", { class: "ci" },
     h("span", { class: `dday ${e.d_day <= 3 ? "soon" : ""}`, text: e.d_day === 0 ? "D-day" : `D-${e.d_day}` }),
     h("div", null,
       h("div", { class: "ci-when" }, when(e), earnTag(e) && h("span", { class: "ci-tag", text: earnTag(e) })),
       h("div", { class: "ci-t" }, link(e.source, null, eventTitle(e))), dataTime(e.calendar_as_of, "일정표 기준"),
-      h("p", { class: "ci-why", lang: "ko", text: e.why })))) : [h("li", { class: "empty-note", text: none })]));
+      h("p", { class: "ci-why", lang: langOf(e.why, e.why_en), text: enOr(e.why, e.why_en) })))) : [h("li", { class: "empty-note", text: none })]));
 }
 document.querySelectorAll("#calSeg button").forEach((b) => b.addEventListener("click", () => { calKind = b.dataset.cal; if (DATA) renderCal(DATA); }));
 
+// 못 읽은 출처 한 줄('코스피 수급: HTTPError', '해외 The Guardian: HTTPError')의 이름 부분만 옮긴다
+const errText = (e) => language === "ko" ? e : String(e).replace(/^해외 /, "World news: ").replace(/^실적\((국내|미국)\)/, (_, c) => `Earnings (${c === "국내" ? "Korea" : "US"})`)
+  .replace(/^([^:]+)(?=:)/, (label) => t(label));
 function renderFoot(d) {
   const u = d.updated || {};
   $("#updated").textContent = `${t("시세", "Quotes")} ${hm(u.quotes)} · ${t("뉴스")} ${hm(u.news)} · ${t("브리핑")} ${hm(u.briefing)}${t("", " KST")}`;
@@ -708,18 +917,24 @@ function renderFoot(d) {
   $("#aiNote").hidden = !aiUsed(d);
   $("#aiNote").textContent = t(AI_NOTE);
   $("#errors").hidden = !(d.errors && d.errors.length);
-  $("#errors").textContent = (d.errors || []).length ? `${t("못 읽은 출처", "Unavailable sources")}: ${d.errors.join(" / ")}` : "";
+  $("#errors").textContent = (d.errors || []).length ? `${t("못 읽은 출처", "Unavailable sources")}: ${d.errors.map(errText).join(" / ")}` : "";
   if (d.visits) { VISITS = d.visits; showVisits(); }
   const live = t("1분마다 갱신", "Updates every minute");
-  $("#stamp").replaceChildren(`${localDay(d.now)} ${hm(d.now)}`, LIVE && !d.stale ? h("span", { class: "live", title: live, "aria-label": live }) : "");
+  // 해외에서 보면 한국 시각 옆에 내 시각도(머리줄이 길어져 날짜는 짧게)
+  const day = AWAY ? new Date(d.now).toLocaleDateString(t("ko-KR", "en-US"), { month: "short", day: "numeric", timeZone: "Asia/Seoul" }) : localDay(d.now);
+  $("#stamp").replaceChildren(`${day} ${hm(d.now)}${AWAY ? ` KST · ${localClock(new Date(d.now), false)}` : ""}`,
+    LIVE && !d.stale ? h("span", { class: "live", title: live, "aria-label": live }) : "");
 }
 
 function render(d, languageChange = false) {
+  // 연준 금리를 못 읽은 때 서버는 국채만 us_rates_partial로 보낸다(예전 화면 호환). 새 화면은 같은 칸으로 쓴다
+  if (d.life && !d.life.us_rates && d.life.us_rates_partial) d = { ...d, life: { ...d.life, us_rates: d.life.us_rates_partial } };
   DATA = d;
   if (!heatMarket) heatMarket = d.heatmap_default || "KR";
   renderBrief(d); renderKorea(d); renderTickers(d); renderFG(d); renderSemi(d); renderMarket(d);
   if (languageChange) renderWatch(); else refreshWatch(true);
   renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
+  renderForeign(d); renderOvernight(d); renderFilings(d); renderValueup(d); renderSignals(d); renderThemes(d); renderKrNews(d);
   renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
   if (typeof renderDisguise === "function") renderDisguise(d);  // 회사용 위장 화면(disguise.js)
   if (typeof renderMobile === "function") renderMobile(d, !languageChange);
@@ -788,8 +1003,8 @@ function pickPanel(id, scroll = true) {
   return true;
 }
 // 위쪽 메뉴 하나가 여러 칸을 맡는다(메뉴 = 묶음의 첫 칸). 지수 칩·관심 검색으로 고른 칸도 그 묶음 메뉴가 켜진다
-const NAV_GROUP = { brief: ["brief", "korea"], watch: ["watch"], market: ["market", "etf", "flows"], fg: ["fg", "semi", "apt"],
-  rates: ["rates", "prices"], heat: ["heat"], news: ["news", "world"], cal: ["cal"] };
+const NAV_GROUP = { brief: ["brief", "korea"], watch: ["watch"], market: ["market", "etf", "flows"], foreign: ["foreign", "overnight", "valueup"],
+  fg: ["fg", "semi", "apt"], rates: ["rates", "prices", "signals"], heat: ["heat", "themes"], news: ["news", "world", "filings", "krnews"], cal: ["cal"] };
 function navOn(id) {
   document.querySelectorAll('.tb-nav a[href^="#"]').forEach((a) => {
     const on = (NAV_GROUP[a.getAttribute("href").slice(1)] || []).includes(id);
@@ -851,6 +1066,10 @@ $("#stories").addEventListener("keydown", (e) => {
 });
 window.addEventListener("resize", syncStories);
 for (const m of ["KR", "US"]) $(`#tab${m}`).addEventListener("click", () => { heatMarket = m; if (DATA) renderHeat(); });
+document.querySelectorAll("#heatCur button").forEach((b) => b.addEventListener("click", () => { heatCur = b.dataset.cur; if (DATA) renderHeat(); }));
+document.querySelectorAll("#foreignSeg button").forEach((b) => b.addEventListener("click", () => { foreignPeriod = b.dataset.fp; if (DATA) renderForeign(DATA); }));
+document.querySelectorAll("#valueSeg button").forEach((b) => b.addEventListener("click", () => { valueSort = b.dataset.vs; if (DATA) renderValueup(DATA); }));
+document.querySelectorAll("#themeSeg button").forEach((b) => b.addEventListener("click", () => { themePeriod = b.dataset.tp; if (DATA) renderThemes(DATA); }));
 syncTabs();
 $("#footContact").replaceWith(contactBox());
 load();
