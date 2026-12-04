@@ -1,8 +1,8 @@
 {
  "version": 2,
- "score": 29,
+ "score": 26,
  "band": "공포",
- "change": -0.5,
+ "change": -3.2,
  "spark": [
   43.1,
   43.2,
@@ -63,7 +63,7 @@
   27.0,
   27.2,
   29.5,
-  29.0
+  26.3
  ],
  "as_of": "20261204",
  "markets": [
@@ -71,68 +71,68 @@
    "key": "US",
    "name": "미국 · 필라델피아 반도체",
    "url": "https://m.stock.naver.com/worldstock/index/.SOX",
-   "date": "20261203",
-   "score": 23,
+   "date": "20261204",
+   "score": 17,
    "band": "극단적 공포",
-   "change": 1.7,
+   "change": -5.4,
    "groups": [
     {
      "key": "trend",
      "name": "추세",
-     "score": 19,
+     "score": 17,
      "weight": 1.0,
      "items": [
       {
        "key": "mom",
        "name": "125일 평균 대비",
-       "value": "-14.9%",
-       "score": 4
+       "value": "-19.6%",
+       "score": 3
       },
       {
        "key": "dd",
        "name": "1년 고점 대비",
-       "value": "-31.7%",
-       "score": 4
+       "value": "-35.6%",
+       "score": 2
       },
       {
        "key": "rsi",
        "name": "RSI(14일)",
-       "value": "50",
-       "score": 50
+       "value": "45",
+       "score": 45
       }
      ]
     },
     {
      "key": "vol",
      "name": "변동성",
-     "score": 30,
+     "score": 17,
      "weight": 1.0,
      "items": [
       {
        "key": "rv",
        "name": "20일 변동성(낮을수록 탐욕)",
-       "value": "100%",
-       "score": 0
+       "value": "90%",
+       "score": 2
       },
       {
        "key": "vix",
        "name": "VIX(50일 평균 대비, 낮을수록 탐욕)",
-       "value": "-6%",
-       "score": 59
+       "value": "+6%",
+       "score": 32
       }
      ]
     },
     {
      "key": "breadth",
      "name": "종목 폭",
-     "score": 36,
+     "score": 31,
      "weight": 1.0,
      "items": [
       {
        "key": "breadth",
        "name": "50일선 위 종목 비율",
-       "value": "22%",
-       "score": 22
+       "value": "11%",
+       "score": 11
       },
       {
        "key": "strength",
@@ -151,20 +151,19 @@
       {
        "key": "rs",
        "name": "상대 강도(60일)",
-       "value": "-13.6%",
-       "score": 7
+       "value": "-15.9%",
+       "score": 4
       },
       {
        "key": "upratio",
        "name": "오른 날 거래대금 비중(20일)",
-       "value": "40%",
-       "score": 4
+       "value": "42%",
+       "score": 6
       }
      ]
     }
    ],
    "spark": [
-    29.0,
     32.6,
     20.8,
     22.3,
@@ -223,7 +222,8 @@
     15.5,
     21.0,
     21.0,
-    22.7
+    22.7,
+    17.3
    ]
   },
   {
@@ -400,5 +400,5 @@
    ]
   }
  ],
- "generated_at": "2026-12-04T20:14:17+09:00"
+ "generated_at": "2026-12-05T01:26:27+09:00"
 }
