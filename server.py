@@ -414,7 +414,7 @@ def _env_number(name: str, default: float) -> float:
 
 # 공개 AI 질문(PT_AI_PUBLIC=1): 방문자(IP, IPv6는 /64)당 하루 횟수와 하루 예상 비용(USD)을 넘으면 멈춘다. 날짜는 한국 시간
 AI_LIMITS = AL.Limits(S.CACHE / "ask_budget.json", per_visitor=int(_env_number("PT_AI_DAILY_PER_IP", 5)),
-                      budget_usd=_env_number("PT_AI_DAILY_BUDGET_USD", 10))
+                      budget_usd=_env_number("PT_AI_DAILY_BUDGET_USD", 1))
 ASK_HISTORY_CHARS = 6000  # 앞선 대화가 길면 오래된 문답부터 빼서 질문 하나의 비용을 묶는다
 
 
