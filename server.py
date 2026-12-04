@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -46,6 +47,7 @@ from terminal import names as N
 from terminal import visits as VS
 from terminal import watch as WL
 from terminal import world as W
+from terminal import x_publisher as XP
 from terminal import earnings as EARN
 
 log = logging.getLogger("terminal.server")
@@ -397,12 +399,67 @@ def contact(body: ContactIn, request: Request) -> JSONResponse:
 @app.get("/api/health")
 def health() -> dict:
     m = state["market"] or {}
+    try:  # X 자동 게시 현황(비밀값은 빼고 오늘 올린 수·남은 한도만)
+        xs = XP.status()
+        x = {k: xs.get(k) for k in ("enabled", "configured", "date", "posted", "limit", "remaining", "last_at")}
+    except Exception:
+        x = {"enabled": XP.enabled()}
     return {"quotes": m.get("fetched_at"), "news": state["news_at"],
             "briefing": (state["brief"] or {}).get("at"), "world": (state["world"] or {}).get("at"),
-            "earnings": EARN.status(), "foreign": F.status(), "filings": FL.status(), "exports": X.status(), "retail": R.status(), "groups": G.status(), "errors": m.get("errors", []),
+            "earnings": EARN.status(), "foreign": F.status(), "filings": FL.status(), "exports": X.status(), "retail": R.status(), "groups": G.status(), "errors": m.get("errors", []), "x": x,
             # 생활 경제 항목마다 마지막으로 새로 받은 시각(주기대로 갱신되는지 보려고) + 못 받은 것
             "life": {k: datetime.fromtimestamp(t, S.KST).isoformat(timespec="seconds") for k, t in sorted(L.stamps().items(), key=lambda x: x[1])},
             "life_errors": (state["life"] or {}).get("errors", [])}
+
+
+# ---------- X 자동 게시(@workersterminal): 피클의 check.sh가 1시간마다 부르는 두 API.
+# X_RELAY_SECRET이 없으면 둘 다 503 — 공개 화면·나머지 API 동작은 그대로다.
+# 후보 모으기·점수·중복·한도·OAuth 서명·게시는 terminal/x_publisher.py가 맡는다.
+def _x_relay(request: Request) -> None:
+    want = XP.secret()
+    if not want:
+        raise HTTPException(503, "X 자동 게시가 꺼져 있습니다(X_RELAY_SECRET 미설정).")
+    got = request.headers.get("authorization", "")
+    if not secrets.compare_digest(got.encode("utf-8"), f"Bearer {want}".encode("utf-8")):
+        raise HTTPException(401, "X_RELAY_SECRET가 맞지 않습니다.", headers={"WWW-Authenticate": "Bearer"})
+
+
+@app.get("/api/x/candidates")
+def x_candidates(request: Request, limit: int = Query(XP.LIMIT, ge=1, le=5)) -> JSONResponse:
+    """남은 일일 한도·마지막 게시 시각·상위 후보(제목·언론사·점수·본문 발췌)."""
+    _x_relay(request)
+    try:
+        data = XP.candidates(limit=limit)
+    except Exception as e:
+        log.warning("X 후보 실패: %s", type(e).__name__)
+        return JSONResponse({"ok": False, "error": "잠시 뒤 다시 시도해 주세요."}, status_code=502,
+                            headers={"Cache-Control": "no-store"})
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+class XPostIn(BaseModel):
+    text: str = Field("", max_length=4000)
+    story_id: str = Field("", max_length=64)
+    topic_key: str = Field("", max_length=64)  # story_id의 다른 이름(합의대로 둘 다 받는다)
+    sources: list[str] = Field(default_factory=list, max_length=10)  # 글의 Sources 줄과 대조만 한다
+    dry_run: bool = False
+
+
+@app.post("/api/x/publish")
+def x_publish(body: XPostIn, request: Request) -> JSONResponse:
+    """글 검증 → 한도·간격·중복 확인 → X 게시(또는 dry_run) → 이력 기록."""
+    _x_relay(request)
+    try:
+        out = XP.publish(body.text, story_id=(body.story_id or body.topic_key).strip(),
+                         sources=body.sources, dry_run=body.dry_run)
+    except XP.XError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=e.status,
+                            headers={"Cache-Control": "no-store"})
+    except Exception as e:
+        log.warning("X 게시 실패: %s", type(e).__name__)
+        return JSONResponse({"ok": False, "error": "잠시 뒤 다시 시도해 주세요."}, status_code=502,
+                            headers={"Cache-Control": "no-store"})
+    return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
 
 # ---------- 화면 쪽(html): 쪽이 부르는 js·css 주소에 내용 꼬리표(?v=해시)를 붙여 준다.

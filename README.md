@@ -129,6 +129,7 @@ scripts/autostart.sh uninstall   # 끄고 등록 해제
 - `ECOS_KEY`: 한국은행 ECOS 키. 금리·물가 칸에 씁니다. 없으면 두 칸만 빠집니다.
 - `DART_KEY`: OpenDART 키(무료, opendart.fss.or.kr). 국내 기업 실적 설명회 일정에 씁니다. 없으면 미국 실적만 나옵니다.
 - `GEMINI_API_KEY`: 아래 AI 요약(AI Studio로 켤 때만).
+- `X_RELAY_SECRET`·`X_API_KEY`·`X_API_SECRET`·`X_ACCESS_TOKEN`·`X_ACCESS_TOKEN_SECRET`·`X_DAILY_LIMIT`: `@workersterminal` X 자동 게시. 없으면 자동 게시만 꺼진다(`/api/x/*`가 503) → `docs/x-auto-publish.md`
 
 ### AI 요약 켜기
 
@@ -234,8 +235,12 @@ tests/                네트워크 없이 도는 로직 시험
   접속은 IAP SSH만, 공개 주소는 Cloudflare Tunnel(들어오는 포트 안 엶).
   공개 주소 **https://workersterminal.com** (Cloudflare 등록 2026-11-20, 자동 갱신). 터널 `workers-terminal`
   → `http://localhost:8787`, 토큰은 `.env`의 `CLOUDFLARE_TUNNEL_TOKEN`(서버엔 `/etc/workers-tunnel/env`).
-  키는 `.env`에서 ECOS_KEY·DART_KEY·GEMINI_*·TERMINAL_ORIGINS만 골라 서버에 넣는다(`scripts/cloud.sh env`).
+  키는 `.env`에서 ECOS_KEY·DART_KEY·GEMINI_*·TERMINAL_ORIGINS·X_*만 골라 서버에 넣는다(`scripts/cloud.sh env`).
 - **앱인토스 미니앱**: `toss/` (웹뷰, SDK 3.x). 화면은 web/의 휴대폰 화면 그대로이고 묶을 때 토스 모드만 켠다 → `toss/README.md`
+- **X 자동 게시(@workersterminal)**: 피클이 1시간마다 `/api/x/candidates`를 보고 고른 기사를 280자 영문 요약으로
+  `/api/x/publish`에 보내면 서버가 X API v2(OAuth 1.0a)로 올린다. 하루 8건(KST, `X_DAILY_LIMIT` 6~10), 글 사이 30분,
+  최근 올린 이야기·12시간 지난 기사는 빼고, 같은 사건을 여러 곳이 다룬 기사를 먼저 고른다. 설정·API·피클 쪽은 `docs/x-auto-publish.md`,
+  키는 `.env`에 넣고 `scripts/cloud.sh env`로 올린다.
 - 개인정보처리방침: `web/privacy.html` (문의로 받는 내용·이메일의 항목·목적·보관 1년을 적어 둠. 받는 것을 늘리면 같이 고친다)
 - **같이 보기 묶음**(휴대폰): 따로 보면 헷갈리고 같이 보면 쉬운 지표 6묶음(`web/app.js` `BUNDLES`). 오늘 탭엔 오늘 가장 크게 같이 움직인 묶음 하나,
   시장 탭 '같이 보기'엔 전부, 관심 탭엔 '묶음으로 넣기'. 지수·환율·금리는 30일 흐름에 날짜(`days`)가 붙어 두 지표가 같은/반대 방향으로 움직인 날을
