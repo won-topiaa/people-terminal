@@ -469,6 +469,7 @@ class NewsCluster(BaseModel):
 
 class CommuterBriefing(BaseModel):
     three_line_summary: List[str] = Field(description="출퇴근길 3줄 핵심 브리핑. 각 줄에 원인과 결과를 함께, 40자 이내")
+    three_line_summary_en: List[str] = Field(default_factory=list, description="three_line_summary의 각 문장을 같은 순서로 영어 번역")
     macro_comments: List[MacroComment]
     top_news: List[NewsCluster] = Field(description="중요한 이슈 3~5개")
 
@@ -555,6 +556,7 @@ def ai_briefing(mode: str, market: dict, temp: dict, items: list[dict], week: di
 4. 중복되는 헤드라인은 하나의 이슈로 묶어 중요한 순서로 3~5개를 고르고, 각 이슈의 기사 번호를 article_ids에 적습니다.
 5. 문장은 합니다체로, 최대한 짧게 씁니다. 꾸밈말과 빈말은 뺍니다.
 6. '훈풍', '한파', '찬바람' 같은 날씨 비유는 쓰지 않습니다.
+7. three_line_summary_en에는 한국어 3줄을 같은 순서로 영어로 번역합니다. 수치·시점·의미를 바꾸거나 새 사실을 추가하지 않습니다.
 {_mode_rule(mode, events, quiet)}
 {_facts(mode, market, temp, items, week, events, quiet, now)}
 """
@@ -619,6 +621,9 @@ def make_briefing(mode: str, market: dict, items: list[dict], now: datetime, rea
         clusters = _ai_clusters(b, items)
         if len(lines) == 3:
             result["lines"] = lines
+            english = [x.strip() for x in b.three_line_summary_en]
+            if len(b.three_line_summary) == len(lines) and len(english) == len(lines) and all(english):
+                result["lines_en"] = english
             result["by"] = "ai"
             result["model"] = ai.model_name()
             for m in b.macro_comments:

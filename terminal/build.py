@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 from datetime import datetime
 
@@ -25,6 +26,30 @@ def kr_last_trade_day(market: dict) -> str | None:
     return (q or {}).get("as_of", "")[:10] or None
 
 
+def usd_kospi_return(market: dict) -> dict | None:
+    """같은 날짜의 지수와 원/달러 일별 값으로 계산한 가격지수 수익률."""
+    kospi = B.find(market["indices"], "KOSPI") or {}
+    fx = B.find(market["macro"], "usdkrw") or {}
+
+    def points(q):
+        days, values = q.get("days") or [], q.get("spark") or []
+        if len(days) != len(values):
+            return {}
+        return {day: value for day, value in zip(days, values)
+                if isinstance(day, str) and isinstance(value, (int, float))
+                and not isinstance(value, bool) and math.isfinite(value) and value > 0}
+
+    indices, rates = points(kospi), points(fx)
+    days = sorted(indices.keys() & rates.keys())
+    if len(days) < 2:
+        return None
+    start, end = days[0], days[-1]
+    return {"from": start, "to": end,
+            "krw_pct": round((indices[end] / indices[start] - 1) * 100, 2),
+            "usd_pct": round(((indices[end] / rates[end]) / (indices[start] / rates[start]) - 1) * 100, 2),
+            "observations": len(days)}
+
+
 def _life(market: dict, life: dict | None, checkpoints: list[dict]) -> dict:
     """생활 경제 칸: 달러는 매크로 값을 같이 쓰고, 금리 칸엔 다음 금통위를 붙인다."""
     life = life or {}
@@ -35,7 +60,7 @@ def _life(market: dict, life: dict | None, checkpoints: list[dict]) -> dict:
         mpc = next((e for e in checkpoints if "금통위" in e["title"]), None)
         rates = {**rates, "next_mpc": {"date": mpc["date"], "d_day": mpc["d_day"]} if mpc else None}
     return {"rates": rates, "fx": [{k: q.get(k) for k in ("key", "name", "value", "change", "change_pct", "spark", "url", "status", "as_of")} for q in fx],
-            "usd_broad": life.get("usd_broad"),
+            "usd_broad": life.get("usd_broad"), "semiconductor_exports": life.get("semiconductor_exports"),
             "house": life.get("house"), "prices": life.get("prices"), "fear_greed": life.get("fg"),
             "semi": life.get("semi"), "us_rates": _us_rates(market, life, rates, checkpoints), "us_prices": life.get("us_prices")}
 
@@ -74,7 +99,8 @@ def schedule(today, checkpoints: list[dict], limit: int = 40) -> list[dict]:
 
 
 def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_at: str | None,
-             world: dict | None = None, life: dict | None = None, etf: dict | None = None, etf_at: str | None = None) -> dict:
+             world: dict | None = None, life: dict | None = None, etf: dict | None = None, etf_at: str | None = None,
+             flow_history: list[dict] | None = None) -> dict:
     """1분 시세 + 30분 뉴스 + 정기·긴급 브리핑을 화면용 한 덩어리로."""
     mode = B.mode_for(now, kr_last_trade_day(market))
     macro = []
@@ -88,7 +114,8 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
     t = brief.get("temperature") or {}
     if t.get("score") is not None:  # 저장된 옛 브리핑의 이름표도 지금 구간 이름으로
         brief = {**brief, "label": B.band(t["score"]), "temperature": {**t, "label": B.band(t["score"])}}
-    checkpoints = S.checkpoints(now.date(), limit=8)
+    all_checkpoints = S.checkpoints(now.date(), limit=100)
+    checkpoints = all_checkpoints[:8]
     order = [".INX", ".IXIC", ".DJI", ".VIX", "KOSPI", "KOSDAQ"] if mode == "MORNING" else ["KOSPI", "KOSDAQ", ".INX", ".IXIC", ".DJI", ".VIX"]
     indices = sorted(market["indices"], key=lambda q: order.index(q["key"]) if q["key"] in order else 99)
     return {
@@ -104,6 +131,8 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         "indices": indices,
         "macro": macro,
         "flows": market["flows"],
+        "korea_insight": {"usd_return": usd_kospi_return(market), "foreign_flow": flow_history or [],
+                          "events": [e for e in all_checkpoints if e.get("country") == "KR"]},
         "leaders": market["leaders"],
         "heatmap_default": "US" if mode == "MORNING" else "KR",
         "world": {"by": world["by"], "articles": world["articles"]},

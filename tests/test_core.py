@@ -634,6 +634,63 @@ class LifeTest(unittest.TestCase):
         s = [("202509", 100.0), ("202510", 101.0), ("202609", 102.0), ("202610", 103.02)]
         self.assertEqual(L.yoy(s), [("202609", 2.0), ("202610", 2.0)])
 
+    def test_semiconductor_exports_latest_month_and_unavailable(self):
+        from datetime import date
+        from unittest.mock import patch
+        with patch.object(SM, "exports", return_value={"202610": 12.34, "202609": -2}):
+            got = L.semiconductor_exports(date(2026, 11, 26))
+        self.assertEqual((got["as_of"], got["change_pct"]), ("2026-10", 12.3))
+        with patch.object(SM, "exports", return_value={}):
+            self.assertIsNone(L.semiconductor_exports(date(2026, 11, 26)))
+
+
+class KoreaInsightTest(unittest.TestCase):
+    def test_dollar_return_uses_only_matching_days(self):
+        from terminal import build
+        m = {"indices": [{"key": "KOSPI", "days": ["2026-11-18", "2026-11-19", "2026-11-20"],
+                          "spark": [100, 110, 120]}],
+             "macro": [{"key": "usdkrw", "days": ["2026-11-18", "2026-11-20", "2026-11-21"],
+                        "spark": [1000, 1200, 1300]}]}
+        result = build.usd_kospi_return(m)
+        self.assertEqual((result["from"], result["to"], result["observations"]), ("2026-11-18", "2026-11-20", 2))
+        self.assertEqual((result["krw_pct"], result["usd_pct"]), (20.0, 0.0))
+        m["macro"][0]["spark"] = [1000, 0, 1300]
+        self.assertIsNone(build.usd_kospi_return(m))
+
+    def test_english_lines_are_only_used_when_complete(self):
+        from unittest.mock import patch
+        b = B.CommuterBriefing(three_line_summary=["하나", "둘", "셋"], three_line_summary_en=["One", "Two", "Three"],
+                                macro_comments=[], top_news=[])
+        with patch.object(B, "ai_briefing", return_value=b):
+            result = B.make_briefing("LIVE", market(), [], at("2026-11-19T12:00"), "정기")
+            self.assertEqual(result["lines_en"], ["One", "Two", "Three"])
+            b.three_line_summary_en = ["One", ""]
+            result = B.make_briefing("LIVE", market(), [], at("2026-11-19T12:00"), "정기")
+            self.assertNotIn("lines_en", result)
+
+    def test_flow_history_updates_and_survives_reload(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import server
+        saved = server.state.copy()
+        try:
+            with tempfile.TemporaryDirectory() as tmp, patch.object(server, "FLOW_HISTORY", Path(tmp) / "flow.json"):
+                server.state["flow_history"] = []
+                m = market(foreign=10)
+                server._record_foreign_flow(m)
+                m["flows"][0]["foreign"] = 20
+                server._record_foreign_flow(m)
+                m["flows"][0]["date"], m["flows"][0]["foreign"] = "2026-11-19", -30
+                server._record_foreign_flow(m)
+                server.state["flow_history"] = []
+                server._load_brief()
+                self.assertEqual(server.state["flow_history"], [{"date": "2026-11-18", "foreign": 20},
+                                                                 {"date": "2026-11-19", "foreign": -30}])
+        finally:
+            server.state.clear()
+            server.state.update(saved)
+
 
 class UsLifeTest(unittest.TestCase):
     """미국 지표: 연준 목표 범위, 장단기 금리차, 광의 달러지수, 프레디맥 주담대, BLS 물가."""

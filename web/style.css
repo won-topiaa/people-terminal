@@ -175,6 +175,14 @@ button { font: inherit; color: inherit; }
 }
 .language-btn { font-weight: 650; }
 html:not([lang="en"]) .source-language, .source-language:has(+ #lines:empty) { display: none; }
+.korea-insights { display: grid; gap: 16px; }
+.ki-block + .ki-block { border-top: 1px solid var(--line); padding-top: 14px; }
+.ki-block h3 { margin: 0 0 8px; font-size: 13px; }
+.ki-row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; font-size: 13px; }
+.ki-row b { font-family: var(--mono); white-space: nowrap; }
+.ki-note, .ki-event small { display: block; color: var(--muted); font-size: 12px; line-height: 1.5; margin: 6px 0 0; }
+.ki-source { display: inline-block; font-size: 12px; margin-top: 5px; }
+.ki-event + .ki-event { margin-top: 8px; }
 /* ETF 섹터 쪽 머리줄: 메뉴 대신 '터미널 · ETF 섹터' 두 칸, 오른쪽 알약에 시각 */
 .topbar.solo .tb-nav a.tb-link { display: flex; }
 .topbar.solo .brand-t { display: inline; }

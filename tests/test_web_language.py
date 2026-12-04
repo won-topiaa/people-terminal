@@ -94,6 +94,30 @@ class WebLanguageTest(unittest.TestCase):
         page.get_by_role("button", name="한국어로 전환").click()
         self.assertEqual(page.locator("#m .m-story b").inner_text(), STORY["title_ko"])
 
+    def test_korea_insights_and_translated_briefing(self):
+        self.data = {**DATA,
+                     "briefing": {**DATA["briefing"], "lines_en": ["English briefing"]},
+                     "korea_insight": {"usd_return": {"from": "2026-11-01", "to": "2026-11-24",
+                                                        "usd_pct": 5.0, "krw_pct": 10.0},
+                                        "foreign_flow": [{"date": "2026-11-24", "foreign": -1000}],
+                                        "events": [{"date": "2026-11-26", "time_kst": "오전", "title": "금통위 금리 결정",
+                                                    "source": "https://www.bok.or.kr", "calendar_as_of": "2026-11-19"}]},
+                     "life": {"semiconductor_exports": {"as_of": "2026-10", "change_pct": 12.3,
+                                                            "url": "https://ecos.bok.or.kr/"}}}
+        page = self.page
+        page.goto(SITE)
+        page.locator("#languageBtn").click()
+        self.assertEqual(page.locator("#lines").inner_text(), "English briefing")
+        self.assertEqual(page.locator("#lines").get_attribute("lang"), "en")
+        self.assertFalse(page.locator("#briefLanguage").is_visible())
+        text = page.locator("#koreaBody").inner_text()
+        for expected in ("KOSPI in US dollars", "+5.00%", "Export value index", "2026-10", "−₩100.0bn",
+                         "Bank of Korea rate decision", "2026-11-19"):
+            self.assertIn(expected, text)
+        page.set_viewport_size({"width": 360, "height": 800})
+        self.assertEqual(page.locator("#m .m-lines").inner_text(), "English briefing")
+        self.assertIn("KOSPI in US dollars", page.locator("#m .korea-insights").inner_text())
+
     def test_source_dates_and_temperature_comparison(self):
         self.data = {**DATA, "updated": {"quotes": "2026-11-24T15:59:00+09:00"},
                      "indices": [{**DATA["indices"][0], "as_of": "2026-11-23T16:00:00-05:00"}],

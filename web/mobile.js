@@ -78,14 +78,15 @@ function mToday(d) {
   const fg = L.fear_greed, sm = L.semi, us = d.us;
   const week = d.mode === "WEEKEND" ? ((d.week || {}).indices || []) : [];  // 주말엔 미국장 줄 대신 한 주 등락
   const out = [], change = briefChange(b);
+  const translated = language === "en" && Array.isArray(b.lines_en) && b.lines_en.length === (b.lines || []).length && b.lines_en.length > 0;
 
   out.push(h("article", { class: "m-card m-hero" },
     h("div", { class: "m-temp" }, h("span", { class: "m-num", text: temp.score ?? "--" }),
       h("div", null, mBand(b.label), b.by === "ai" ? mAi("AI 요약") : null, h("small", { text: t("시장 온도 · 100점 만점") }), dataTime(b.at, "작성"))),
     h("div", { class: "m-bar", "aria-hidden": "true" }, h("span", { style: `left:${temp.score ?? 50}%` })),
     change ? h("p", { class: "brief-change", text: change }) : null,
-    language === "en" && b.lines?.length ? h("small", { text: "Briefing in Korean" }) : null,
-    h("ol", { class: "m-lines", lang: "ko" }, (b.lines || []).map((l) => h("li", { text: l }))),
+    language === "en" && !translated && b.lines?.length ? h("small", { text: "Briefing in Korean" }) : null,
+    h("ol", { class: "m-lines", lang: translated ? "en" : "ko" }, (translated ? b.lines_en : (b.lines || [])).map((l) => h("li", { text: l }))),
     week.length ? h("p", { class: "m-us" }, h("b", { text: t("이번 주") }), ...week.flatMap((q) => [" · ", `${t(q.name)} `, mChg(q.change_pct)]))
       : us && d.mode !== "MORNING" && d.mode !== "WEEKEND" ? h("p", { class: "m-us" }, h("b", { text: us.open ? t("미국장 거래 중", "US market open") : t(`미국장 ${md(us.date)} 마감`, `US close: ${md(us.date)}`) }),
         ...us.indices.slice(0, 2).flatMap((q) => [" · ", `${t(q.name)} `, mChg(q.change_pct)])) : null));
@@ -95,6 +96,9 @@ function mToday(d) {
     h("b", { class: "m-tv", text: fmt(q.value) }), mChg(q.change_pct), spark(q.spark), dataTime(q.as_of)))));
   if (chips.length) out.push(h("div", { class: "m-pills" }, chips.map((c) => link(c.url, { class: "m-pill" },
     h("span", null, t(c.name), dataTime(c.at)), h("b", { text: c.value }), mChg(c.v, c.text)))));
+
+  out.push(h("article", { class: "m-card" }, mHead(t("한국 시장 인사이트", "Korea market insights")),
+    h("div", { class: "korea-insights" }, ...koreaInsights(d))));
 
   const gauges = [fg && ["공포탐욕", "CNN", fg.cnn, fg.cnn.fg_date], fg && ["실질 공포탐욕", "나스닥 100", fg.rfg[1], fg.as_of], sm && ["반도체", "공포탐욕", sm, sm.as_of]].filter(Boolean);
   if (gauges.length) out.push(h("article", { class: "m-card" }, mHead("투자 심리", mMore("자세히", "market")),

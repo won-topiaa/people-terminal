@@ -17,6 +17,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -50,6 +51,7 @@ NEWS_EVERY = 30 * 60
 WORLD_RETRY = 10 * 60
 STORE = S.CACHE / "briefing.json"  # 서버를 다시 켜도 마지막 브리핑을 이어 쓴다
 FIRED = S.CACHE / "fired.json"     # 오늘 이미 알린 급변 문턱(다시 켜도 같은 긴급 브리핑을 또 내지 않게)
+FLOW_HISTORY = S.CACHE / "kospi_foreign_flow.json"
 # 마지막으로 내보낸 화면 자료. 서버를 다시 켜면 첫 수집(15초~1분)이 끝날 때까지 503 대신 이걸 준다.
 # (앱인토스 검수 반려 2026-11-20: '최초 접속 20초 초과' — 배포 직후 열면 '모으는 중'으로 기다렸다)
 # SNAP_MAX_AGE보다 오래된 저장본은 안 준다(밤새 꺼졌다 켜진 서버가 어제 시세를 실시간처럼 내보내지 않게).
@@ -61,7 +63,7 @@ SNAP_EVERY = 5 * 60
 VISITS = VS.Visits()
 INBOX = CT.Inbox()
 
-state: dict = {"snap": None, "etf_snap": None, "snap_at": 0.0, "payload": None, "market": None, "items": [], "news_at": None, "news_mode": None, "brief": None, "fired": set(), "world": None,
+state: dict = {"snap": None, "etf_snap": None, "snap_at": 0.0, "payload": None, "market": None, "items": [], "news_at": None, "news_mode": None, "brief": None, "fired": set(), "world": None, "flow_history": [],
          "life": None, "etf_rows": [], "etf_at": None, "etf_detail": None}
 
 
@@ -74,6 +76,19 @@ def _load_brief() -> None:
         state["fired"] = set(json.loads(FIRED.read_text(encoding="utf-8")))
     except (OSError, ValueError, TypeError):
         state["fired"] = set()
+    try:
+        history = json.loads(FLOW_HISTORY.read_text(encoding="utf-8"))
+        if not isinstance(history, list) or not all(
+            isinstance(x, dict) and isinstance(x.get("date"), str)
+            and isinstance(x.get("foreign"), (int, float)) and math.isfinite(x["foreign"]) for x in history
+        ):
+            raise ValueError("수급 기록이 배열이 아닙니다")
+        state["flow_history"] = history
+    except FileNotFoundError:
+        state["flow_history"] = []
+    except (OSError, ValueError) as e:
+        log.warning("외국인 수급 기록을 읽지 못했습니다: %s", type(e).__name__)
+        state["flow_history"] = []
     for key, path in (("snap", SNAP), ("etf_snap", ETF_SNAP)):
         try:
             state[key] = json.loads(path.read_text(encoding="utf-8"))
@@ -101,8 +116,26 @@ def _save_brief(b: dict) -> None:
     _save(STORE, b)
 
 
+def _record_foreign_flow(market: dict) -> None:
+    flow = B.find(market.get("flows", []), "KOSPI")
+    if not flow or not flow.get("date") or not isinstance(flow.get("foreign"), (int, float)) \
+            or not math.isfinite(flow["foreign"]):
+        return
+    entry = {"date": flow["date"], "foreign": flow["foreign"]}
+    history = [x for x in state["flow_history"] if x.get("date") != entry["date"]]
+    history = sorted(history + [entry], key=lambda x: x["date"])[-30:]
+    if history != state["flow_history"]:
+        try:
+            _save(FLOW_HISTORY, history)
+        except OSError:
+            log.exception("외국인 수급 기록을 저장하지 못했습니다")
+            return
+        state["flow_history"] = history
+
+
 def tick(now: datetime) -> None:
     market = S.collect_market()
+    _record_foreign_flow(market)
     # 지수를 하나도 못 받으면 시세는 직전 값으로 두되, 뉴스·해외 기사·생활·ETF는 출처가 달라 계속 갱신한다.
     # 브리핑(정기·긴급)은 낡은 시세로 쓰지 않고, 시세가 돌아오면 그때 쓴다.
     quotes_ok = bool(market["indices"])
@@ -249,7 +282,7 @@ async def note_origin(request: Request, call_next):
 def _payload() -> dict:
     return build.assemble(state["market"], state["items"], state["brief"], S.now_kst(), state["news_at"],
                           state["world"], state["life"], E.summary(state["etf_rows"]) if state["etf_rows"] else None,
-                          etf_at=state["etf_at"])
+                          etf_at=state["etf_at"], flow_history=state["flow_history"])
 
 
 @app.get("/api/terminal")

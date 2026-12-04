@@ -95,7 +95,7 @@
               <div class="thermo-scale"><span>공포</span><span>50</span><span>탐욕</span></div>
             </div>
             <p class="brief-change" id="briefChange" hidden></p>
-            <p class="source-language muted small" lang="en">Briefing in Korean</p>
+            <p class="source-language muted small" id="briefLanguage" lang="en">Briefing in Korean</p>
             <ol class="lines" id="lines" lang="ko"></ol>
             <div class="us" id="usBox" hidden>
               <div class="us-h"><b>미국장</b><span class="chip" id="usWhen"></span></div>
@@ -111,6 +111,11 @@
               <ul id="tempComps"></ul>
             </details>
           </div>
+        </section>
+
+        <section class="panel o1" id="korea" aria-labelledby="koreaT">
+          <div class="ph"><h2 id="koreaT">한국 시장 인사이트</h2></div>
+          <div class="pb korea-insights" id="koreaBody"></div>
         </section>
 
         <section class="panel o4" id="market" aria-labelledby="marketT">
@@ -263,7 +268,7 @@
 
 <!-- 아래 탭 (휴대폰) -->
 <nav class="tabbar" aria-label="탭">
-  <a href="#brief" data-icon="thermo" data-for="brief fg semi">브리핑</a>
+  <a href="#brief" data-icon="thermo" data-for="brief korea fg semi">브리핑</a>
   <a href="#watch" data-icon="star" data-for="watch">관심</a>
   <a href="#market" data-icon="chart" data-for="market heat flows etf">시장</a>
   <a href="#rates" data-icon="percent" data-for="rates prices apt">생활</a>

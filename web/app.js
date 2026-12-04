@@ -52,7 +52,11 @@ function renderBrief(d) {
   $("#briefChange").textContent = change;
   $("#briefChange").hidden = !change;
   $("#thermoMark").style.left = `${temp.score ?? 50}%`;
-  $("#lines").replaceChildren(...b.lines.map((l) => h("li", { text: l })));
+  const translated = language === "en" && Array.isArray(b.lines_en) && b.lines_en.length === (b.lines || []).length && b.lines_en.length > 0;
+  const lines = translated ? b.lines_en : (b.lines || []);
+  $("#briefLanguage").hidden = language !== "en" || translated || !lines.length;
+  $("#lines").lang = translated ? "en" : "ko";
+  $("#lines").replaceChildren(...lines.map((l) => h("li", { text: l })));
   $("#tempComps").replaceChildren(...(temp.components || []).map((c) => h("li", null,
     h("span", null, t(c.name), c.note ? h("small", { text: t(c.note) }) : null),
     h("span", { class: "muted", text: c.value }), h("b", { text: c.score }))));
@@ -61,6 +65,44 @@ function renderBrief(d) {
   const order = ["MORNING", "LIVE", "EVENING"], at = order.indexOf(d.mode);
   $("#line").classList.toggle("off", d.mode === "WEEKEND");  // 주말엔 하루 노선이 쉰다
   document.querySelectorAll("#line li").forEach((li, i) => { li.classList.toggle("on", i === at); li.classList.toggle("done", i < at); });
+}
+
+function koreaInsights(d) {
+  const info = d.korea_insight || {}, ret = info.usd_return;
+  const ex = (d.life || {}).semiconductor_exports;
+  const history = info.foreign_flow || [], events = info.events || [];
+  const block = (title, ...children) => h("section", { class: "ki-block" }, h("h3", { text: title }), ...children);
+  const row = (label, value) => h("div", { class: "ki-row" }, h("span", { text: label }), h("b", { text: value }));
+  const note = (text) => h("p", { class: "ki-note", text });
+  const blocks = [];
+  blocks.push(block(t("달러 기준 코스피", "KOSPI in US dollars"),
+    ret ? h("div", null, row(t("달러 기준", "USD return"), pct(ret.usd_pct)), row(t("원화 기준", "KRW return"), pct(ret.krw_pct)),
+      note(`${ret.from} – ${ret.to} · ${t("동일 날짜 지수와 원/달러 일별 값 기준. 배당 제외, 장중 값은 잠정치.", "Matched daily index and USD/KRW observations. Price return excludes dividends; intraday data is provisional.")}`),
+      link("https://m.stock.naver.com/domestic/index/KOSPI/total", { class: "ki-source" }, t("출처: 네이버 증권", "Source: Naver Finance")))
+      : note(t("같은 날짜의 지수와 환율 기록이 부족합니다.", "Not enough matching index and exchange-rate observations."))));
+  blocks.push(block(t("한국 반도체 수출", "Korean semiconductor exports"),
+    ex ? h("div", null, row(t("수출금액지수 · 전년 대비", "Export value index · year over year"), pct(ex.change_pct)),
+      note(`${ex.as_of} · ${t("한국은행 ECOS · 수출액 자체가 아닌 지수", "Bank of Korea ECOS · index, not export value")}`),
+      link(ex.url, { class: "ki-source" }, t("출처 보기", "Source")))
+      : note(t("수출 지수 자료를 사용할 수 없습니다.", "Export index data is unavailable."))));
+  blocks.push(block(t("외국인 코스피 수급 추이", "Foreign flows into KOSPI"),
+    history.length ? h("div", null, ...history.slice(-5).reverse().map((x) => row(x.date, eok(x.foreign))),
+      note(t("서버가 수집한 날짜만 표시합니다. 각 날짜의 마지막 관측값이며 장중 수치는 잠정치일 수 있습니다.",
+        "Only dates collected by this server are shown. Each is the last observation recorded for that date and may be provisional.")),
+      link("https://m.stock.naver.com/domestic/index/KOSPI/total", { class: "ki-source" }, t("출처: 네이버 증권", "Source: Naver Finance")))
+      : note(t("수급 기록을 모으는 중입니다.", "Collecting flow history."))));
+  blocks.push(block(t("한국 주요 일정", "Korea events to watch"),
+    events.length ? h("div", null, ...events.slice(0, 3).map((e) => h("div", { class: "ki-event" },
+      link(e.source, null, eventTitle(e)), language === "en" && /[가-힣]/.test(eventTitle(e)) ? " (Korean)" : null,
+      h("small", { text: `${when(e)} · ${t("일정표 기준", "Calendar as of")} ${e.calendar_as_of || "—"}` }))),
+      note(t("일정은 출처에서 다시 확인하세요.", "Check the source for updates.")))
+      : note(t("등록된 한국 경제 일정이 없습니다.", "No Korean economic events are currently listed."))));
+  return blocks;
+}
+
+function renderKorea(d) {
+  $("#koreaT").textContent = t("한국 시장 인사이트", "Korea market insights");
+  $("#koreaBody").replaceChildren(...koreaInsights(d));
 }
 
 // 주말 브리핑 안 '이번 주' 줄: 지난주 마지막 종가 → 이번 주 마지막 종가
@@ -675,7 +717,7 @@ function renderFoot(d) {
 function render(d, languageChange = false) {
   DATA = d;
   if (!heatMarket) heatMarket = d.heatmap_default || "KR";
-  renderBrief(d); renderTickers(d); renderFG(d); renderSemi(d); renderMarket(d);
+  renderBrief(d); renderKorea(d); renderTickers(d); renderFG(d); renderSemi(d); renderMarket(d);
   if (languageChange) renderWatch(); else refreshWatch(true);
   renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
   renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
@@ -746,7 +788,7 @@ function pickPanel(id, scroll = true) {
   return true;
 }
 // 위쪽 메뉴 하나가 여러 칸을 맡는다(메뉴 = 묶음의 첫 칸). 지수 칩·관심 검색으로 고른 칸도 그 묶음 메뉴가 켜진다
-const NAV_GROUP = { brief: ["brief"], watch: ["watch"], market: ["market", "etf", "flows"], fg: ["fg", "semi", "apt"],
+const NAV_GROUP = { brief: ["brief", "korea"], watch: ["watch"], market: ["market", "etf", "flows"], fg: ["fg", "semi", "apt"],
   rates: ["rates", "prices"], heat: ["heat"], news: ["news", "world"], cal: ["cal"] };
 function navOn(id) {
   document.querySelectorAll('.tb-nav a[href^="#"]').forEach((a) => {
