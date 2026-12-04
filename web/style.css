@@ -1,7 +1,7 @@
 /* worker's terminal — 블록 판 터미널(everytick 터미널 화면 느낌).
    PC: 위쪽에 떠 있는 알약 막대(메뉴 · 검색 · 화면 바꾸기) + 보드 머리줄(지수 칩) + 3열 블록. 휴대폰: 한 줄로 쌓고 아래 탭.
    바탕: 어두우면 거의 검정 위에 보라·하늘 빛 번짐, 블록은 검정 + 얇은 선 + 둥근 모서리 16px. 밝으면 회색 바탕 + 흰 블록.
-   색: 한국식 상승 빨강 · 하락 파랑. 조작(고른 탭·버튼)은 글자색 하나로(무채색), 초록은 '거래 중·갱신 중' 점에만.
+   색: 기본은 한국식 상승 빨강 · 하락 파랑이며 사용자가 전환할 수 있다.
    글꼴: Pretendard, 숫자는 JetBrains Mono(고정폭). 아이콘: Lucide. */
 
 :root {
@@ -33,6 +33,8 @@
   --live: #0b8a57;
   --up: #d2323e;
   --down: #2156d9;
+  --sentiment-up: #d2323e;
+  --sentiment-down: #2156d9;
   --flat: #8a8f9c;
   --warn: #9a6400;
   --tile: #e6e8ef;
@@ -68,6 +70,8 @@
     --live: #1fc98a;
     --up: #ff5c68;
     --down: #5b8cff;
+    --sentiment-up: #ff5c68;
+    --sentiment-down: #5b8cff;
     --flat: #858b9c;
     --warn: #f0b429;
     --tile: #15171e;
@@ -103,6 +107,8 @@
   --live: #1fc98a;
   --up: #ff5c68;
   --down: #5b8cff;
+  --sentiment-up: #ff5c68;
+  --sentiment-down: #5b8cff;
   --flat: #858b9c;
   --warn: #f0b429;
   --tile: #15171e;
@@ -111,6 +117,26 @@
   --shadow: 0 18px 50px rgb(0 0 0 / 0.7);
   --logo-ring: #2c303c;
   color-scheme: dark;
+}
+:root[data-market-colors="global"] {
+  --up: #08733f;
+  --down: #c32c3c;
+  --heat-up: #08733f;
+  --heat-down: #c32c3c;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-market-colors="global"]:not([data-theme="light"]) {
+    --up: #43d698;
+    --down: #ff6a74;
+    --heat-up: #168859;
+    --heat-down: #c23744;
+  }
+}
+:root[data-market-colors="global"][data-theme="dark"] {
+  --up: #43d698;
+  --down: #ff6a74;
+  --heat-up: #168859;
+  --heat-down: #c23744;
 }
 :root { --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent); }
 
@@ -131,6 +157,8 @@ button { font: inherit; color: inherit; }
 .num { font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .up { color: var(--up); }
 .down { color: var(--down); }
+.sentiment-up { color: var(--sentiment-up); }
+.sentiment-down { color: var(--sentiment-down); }
 .flat { color: var(--flat); }
 .warn { color: var(--warn); }
 .ic { width: 17px; height: 17px; flex: none; }
@@ -170,11 +198,87 @@ button { font: inherit; color: inherit; }
 @media (max-width: 1199px) { .tb-nav a[href="#heat"], .tb-nav a[href="#cal"] { display: none !important; } }
 @media (max-width: 899px) { .tb-nav .brand-t { display: inline; } }
 .tb-right { margin-left: auto; }
+.market-colors { min-height: 36px; padding: 0 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--band); color: var(--muted); font: 600 11px var(--font); white-space: nowrap; cursor: pointer; }
+.market-colors:hover { color: var(--ink); }
 @media (min-width: 900px) and (max-width: 1399px) {
   html[lang="en"] .tb-nav a:not(.brand) { padding-inline: 7px; }
 }
 .language-btn { font-weight: 650; }
 html:not([lang="en"]) .source-language, .source-language:has(+ #lines:empty) { display: none; }
+.value-prop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.value-prop strong { font-size: 13px; }
+.value-prop span { color: var(--muted); font-size: 12px; }
+.value-prop span::before { content: "·"; padding-right: 8px; }
+.brief-context { margin-top: 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.brief-context > p { margin: 0 0 5px; }
+.brief-basis summary { cursor: pointer; color: var(--ink-2); font-weight: 600; }
+.brief-basis p { margin: 8px 0; }
+.brief-basis ul { margin: 6px 0; padding-left: 18px; }
+.brief-basis li + li { margin-top: 4px; }
+.ki-history { margin-top: 8px; font-size: 12px; }
+.ki-history summary { cursor: pointer; color: var(--ink-2); }
+.korea-insights { display: grid; gap: 16px; }
+.ki-block + .ki-block { border-top: 1px solid var(--line); padding-top: 14px; }
+.ki-block h3 { margin: 0 0 8px; font-size: 13px; }
+.ki-row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; font-size: 13px; }
+.ki-row b { font-family: var(--mono); white-space: nowrap; }
+.ki-note, .ki-event small { display: block; color: var(--muted); font-size: 12px; line-height: 1.5; margin: 6px 0 0; }
+.ki-source { display: inline-block; font-size: 12px; margin-top: 5px; }
+.ki-event + .ki-event { margin-top: 8px; }
+
+/* AI 질문 */
+.ask-widget { position: fixed; right: 20px; bottom: 20px; z-index: 90; }
+html.disguise-on .ask-widget { display: none; }
+.ask-launch, .ask-submit { border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent); padding: 10px 16px; font-weight: 700; cursor: pointer; }
+.ask-panel { position: absolute; right: 0; bottom: 52px; width: min(420px, calc(100vw - 32px)); max-height: min(680px, calc(100dvh - 100px));
+  display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); overflow: hidden; }
+.ask-panel[hidden] { display: none; }
+.ask-panel.moved { position: fixed; right: auto; bottom: auto; }
+.ask-head { display: flex; align-items: flex-start; gap: 8px; padding: 16px 16px 8px; cursor: grab; user-select: none; touch-action: none; }
+.ask-head.dragging, .ask-head.dragging .ask-move { cursor: grabbing; }
+.ask-move { border: 0; background: none; color: var(--muted); padding: 4px 0; margin-left: -6px; cursor: grab; }
+.ask-head > div { flex: 1; min-width: 0; }
+.ask-head h2 { margin: 0; font-size: 16px; }
+.ask-sub, .ask-notice, .ask-status { color: var(--muted); font-size: 12px; }
+.ask-sub { margin: 2px 0 0; }
+.ask-notice { margin: 0; padding: 0 16px 8px; }
+.ask-close, .ask-clear { border: 0; background: none; color: var(--muted); cursor: pointer; }
+.ask-close { padding: 4px; }
+.ask-clear { padding: 5px; font-size: 12px; }
+.ask-examples[hidden] { display: none; }
+.ask-examples { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 8px; }
+.ask-examples button { border: 1px solid var(--line); border-radius: 12px; background: var(--band); padding: 5px 8px; color: var(--ink-2); font-size: 12px; text-align: left; cursor: pointer; }
+.ask-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 10px; padding: 0 16px; }
+.ask-message { padding: 10px 12px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.ask-user { background: var(--band); }
+.ask-answer { border: 1px solid var(--line); }
+.ask-answer p { margin: 0 0 8px; }
+.ask-answer p:last-child { margin-bottom: 0; }
+.ask-answer small { color: var(--muted); }
+.ask-text:empty { display: none; }
+.ask-progress { color: var(--muted); font-size: 12px; animation: ask-pulse 1.2s ease-in-out infinite; }
+@keyframes ask-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .ask-progress { animation: none; } }
+.ask-sources { margin-top: 8px; color: var(--muted); font-size: 11px; white-space: normal; }
+.ask-sources summary { cursor: pointer; }
+.ask-citations { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.ask-warning, .ask-status { color: var(--warn); }
+.ask-status { margin: 0; padding: 0 16px; }
+.ask-form { display: flex; gap: 8px; padding: 12px 16px 16px; align-items: flex-end; }
+.ask-form textarea { flex: 1; min-width: 0; resize: vertical; max-height: 120px; padding: 9px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; }
+.ask-form button:disabled, .ask-examples button:disabled, .ask-clear:disabled { opacity: .5; cursor: default; }
+@media (max-width: 819px) {
+  .ask-widget { right: 16px; bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .ask-panel { max-height: min(680px, calc(100dvh - 150px)); }
+}
+/* 휴대폰: 16px 미만 입력칸은 iOS가 확대하고, 머리줄 버튼은 손가락으로 누르기엔 작다. 바깥 자리는 그대로 두고 누르는 범위만 넓힌다. */
+@media (max-width: 819px), (pointer: coarse) {
+  .ask-form textarea { font-size: 16px; }
+  .ask-move, .ask-close { display: grid; place-items: center; min-width: 40px; min-height: 40px; padding: 0; }
+  .ask-move { margin: -8px -8px -8px -16px; }
+  .ask-close { margin: -8px -12px -8px -4px; }
+  .ask-clear { min-height: 40px; padding: 0 8px; margin: -8px -4px; }
+}
 /* ETF 섹터 쪽 머리줄: 메뉴 대신 '터미널 · ETF 섹터' 두 칸, 오른쪽 알약에 시각 */
 .topbar.solo .tb-nav a.tb-link { display: flex; }
 .topbar.solo .brand-t { display: inline; }
@@ -182,7 +286,7 @@ html:not([lang="en"]) .source-language, .source-language:has(+ #lines:empty) { d
 @media (max-width: 520px) { .topbar.solo .brand-t, .topbar.solo .clock { display: none; } }
 
 /* 검색: 가운데 유리 알약 */
-.search { position: relative; flex: 1; display: flex; align-items: center; min-width: 180px; max-width: 560px; height: 44px; margin-left: auto; }
+.search { position: relative; flex: 1; display: flex; align-items: center; min-width: 260px; max-width: 560px; height: 44px; margin-left: auto; }
 @media (max-width: 639px) { .search { display: none; } }
 .search .lead { position: absolute; left: 15px; top: 50%; transform: translateY(-50%); color: var(--faint); display: flex; }
 .search .lead .ic { width: 16px; height: 16px; }
@@ -285,7 +389,7 @@ html:not([lang="en"]) .source-language, .source-language:has(+ #lines:empty) { d
 .score small { font-size: 13px; color: var(--muted); }
 .temp-txt { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .thermo { margin: 14px 0 4px; }
-.thermo-bar { position: relative; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--down), var(--flat) 50%, var(--up)); }
+.thermo-bar { position: relative; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--sentiment-down), var(--flat) 50%, var(--sentiment-up)); }
 .thermo-mark { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--surface); border: 3px solid var(--ink); transition: left 0.4s; }
 .thermo-scale { display: flex; justify-content: space-between; margin-top: 5px; font-size: 11px; color: var(--muted); }
 .lines { list-style: none; counter-reset: ln; display: grid; gap: 8px; margin: 14px 0 0; padding: 0; }
@@ -306,7 +410,7 @@ html:not([lang="en"]) .source-language, .source-language:has(+ #lines:empty) { d
 .sg-row b { text-align: right; font-family: var(--mono); font-weight: 600; }
 .sg-bar { position: relative; height: 6px; border-radius: 3px; overflow: hidden; background: var(--band); }
 .sg-bar span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
-.sg-bar span.up { background: var(--up); } .sg-bar span.down { background: var(--down); } .sg-bar span.flat { background: var(--flat); }
+.sg-bar span.sentiment-up { background: var(--sentiment-up); } .sg-bar span.sentiment-down { background: var(--sentiment-down); } .sg-bar span.flat { background: var(--flat); }
 .why .grp { grid-template-columns: 1fr; margin-top: 4px; font-size: 11.5px; font-weight: 800; color: var(--muted); }
 
 /* 브리핑 안 미국장 */

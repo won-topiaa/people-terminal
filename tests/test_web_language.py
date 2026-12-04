@@ -51,6 +51,8 @@ class WebLanguageTest(unittest.TestCase):
         self.addCleanup(context.close)
         self.offline = False
         self.data = DATA
+        self.chat_status = None
+        self.chat_requests = []
         context.route("**/*", self.serve)
         self.page = context.new_page()
         errors = []
@@ -60,6 +62,24 @@ class WebLanguageTest(unittest.TestCase):
 
     def serve(self, route):
         path = route.request.url.removeprefix(SITE).partition("?")[0]
+        if path == "api/ask/status" and self.chat_status is not None:
+            route.fulfill(content_type="application/json", body=json.dumps(self.chat_status))
+            return
+        if path == "api/ask" and self.chat_status is not None:
+            self.chat_requests.append(route.request.post_data_json)
+            quota = {}
+            if self.chat_status.get("public"):
+                self.chat_status["remaining"] = max(0, self.chat_status["remaining"] - 1)
+                quota = {"remaining": self.chat_status["remaining"]}
+            events = [{"type": "status", "status": "web_search"}, {"type": "text", "text": "**Research** result"},
+                      {"type": "text", "text": " More context"}, {
+                "type": "done",
+                "parts": [{"text": "**Research** result", "citations": [{"title": "Source", "url": "https://example.org/news"}]},
+                          {"text": " More context", "citations": [{"title": "Source", "url": "https://example.org/news"}]}],
+                "web_search_failed": True, "market_as_of": NOW,
+                "site_sources": [{"title": "Samsung", "url": "https://example.org/stock", "as_of": NOW}], **quota}]
+            route.fulfill(content_type="application/x-ndjson", body="\n".join(map(json.dumps, events)) + "\n")
+            return
         payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": [], "api/stock": STOCK, "api/groups": GROUPS}.get(path)
         if payload is not None and not self.offline:
             route.fulfill(content_type="application/json", body=json.dumps(payload))
@@ -67,6 +87,31 @@ class WebLanguageTest(unittest.TestCase):
             route.fulfill(path=WEB / (path or "index.html"))
         else:
             route.fulfill(status=404, body="")
+
+    def test_top_search_placeholder_fits_in_both_languages(self):
+        page = self.page
+        for language in ("ko", "en"):
+            page.goto(f"{SITE}?lang={language}")
+            search = page.locator("#q")
+            search.wait_for(state="visible")
+            for width in (641, 820, 900, 1024, 1200, 1280, 1440, 1920):
+                with self.subTest(language=language, width=width):
+                    page.set_viewport_size({"width": width, "height": 900})
+                    sizes = search.evaluate("""input => {
+                        const style = getComputedStyle(input);
+                        const context = document.createElement("canvas").getContext("2d");
+                        context.font = style.font;
+                        return {
+                            available: input.getBoundingClientRect().width - parseFloat(style.paddingLeft)
+                                - parseFloat(style.paddingRight) - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth),
+                            text: context.measureText(input.placeholder).width,
+                            right: input.getBoundingClientRect().right,
+                            controls: document.querySelector(".tb-right").getBoundingClientRect()
+                        };
+                    }""")
+                    self.assertGreaterEqual(sizes["available"], sizes["text"])
+                    self.assertLessEqual(sizes["right"], sizes["controls"]["left"])
+                    self.assertLessEqual(sizes["controls"]["right"], width)
 
     def test_watchlist_world_and_etf_share_the_preference(self):
         page = self.page
@@ -302,6 +347,286 @@ class WebLanguageTest(unittest.TestCase):
         page.get_by_role("button", name="한국어로 전환").click()
         self.assertEqual(page.locator("#m .m-story b").inner_text(), STORY["title_ko"])
 
+    def test_korea_insights_and_translated_briefing(self):
+        self.data = {**DATA,
+                     "briefing": {**DATA["briefing"], "lines_en": ["English briefing"]},
+                     "korea_insight": {"usd_return": {"from": "2026-11-01", "to": "2026-11-24",
+                                                        "usd_pct": 5.0, "krw_pct": 10.0},
+                                        "foreign_flow": [{"date": "2026-11-24", "foreign": -1000}],
+                                        "events": [{"date": "2026-11-26", "time_kst": "오전", "title": "금통위 금리 결정",
+                                                    "title_en": "Bank of Korea rate decision",
+                                                    "source": "https://www.bok.or.kr", "calendar_as_of": "2026-11-19"}]},
+                     "life": {"semiconductor_exports": {"as_of": "2026-10", "change_pct": 12.3,
+                                                            "url": "https://ecos.bok.or.kr/"}}}
+        page = self.page
+        page.goto(SITE)
+        page.locator("#languageBtn").click()
+        self.assertEqual(page.locator("#lines").inner_text(), "English briefing")
+        self.assertEqual(page.locator("#lines").get_attribute("lang"), "en")
+        self.assertFalse(page.locator("#briefLanguage").is_visible())
+        text = page.locator("#koreaBody").inner_text() + page.locator("#koreaMoreBody").inner_text()
+        for expected in ("KOSPI in US dollars", "+5.00%", "Export value index", "2026-10", "−₩100.0bn",
+                         "Bank of Korea rate decision", "2026-11-19"):
+            self.assertIn(expected, text)
+        page.set_viewport_size({"width": 360, "height": 800})
+        self.assertEqual(page.locator("#m .m-lines").inner_text(), "English briefing")
+        self.assertIn("KOSPI in US dollars", page.locator("#m .m-korea-primary").inner_text())
+        self.assertIn("Bank of Korea rate decision", page.locator("#m .m-korea-more").inner_text())
+
+    def test_market_colors_persist_across_views_themes_and_languages(self):
+        page = self.page
+        page.goto(SITE)
+        toggle = page.locator(".app [data-market-color-toggle]")
+        colors = lambda: page.evaluate("""() => {
+            const s = getComputedStyle(document.documentElement);
+            return [s.getPropertyValue('--up').trim(), s.getPropertyValue('--down').trim(),
+                    s.getPropertyValue('--sentiment-up').trim(), s.getPropertyValue('--heat-up').trim()];
+        }""")
+        self.assertEqual(colors()[:2], ["#d2323e", "#2156d9"])
+        toggle.click()
+        self.assertEqual(colors(), ["#08733f", "#c32c3c", "#d2323e", "#08733f"])
+        self.assertEqual(page.locator("#marketTbl .up").first.evaluate("(e) => getComputedStyle(e).color"), "rgb(8, 115, 63)")
+        page.locator("#languageBtn").click()
+        self.assertEqual(toggle.inner_text(), "↑Green ↓Red")
+        page.locator("#themeBtn").click()
+        self.assertEqual(colors(), ["#43d698", "#ff6a74", "#ff5c68", "#168859"])
+        page.reload()
+        self.assertEqual(colors()[:2], ["#43d698", "#ff6a74"])
+        page.goto(SITE + "etf.html")
+        self.assertEqual(colors()[:2], ["#43d698", "#ff6a74"])
+        self.assertEqual(page.locator("[data-market-color-toggle]").inner_text(), "↑Green ↓Red")
+        page.goto(SITE + "stock.html?code=017670")
+        self.assertEqual(colors()[:2], ["#43d698", "#ff6a74"])
+        for path in ("groups.html", "guide.html"):
+            page.goto(SITE + path)
+            self.assertEqual(colors()[:2], ["#43d698", "#ff6a74"])
+        page.goto(SITE)
+        page.locator('[data-dz="sheet"]').click()
+        page.locator(".xl-tabs button", has_text="Markets").click()
+        self.assertEqual(page.locator("#disguise .dz-up").first.evaluate("(e) => getComputedStyle(e).color"), "rgb(8, 115, 63)")
+        page.keyboard.press("`")
+        page.set_viewport_size({"width": 360, "height": 800})
+        mobile = page.locator("#m [data-market-color-toggle]")
+        self.assertEqual(mobile.inner_text(), "↑Green ↓Red")
+        page.evaluate("render(DATA)")
+        self.assertEqual(mobile.inner_text(), "↑Green ↓Red")
+        page.get_by_role("button", name="한국어로 전환").click()
+        self.assertEqual(mobile.inner_text(), "↑초록 ↓빨강")
+        self.assertEqual(colors()[:2], ["#43d698", "#ff6a74"])
+        mobile.click()
+        self.assertEqual(colors()[:2], ["#ff5c68", "#5b8cff"])
+        page.reload()
+        self.assertEqual(page.locator("#m [data-market-color-toggle]").inner_text(), "↑빨강 ↓파랑")
+
+    def test_market_colors_follow_system_dark_unless_theme_is_explicit(self):
+        page = self.page
+        page.emulate_media(color_scheme="dark")
+        page.goto(SITE)
+        page.locator(".app [data-market-color-toggle]").click()
+        color = lambda: page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--up').trim()")
+        self.assertEqual(color(), "#43d698")
+        page.locator("#themeBtn").click()
+        self.assertEqual(color(), "#08733f")
+
+    def test_local_ai_chat_sources_and_followup(self):
+        self.chat_status = {"enabled": True, "configured": True}
+        page = self.page
+        page.goto(SITE + "?lang=en")
+        page.locator(".ask-launch").click()
+        self.assertIn("Don't enter sensitive information", page.locator(".ask-notice").inner_text())
+        page.locator(".ask-form textarea").fill("How is Samsung?")
+        page.locator(".ask-submit").click()
+        self.assertEqual(page.locator(".ask-user").inner_text(), "How is Samsung?")
+        sources = page.locator(".ask-sources")
+        sources.wait_for()
+        self.assertFalse(page.locator(".ask-examples").is_visible())
+        self.assertEqual(page.locator(".ask-progress").count(), 0)
+        self.assertEqual(page.locator(".ask-text").inner_text(), "Research result More context")
+        self.assertEqual(sources.locator("summary").inner_text(), "Sources (2)")
+        self.assertFalse(sources.locator("a").first.is_visible())
+        self.assertEqual(page.locator(".ask-answer > :last-child").get_attribute("class"), "ask-sources")
+        sources.locator("summary").click()
+        self.assertTrue(sources.locator("a").first.is_visible())
+        self.assertEqual(page.locator(".ask-citations a", has_text="Source").get_attribute("href"), "https://example.org/news")
+        self.assertIn("Some web searches failed", page.locator(".ask-warning").inner_text())
+        self.assertIn("Stock data provided", page.locator(".ask-answer").inner_text())
+        self.assertEqual(sources.locator("a", has_text="Samsung").inner_text(), "Samsung · 2026-11-24 16:00 KST")
+        self.assertEqual(sources.locator("a").count(), 2)
+        page.locator(".ask-form textarea").fill("What about its valuation?")
+        page.locator(".ask-submit").click()
+        page.locator(".ask-answer").nth(1).wait_for()
+        self.assertEqual(page.locator(".ask-answer").count(), 2)
+        self.assertEqual([x["role"] for x in self.chat_requests[-1]["messages"]], ["user", "assistant", "user"])
+        page.locator("#languageBtn").click()
+        self.assertEqual(page.locator(".ask-submit").inner_text(), "보내기")
+        self.assertEqual(page.locator(".ask-answer").count(), 2)
+        page.locator(".ask-clear").click()
+        self.assertEqual(page.locator(".ask-message").count(), 0)
+        self.assertTrue(page.locator(".ask-examples").is_visible())
+
+    def test_ai_chat_on_touch_phone_avoids_keyboard_jump_and_zoom(self):
+        self.chat_status = {"enabled": True, "configured": True}
+        context = self.browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, locale="ko-KR")
+        self.addCleanup(context.close)
+        context.route("**/*", self.serve)
+        page = context.new_page()
+        page.goto(SITE)
+        page.locator(".ask-launch").tap()
+        textarea = page.locator(".ask-form textarea")
+        textarea.wait_for()
+        self.assertFalse(textarea.evaluate("el => el === document.activeElement"))
+        self.assertEqual(textarea.evaluate("el => getComputedStyle(el).fontSize"), "16px")
+        for selector in (".ask-move", ".ask-clear", ".ask-close"):
+            box = page.locator(selector).bounding_box()
+            self.assertGreaterEqual(min(box["width"], box["height"]), 40, selector)
+
+    def test_local_ai_chat_panel_drags_and_resets(self):
+        self.chat_status = {"enabled": True, "configured": True}
+        page = self.page
+        page.set_viewport_size({"width": 1280, "height": 800})
+        page.goto(SITE + "?lang=en")
+        page.locator(".ask-launch").click()
+        panel = page.locator(".ask-panel")
+        start = panel.bounding_box()
+        title = page.locator(".ask-head h2").bounding_box()
+        page.mouse.move(title["x"] + 5, title["y"] + 5)
+        page.mouse.down()
+        page.mouse.move(title["x"] - 395, title["y"] - 195, steps=4)
+        page.mouse.up()
+        moved = panel.bounding_box()
+        self.assertIn("moved", panel.get_attribute("class"))
+        self.assertAlmostEqual(moved["x"], start["x"] - 400, delta=2)
+        self.assertAlmostEqual(moved["y"], start["y"] - 200, delta=2)
+        page.mouse.move(title["x"] - 395, title["y"] - 195)
+        page.mouse.down()
+        page.mouse.move(-500, -500, steps=4)
+        page.mouse.up()
+        self.assertEqual((panel.bounding_box()["x"], panel.bounding_box()["y"]), (8, 8))
+        page.reload()
+        page.locator(".ask-launch").click()
+        self.assertEqual((panel.bounding_box()["x"], panel.bounding_box()["y"]), (8, 8))
+        close = page.locator(".ask-close").bounding_box()
+        page.mouse.move(close["x"] + 5, close["y"] + 5)
+        page.mouse.down()
+        page.mouse.move(close["x"] + 300, close["y"] + 300, steps=4)
+        page.mouse.up()
+        self.assertTrue(panel.is_visible())
+        self.assertEqual((panel.bounding_box()["x"], panel.bounding_box()["y"]), (8, 8))
+        page.locator(".ask-head h2").dblclick()
+        self.assertNotIn("moved", panel.get_attribute("class"))
+        self.assertEqual(panel.bounding_box(), start)
+        page.locator(".ask-move").focus()
+        page.keyboard.press("ArrowLeft")
+        self.assertAlmostEqual(panel.bounding_box()["x"], start["x"] - 10, delta=1)
+        page.set_viewport_size({"width": 390, "height": 680})
+        page.wait_for_function("""() => {
+            const rect = document.querySelector('.ask-panel').getBoundingClientRect();
+            return rect.left >= 8 && rect.top >= 8 && rect.right <= innerWidth - 8 && rect.bottom <= innerHeight - 8;
+        }""")
+
+    def test_local_ai_stream_displays_text_before_completion_and_handles_failure(self):
+        self.chat_status = {"enabled": True, "configured": True}
+        page = self.page
+        page.add_init_script("""(() => {
+          const original = window.fetch;
+          window.fetch = (url, options) => {
+            if (url !== '/api/ask') return original(url, options);
+            return Promise.resolve(new Response(new ReadableStream({
+              start(controller) {
+                window.askPush = event => controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + '\\n'));
+                window.askEnd = () => controller.close();
+              }
+            }), {headers: {'Content-Type': 'application/x-ndjson'}}));
+          };
+        })()""")
+        page.goto(SITE + "?lang=en")
+        page.locator(".ask-launch").click()
+        page.locator(".ask-form textarea").fill("How is KOSPI?")
+        page.locator(".ask-submit").click()
+        page.wait_for_function("typeof window.askPush === 'function'")
+        page.evaluate("askPush({type: 'text', text: '첫 글자'})")
+        page.wait_for_function("document.querySelector('.ask-text').textContent === '첫 글자'")
+        self.assertEqual(page.locator(".ask-answer").get_attribute("aria-busy"), "true")
+        self.assertTrue(page.locator(".ask-submit").is_disabled())
+        page.evaluate("askPush({type: 'error', error: 'incomplete_response'}); askEnd()")
+        page.wait_for_function("!document.querySelector('.ask-submit').disabled")
+        self.assertEqual(page.locator(".ask-answer").count(), 0)
+        self.assertIn("incomplete", page.locator(".ask-status").inner_text())
+        self.assertEqual(page.locator(".ask-form textarea").input_value(), "How is KOSPI?")
+
+    def test_local_ai_chat_missing_key(self):
+        self.chat_status = {"enabled": True, "configured": False}
+        page = self.page
+        page.goto(SITE)
+        page.locator(".ask-launch").click()
+        self.assertIn("API 키", page.locator(".ask-status").inner_text())
+        self.assertTrue(page.locator(".ask-submit").is_disabled())
+
+    def test_public_ai_chat_shows_and_spends_the_daily_quota(self):
+        self.chat_status = {"enabled": True, "configured": True, "public": True, "limit": 5, "remaining": 1}
+        page = self.page
+        page.goto(SITE + "?lang=en")
+        page.locator(".ask-launch").click()
+        self.assertEqual(page.locator(".ask-sub").inner_text(), "Claude Haiku · 1 of 5 questions left today")
+        page.locator(".ask-form textarea").fill("How is Samsung?")
+        page.locator(".ask-submit").click()
+        page.locator(".ask-sources").wait_for()
+        self.assertEqual(page.locator(".ask-sub").inner_text(), "Claude Haiku · 0 of 5 questions left today")
+        self.assertTrue(page.locator(".ask-form textarea").is_disabled())
+        self.assertTrue(page.locator(".ask-submit").is_disabled())
+        self.assertTrue(page.locator(".ask-examples button").first.is_disabled())
+        self.assertIn("used all 5 questions", page.locator(".ask-status").inner_text())
+        page.locator("#languageBtn").click()
+        self.assertEqual(page.locator(".ask-sub").inner_text(), "Claude Haiku · 오늘 0/5회 남음")
+
+    def test_primary_insights_precede_briefing_with_empty_data(self):
+        page = self.page
+        page.add_init_script('localStorage.setItem("pt.lang", "en")')
+        page.goto(SITE)
+        self.assertLess(page.locator("#korea").bounding_box()["y"], page.locator("#brief").bounding_box()["y"])
+        self.assertLess(page.locator("#brief").bounding_box()["y"], page.locator("#koreaMore").bounding_box()["y"])
+        blocks = page.locator("#koreaBody .ki-block")
+        self.assertIn("KOSPI in US dollars", blocks.nth(0).inner_text())
+        self.assertIn("Not enough matching", blocks.nth(0).inner_text())
+        self.assertIn("Foreign flows into KOSPI", blocks.nth(1).inner_text())
+        self.assertIn("Collecting flow history", blocks.nth(1).inner_text())
+        page.set_viewport_size({"width": 360, "height": 800})
+        self.assertLess(page.locator("#m .m-korea-primary").bounding_box()["y"], page.locator("#m .m-hero").bounding_box()["y"])
+        self.assertLess(page.locator("#m .m-hero").bounding_box()["y"], page.locator("#m .m-korea-more").bounding_box()["y"])
+        page.locator("#m .m-fullbtn").click()
+        self.assertTrue(page.locator("#koreaMore").is_visible())
+
+    def test_highlights_flow_history_and_briefing_inputs(self):
+        history = [{"date": f"2026-11-{n:02}", "foreign": n, "observed_at": f"2026-11-{n:02}T14:00:00+09:00"}
+                   for n in range(1, 8)]
+        basis = {"quotes_at": "2026-11-24T14:00:00+09:00",
+                 "kospi": {"as_of": "2026-11-24T13:59:00+09:00", "change_pct": -1},
+                 "flow": {"date": "2026-11-24", "foreign": -1000, "institution": -500},
+                 "news_at": "2026-11-24T13:30:00+09:00",
+                 "headlines": [{"title": "Input headline", "source": "Example", "link": "https://example.org/a"}]}
+        self.data = {**DATA, "briefing": {**DATA["briefing"], "basis": basis},
+                     "korea_insight": {"foreign_flow": history}}
+        page = self.page
+        page.add_init_script('localStorage.setItem("pt.lang", "en")')
+        page.goto(SITE)
+        self.assertIn("Korean stocks in USD", page.locator("#valueProp").inner_text())
+        self.assertIn("current quotes and flows may differ", page.locator("#briefBasis").inner_text())
+        page.locator("#briefBasis summary").click()
+        self.assertIn("2026-11-24 14:00 KST", page.locator("#briefBasis").inner_text())
+        self.assertIn("Institutional −₩50.0bn", page.locator("#briefBasis").inner_text())
+        self.assertEqual(page.locator("#briefBasis a", has_text="Input headline").get_attribute("href"), "https://example.org/a")
+        self.assertIn("2026-11-07", page.locator("#koreaBody").inner_text())
+        self.assertNotIn("2026-11-06", page.locator("#koreaBody").inner_text())
+        page.locator("#koreaBody .ki-history summary").click()
+        self.assertIn("2026-11-01", page.locator("#koreaBody .ki-history").inner_text())
+        page.evaluate("render(DATA)")
+        self.assertTrue(page.locator("#briefBasis details").evaluate("(e) => e.open"))
+        self.assertTrue(page.locator("#koreaBody .ki-history").evaluate("(e) => e.open"))
+        page.set_viewport_size({"width": 390, "height": 800})
+        self.assertIn("Foreign investor flows", page.locator("#m .value-prop").inner_text())
+        self.assertIn("current quotes and flows may differ", page.locator("#m .brief-context").inner_text())
+        self.assertIn("Input headline", page.locator("#m .brief-basis").inner_text())
+
     def test_source_dates_and_temperature_comparison(self):
         self.data = {**DATA, "updated": {"quotes": "2026-11-24T15:59:00+09:00"},
                      "indices": [{**DATA["indices"][0], "as_of": "2026-11-23T16:00:00-05:00"}],
@@ -331,6 +656,25 @@ class WebLanguageTest(unittest.TestCase):
         page.evaluate("render({...DATA, briefing: {...DATA.briefing, previous: null}, updated: {}})")
         self.assertFalse(page.locator(".m-hero .brief-change").is_visible())
         self.assertFalse(page.locator("#marketDate time").count())
+
+    def test_bitcoin_shows_upbit_won_in_korean_and_coinbase_dollars_in_english(self):
+        btc = {"key": "btc", "name": "비트코인", "value": 71098000.0, "change_pct": -1.2, "value_text": "7,110만 원",
+               "change_text": "-1.20%", "as_of": NOW, "spark": [1, 2, 3], "url": "https://upbit.com/x",
+               "usd": {"value": 52215.07, "change": -545.63, "change_pct": 1.03, "as_of": NOW, "spark": [4, 5, 6],
+                       "currency": "USD", "url": "https://www.coinbase.com/advanced-trade/spot/BTC-USD"}}
+        self.data = {**DATA, "macro": [btc]}
+        page = self.page
+        page.goto(SITE + "?lang=ko")
+        market = page.locator("#marketTbl")
+        self.assertIn("7,110만 원", market.inner_text())
+        self.assertIn("-1.20%", market.inner_text())
+        page.goto(SITE + "?lang=en")
+        self.assertIn("$52,215", market.inner_text())
+        self.assertIn("+1.03%", market.inner_text())
+        self.assertNotIn("₩", market.inner_text())
+        self.assertEqual(market.locator("a", has_text="Bitcoin").get_attribute("href"),
+                         "https://www.coinbase.com/advanced-trade/spot/BTC-USD")
+        self.assertIn("+1.03%", page.locator("#tickers").inner_text())
 
     def test_new_macro_indicators_render_on_desktop_and_mobile(self):
         self.data = {**DATA, "life": {

@@ -228,6 +228,15 @@ def broad_dollar(today: date) -> dict:
     return broad_dollar_from_csv(r.text)
 
 
+def semiconductor_exports(today: date) -> dict | None:
+    series = SEMI.exports(today)
+    if not series:
+        return None
+    month = max(series)
+    return {"as_of": f"{month[:4]}-{month[4:]}", "change_pct": round(series[month], 1),
+            "source": "한국은행 ECOS", "url": "https://ecos.bok.or.kr/"}
+
+
 # ---------------------------------------------------------------- 집 · 환율
 
 def house() -> dict:
@@ -314,5 +323,6 @@ def collect(today: date) -> dict:
             "us_mortgage": safe("미국 주담대", 6 * 3600, us_mortgage),
             "us2y": safe("미 국채 2년", 50, lambda: S.market_index("bond", "US2YT=RR", "us2y", "미 국채 2년", "%")),
             "usd_broad": safe("미 연준 광의 달러지수", 6 * 3600, lambda: broad_dollar(today)),
+            "semiconductor_exports": safe("반도체 수출금액지수", 6 * 3600, lambda: semiconductor_exports(today)),
             "us_prices": safe("미국 물가", 6 * 3600, lambda: us_prices(today)),
             "errors": errors}
