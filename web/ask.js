@@ -40,7 +40,8 @@
   function open(on) {
     panel.hidden = !on;
     launcher.setAttribute("aria-expanded", String(on));
-    if (on) { restore(); input.focus(); } else launcher.focus();
+    // 터치 화면에서는 열자마자 키보드가 올라와 안내와 예시를 가리므로 자동 포커스하지 않는다.
+    if (on) { restore(); if (!matchMedia("(pointer: coarse)").matches) input.focus(); } else launcher.focus();
   }
   launcher.addEventListener("click", () => open(panel.hidden));
 
@@ -141,6 +142,7 @@
       : (errors[errorCode] || (usedUp ? errors.rate_limited : ""));
     const samples = [t("오늘 코스피는 어땠나요?", "How did KOSPI do today?"),
       t("삼성전자에 영향을 줄 주요 이슈는?", "What are the key issues for Samsung Electronics?")];
+    examples.hidden = busy || history.length > 0;
     examples.replaceChildren(...samples.map((sample) => h("button", { type: "button", disabled: locked,
       onclick: () => { input.value = sample; input.focus(); }, text: sample })));
   }
@@ -171,7 +173,7 @@
     if (count) answer.append(h("details", { class: "ask-sources" },
       h("summary", { text: t(`출처 보기 (${count})`, `Sources (${count})`) }),
       ...groups.map(([label, sources]) => h("div", { class: "ask-citations" }, h("span", { text: label }),
-        ...sources.map((source) => link(source.url, null, `${source.title}${source.as_of ? ` · ${source.as_of}` : ""}`))))));
+        ...sources.map((source) => link(source.url, null, `${source.title}${source.as_of ? ` · ${stampText(source.as_of) || source.as_of}` : ""}`))))));
     return body.textContent;
   }
 

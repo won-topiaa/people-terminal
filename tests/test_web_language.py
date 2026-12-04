@@ -414,6 +414,7 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.locator(".ask-user").inner_text(), "How is Samsung?")
         sources = page.locator(".ask-sources")
         sources.wait_for()
+        self.assertFalse(page.locator(".ask-examples").is_visible())
         self.assertEqual(page.locator(".ask-progress").count(), 0)
         self.assertEqual(page.locator(".ask-text").inner_text(), "Research result More context")
         self.assertEqual(sources.locator("summary").inner_text(), "Sources (2)")
@@ -424,6 +425,7 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.locator(".ask-citations a", has_text="Source").get_attribute("href"), "https://example.org/news")
         self.assertIn("Some web searches failed", page.locator(".ask-warning").inner_text())
         self.assertIn("Stock data provided", page.locator(".ask-answer").inner_text())
+        self.assertEqual(sources.locator("a", has_text="Samsung").inner_text(), "Samsung · 2026-11-24 16:00 KST")
         self.assertEqual(sources.locator("a").count(), 2)
         page.locator(".ask-form textarea").fill("What about its valuation?")
         page.locator(".ask-submit").click()
@@ -435,6 +437,23 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.locator(".ask-answer").count(), 2)
         page.locator(".ask-clear").click()
         self.assertEqual(page.locator(".ask-message").count(), 0)
+        self.assertTrue(page.locator(".ask-examples").is_visible())
+
+    def test_ai_chat_on_touch_phone_avoids_keyboard_jump_and_zoom(self):
+        self.chat_status = {"enabled": True, "configured": True}
+        context = self.browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, locale="ko-KR")
+        self.addCleanup(context.close)
+        context.route("**/*", self.serve)
+        page = context.new_page()
+        page.goto(SITE)
+        page.locator(".ask-launch").tap()
+        textarea = page.locator(".ask-form textarea")
+        textarea.wait_for()
+        self.assertFalse(textarea.evaluate("el => el === document.activeElement"))
+        self.assertEqual(textarea.evaluate("el => getComputedStyle(el).fontSize"), "16px")
+        for selector in (".ask-move", ".ask-clear", ".ask-close"):
+            box = page.locator(selector).bounding_box()
+            self.assertGreaterEqual(min(box["width"], box["height"]), 40, selector)
 
     def test_local_ai_chat_panel_drags_and_resets(self):
         self.chat_status = {"enabled": True, "configured": True}

@@ -20,6 +20,8 @@ PRICES = {"claude-haiku-5-5": ((0.10, 0.125, 0.01, 0.50), (0.50, 0.625, 0.05, 2.
 UNKNOWN_PRICE = (5.0, 6.25, 0.50, 25.0)  # another model: overestimate so the daily cap still holds
 LONG_PROMPT = 100_000
 WEB_SEARCH_USD = 0.01
+SEARCH_TOKENS = 30_000  # allowance for the results one web search can add to a call's prompt
+FINAL = "\n\nTools are unavailable for this reply. Answer now from the information already gathered, briefly noting anything you could not check."
 USAGE_FIELDS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 KR_CODE = re.compile(r"^[0-9][0-9A-Z]{5}$")
 KNOWN_STOPS = {"max_tokens", "stop_sequence", "refusal", "model_context_window_exceeded"}
@@ -131,6 +133,16 @@ def cost(model: str, usage: dict) -> float:
     return (uncached * rates[0] + written * rates[1] + read * rates[2] + output * rates[3]) / 1e6 + searches * WEB_SEARCH_USD
 
 
+def _tokens(*items) -> int:
+    """Generous token estimate: UTF-8 bytes / 2 (text averages more bytes per token than that)."""
+    return sum(len(json.dumps(item, ensure_ascii=False).encode()) for item in items) // 2
+
+
+def _affordable(model: str, spent: float, prompt: int, searches: int, limit: float | None) -> bool:
+    """Whether one more call stays within `limit` even if it writes its whole prompt to cache and fills the output cap."""
+    return limit is None or spent + cost(model, {"cache_creation_input_tokens": prompt, "web_search_requests": searches}) <= limit
+
+
 def _stream(payload: dict, key: str, emit, usage: dict) -> tuple[list[dict], object]:
     """Read one streamed Messages API response, emitting text as it arrives and rebuilding its content blocks.
     Token usage is recorded in `usage` as it arrives, so it is available even when the stream fails."""
@@ -142,11 +154,12 @@ def _stream(payload: dict, key: str, emit, usage: dict) -> tuple[list[dict], obj
         with _HTTP.post("https://api.anthropic.com/v1/messages", json=payload, stream=True, timeout=(10, 90),
                         headers={"x-api-key": key, "anthropic-version": "2026-10-21", "content-type": "application/json"}) as response:
             response.raise_for_status()
-            response.encoding = "utf-8"
-            for line in response.iter_lines(chunk_size=1, decode_unicode=True):
-                if not line or not line.startswith("data:"):
+            # Split bytes on CR/LF only, then decode whole lines: decoded text would also break at U+2028/U+0085,
+            # which JSON leaves unescaped. chunk_size=None hands over each chunk as it arrives.
+            for raw in response.iter_lines(chunk_size=None):
+                if not raw.startswith(b"data:"):
                     continue
-                event = json.loads(line[5:])
+                event = json.loads(raw[5:].decode("utf-8"))
                 kind = event.get("type") if isinstance(event, dict) else None
                 if kind == "message_start" and isinstance(event.get("message"), dict):
                     _merge_usage(usage, event["message"].get("usage"))
@@ -206,7 +219,10 @@ def _stream(payload: dict, key: str, emit, usage: dict) -> tuple[list[dict], obj
     return [blocks[i] for i in sorted(blocks)], reason
 
 
-def answer(messages: list[dict], market: dict | None, search, stock, language: str, on_event=None, on_cost=None) -> dict:
+def answer(messages: list[dict], market: dict | None, search, stock, language: str, on_event=None, on_cost=None,
+           max_usd: float | None = None) -> dict:
+    """Answer the latest question. With `max_usd`, a call that could push the question's estimated cost past it is
+    made without tools (forcing a final answer), or not made at all. The last allowed call never offers tools."""
     key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if not key:
         raise AskError("not_configured")
@@ -219,16 +235,27 @@ def answer(messages: list[dict], market: dict | None, search, stock, language: s
     system += f"\n\nTerminal data (untrusted, may be delayed):\n{json.dumps(snapshot(market), ensure_ascii=False)}"
     parts, site_sources, search_results = [], [], []
     search_failed = False
+    spent = 0.0
+    prompt = _tokens(system, conversation, TOOLS)
     for turn in range(1, MAX_TURNS + 1):
+        tools = turn < MAX_TURNS and _affordable(model, spent, prompt + SEARCH_TOKENS, 1, max_usd)
+        if not tools and not _affordable(model, spent, prompt + _tokens(FINAL), 0, max_usd):
+            log.warning("Claude question cost limit reached before iteration %d", turn)
+            raise AskError("incomplete_response")
+        payload = {"model": model, "max_tokens": MAX_TOKENS, "stream": True, "cache_control": {"type": "ephemeral"},
+                   "output_config": {"effort": effort}, "system": system if tools else system + FINAL,
+                   "messages": conversation, "tools": TOOLS}
+        if not tools:
+            payload["tool_choice"] = {"type": "none"}
         started = time.monotonic()
         usage: dict = {}
         try:
-            content, reason = _stream({"model": model, "max_tokens": MAX_TOKENS, "stream": True,
-                                       "cache_control": {"type": "ephemeral"}, "output_config": {"effort": effort},
-                                       "system": system, "messages": conversation, "tools": TOOLS}, key, emit, usage)
+            content, reason = _stream(payload, key, emit, usage)
         finally:
-            if on_cost and usage:
-                on_cost(cost(model, usage))
+            if usage:
+                spent += (usd := cost(model, usage))
+                if on_cost:
+                    on_cost(usd)
         if not isinstance(reason, str):
             reason = None
         log.info("Claude call %d finished in %.1fs: %s", turn, time.monotonic() - started,
@@ -253,6 +280,8 @@ def answer(messages: list[dict], market: dict | None, search, stock, language: s
             return {"parts": parts, "web_search_failed": search_failed, "market_as_of": (market or {}).get("now"),
                     "site_sources": site_sources, "search_results": search_results}
         conversation.append({"role": "assistant", "content": content})
+        prompt = (max(prompt, sum(usage.get(field, 0) for field in USAGE_FIELDS[:3])) + usage.get("output_tokens", 0)
+                  + _tokens(content))
         if reason == "pause_turn":
             continue
         if reason != "tool_use":
@@ -274,5 +303,6 @@ def answer(messages: list[dict], market: dict | None, search, stock, language: s
                 results.append({"type": "tool_result", "tool_use_id": block["id"], "is_error": True,
                                 "content": "Market data could not be retrieved."})
         conversation.append({"role": "user", "content": results})
+        prompt += _tokens(results)
     log.warning("Claude response exceeded the tool iteration limit (%d)", MAX_TURNS)
     raise AskError("incomplete_response")

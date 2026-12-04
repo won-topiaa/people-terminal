@@ -226,7 +226,7 @@ html:not([lang="en"]) .source-language, .source-language:has(+ #lines:empty) { d
 .ki-source { display: inline-block; font-size: 12px; margin-top: 5px; }
 .ki-event + .ki-event { margin-top: 8px; }
 
-/* 로컬 AI 시험 */
+/* AI 질문 */
 .ask-widget { position: fixed; right: 20px; bottom: 20px; z-index: 90; }
 html.disguise-on .ask-widget { display: none; }
 .ask-launch, .ask-submit { border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent); padding: 10px 16px; font-weight: 700; cursor: pointer; }
@@ -245,6 +245,7 @@ html.disguise-on .ask-widget { display: none; }
 .ask-close, .ask-clear { border: 0; background: none; color: var(--muted); cursor: pointer; }
 .ask-close { padding: 4px; }
 .ask-clear { padding: 5px; font-size: 12px; }
+.ask-examples[hidden] { display: none; }
 .ask-examples { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 8px; }
 .ask-examples button { border: 1px solid var(--line); border-radius: 12px; background: var(--band); padding: 5px 8px; color: var(--ink-2); font-size: 12px; text-align: left; cursor: pointer; }
 .ask-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 10px; padding: 0 16px; }
@@ -269,6 +270,14 @@ html.disguise-on .ask-widget { display: none; }
 @media (max-width: 819px) {
   .ask-widget { right: 16px; bottom: calc(80px + env(safe-area-inset-bottom)); }
   .ask-panel { max-height: min(680px, calc(100dvh - 150px)); }
+}
+/* 휴대폰: 16px 미만 입력칸은 iOS가 확대하고, 머리줄 버튼은 손가락으로 누르기엔 작다. 바깥 자리는 그대로 두고 누르는 범위만 넓힌다. */
+@media (max-width: 819px), (pointer: coarse) {
+  .ask-form textarea { font-size: 16px; }
+  .ask-move, .ask-close { display: grid; place-items: center; min-width: 40px; min-height: 40px; padding: 0; }
+  .ask-move { margin: -8px -8px -8px -16px; }
+  .ask-close { margin: -8px -12px -8px -4px; }
+  .ask-clear { min-height: 40px; padding: 0 8px; margin: -8px -4px; }
 }
 /* ETF 섹터 쪽 머리줄: 메뉴 대신 '터미널 · ETF 섹터' 두 칸, 오른쪽 알약에 시각 */
 .topbar.solo .tb-nav a.tb-link { display: flex; }

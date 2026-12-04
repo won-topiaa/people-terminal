@@ -1,9 +1,11 @@
+import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
+import requests
 from fastapi.testclient import TestClient
 
 import server
@@ -12,7 +14,21 @@ from terminal import ask_limits
 
 
 def sse(*events):
-    return [f"data: {json.dumps(event)}" for event in events]
+    return [f"data: {json.dumps(event, ensure_ascii=False)}" for event in events]
+
+
+def stream(lines):
+    """An HTTP response whose body is split into lines by the real requests reader, as the API sends it (raw UTF-8)."""
+    mock = MagicMock()
+    mock.__enter__.return_value = mock
+    mock.lines = lines
+
+    def iter_lines(**kwargs):
+        real = requests.Response()
+        real.raw = io.BytesIO("\n".join(lines).encode() + b"\n")
+        return real.iter_lines(**kwargs)
+    mock.iter_lines.side_effect = iter_lines
+    return mock
 
 
 def response(content, reason="end_turn", usage=None):
@@ -46,10 +62,7 @@ def response(content, reason="end_turn", usage=None):
         delta["server_tool_use"] = {"web_search_requests": usage["web_search_requests"]}
     lines += sse({"type": "ping"}, {"type": "message_delta", "delta": {"stop_reason": reason}, "usage": delta},
                  {"type": "message_stop"})
-    mock = MagicMock()
-    mock.__enter__.return_value = mock
-    mock.iter_lines.return_value = lines
-    return mock
+    return stream(lines)
 
 
 class AskTest(unittest.TestCase):
@@ -116,9 +129,17 @@ class AskTest(unittest.TestCase):
         self.assertEqual("".join(part["text"] for part in result["parts"]), "First second")
         self.assertEqual("".join(event["text"] for event in events), "First second")
         post.return_value = response(content)
-        post.return_value.iter_lines.return_value = post.return_value.iter_lines.return_value[:-1]
+        post.return_value = stream(post.return_value.lines[:-1])
         with self.assertRaisesRegex(ask.AskError, "incomplete_response"):
             ask.answer([{"role": "user", "content": "Market?"}], None, Mock(), Mock(), "en")
+
+    @patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"})
+    @patch("terminal.ask._HTTP.post")
+    def test_stream_keeps_unicode_line_separators_inside_events(self, post):
+        text = "KOSPI\u2028news\u2029today\x85closed"
+        post.return_value = response([{"type": "text", "text": text}])
+        self.assertEqual(ask.answer([{"role": "user", "content": "Market?"}], None, Mock(), Mock(), "en")["parts"][0]["text"],
+                         text)
 
     @patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"})
     @patch("terminal.ask._HTTP.post")
@@ -134,8 +155,7 @@ class AskTest(unittest.TestCase):
                 ask.answer([{"role": "user", "content": "Market?"}], None, Mock(), Mock(), "en")
         self.assertIn("iteration 1: unknown", logs.output[0])
         self.assertNotIn("untrusted provider text", logs.output[0])
-        post.return_value = response([])
-        post.return_value.iter_lines.return_value = sse({"type": "error", "error": {"type": "overloaded_error"}})
+        post.return_value = stream(sse({"type": "error", "error": {"type": "overloaded_error"}}))
         with self.assertLogs("terminal.ask", level="WARNING") as logs:
             with self.assertRaisesRegex(ask.AskError, "provider_error"):
                 ask.answer([{"role": "user", "content": "Market?"}], None, Mock(), Mock(), "en")
@@ -150,7 +170,7 @@ class AskTest(unittest.TestCase):
         with patch.dict("os.environ", {"PT_AI_LOCAL": "0", "PT_AI_PUBLIC": "0", "ANTHROPIC_API_KEY": "test-key"}):
             self.assertFalse(client.get("/api/ask/status").json()["enabled"])
             self.assertEqual(client.post("/api/ask", json=question).status_code, 404)
-        def streamed(*args, on_event, on_cost):
+        def streamed(*args, on_event, on_cost, max_usd):
             on_event({"type": "text", "text": "O"})
             return {"parts": [{"text": "OK", "citations": []}]}
 
@@ -165,6 +185,7 @@ class AskTest(unittest.TestCase):
             self.assertEqual([json.loads(line) for line in result.text.splitlines()],
                              [{"type": "text", "text": "O"}, {"type": "done", "parts": [{"text": "OK", "citations": []}]}])
             answer.assert_called_once()
+            self.assertIsNone(answer.call_args.kwargs["max_usd"])
             answer.side_effect = ask.AskError("incomplete_response")
             failed = client.post("/api/ask", json=question)
             self.assertEqual(failed.text.splitlines()[-1], json.dumps({"type": "error", "error": "incomplete_response"}))
@@ -173,7 +194,8 @@ class AskTest(unittest.TestCase):
             rebinding = TestClient(server.app, base_url="http://evil.example", client=("127.0.0.1", 1234))
             self.assertEqual(rebinding.post("/api/ask", json=question).status_code, 404)
 
-    def streamed_with_cost(self, *args, on_event, on_cost):
+    def streamed_with_cost(self, *args, on_event, on_cost, max_usd):
+        self.assertEqual(max_usd, ask_limits.RESERVE_USD)
         on_cost(0.01)
         return {"parts": [{"text": "OK", "citations": []}]}
 
@@ -244,12 +266,34 @@ class AskTest(unittest.TestCase):
         self.assertEqual([round(c, 8) for c in costs], [0.010375, 0.10025])
         post.side_effect = None
         post.return_value = response([{"type": "text", "text": "Cut"}], usage={"input_tokens": 1000, "output_tokens": 5})
-        post.return_value.iter_lines.return_value = post.return_value.iter_lines.return_value[:-1]
+        post.return_value = stream(post.return_value.lines[:-1])
         costs = []
         with self.assertLogs("terminal.ask", level="WARNING"), self.assertRaises(ask.AskError):
             ask.answer([{"role": "user", "content": "KOSPI?"}], None, Mock(), Mock(), "en", on_cost=costs.append)
         self.assertEqual([round(c, 8) for c in costs], [0.002148])
         self.assertEqual(ask.cost("another-model", {"input_tokens": 1_000_000, "complete": True}), 5.0)
+
+    @patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key", "ANTHROPIC_HAIKU_MODEL": "claude-haiku-5-5"})
+    @patch("terminal.ask._HTTP.post")
+    def test_question_cost_limit_drops_tools_then_stops(self, post):
+        tool = lambda: response([{"type": "tool_use", "id": "t", "name": "stock_lookup", "input": {"query": ""}}], "tool_use",
+                                usage={"input_tokens": 80_000, "output_tokens": 100})
+        sent = lambda: [(c.kwargs["json"].get("tool_choice"), c.kwargs["json"]["system"].endswith(ask.FINAL))
+                        for c in post.call_args_list]
+        question = [{"role": "user", "content": "KOSPI?"}]
+        # 80k 토큰 뒤 검색 결과까지 더하면 장문 요금 구간이라 0.05달러를 넘을 수 있다: 도구 없이 바로 답하게 한다
+        post.side_effect = [tool(), response([{"type": "text", "text": "Brief"}])]
+        self.assertEqual(ask.answer(question, None, Mock(), Mock(), "en", max_usd=0.05)["parts"][0]["text"], "Brief")
+        self.assertEqual(sent(), [(None, False), ({"type": "none"}, True)])
+        post.reset_mock()
+        post.side_effect = [tool()]
+        with self.assertLogs("terminal.ask", level="WARNING"), self.assertRaisesRegex(ask.AskError, "incomplete_response"):
+            ask.answer(question, None, Mock(), Mock(), "en", max_usd=0.018)
+        self.assertEqual(sent(), [(None, False)])
+        post.reset_mock()
+        post.side_effect = [tool(), tool(), tool(), response([{"type": "text", "text": "Done"}])]
+        ask.answer(question, None, Mock(), Mock(), "en")
+        self.assertEqual(sent(), [(None, False)] * 3 + [({"type": "none"}, True)])
 
     def test_missing_key_is_explicit(self):
         client = TestClient(server.app, base_url="http://localhost", client=("127.0.0.1", 1234))

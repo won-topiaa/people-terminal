@@ -13,7 +13,7 @@ import threading
 from pathlib import Path
 
 log = logging.getLogger("terminal.ask")
-RESERVE_USD = 0.05  # four Haiku calls at the output cap plus a web search, with headroom
+RESERVE_USD = 0.05  # also each public question's own ceiling: ask.answer drops tools, then stops, before passing it
 
 
 def visitor(ip: str | None) -> str | None:

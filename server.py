@@ -501,7 +501,8 @@ def ask(body: AskIn, request: Request) -> JSONResponse | StreamingResponse:
         event: dict = {"type": "error", "error": "provider_error"}
         try:
             event = {"type": "done", **ASK.answer([turn.model_dump() for turn in turns], market, WL.search, stock,
-                                                  body.language, on_event=emit, on_cost=add)}
+                                                  body.language, on_event=emit, on_cost=add,
+                                                  max_usd=AL.RESERVE_USD if who else None)}
         except ASK.AskError as exc:
             event = {"type": "error", "error": str(exc)}
         except Exception as exc:
