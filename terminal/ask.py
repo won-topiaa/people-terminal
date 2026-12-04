@@ -1,4 +1,4 @@
-"""Local-only market Q&A using Claude and its web search tool."""
+"""Market Q&A using Claude and its web search tool (local preview, or public with limits in server.py)."""
 from __future__ import annotations
 
 import json
@@ -14,6 +14,13 @@ log = logging.getLogger("terminal.ask")
 MODEL = "claude-haiku-5-5"
 EFFORTS = ("low", "medium", "high")
 MAX_TURNS = 4
+MAX_TOKENS = 4096
+# USD per million tokens: input, 5-minute cache write, cache read, output — for prompts up to / over 100k tokens
+PRICES = {"claude-haiku-5-5": ((0.10, 0.125, 0.01, 0.50), (0.50, 0.625, 0.05, 2.50))}
+UNKNOWN_PRICE = (5.0, 6.25, 0.50, 25.0)  # another model: overestimate so the daily cap still holds
+LONG_PROMPT = 100_000
+WEB_SEARCH_USD = 0.01
+USAGE_FIELDS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 KR_CODE = re.compile(r"^[0-9][0-9A-Z]{5}$")
 KNOWN_STOPS = {"max_tokens", "stop_sequence", "refusal", "model_context_window_exceeded"}
 KNOWN_ERRORS = {"overloaded_error", "api_error", "rate_limit_error", "invalid_request_error",
@@ -103,8 +110,30 @@ def _tool_result(block: dict, search, stock) -> tuple[dict, dict | None]:
     return {"type": "tool_result", "tool_use_id": block["id"], "content": json.dumps(data, ensure_ascii=False)}, data
 
 
-def _stream(payload: dict, key: str, emit) -> tuple[list[dict], object]:
-    """Read one streamed Messages API response, emitting text as it arrives and rebuilding its content blocks."""
+def _merge_usage(total: dict, usage: object) -> None:
+    if not isinstance(usage, dict):
+        return
+    for field in USAGE_FIELDS:
+        if isinstance(usage.get(field), int):
+            total[field] = max(total.get(field, 0), usage[field])
+    tools = usage.get("server_tool_use")
+    if isinstance(tools, dict) and isinstance(tools.get("web_search_requests"), int):
+        total["web_search_requests"] = max(total.get("web_search_requests", 0), tools["web_search_requests"])
+
+
+def cost(model: str, usage: dict) -> float:
+    """Estimated USD for one API call. An unfinished stream is charged the full output cap."""
+    uncached, written, read = (usage.get(f, 0) for f in USAGE_FIELDS[:3])
+    rates = PRICES.get(model)
+    rates = rates[uncached + written + read > LONG_PROMPT] if rates else UNKNOWN_PRICE
+    output = usage.get("output_tokens", 0) if usage.get("complete") else MAX_TOKENS
+    searches = max(usage.get("web_search_requests", 0), usage.get("web_search_calls", 0))
+    return (uncached * rates[0] + written * rates[1] + read * rates[2] + output * rates[3]) / 1e6 + searches * WEB_SEARCH_USD
+
+
+def _stream(payload: dict, key: str, emit, usage: dict) -> tuple[list[dict], object]:
+    """Read one streamed Messages API response, emitting text as it arrives and rebuilding its content blocks.
+    Token usage is recorded in `usage` as it arrives, so it is available even when the stream fails."""
     blocks: dict[int, dict] = {}
     partial: dict[int, str] = {}
     reason = None
@@ -119,13 +148,18 @@ def _stream(payload: dict, key: str, emit) -> tuple[list[dict], object]:
                     continue
                 event = json.loads(line[5:])
                 kind = event.get("type") if isinstance(event, dict) else None
+                if kind == "message_start" and isinstance(event.get("message"), dict):
+                    _merge_usage(usage, event["message"].get("usage"))
                 if kind == "message_stop":
                     stopped = True
+                    usage["complete"] = True
                     break
                 if kind == "error":
                     error = event["error"].get("type") if isinstance(event.get("error"), dict) else None
                     log.warning("Claude stream error: %s", error if isinstance(error, str) and error in KNOWN_ERRORS else "unknown")
                     raise AskError("provider_error")
+                if kind == "message_delta":
+                    _merge_usage(usage, event.get("usage"))
                 if kind == "message_delta" and isinstance(event.get("delta"), dict):
                     reason = event["delta"].get("stop_reason") or reason
                 if kind not in ("content_block_start", "content_block_delta", "content_block_stop"):
@@ -138,6 +172,8 @@ def _stream(payload: dict, key: str, emit) -> tuple[list[dict], object]:
                     if not isinstance(block, dict):
                         raise AskError("invalid_response")
                     blocks[index] = dict(block)
+                    if block.get("type") == "server_tool_use" and block.get("name") == "web_search":
+                        usage["web_search_calls"] = usage.get("web_search_calls", 0) + 1
                     if block.get("type") in ("tool_use", "server_tool_use"):
                         partial[index] = ""
                         emit({"type": "status", "status": "web_search" if block.get("type") == "server_tool_use" else "stock"})
@@ -170,7 +206,7 @@ def _stream(payload: dict, key: str, emit) -> tuple[list[dict], object]:
     return [blocks[i] for i in sorted(blocks)], reason
 
 
-def answer(messages: list[dict], market: dict | None, search, stock, language: str, on_event=None) -> dict:
+def answer(messages: list[dict], market: dict | None, search, stock, language: str, on_event=None, on_cost=None) -> dict:
     key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if not key:
         raise AskError("not_configured")
@@ -185,9 +221,14 @@ def answer(messages: list[dict], market: dict | None, search, stock, language: s
     search_failed = False
     for turn in range(1, MAX_TURNS + 1):
         started = time.monotonic()
-        content, reason = _stream({"model": model, "max_tokens": 4096, "stream": True, "cache_control": {"type": "ephemeral"},
-                                   "output_config": {"effort": effort}, "system": system, "messages": conversation,
-                                   "tools": TOOLS}, key, emit)
+        usage: dict = {}
+        try:
+            content, reason = _stream({"model": model, "max_tokens": MAX_TOKENS, "stream": True,
+                                       "cache_control": {"type": "ephemeral"}, "output_config": {"effort": effort},
+                                       "system": system, "messages": conversation, "tools": TOOLS}, key, emit, usage)
+        finally:
+            if on_cost and usage:
+                on_cost(cost(model, usage))
         if not isinstance(reason, str):
             reason = None
         log.info("Claude call %d finished in %.1fs: %s", turn, time.monotonic() - started,

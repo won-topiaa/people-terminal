@@ -35,6 +35,7 @@ from pydantic import BaseModel, Field
 
 from terminal import briefing as B
 from terminal import ask as ASK
+from terminal import ask_limits as AL
 from terminal import build
 from terminal import contact as CT
 from terminal import sources as S
@@ -403,6 +404,35 @@ def _local_ai_allowed(request: Request) -> bool:
     return not origin or origin == f"{request.url.scheme}://{request.headers.get('host')}"
 
 
+def _env_number(name: str, default: float) -> float:
+    try:
+        value = float(os.environ.get(name, default))
+    except ValueError:
+        return default
+    return value if math.isfinite(value) and value >= 0 else default
+
+
+# 공개 AI 질문(PT_AI_PUBLIC=1): 방문자(IP, IPv6는 /64)당 하루 횟수와 하루 예상 비용(USD)을 넘으면 멈춘다. 날짜는 한국 시간
+AI_LIMITS = AL.Limits(S.CACHE / "ask_budget.json", per_visitor=int(_env_number("PT_AI_DAILY_PER_IP", 5)),
+                      budget_usd=_env_number("PT_AI_DAILY_BUDGET_USD", 10))
+ASK_HISTORY_CHARS = 6000  # 앞선 대화가 길면 오래된 문답부터 빼서 질문 하나의 비용을 묶는다
+
+
+def _ai_configured() -> bool:
+    return bool(os.environ.get("ANTHROPIC_API_KEY", "").strip())
+
+
+def _public_visitor(request: Request) -> str | None:
+    """공개 모드에서 질문할 수 있는 방문자 키. 공개가 꺼졌거나 키가 없거나 IP를 모르면 None."""
+    if os.environ.get("PT_AI_PUBLIC") != "1" or not _ai_configured():
+        return None
+    return AL.visitor(_ip(request))
+
+
+def _today() -> str:
+    return S.now_kst().date().isoformat()
+
+
 class AskTurn(BaseModel):
     role: str = Field(pattern="^(user|assistant)$")
     content: str = Field(min_length=1, max_length=8000)
@@ -415,22 +445,34 @@ class AskIn(BaseModel):
 
 @app.get("/api/ask/status")
 def ask_status(request: Request) -> JSONResponse:
-    return JSONResponse({"enabled": _local_ai_allowed(request),
-                         "configured": bool(os.environ.get("ANTHROPIC_API_KEY")) if _local_ai_allowed(request) else False},
-                        headers={"Cache-Control": "no-store"})
+    if _local_ai_allowed(request):
+        body = {"enabled": True, "configured": _ai_configured()}
+    elif who := _public_visitor(request):
+        body = {"enabled": True, "configured": True, "public": True, "limit": AI_LIMITS.per_visitor,
+                "remaining": AI_LIMITS.remaining(who, _today())}
+    else:
+        body = {"enabled": False, "configured": False}
+    return JSONResponse(body, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/ask", response_model=None)
 def ask(body: AskIn, request: Request) -> JSONResponse | StreamingResponse:
     """답을 만드는 대로 한 줄씩(NDJSON) 보낸다: status·text 조각, 끝에 done 또는 error."""
-    if not _local_ai_allowed(request):
+    who = None if _local_ai_allowed(request) else _public_visitor(request)
+    if who is None and not _local_ai_allowed(request):
         return JSONResponse({"error": "disabled"}, status_code=404)
     turns = body.messages
     if (turns[-1].role != "user" or len(turns[-1].content.strip()) > 800 or not turns[-1].content.strip()
             or any(turn.role != ("user" if i % 2 == 0 else "assistant") for i, turn in enumerate(turns))):
         return JSONResponse({"error": "invalid_input"}, status_code=400)
-    if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+    if not _ai_configured():
         return JSONResponse({"error": "not_configured"}, status_code=503)
+    while len(turns) > 1 and sum(len(turn.content) for turn in turns) > ASK_HISTORY_CHARS:
+        turns = turns[2:]
+    started = _today()
+    if who and (refused := AI_LIMITS.start(who, started)):
+        return JSONResponse({"error": refused, "remaining": AI_LIMITS.remaining(who, started)},
+                            status_code=429 if refused == "rate_limited" else 503, headers={"Cache-Control": "no-store"})
 
     def stock(code: str) -> dict:
         if not WL.KR_CODE.fullmatch(code):
@@ -450,14 +492,25 @@ def ask(body: AskIn, request: Request) -> JSONResponse | StreamingResponse:
         events.put(event)
 
     def run() -> None:
+        spent = 0.0
+
+        def add(usd: float) -> None:
+            nonlocal spent
+            spent += usd
+
+        event: dict = {"type": "error", "error": "provider_error"}
         try:
-            events.put({"type": "done", **ASK.answer([turn.model_dump() for turn in turns], market, WL.search, stock,
-                                                     body.language, on_event=emit)})
+            event = {"type": "done", **ASK.answer([turn.model_dump() for turn in turns], market, WL.search, stock,
+                                                  body.language, on_event=emit, on_cost=add)}
         except ASK.AskError as exc:
-            events.put({"type": "error", "error": str(exc)})
+            event = {"type": "error", "error": str(exc)}
         except Exception as exc:
             log.warning("AI 답변 실패: %s", type(exc).__name__)
-            events.put({"type": "error", "error": "provider_error"})
+        finally:
+            if who:
+                AI_LIMITS.finish(who, started, _today(), spent)
+                event["remaining"] = AI_LIMITS.remaining(who, _today())
+            events.put(event)
 
     def lines():
         try:

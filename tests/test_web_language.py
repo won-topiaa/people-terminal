@@ -67,13 +67,17 @@ class WebLanguageTest(unittest.TestCase):
             return
         if path == "api/ask" and self.chat_status is not None:
             self.chat_requests.append(route.request.post_data_json)
+            quota = {}
+            if self.chat_status.get("public"):
+                self.chat_status["remaining"] = max(0, self.chat_status["remaining"] - 1)
+                quota = {"remaining": self.chat_status["remaining"]}
             events = [{"type": "status", "status": "web_search"}, {"type": "text", "text": "**Research** result"},
                       {"type": "text", "text": " More context"}, {
                 "type": "done",
                 "parts": [{"text": "**Research** result", "citations": [{"title": "Source", "url": "https://example.org/news"}]},
                           {"text": " More context", "citations": [{"title": "Source", "url": "https://example.org/news"}]}],
                 "web_search_failed": True, "market_as_of": NOW,
-                "site_sources": [{"title": "Samsung", "url": "https://example.org/stock", "as_of": NOW}]}]
+                "site_sources": [{"title": "Samsung", "url": "https://example.org/stock", "as_of": NOW}], **quota}]
             route.fulfill(content_type="application/x-ndjson", body="\n".join(map(json.dumps, events)) + "\n")
             return
         payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": [], "api/stock": STOCK, "api/groups": GROUPS}.get(path)
@@ -513,6 +517,23 @@ class WebLanguageTest(unittest.TestCase):
         page.locator(".ask-launch").click()
         self.assertIn("API 키", page.locator(".ask-status").inner_text())
         self.assertTrue(page.locator(".ask-submit").is_disabled())
+
+    def test_public_ai_chat_shows_and_spends_the_daily_quota(self):
+        self.chat_status = {"enabled": True, "configured": True, "public": True, "limit": 5, "remaining": 1}
+        page = self.page
+        page.goto(SITE + "?lang=en")
+        page.locator(".ask-launch").click()
+        self.assertEqual(page.locator(".ask-sub").inner_text(), "Claude Haiku · 1 of 5 questions left today")
+        page.locator(".ask-form textarea").fill("How is Samsung?")
+        page.locator(".ask-submit").click()
+        page.locator(".ask-sources").wait_for()
+        self.assertEqual(page.locator(".ask-sub").inner_text(), "Claude Haiku · 0 of 5 questions left today")
+        self.assertTrue(page.locator(".ask-form textarea").is_disabled())
+        self.assertTrue(page.locator(".ask-submit").is_disabled())
+        self.assertTrue(page.locator(".ask-examples button").first.is_disabled())
+        self.assertIn("used all 5 questions", page.locator(".ask-status").inner_text())
+        page.locator("#languageBtn").click()
+        self.assertEqual(page.locator(".ask-sub").inner_text(), "Claude Haiku · 오늘 0/5회 남음")
 
     def test_primary_insights_precede_briefing_with_empty_data(self):
         page = self.page

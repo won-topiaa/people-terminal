@@ -14,6 +14,11 @@ Environment=TERMINAL_CACHE=/opt/workers-terminal/cache
 Environment=GOOGLE_GENAI_USE_VERTEXAI=true
 Environment=GOOGLE_CLOUD_PROJECT=ai-creater-assistant-512012
 Environment=GOOGLE_CLOUD_LOCATION=global
+# AI 질문(Claude Haiku) 공개: 키는 .env의 ANTHROPIC_API_KEY(scripts/cloud.sh ai-key). 키가 없으면 꺼진 채로 있다.
+# 방문자 IP당 하루 5회, 하루 예상 비용 10달러에서 멈춘다(한국 시간 자정에 새로)
+Environment=PT_AI_PUBLIC=1
+Environment=PT_AI_DAILY_PER_IP=5
+Environment=PT_AI_DAILY_BUDGET_USD=10
 ExecStart=/opt/workers-terminal/venv/bin/python -m uvicorn server:app --host 127.0.0.1 --port 8787 --no-access-log --proxy-headers
 Restart=always
 RestartSec=10

@@ -1,20 +1,25 @@
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
 from fastapi.testclient import TestClient
 
 import server
 from terminal import ask
+from terminal import ask_limits
 
 
 def sse(*events):
     return [f"data: {json.dumps(event)}" for event in events]
 
 
-def response(content, reason="end_turn"):
+def response(content, reason="end_turn", usage=None):
     """Stream content blocks the way the Messages API does: deltas for text, tool input and thinking."""
-    lines = sse({"type": "message_start", "message": {"content": []}})
+    usage = usage or {}
+    lines = sse({"type": "message_start", "message": {"content": [], "usage": {
+        k: v for k, v in usage.items() if k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")}}})
     for index, block in enumerate(content):
         kind = block["type"]
         if kind == "text":
@@ -36,7 +41,11 @@ def response(content, reason="end_turn"):
         else:
             lines += sse({"type": "content_block_start", "index": index, "content_block": block})
         lines += ["", "event: content_block_stop", *sse({"type": "content_block_stop", "index": index})]
-    lines += sse({"type": "ping"}, {"type": "message_delta", "delta": {"stop_reason": reason}}, {"type": "message_stop"})
+    delta = {"output_tokens": usage.get("output_tokens", 0)}
+    if "web_search_requests" in usage:
+        delta["server_tool_use"] = {"web_search_requests": usage["web_search_requests"]}
+    lines += sse({"type": "ping"}, {"type": "message_delta", "delta": {"stop_reason": reason}, "usage": delta},
+                 {"type": "message_stop"})
     mock = MagicMock()
     mock.__enter__.return_value = mock
     mock.iter_lines.return_value = lines
@@ -138,14 +147,14 @@ class AskTest(unittest.TestCase):
     def test_local_gate_and_validation(self):
         client = TestClient(server.app, base_url="http://localhost", client=("127.0.0.1", 1234))
         question = {"messages": [{"role": "user", "content": "KOSPI?"}], "language": "en"}
-        with patch.dict("os.environ", {"PT_AI_LOCAL": "0", "ANTHROPIC_API_KEY": "test-key"}):
+        with patch.dict("os.environ", {"PT_AI_LOCAL": "0", "PT_AI_PUBLIC": "0", "ANTHROPIC_API_KEY": "test-key"}):
             self.assertFalse(client.get("/api/ask/status").json()["enabled"])
             self.assertEqual(client.post("/api/ask", json=question).status_code, 404)
-        def streamed(*args, on_event):
+        def streamed(*args, on_event, on_cost):
             on_event({"type": "text", "text": "O"})
             return {"parts": [{"text": "OK", "citations": []}]}
 
-        with patch.dict("os.environ", {"PT_AI_LOCAL": "1", "ANTHROPIC_API_KEY": "test-key"}), \
+        with patch.dict("os.environ", {"PT_AI_LOCAL": "1", "PT_AI_PUBLIC": "0", "ANTHROPIC_API_KEY": "test-key"}), \
                 patch.object(server.ASK, "answer", side_effect=streamed) as answer:
             self.assertTrue(client.get("/api/ask/status").json()["enabled"])
             self.assertEqual(client.post("/api/ask", json=question, headers={"origin": "https://evil.example"}).status_code, 404)
@@ -163,6 +172,84 @@ class AskTest(unittest.TestCase):
             self.assertEqual(remote.post("/api/ask", json=question).status_code, 404)
             rebinding = TestClient(server.app, base_url="http://evil.example", client=("127.0.0.1", 1234))
             self.assertEqual(rebinding.post("/api/ask", json=question).status_code, 404)
+
+    def streamed_with_cost(self, *args, on_event, on_cost):
+        on_cost(0.01)
+        return {"parts": [{"text": "OK", "citations": []}]}
+
+    def test_public_mode_limits_each_visitor_and_daily_budget(self):
+        question = {"messages": [{"role": "user", "content": "KOSPI?"}], "language": "en"}
+        last = lambda result: json.loads(result.text.splitlines()[-1])
+        client = TestClient(server.app, base_url="https://workersterminal.com", client=("127.0.0.1", 1234))
+        visitor = {"cf-connecting-ip": "203.0.113.7"}
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.dict("os.environ", {"PT_AI_LOCAL": "0", "PT_AI_PUBLIC": "1", "ANTHROPIC_API_KEY": "test-key"}), \
+                patch.object(server, "_today", return_value="2026-12-04"), \
+                patch.object(server.ASK, "answer", side_effect=self.streamed_with_cost) as answer:
+            path = Path(folder) / "ask_budget.json"
+            with patch.object(server, "AI_LIMITS", ask_limits.Limits(path, per_visitor=2, budget_usd=1.0)):
+                self.assertEqual(client.get("/api/ask/status", headers=visitor).json(),
+                                 {"enabled": True, "configured": True, "public": True, "limit": 2, "remaining": 2})
+                self.assertEqual([last(client.post("/api/ask", json=question, headers=visitor))["remaining"] for _ in range(2)],
+                                 [1, 0])
+                refused = client.post("/api/ask", json=question, headers=visitor)
+                self.assertEqual((refused.status_code, refused.json()), (429, {"error": "rate_limited", "remaining": 0}))
+                self.assertEqual(last(client.post("/api/ask", json=question, headers={"cf-connecting-ip": "2001:db8:1:2::1"}))
+                                 ["remaining"], 1)
+                self.assertEqual(client.get("/api/ask/status", headers={"cf-connecting-ip": "2001:db8:1:2:ffff::9"})
+                                 .json()["remaining"], 1)
+                answer.side_effect = ask.AskError("provider_error")
+                self.assertEqual(last(client.post("/api/ask", json=question, headers={"cf-connecting-ip": "198.51.100.2"})),
+                                 {"type": "error", "error": "provider_error", "remaining": 2})
+                answer.side_effect = self.streamed_with_cost
+                long = {"messages": [{"role": "user", "content": "a" * 3000}, {"role": "assistant", "content": "b" * 3000},
+                                     {"role": "user", "content": "KOSPI?"}]}
+                client.post("/api/ask", json=long, headers={"cf-connecting-ip": "198.51.100.3"})
+                self.assertEqual(answer.call_args.args[0], [{"role": "user", "content": "KOSPI?"}])
+            self.assertEqual(json.loads(path.read_text()), {"date": "2026-12-04", "spent_usd": 0.04})
+
+            # 다시 켜도 오늘 쓴 비용은 이어지고, 질문 하나의 최대 비용을 더하면 넘는 순간 멈춘다
+            with patch.object(server, "AI_LIMITS", ask_limits.Limits(path, per_visitor=5, budget_usd=0.095)):
+                self.assertEqual(client.post("/api/ask", json=question, headers=visitor).status_code, 200)
+                with self.assertLogs("terminal.ask", level="WARNING"):
+                    exhausted = client.post("/api/ask", json=question, headers=visitor)
+                self.assertEqual((exhausted.status_code, exhausted.json()["error"]), (503, "budget_exhausted"))
+
+        with patch.dict("os.environ", {"PT_AI_LOCAL": "0", "PT_AI_PUBLIC": "1", "ANTHROPIC_API_KEY": ""}):
+            self.assertFalse(client.get("/api/ask/status", headers=visitor).json()["enabled"])
+            self.assertEqual(client.post("/api/ask", json=question, headers=visitor).status_code, 404)
+
+    def test_limits_cap_concurrency_and_group_ipv6(self):
+        limits = ask_limits.Limits(Path(tempfile.gettempdir()) / "unused.json", per_visitor=5, budget_usd=1.0, concurrent=1)
+        self.assertIsNone(limits.start("a", "2026-12-04"))
+        self.assertEqual(limits.start("b", "2026-12-04"), "busy")
+        limits.finish("a", "2026-12-04", "2026-12-04", 0)
+        self.assertEqual(limits.remaining("a", "2026-12-04"), 5)
+        self.assertIsNone(limits.start("b", "2026-12-04"))
+        self.assertEqual(ask_limits.visitor("2001:db8:1:2:aaaa::1"), "2001:db8:1:2::/64")
+        self.assertEqual(ask_limits.visitor("::ffff:203.0.113.7"), "203.0.113.7")
+        self.assertIsNone(ask_limits.visitor("unknown"))
+
+    @patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key", "ANTHROPIC_HAIKU_MODEL": "claude-haiku-5-5"})
+    @patch("terminal.ask._HTTP.post")
+    def test_each_call_reports_its_estimated_cost(self, post):
+        search = [{"type": "server_tool_use", "id": "srv-1", "name": "web_search", "input": {"query": "KOSPI"}}]
+        post.side_effect = [
+            response(search, "pause_turn", usage={"input_tokens": 1000, "cache_creation_input_tokens": 2000,
+                                                  "output_tokens": 50, "web_search_requests": 1}),
+            response([{"type": "text", "text": "OK"}], usage={"input_tokens": 200_000, "output_tokens": 100}),
+        ]
+        costs = []
+        ask.answer([{"role": "user", "content": "KOSPI?"}], None, Mock(), Mock(), "en", on_cost=costs.append)
+        self.assertEqual([round(c, 8) for c in costs], [0.010375, 0.10025])
+        post.side_effect = None
+        post.return_value = response([{"type": "text", "text": "Cut"}], usage={"input_tokens": 1000, "output_tokens": 5})
+        post.return_value.iter_lines.return_value = post.return_value.iter_lines.return_value[:-1]
+        costs = []
+        with self.assertLogs("terminal.ask", level="WARNING"), self.assertRaises(ask.AskError):
+            ask.answer([{"role": "user", "content": "KOSPI?"}], None, Mock(), Mock(), "en", on_cost=costs.append)
+        self.assertEqual([round(c, 8) for c in costs], [0.002148])
+        self.assertEqual(ask.cost("another-model", {"input_tokens": 1_000_000, "complete": True}), 5.0)
 
     def test_missing_key_is_explicit(self):
         client = TestClient(server.app, base_url="http://localhost", client=("127.0.0.1", 1234))

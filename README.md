@@ -127,12 +127,14 @@ scripts/autostart.sh uninstall   # 끄고 등록 해제
 
 ### 키
 
-- **로컬 AI 질문 시험**: `.env`에 `PT_AI_LOCAL=1`과 `ANTHROPIC_API_KEY`를 설정하고 로컬 서버를 재시작합니다. 키는 저장소나 채팅에 올리지 않습니다. `ANTHROPIC_HAIKU_MODEL`로 모델을 바꿀 수 있으며 기본값은 `claude-haiku-5-5`입니다.
+- **AI 질문 (Claude Haiku)**: 로컬 시험과 공개 운영 두 가지로 켭니다. 키는 저장소나 채팅에 올리지 않습니다. `ANTHROPIC_HAIKU_MODEL`로 모델을 바꿀 수 있으며 기본값은 `claude-haiku-5-5`입니다.
+  - 로컬 시험: `.env`에 `PT_AI_LOCAL=1`과 `ANTHROPIC_API_KEY`를 설정하고 로컬 서버를 재시작합니다. 직접 접속한 로컬 서버에서만 동작하며 횟수 제한이 없습니다.
+  - 공개 운영: `PT_AI_PUBLIC=1`(공개 서버는 `deploy/gce/workers-terminal.service`)과 키가 있을 때만 켜집니다. 방문자 IP(IPv6는 /64)당 한국 시간 하루 `PT_AI_DAILY_PER_IP`회(기본 5), 하루 예상 비용 `PT_AI_DAILY_BUDGET_USD`달러(기본 10)에서 멈추고 동시에 4개까지만 답합니다. 비용은 응답의 토큰·웹 검색 사용량에 Haiku 5.5 요금을 곱해 `CACHE/ask_budget.json`에 날짜별로 쌓습니다(다시 켜도 유지). 질문마다 최대 비용 0.05달러를 미리 잡아 두어 동시에 들어와도 한도를 넘지 않게 합니다. IP는 메모리에서만 셉니다. 앞선 대화는 6,000자를 넘으면 오래된 문답부터 뺍니다. 추정치이므로 Anthropic 콘솔의 사용 한도도 함께 걸어 둡니다.
   - 터미널 또는 국내 종목 화면의 AI 버튼에서 종목·시황 질문을 할 수 있습니다. 기존 사이트 자료와 Claude의 웹 검색을 사용하며, 웹 출처와 자료 시점을 표시합니다.
   - 답변은 생성되는 대로 표시합니다. 빠른 응답을 위해 종목 검색·조회는 한 도구로 처리하고, 웹 검색은 API 호출당 1회로 제한합니다. `ANTHROPIC_EFFORT`는 기본 `low`이며 `medium`·`high`로 높이면 답변이 느려질 수 있습니다.
   - 대화창 머리줄을 끌어 위치를 바꿀 수 있습니다. 위치는 브라우저에 저장되며 머리줄을 두 번 누르면 초기화됩니다. 이동 버튼에 초점을 둔 뒤 방향키로도 옮길 수 있습니다.
-  - 질문·최근 대화·사이트 자료는 Anthropic에 전송되고 웹 검색에 사용될 수 있습니다. 민감한 정보를 입력하지 마세요. 대화는 페이지를 닫거나 지우면 사라집니다.
-  - API 토큰 및 웹 검색 사용료가 발생합니다. 웹 검색은 Anthropic 계정에서 활성화되어 있어야 합니다. 이 기능은 기본적으로 꺼져 있고, 켜더라도 직접 접속한 로컬 서버에서만 동작합니다. 공개 배포용 인증·사용량 제한은 아직 없습니다.
+  - 질문·최근 대화·사이트 자료는 Anthropic에 전송되고 웹 검색에 사용될 수 있습니다(`web/privacy.html` 4항). 민감한 정보를 입력하지 마세요. 대화는 페이지를 닫거나 지우면 사라집니다.
+  - API 토큰 및 웹 검색 사용료가 발생합니다. 웹 검색은 Anthropic 계정에서 활성화되어 있어야 합니다. 앱인토스 미니앱에서는 켜지 않습니다.
 `.env.example`을 `.env`로 복사해 채웁니다(`.env`는 저장소에 안 올라감).
 
 - `ECOS_KEY`: 한국은행 ECOS 키. 금리·물가 칸에 씁니다. 없으면 두 칸만 빠집니다.
@@ -238,12 +240,13 @@ tests/                네트워크 없이 도는 로직 시험
 
 ## 공개 서버 · 앱인토스
 
-- **공개 서버**: GCE `workers-terminal`(서울 e2-micro). 관리는 `scripts/cloud.sh`(setup·deploy·env·tunnel·status·log·inbox·ssh).
+- **공개 서버**: GCE `workers-terminal`(서울 e2-micro). 관리는 `scripts/cloud.sh`(setup·deploy·env·ai-key·tunnel·status·log·inbox·ssh).
   커밋한 것만 올라간다(`git archive HEAD`를 새 폴더에 풀어 통째로 바꿔 끼움 → 지운 파일이 서버에 남지 않음. `.env`·`data/cache`는 옮기고, 직전 코드는 `app.old`).
   접속은 IAP SSH만, 공개 주소는 Cloudflare Tunnel(들어오는 포트 안 엶).
   공개 주소 **https://workersterminal.com** (Cloudflare 등록 2026-11-20, 자동 갱신). 터널 `workers-terminal`
   → `http://localhost:8787`, 토큰은 `.env`의 `CLOUDFLARE_TUNNEL_TOKEN`(서버엔 `/etc/workers-tunnel/env`).
-  키는 `.env`에서 ECOS_KEY·DART_KEY·GEMINI_*·TERMINAL_ORIGINS만 골라 서버에 넣는다(`scripts/cloud.sh env`).
+  키는 `.env`에서 ECOS_KEY·DART_KEY·GEMINI_*·ANTHROPIC_API_KEY·TERMINAL_ORIGINS만 골라 서버에 넣는다(`scripts/cloud.sh env`, 서버 `.env`를 통째로 바꿈).
+  AI 질문 키만 넣거나 바꿀 땐 `scripts/cloud.sh ai-key`(서버 `.env`의 다른 줄은 그대로). 오늘 AI 예상 비용은 `scripts/cloud.sh status`.
 - **앱인토스 미니앱**: `toss/` (웹뷰, SDK 3.x). 화면은 web/의 휴대폰 화면 그대로이고 묶을 때 토스 모드만 켠다 → `toss/README.md`
 - 개인정보처리방침: `web/privacy.html` (문의로 받는 내용·이메일의 항목·목적·보관 1년을 적어 둠. 받는 것을 늘리면 같이 고친다)
 - **같이 보기 묶음**(휴대폰): 따로 보면 헷갈리고 같이 보면 쉬운 지표 6묶음(`web/app.js` `BUNDLES`). 오늘 탭엔 오늘 가장 크게 같이 움직인 묶음 하나,
