@@ -177,6 +177,18 @@ def _pick(item: object, keys) -> dict:
     return {k: item[k] for k in keys if item.get(k) not in (None, "", [])} if isinstance(item, dict) else {}
 
 
+def _macro(q: dict, en: bool) -> dict:
+    """Bitcoin is quoted in USD (Coinbase) for English and in KRW (Upbit) for Korean, with the other kept alongside."""
+    item = _pick(q, ("key", "name", "value", "change", "change_pct", "as_of", "note"))
+    usd = q.get("usd")
+    if q.get("key") != "btc" or not isinstance(usd, dict) or usd.get("value") is None:
+        return item
+    dollar = _pick(usd, ("value", "change", "change_pct", "as_of", "note"))
+    if en:
+        return {**item, **dollar, "currency": "USD", "upbit_krw": q.get("value")}
+    return {**item, "usd": dollar}
+
+
 def snapshot(data: dict | None, language: str = "ko") -> dict:
     """The terminal's own data for the model, compacted and in one language: answering from it costs no search."""
     if not data:
@@ -201,7 +213,7 @@ def snapshot(data: dict | None, language: str = "ko") -> dict:
         "available": True, "as_of": data.get("now"), "stale": bool(data.get("stale")), "units": UNITS,
         **_calendar_dates(data.get("now"), en),
         "indices": [_pick(q, ("key", "name", "value", "change_pct", "as_of", "status")) for q in data.get("indices", [])],
-        "macro": [_pick(q, ("key", "name", "value", "change", "change_pct", "as_of", "note")) for q in data.get("macro", [])],
+        "macro": [_macro(q, en) for q in data.get("macro", []) if isinstance(q, dict)],
         "flows": [{**{k: v for k, v in f.items() if k != "unit"},
                    **{k: _won(f.get(k), en) for k in ("foreign", "institution", "individual") if k in f}}
                   for f in data.get("flows", []) if isinstance(f, dict)],

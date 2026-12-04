@@ -139,7 +139,7 @@ function mToday(d) {
   const broadUsd = L.usd_broad;
   const chips = [usd && { name: "달러", value: `${fmt(usd.value, 1)}${t("원", " KRW")}`, v: usd.change_pct, url: usd.url, at: usd.as_of },
     broadUsd && { name: "미 연준 광의 달러지수", value: fmt(broadUsd.value, 1), v: broadUsd.change_pct, url: broadUsd.url, at: broadUsd.as_of },
-    ...d.macro.filter((q) => q.key !== "usdkrw").map((q) => ({ name: q.name, value: quoteValue(q), v: q.key === "us10y" ? q.change : q.change_pct,
+    ...macroOf(d).filter((q) => q.key !== "usdkrw").map((q) => ({ name: q.name, value: quoteValue(q), v: q.key === "us10y" ? q.change : q.change_pct,
       text: q.key === "us10y" ? q.change_text : null, url: q.url, at: q.as_of }))].filter(Boolean);
   const fg = L.fear_greed, sm = L.semi, us = d.us;
   const week = d.mode === "WEEKEND" ? ((d.week || {}).indices || []) : [];  // 주말엔 미국장 줄 대신 한 주 등락
@@ -267,7 +267,7 @@ function mMarket(d) {
     h("div", { class: "m-list" },
       ...(L.fx || []).map((q) => mRow(q.name, "원", fmt(q.value, q.value < 300 ? 2 : 1), mChg(q.change_pct), q.url, q.key === "usdkrw" ? "usd" : q.key, q.as_of)),
       L.usd_broad ? mRow(L.usd_broad.name, "", fmt(L.usd_broad.value, 1), mChg(L.usd_broad.change_pct), L.usd_broad.url, "usd_broad", L.usd_broad.as_of) : null,
-      ...d.macro.filter((q) => q.key !== "usdkrw").map((q) => mRow(q.name, "", quoteValue(q),
+      ...macroOf(d).filter((q) => q.key !== "usdkrw").map((q) => mRow(q.name, "", quoteValue(q),
         mChg(q.key === "us10y" ? q.change : q.change_pct, q.key === "us10y" ? q.change_text : null), q.url, q.key, q.as_of)))));
   if (show("mood")) {
     const fg = L.fear_greed, sm = L.semi, rows = [];

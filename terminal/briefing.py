@@ -444,6 +444,8 @@ def value_text_en(q: dict) -> str:
     v = q.get("value")
     if v is None:
         return "-"
+    if q["key"] == "btc" and (q.get("usd") or {}).get("value") is not None:
+        return f"${q['usd']['value']:,.0f}"
     if q["key"] in ("btc", "usdkrw"):
         return f"₩{v:,.0f}" if q["key"] == "btc" else f"₩{v:,.1f}"
     return value_text(q)

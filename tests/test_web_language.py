@@ -657,6 +657,25 @@ class WebLanguageTest(unittest.TestCase):
         self.assertFalse(page.locator(".m-hero .brief-change").is_visible())
         self.assertFalse(page.locator("#marketDate time").count())
 
+    def test_bitcoin_shows_upbit_won_in_korean_and_coinbase_dollars_in_english(self):
+        btc = {"key": "btc", "name": "비트코인", "value": 71098000.0, "change_pct": -1.2, "value_text": "7,110만 원",
+               "change_text": "-1.20%", "as_of": NOW, "spark": [1, 2, 3], "url": "https://upbit.com/x",
+               "usd": {"value": 52215.07, "change": -545.63, "change_pct": 1.03, "as_of": NOW, "spark": [4, 5, 6],
+                       "currency": "USD", "url": "https://www.coinbase.com/advanced-trade/spot/BTC-USD"}}
+        self.data = {**DATA, "macro": [btc]}
+        page = self.page
+        page.goto(SITE + "?lang=ko")
+        market = page.locator("#marketTbl")
+        self.assertIn("7,110만 원", market.inner_text())
+        self.assertIn("-1.20%", market.inner_text())
+        page.goto(SITE + "?lang=en")
+        self.assertIn("$52,215", market.inner_text())
+        self.assertIn("+1.03%", market.inner_text())
+        self.assertNotIn("₩", market.inner_text())
+        self.assertEqual(market.locator("a", has_text="Bitcoin").get_attribute("href"),
+                         "https://www.coinbase.com/advanced-trade/spot/BTC-USD")
+        self.assertIn("+1.03%", page.locator("#tickers").inner_text())
+
     def test_new_macro_indicators_render_on_desktop_and_mobile(self):
         self.data = {**DATA, "life": {
             "usd_broad": {"name": "미 연준 광의 달러지수", "key": "usd_broad", "value": 121.2,

@@ -233,7 +233,13 @@ function renderSemi(d) {
 
 // ---------- 시장 현황: 지수 · 환율 · 금리·유가·코인을 묶음 표 하나로
 const GLOSS = { ".VIX": "공포지수" };
+// 영어 화면의 비트코인은 업비트 원화 대신 코인베이스 달러 시세(값·등락·추세·시각·링크를 통째로 바꾼다)
+function localQuote(q) {
+  return language === "en" && q.key === "btc" && q.usd?.value != null ? { ...q, ...q.usd, change_text: pct(q.usd.change_pct) } : q;
+}
+const macroOf = (d) => (d.macro || []).map(localQuote);
 function quoteValue(q) {
+  if (q.currency === "USD" && q.value != null) return `$${fmt(q.value, 0)}`;
   if (language === "en" && q.value != null && (q.key === "btc" || q.key === "usdkrw")) return `₩${fmt(q.value, q.key === "btc" ? 0 : 1)}`;
   return q.value_text;
 }
@@ -250,7 +256,7 @@ function renderMarket(d) {
     value: fmt(q.value), chg: pct(q.change_pct), tone: tone(q.change_pct), spark: q.spark }));
   const fx = ((d.life || {}).fx || []).map((q) => ({ name: q.name, url: q.url, at: q.as_of, value: fmt(q.value, q.value < 300 ? 2 : 1),
     chg: pct(q.change_pct), tone: tone(q.change_pct), spark: q.spark }));
-  const other = d.macro.filter((q) => q.key !== "usdkrw").map((q) => {
+  const other = macroOf(d).filter((q) => q.key !== "usdkrw").map((q) => {
     const bond = q.key === "us10y";
     return { name: q.name, url: q.url, at: q.as_of, value: quoteValue(q), chg: bond ? q.change_text : pct(q.change_pct),
       tone: bond ? tone(q.change) : tone(q.change_pct), spark: q.spark };
@@ -269,7 +275,7 @@ function renderMarket(d) {
 const TICKERS = [["indices", "KOSPI"], ["indices", "KOSDAQ"], ["indices", ".INX"], ["indices", ".IXIC"], ["macro", "usdkrw", "달러"], ["macro", "btc"]];
 function renderTickers(d) {
   const chips = TICKERS.map(([from, key, label]) => {
-    const q = (d[from] || []).find((x) => x.key === key);
+    const q = (from === "macro" ? macroOf(d) : d[from] || []).find((x) => x.key === key);
     if (!q) return null;
     const v = from === "indices" ? fmt(q.value) : quoteValue(q);
     return h("button", { type: "button", class: "tk", title: `${t(q.name)} ${v || ""} ${pct(q.change_pct)}`.trim(), onclick: () => pickPanel("market") },
@@ -325,7 +331,7 @@ function indView(id, d) {
     const x = L.usd_broad;
     return x ? { value: fmt(x.value, 1), chg: pct(x.change_pct), tone: tone(x.change_pct), spark: x.spark, url: x.url, at: x.as_of } : none;
   }
-  const m = d.macro.find((x) => x.key === id);
+  const m = macroOf(d).find((x) => x.key === id);
   if (m) return { value: quoteValue(m), chg: m.key === "us10y" ? m.change_text : pct(m.change_pct), tone: tone(m.key === "us10y" ? m.change : m.change_pct), spark: m.spark, url: m.url, at: m.as_of };
   const r = L.rates;
   if (id === "base") return r ? { value: `${r.base.value.toFixed(2)}%`, chg: r.next_mpc ? `${t("금통위", "BOK")} D-${r.next_mpc.d_day}` : "", tone: "flat", at: r.base.as_of } : none;

@@ -148,6 +148,25 @@ class CloseWordTest(unittest.TestCase):
         self.assertIn("마감", B.rule_lines("EVENING", m, [])[0])
 
 
+class BitcoinUsdTest(unittest.TestCase):
+    def test_coinbase_quote_compares_with_todays_utc_open(self):
+        from datetime import timezone
+        from unittest import mock
+        from terminal import sources as S
+        now = datetime.now(timezone.utc)
+        today = int(datetime(now.year, now.month, now.day, tzinfo=timezone.utc).timestamp())
+        candles = [[today, 50000, 53000, 50000.0, 52000.0, 1], [today - 86400, 49000, 51000, 49500, 49800.0, 1],
+                   [today - 2 * 86400, 48000, 50000, 48500, 49000.0, 1]]
+        ticker = {"price": "52215.07", "time": "2026-12-04T13:31:49.112202708Z"}
+        with mock.patch.object(S, "_json", return_value=ticker), mock.patch.object(S, "_history", return_value=candles):
+            q = S.bitcoin_usd()
+        self.assertEqual((q["value"], q["change"], q["change_pct"], q["currency"]), (52215.07, 2215.07, 4.43, "USD"))
+        self.assertEqual(q["spark"], [49000.0, 49800.0, 52215.07])  # 오늘 일봉 종가 대신 현재가
+        self.assertEqual(q["as_of"], "2026-12-04T22:31:49+09:00")
+        self.assertEqual(B.value_text_en({"key": "btc", "value": 71098000.0, "usd": q}), "$52,215")
+        self.assertEqual(B.value_text_en({"key": "btc", "value": 71098000.0}), "₩71,098,000")
+
+
 class SurgeTest(unittest.TestCase):
     def test_thresholds_fire_once_per_level(self):
         self.assertEqual(B.surge_marks(market(kospi=1.4), "d"), {})

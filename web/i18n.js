@@ -86,7 +86,7 @@ const EN_COPY = {
   "보내지 못했습니다. 연결을 확인해 주세요.": "Could not send. Check your connection.", "이메일 주소를 다시 확인해 주세요.": "Please check your email address.",
   "잠시 뒤 다시 보내 주세요.": "Please try again later.", "오늘은 문의를 더 받을 수 없습니다. 내일 다시 보내 주세요.": "The daily message limit has been reached. Please try again tomorrow.",
   "1000자 안으로 줄여 주세요.": "Use 1,000 characters or fewer.", "데이터 없음": "No data",
-  "엔(100엔)": "JPY (100 yen)", "유로": "EUR", "위안": "CNY", "업비트": "Upbit", "구글 뉴스": "Google News",
+  "엔(100엔)": "JPY (100 yen)", "유로": "EUR", "위안": "CNY", "업비트": "Upbit", "코인베이스": "Coinbase", "구글 뉴스": "Google News",
   "한국은행 ECOS": "Bank of Korea ECOS", "뉴욕 연준": "New York Fed", "미 노동통계국(BLS)": "US Bureau of Labor Statistics", "프레디맥": "Freddie Mac",
   "원토피아 아파트 공포탐욕지수": "Wontopia Apartment Fear & Greed Index", "실질 공포탐욕지수": "Real Fear & Greed Index",
   "코스피 vs 20일 평균": "KOSPI vs. 20-day average", "S&P 500 vs 20일 평균": "S&P 500 vs. 20-day average",

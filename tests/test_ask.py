@@ -91,6 +91,12 @@ class AskTest(unittest.TestCase):
         self.assertEqual((ko["top_stocks"][0]["foreign_net"], ko["top_stocks"][0]["foreign_net_5d"]), ("-2,759억원", "1조 8,388억원"))
         self.assertEqual((ko["retail"]["deposit"]["value"], ko["korea_rates"]["base"]["value"]), ("90조 4,695억원", 3.25))
         self.assertEqual(ko["macro"][0]["note"], data["macro"][0]["note"])
+        data["macro"][0].update(value=71098000.0, usd={"value": 52215.07, "change_pct": 1.03, "note": "Coinbase BTC-USD"})
+        ko, en = ask.snapshot(data, "ko"), ask.snapshot(data, "en")
+        self.assertEqual((ko["macro"][0]["value"], ko["macro"][0]["usd"]["value"]), (71098000.0, 52215.07))
+        self.assertEqual({k: en["macro"][0][k] for k in ("value", "change_pct", "currency", "upbit_krw", "note")},
+                         {"value": 52215.07, "change_pct": 1.03, "currency": "USD", "upbit_krw": 71098000.0,
+                          "note": "Coinbase BTC-USD"})
         self.assertEqual((ko["weekdays"]["2026-12-04"], en["weekdays"]["2026-12-05"]), ("금", "Sat"))
         self.assertEqual(ko["calendar_weeks"], {"this_week": {"start": "2026-11-30", "end": "2026-12-06"},
                                                "next_week": {"start": "2026-12-07", "end": "2026-12-13"}})

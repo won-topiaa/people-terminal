@@ -3,6 +3,7 @@
 키 없이 열리는 공개 엔드포인트만 쓴다.
 - 네이버 증권: 국내·해외 지수, 원/달러 환율, 미 국채 10년물, WTI, 투자자별 매매동향, 시총 상위 종목
 - 업비트: 비트코인 원화 시세
+- 코인베이스: 비트코인 달러 시세(영어 화면)
 - 구글 뉴스 RSS: 증시 헤드라인
 
 야후(yfinance)는 짧은 시간에 여러 번 부르면 'Too Many Requests'로 막혀서 기본 출처에서 뺐다.
@@ -32,6 +33,7 @@ CACHE = Path(os.environ.get("TERMINAL_CACHE") or ROOT / "data" / "cache")
 NAVER_M = "https://m.stock.naver.com"
 NAVER_API = "https://api.stock.naver.com"
 UPBIT = "https://api.upbit.com/v1"
+COINBASE = "https://api.exchange.coinbase.com/products/BTC-USD"
 
 _S = requests.Session()
 _S.headers["User-Agent"] = (
@@ -226,6 +228,29 @@ def bitcoin() -> dict:
                   note="업비트 원화 시세, 오전 9시 대비")
 
 
+def bitcoin_usd() -> dict:
+    """코인베이스 BTC-USD(영어 화면용 달러 시세). 등락은 오늘 0시(UTC) 일봉 시작가 대비."""
+    t = _json(f"{COINBASE}/ticker")
+    candles = _history(f"{COINBASE}/candles?granularity=86400")
+    rows = sorted((c for c in candles if isinstance(c, list) and len(c) >= 5), key=lambda c: c[0])
+    v = num(t.get("price"))
+    now = datetime.now(timezone.utc)
+    start = int(datetime(now.year, now.month, now.day, tzinfo=timezone.utc).timestamp())
+    today = next((c for c in rows if c[0] == start), None)
+    past = [c for c in rows if c[0] < start]
+    base = num(today[3]) if today else (num(past[-1][4]) if past else None)  # 오늘 일봉이 아직 없으면 어제 종가
+    spark = [x for x in (num(c[4]) for c in past[-29:]) if x is not None] + ([v] if v is not None else [])
+    stamp = str(t.get("time", ""))
+    as_of = (datetime.fromisoformat(stamp[:19] + "+00:00").astimezone(KST).isoformat(timespec="seconds")
+             if len(stamp) >= 19 else "")
+    change = v - base if v is not None and base else None
+    return {"value": v, "change": round(change, 2) if change is not None else None,
+            "change_pct": round(change / base * 100, 2) if change is not None else None,
+            "as_of": as_of, "spark": spark, "currency": "USD",
+            "url": "https://www.coinbase.com/advanced-trade/spot/BTC-USD",
+            "note": "Coinbase BTC-USD, change since 00:00 UTC"}
+
+
 # ---------------------------------------------------------------- 수급·대장주
 
 def kr_flows(code: str) -> dict:
@@ -399,6 +424,10 @@ def collect_market() -> dict:
         _safe(market_index, "energy", "CLcv1", "wti", "유가(WTI)", "달러", errors=errors, label="WTI"),
         _safe(bitcoin, errors=errors, label="비트코인"),
     ]
+    btc = next((q for q in macro if q and q["key"] == "btc"), None)
+    usd = _safe(bitcoin_usd, errors=errors, label="비트코인(달러)") if btc else None
+    if usd and usd.get("value") is not None:
+        btc["usd"] = usd
     flows = [
         _safe(kr_flows, "KOSPI", errors=errors, label="코스피 수급"),
         _safe(kr_flows, "KOSDAQ", errors=errors, label="코스닥 수급"),
