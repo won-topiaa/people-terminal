@@ -1493,3 +1493,133 @@ class ReviewFixTest(unittest.TestCase):
         self.assertEqual(build._us_rates_keys({"policy": None, "items": [1]}), {"us_rates": None, "us_rates_partial": {"policy": None, "items": [1]}})
         self.assertEqual(build._us_rates_keys({"policy": {"low": 3.75}}), {"us_rates": {"policy": {"low": 3.75}}})
         self.assertEqual(build._us_rates_keys(None), {"us_rates": None})
+
+
+class XPostTest(unittest.TestCase):
+    """X 자동 게시(terminal/xpost.py). X·구글 뉴스·AI는 모두 가짜로."""
+
+    def setUp(self):
+        import os
+        from unittest import mock
+        from terminal import xpost as XP
+        self.XP, self.now = XP, at("2026-11-19T12:00")
+        env = {k: "" for k in ("XPOST_ENABLED", "XPOST_PAUSE", "XPOST_LINK", "XPOST_LOOKUP", "XPOST_DAILY_MAX", "X_BEARER_TOKEN")}
+        p = mock.patch.dict(os.environ, {**env, **{k: "k" for k in XP.KEYS}})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def story(self, sid, name, tickers=("NVDA",), posts=3, rank=0):
+        return {"id": sid, "name": name, "summary": "", "keywords": [], "_rank": rank,
+                "contexts": {"topics": ["Stocks"], "finance": {"tickers": list(tickers)}},
+                "cluster_posts_results": [{"post_id": str(i)} for i in range(posts)]}
+
+    def art(self, source, title, hours=1, summary=""):
+        from datetime import timedelta
+        return {"source": source, "title": title, "summary": summary, "link": f"https://feeds.example/{source}",
+                "published": self.now - timedelta(hours=hours)}
+
+    def test_weighted_length_counts_like_x(self):
+        self.assertEqual(self.XP.weighted_len("abc"), 3)
+        self.assertEqual(self.XP.weighted_len("한국"), 4)
+        self.assertEqual(self.XP.weighted_len("see https://example.com/a/very/long/path?x=1"), 4 + 23)
+        self.assertEqual(self.XP.weighted_len("via Investing.com"), 4 + 23)  # X는 http 없는 도메인도 링크로 바꾼다
+        text = self.XP._finish("Amazon.com shares rose.", [{"outlet": "Investing.com", "link": ""}], link=False)
+        self.assertEqual(text, "Amazon shares rose.\n\nSource: Investing")
+
+    def test_oauth_signature_matches_x_docs_example(self):
+        keys = {"X_API_KEY": "xvz1evFS4wEEPTGEFPHBog", "X_API_SECRET": "kAcSOqF21Fu85e7zjz7ZN2U4ZRhfV3WpwPAoE3Z7kBw",
+                "X_ACCESS_TOKEN": "370773112-GmHxMAgYyLbNEtIKZeRNFsMKPR9EyMZeS9weJAEb",
+                "X_ACCESS_TOKEN_SECRET": "LswwdoUaIvS8ltyTt5jkRh4J50vUPVVHtR2YPi5kE"}
+        h = self.XP.oauth_header("POST", "https://api.twitter.com/1.1/statuses/update.json",
+                                 {"include_entities": "true", "status": "Hello Ladies + Gentlemen, a signed OAuth request!"},
+                                 keys, nonce="kYjzVBB8Y0ZFabxSWbWovY3uYSQ2pTgmZeNu2VS4cg", stamp=1318622958)
+        self.assertIn('oauth_signature="hCtSmYh%2BiHYCEqBWrE7C7hYmtUk%3D"', h)
+
+    def test_candidates_rank_covered_story_and_drop_off_topic_and_posted(self):
+        stories = [
+            self.story("a", "Bitcoin ETF approval talk spreads", tickers=(), rank=0),
+            self.story("b", "Nvidia shares slide after chip export curbs on China", rank=1),
+            self.story("c", "Pop star announces world tour", tickers=(), rank=2),
+            self.story("d", "Fed holds rates steady, Powell signals patience", rank=3),
+        ]
+        stories[2]["contexts"]["topics"] = ["Entertainment"]
+        items = [self.art("CNBC", "Nvidia hit by new US chip export curbs to China"),
+                 self.art("Reuters", "US tightens chip export rules, Nvidia falls"),
+                 self.art("AP", "Bitcoin tumbles on China worries")]  # 움직임 낱말만 겹침 → 같은 이야기 아님
+        posted = [{"at": "2026-11-19T10:00:00+09:00", "story_id": "d", "name": "Fed holds rates steady"}]
+        out = self.XP.candidates(stories, items, posted, self.now)
+        names = [c["story"]["id"] for c in out]
+        self.assertEqual(names[0], "b")
+        self.assertEqual(out[0]["outlets"], ["CNBC", "Reuters"])
+        self.assertNotIn("c", names)
+        self.assertNotIn("d", names)
+        self.assertFalse(self.XP._related(self.XP._story_tokens(stories[1]), "Bitcoin tumbles on China worries"))
+
+    def test_no_related_articles_skips_without_ai_or_post(self):
+        from unittest import mock
+        XP = self.XP
+        with mock.patch.object(XP, "news", return_value=[self.story("b", "Nvidia shares slide after chip export curbs on China", posts=0)]), \
+                mock.patch.object(XP, "_rss_items", return_value=[]), mock.patch.object(XP, "_gnews", return_value=[]), \
+                mock.patch.object(XP.ai, "enabled", return_value=True), \
+                mock.patch.object(XP.ai, "structured") as ai, mock.patch.object(XP, "_post_tweet") as post:
+            res = XP.run(self.now, post=True)
+        self.assertEqual((res["status"], res["reason"]), ("skipped", "관련 기사 부족"))
+        ai.assert_not_called()
+        post.assert_not_called()
+
+    def test_daily_cap_stops_before_reading_x(self):
+        from unittest import mock
+        posted = [{"at": "2026-11-19T0%d:00:00+09:00" % h, "story_id": str(h)} for h in range(3)]
+        with mock.patch.dict("os.environ", {"XPOST_DAILY_MAX": "3"}), mock.patch.object(self.XP, "news") as news:
+            res = self.XP.run(self.now, post=True, posted=posted)
+        self.assertEqual(res["reason"], "하루 한도")
+        news.assert_not_called()
+
+    def test_preview_writes_post_with_sources_and_never_posts(self):
+        from unittest import mock
+        XP = self.XP
+        items = [self.art("CNBC", "Nvidia hit by new US chip export curbs to China", summary="New rules bar sales of H20 chips."),
+                 self.art("Reuters", "US tightens chip export rules, Nvidia falls", summary="Nvidia fell 4% after the rules.")]
+        drafts = [XP.XPostDraft(skip=False, text="x" * 275, sources=[1]),  # 출처 줄까지 280을 넘는다 → 한 번 더
+                  XP.XPostDraft(skip=False, text="The US barred Nvidia H20 chip sales to China; $NVDA fell 4%. https://t.co/x",
+                                sources=[2, 1, 9])]
+        with mock.patch.object(XP, "news", return_value=[self.story("b", "Nvidia shares slide after chip export curbs on China", posts=0)]), \
+                mock.patch.object(XP, "_rss_items", return_value=items), mock.patch.object(XP, "_gnews", return_value=[]), \
+                mock.patch.object(XP.ai, "structured", side_effect=drafts) as ai, mock.patch.object(XP, "_post_tweet") as post:
+            res = XP.run(self.now, post=False)
+        self.assertEqual(res["status"], "preview")
+        self.assertEqual(ai.call_count, 2)
+        post.assert_not_called()
+        self.assertNotIn("http", res["text"])  # 링크는 요금이 13배라 AI가 넣어도 뺀다
+        self.assertTrue(res["text"].endswith("\n\nSources: Reuters, CNBC"))
+        self.assertLessEqual(XP.weighted_len(res["text"]), XP.MAX_CHARS)
+
+    def test_server_only_and_error_retries_sooner(self):
+        from unittest import mock
+        XP = self.XP
+        with mock.patch.object(XP.threading, "Thread") as th:
+            XP.refresh_soon(self.now)  # XPOST_ENABLED가 없는 맥 개발 서버
+        th.assert_not_called()
+        with mock.patch.dict("os.environ", {"XPOST_ENABLED": "1", "XPOST_PAUSE": "1"}):
+            self.assertFalse(XP.enabled())
+        res = {"at": "2026-11-19T12:00:00+09:00", "status": "error", "errors": ["X API 503"]}
+        self.assertEqual(XP._record(res, self.now, [], "2026-11-19T11:00:00+09:00")["at"], "2026-11-19T11:00:00+09:00")
+        self.assertEqual(XP._record({**res, "status": "skipped"}, self.now, [], "x")["at"], "2026-11-19T12:00:00+09:00")
+
+    def test_unclear_post_failure_blocks_same_story(self):
+        from unittest import mock
+        import requests
+        XP = self.XP
+        items = [self.art("CNBC", "Nvidia hit by new US chip export curbs to China", summary="New rules bar sales of H20 chips."),
+                 self.art("Reuters", "US tightens chip export rules, Nvidia falls", summary="Nvidia fell 4% after the rules.")]
+        st = self.story("b", "Nvidia shares slide after chip export curbs on China", posts=0)
+        draft = XP.XPostDraft(skip=False, text="The US barred Nvidia H20 chip sales to China.", sources=[1])
+        with mock.patch.object(XP, "news", return_value=[st]), mock.patch.object(XP, "_rss_items", return_value=items), \
+                mock.patch.object(XP, "_gnews", return_value=[]), mock.patch.object(XP.ai, "enabled", return_value=True), \
+                mock.patch.object(XP.ai, "structured", return_value=draft), \
+                mock.patch.object(XP, "_post_tweet", side_effect=requests.ReadTimeout()):
+            res = XP.run(self.now, post=True)
+        self.assertEqual(res["status"], "error")
+        posted = XP._record(res, self.now, [], None)["posted"]
+        self.assertEqual((posted[0]["story_id"], posted[0]["unsure"]), ("b", True))  # 올라갔을 수도 있으니 다시 고르지 않는다
+        self.assertEqual(XP.candidates([st], items, posted, self.now), [])

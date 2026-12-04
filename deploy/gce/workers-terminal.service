@@ -14,6 +14,9 @@ Environment=TERMINAL_CACHE=/opt/workers-terminal/cache
 Environment=GOOGLE_GENAI_USE_VERTEXAI=true
 Environment=GOOGLE_CLOUD_PROJECT=ai-creater-assistant-512012
 Environment=GOOGLE_CLOUD_LOCATION=global
+# X 자동 게시(terminal/xpost.py)는 이 서버에서만. 실제로 올리는 건 .env에 X 키 넷이 있을 때(scripts/cloud.sh env).
+# 멈출 땐 .env에 XPOST_PAUSE=1을 넣고 cloud.sh env
+Environment=XPOST_ENABLED=1
 ExecStart=/opt/workers-terminal/venv/bin/python -m uvicorn server:app --host 127.0.0.1 --port 8787 --no-access-log --proxy-headers
 Restart=always
 RestartSec=10

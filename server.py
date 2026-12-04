@@ -46,6 +46,7 @@ from terminal import names as N
 from terminal import visits as VS
 from terminal import watch as WL
 from terminal import world as W
+from terminal import xpost as XP
 from terminal import earnings as EARN
 
 log = logging.getLogger("terminal.server")
@@ -132,6 +133,7 @@ def tick(now: datetime) -> None:
     R.refresh_soon(now)     # 개인 투자자 온도(금융투자협회 예탁금·신용융자): 6시간마다
     K.refresh_soon(now)     # 영어로 읽는 한국 뉴스(한국 언론 영문판 RSS): 30분마다
     G.refresh_soon(now)     # 그룹 지도(DART 최대주주 현황): 1주일마다
+    XP.refresh_soon(now)    # X 자동 게시(뜨는 증시 뉴스 → 영어 요약): 1시간마다, XPOST_ENABLED=1인 공개 서버에서만
     try:
         state["overnight"] = F.overnight() or state["overnight"]  # EWY·ADR(5분 캐시)
     except Exception as e:
@@ -242,6 +244,7 @@ async def lifespan(_: FastAPI):
     X.load()
     R.load()
     G.load()
+    XP.load()
     task = asyncio.create_task(loop())
     yield
     task.cancel()
@@ -399,7 +402,7 @@ def health() -> dict:
     m = state["market"] or {}
     return {"quotes": m.get("fetched_at"), "news": state["news_at"],
             "briefing": (state["brief"] or {}).get("at"), "world": (state["world"] or {}).get("at"),
-            "earnings": EARN.status(), "foreign": F.status(), "filings": FL.status(), "exports": X.status(), "retail": R.status(), "groups": G.status(), "errors": m.get("errors", []),
+            "earnings": EARN.status(), "foreign": F.status(), "filings": FL.status(), "exports": X.status(), "retail": R.status(), "groups": G.status(), "xpost": XP.status(), "errors": m.get("errors", []),
             # 생활 경제 항목마다 마지막으로 새로 받은 시각(주기대로 갱신되는지 보려고) + 못 받은 것
             "life": {k: datetime.fromtimestamp(t, S.KST).isoformat(timespec="seconds") for k, t in sorted(L.stamps().items(), key=lambda x: x[1])},
             "life_errors": (state["life"] or {}).get("errors", [])}
