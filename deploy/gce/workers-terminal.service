@@ -14,6 +14,10 @@ Environment=TERMINAL_CACHE=/opt/workers-terminal/cache
 Environment=GOOGLE_GENAI_USE_VERTEXAI=true
 Environment=GOOGLE_CLOUD_PROJECT=ai-creater-assistant-512012
 Environment=GOOGLE_CLOUD_LOCATION=global
+# X 자동 게시(@workersterminal) 키는 여기 직접 적지 않는다. 앱 폴더의 .env(640 root:terminal)에 넣고
+# scripts/cloud.sh env로 올린다: X_RELAY_SECRET · X_API_KEY · X_API_SECRET · X_ACCESS_TOKEN ·
+# X_ACCESS_TOKEN_SECRET · X_DAILY_LIMIT(기본 8). 워커가 root가 아니라 User=terminal로 떠 no-new-privileges/
+# ProtectSystem에서도 앱 폴더의 .env를 읽을 수 있다(terminal/__init__.py). 자세히는 docs/x-auto-publish.md
 ExecStart=/opt/workers-terminal/venv/bin/python -m uvicorn server:app --host 127.0.0.1 --port 8787 --no-access-log --proxy-headers
 Restart=always
 RestartSec=10

@@ -1,0 +1,161 @@
+# @workersterminal X 자동 게시 파이프라인
+
+`workersterminal.com`(people-terminal 공개 서버)이 후보 기사를 고르고, 피클이 280자 영문 요약을 써서
+서버가 `@workersterminal` 계정으로 올린다. X API **검색**은 건마다 과금이라 쓰지 않고, 무료인 RSS·구글 뉴스로
+후보를 모은다. 코드는 `terminal/x_publisher.py`, API는 `server.py`의 `/api/x/*` 두 개다.
+
+```
+[RSS · 구글 뉴스(무료)]  →  후보·점수·중복 제거·본문 발췌   ← terminal/x_publisher.py
+        ↓  GET /api/x/candidates (Bearer X_RELAY_SECRET)
+[피클 check.sh 1시간마다]  →  올릴 것이 있고 한도가 남으면 피클을 깨움
+        ↓  피클이 기사 발췌를 읽고 280자 영문 요약 작성(끝에 Sources: 언론사명)
+        ↓  POST /api/x/publish
+[X API v2 POST /2/tweets, OAuth 1.0a]  →  이력·오늘 수는 /opt/workers-terminal/cache/x/publish.json
+```
+
+## 1. 서버에 넣는 설정
+
+1. **X 앱 키 발급** — <https://console.x.com> → Projects & Apps → 앱(또는 새로 만들기) → *Keys and tokens*
+   - 앱 권한을 **Read and write**로 두고 저장한 뒤 키를 다시 만든다(권한을 바꾸면 기존 토큰은 죽는다).
+   - 필요한 네 가지: `API Key`(`X_API_KEY`), `API Key Secret`(`X_API_SECRET`),
+     `Access Token`(`X_ACCESS_TOKEN`), `Access Token Secret`(`X_ACCESS_TOKEN_SECRET`).
+     Access Token은 **@workersterminal 계정으로 로그인한 상태**에서 만든 것이어야 한다(계정 주인이 있어야 글을 쓴다).
+2. **피클이 쓸 열쇠 하나** — 피클이 이 서버에만 보내는 토큰. X 키와 별개다.
+   ```bash
+   python3 -c "import secrets;print(secrets.token_urlsafe(32))"   # → X_RELAY_SECRET
+   ```
+3. **`.env`에 적고 올린다** (저장소에는 올리지 않는다)
+   ```
+   X_RELAY_SECRET=...
+   X_API_KEY=...
+   X_API_SECRET=...
+   X_ACCESS_TOKEN=...
+   X_ACCESS_TOKEN_SECRET=...
+   X_DAILY_LIMIT=8        # 하루 상한. KST 날짜 기준, 6~10만 받는다(기본 8)
+   ```
+   ```bash
+   scripts/cloud.sh env      # .env의 X_* 키만 골라 서버(.env, 640 root:terminal)에 넣고 다시 켬
+   scripts/cloud.sh deploy   # 이 브랜치를 합친 뒤 코드도 올린다
+   ```
+4. **확인**
+   ```bash
+   curl -s https://workersterminal.com/api/health | python3 -c "import json,sys;print(json.load(sys.stdin)['x'])"
+   # {'enabled': True, 'configured': True, 'date': '2026-12-05', 'posted': 0, 'limit': 8, 'remaining': 8, 'last_at': None}
+
+   curl -s https://workersterminal.com/api/x/candidates \
+        -H "Authorization: Bearer $X_RELAY_SECRET" | python3 -m json.tool | head -40
+   ```
+   `enabled`는 `X_RELAY_SECRET`이, `configured`는 X 키 네 개가 다 있는지를 뜻한다. 둘 다 `true`여야 실제 게시가 된다.
+
+## 2. API
+
+두 API 모두 `Authorization: Bearer <X_RELAY_SECRET>`가 필요하다. `X_RELAY_SECRET`이 없으면 **503**(자동 게시 꺼짐),
+토큰이 틀리면 **401**. 이 값이 없을 때 다른 화면·API는 예전과 똑같이 동작한다.
+
+### `GET /api/x/candidates?limit=3`
+
+```json
+{
+  "ok": true,
+  "at": "2026-12-05T00:49:36+09:00",
+  "wake": true,
+  "status": {"date": "2026-12-05", "limit": 8, "posted": 3, "remaining": 5,
+             "last_at": "2026-12-04T22:10:04+09:00", "next_at": "2026-12-04T22:40:04+09:00",
+             "min_gap_minutes": 30, "wait": null, "enabled": true, "configured": true},
+  "candidates": [
+    {
+      "story_id": "3f9c1a7b2d40",
+      "title": "Neoclouds, chip stocks plunge as WSJ reports OpenAI revenue weakness",
+      "source": "CNBC",
+      "also": ["Chosunbiz", "theoptimist.news"],
+      "outlets": 3, "cross": true, "score": 15.0,
+      "published": "2026-12-04T23:40+09:00",
+      "tickers": ["NVDA"], "summary": "…RSS 요약(있으면)…",
+      "url": "https://www.cnbc.com/2026/12/04/…",
+      "links": [{"source": "CNBC", "url": "https://www.cnbc.com/…"},
+                {"source": "theoptimist.news", "url": "https://news.google.com/rss/articles/…"}],
+      "excerpts": [{"source": "CNBC", "url": "https://www.cnbc.com/…", "chars": 1015,
+                    "paywalled": false, "text": "Neoclouds and semiconductor stocks fell sharply…"}]
+    }
+  ],
+  "errors": ["Reuters: Timeout"]
+}
+```
+
+- `wake`: 후보가 있고, 오늘 한도가 남았고, 최소 간격(30분)도 지났을 때만 `true`. **피클은 이 값이 `true`일 때만 깨어난다.**
+- `candidates`: 최대 3건(점수 순). 같은 사건을 여러 곳이 다룬 기사는 묶어서 한 건으로 센다(`outlets`·`also`).
+- `excerpts`: 직접 RSS를 주는 언론사(CNBC·BBC·가디언·인베스팅닷컴·연합 영문·코리아헤럴드 등)의 **본문 앞부분 1,200자**.
+  구글 뉴스 주소는 자바스크립트로 넘겨 서버가 본문을 못 읽으므로, 그런 기사만 있는 이야기는 `excerpts: []`로 온다.
+  그때는 피클이 기사 제목으로 원문을 찾아 읽는다.
+- 후보 모음은 10분 재사용한다(피클이 한 시간에 한 번 불러도 바깥 출처는 한 번씩만 부른다).
+
+### `POST /api/x/publish`
+
+```json
+{"text": "KOSPI closed up 1.2% on chip gains…\n\nSources: Reuters, Yonhap",
+ "story_id": "3f9c1a7b2d40", "sources": ["Reuters", "Yonhap"], "dry_run": false}
+```
+
+| 필드 | 설명 |
+| --- | --- |
+| `text` | 올릴 영문 글. 280자(X는 URL을 23자로 센다). 이모지 금지, URL 금지, 끝에 `Sources: 언론사명` 줄 필수 |
+| `story_id` | 후보의 `story_id`(또는 `topic_key`). 같은 이야기를 두 번 올리지 않게 이력에 남긴다 |
+| `sources` | 글의 `Sources:` 줄과 대조만 한다(다르면 경고로 돌려준다) |
+| `dry_run` | `true`면 게시·기록 없이 판정만. 남은 한도·간격·중복에 걸릴지(`would_block`)까지 보여 준다 |
+
+응답(성공): `{"ok": true, "dry_run": false, "id": "1900…", "weighted_length": 214, "warnings": [], "status": {…}}`
+
+오류는 `{"ok": false, "error": "이유"}`로 온다.
+
+| 코드 | 뜻 |
+| --- | --- |
+| 400 | 글 검사 실패(280자 초과·이모지·URL·`Sources:` 줄 없음) — 고쳐서 다시 보낸다 |
+| 401 | Bearer 토큰이 틀림 |
+| 409 | 이미 올린 이야기(`story_id` 또는 기사 주소가 이력에 있음) |
+| 429 | 오늘 한도(기본 8건)를 다 썼거나 마지막 게시에서 30분이 안 지남 — 다음 시간에 |
+| 502 | X가 거절(권한·중복 글·지출 한도) 또는 응답 없음 — `error`에 X가 준 이유가 들어 있다 |
+| 503 | `X_RELAY_SECRET`(꺼짐) 또는 X 키 네 개 중 빠진 것 |
+
+## 3. 피클 쪽 (1시간마다)
+
+`scheduled-action`의 `check.sh`는 아래처럼 **후보가 있고 한도가 남았을 때만 0으로 끝나** 피클을 깨운다.
+
+```bash
+#!/bin/bash
+# 1시간마다: 올릴 만한 후보가 있으면 0, 없으면 1
+out=$(curl -sf --max-time 30 https://workersterminal.com/api/x/candidates \
+      -H "Authorization: Bearer $X_RELAY_SECRET") || exit 1
+python3 - "$out" <<'PY'
+import json, sys
+d = json.loads(sys.argv[1])
+sys.exit(0 if d.get("wake") else 1)
+PY
+```
+
+깨어난 피클이 지킬 것:
+
+1. `candidates`의 `excerpts`를 읽고, 없으면 `links`·`title`로 원문을 찾아 읽는다. **본문에서 확인한 사실만** 쓴다.
+2. 영문 280자 이내. 매수·매도 권유, 전망 단정, 이모지 없이. 끝에 `Sources: Reuters, CNBC`(URL 없이).
+3. `POST /api/x/publish`에 `text`·`story_id`·`sources`를 보낸다. 먼저 `dry_run: true`로 한 번 보내 검사·한도를 확인하면 안전하다.
+4. 400이면 글을 고쳐 한 번 더, 409·429면 그 시간은 쉰다. 502면 `error`를 남기고 다음 시간에 다시.
+
+## 4. 점수와 거르기 (운영자가 알면 좋은 것)
+
+- **거르기**: 12시간이 지난 기사, 시각을 모르는 기사, 한국어 제목, 유료(CNBC Pro 등)와 'Buy it now'·'애널리스트 콜' 같은
+  투자 권유형 제목은 후보에서 뺀다. 최근 48시간 안에 올린 이야기(`story_id`·기사 주소·제목 낱말 2개 이상 겹침)도 뺀다.
+- **점수** = `3 × (함께 다룬 언론사 수 − 1)` + 증시 낱말 무게(`terminal/world.py`의 `TERMS`) + 최신성(3시간 안 +2, 6시간 안 +1)
+  + 티커(`$NVDA`·제목의 큰 종목 이름, 개당 2점·최대 4점) + 대표가 통신사·주요 언론사면 1점. 한 곳만 다룬 기사는 −1점.
+  이 점수가 4.5 미만이면 후보에서 뺀다. 같은 이야기에서 대표 기사는 통신사·주요 언론사(Reuters·AP·CNBC·연합 영문 등)를 우선한다.
+- **한도**: `X_DAILY_LIMIT`(기본 8, 6~10). KST 날짜로 센다. 글 사이 최소 30분. `check.sh`가 한 시간에 한 번이라 실제로는
+  시간당 최대 1건, 하루 8건 안쪽이다.
+- **이력**: `TERMINAL_CACHE/x/publish.json`(`/opt/workers-terminal/cache/x/publish.json`, 2주 보관). 배포해도 남는다.
+  지우면 한도와 중복 기억이 같이 사라지니 지우지 않는다. `cat`으로 오늘 올린 글을 볼 수 있다(글 전문이 들어 있다).
+
+## 5. 비용·주의
+
+- **X API는 무료 등급에서 쓰기가 막혀 있다.** 게시는 Basic 이상 또는 종량 과금이 필요하고, 계정에 **월 지출 한도(spend cap)**가
+  걸려 있으면 502와 함께 `Your monthly spend cap has been reached` 같은 이유가 돌아온다. 2026-12-05 현재 @workersterminal 연결은
+  읽기 한도가 이미 소진된 상태라, 게시 전에 console.x.com에서 요금제·지출 한도를 먼저 확인한다.
+- 280자를 넘기면 400으로 돌려주므로 잘린 글이 올라가지 않는다.
+- 실패·성공 기록은 `scripts/cloud.sh log 50`(서버 기록)과 위 이력 파일에서 본다. 게시 로그는 `X 게시 완료 <id> …`로 남는다.
+- 이 기능은 `X_RELAY_SECRET`을 지우면 통째로 꺼진다(503). 화면·다른 API에는 영향이 없다.
