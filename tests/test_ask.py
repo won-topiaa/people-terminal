@@ -73,6 +73,7 @@ class AskTest(unittest.TestCase):
 
     def test_snapshot_gives_site_data_in_the_answer_language(self):
         data = {"now": "2026-12-04T21:21:00+09:00", "retail": {"deposit": {"date": "2026-12-03", "value": 904695, "w1": 6.3}},
+                "macro": [{"key": "btc", "change_pct": -1.57, "note": "업비트 원화 시세, 오전 9시 대비"}],
                 "life": {"rates": {"base": {"value": 3.25, "changed": "2026-11-26"}}},
                 "filings": {"items": [{"date": "20261204", "corp": "엘에스일렉트릭", "corp_en": "LS ELECTRIC",
                                        "summary_ko": "공급 계약 증액", "summary_en": "Supply contract raised"}]},
@@ -89,7 +90,22 @@ class AskTest(unittest.TestCase):
         self.assertEqual(ko["briefing"]["domestic_news"][0]["titles"], ["코스피 5% 급락"])
         self.assertEqual((ko["top_stocks"][0]["foreign_net"], ko["top_stocks"][0]["foreign_net_5d"]), ("-2,759억원", "1조 8,388억원"))
         self.assertEqual((ko["retail"]["deposit"]["value"], ko["korea_rates"]["base"]["value"]), ("90조 4,695억원", 3.25))
+        self.assertEqual(ko["macro"][0]["note"], data["macro"][0]["note"])
         self.assertEqual((ko["weekdays"]["2026-12-04"], en["weekdays"]["2026-12-05"]), ("금", "Sat"))
+        self.assertEqual(ko["calendar_weeks"], {"this_week": {"start": "2026-11-30", "end": "2026-12-06"},
+                                               "next_week": {"start": "2026-12-07", "end": "2026-12-13"}})
+        january = ask.snapshot({"now": "2027-01-01"}, "en")
+        self.assertEqual(january["calendar_weeks"], {"this_week": {"start": "2026-12-28", "end": "2027-01-03"},
+                                                    "next_week": {"start": "2027-01-04", "end": "2027-01-10"}})
+
+    def test_stock_view_spells_out_fractional_won_amounts(self):
+        data = {"code": "035720", "net": -75.7, "net5": 33.4,
+                "flows": [{"date": "20261202", "net": -0.7}, {"date": "20261203", "net": 10},
+                          {"date": "20261204", "net": 0}]}
+        ko, en = ask._stock_view(data, False), ask._stock_view(data, True)
+        self.assertEqual((ko["foreign_net"], ko["foreign_net_5d"]), ("-75억 7,000만원", "33억 4,000만원"))
+        self.assertEqual([f["net"] for f in ko["foreign_daily"]], ["-7,000만원", "10억원", "0원"])
+        self.assertEqual((en["foreign_net"], en["foreign_net_5d"]), ("-7.57 billion won", "3.34 billion won"))
 
     def test_answer_cache_matches_wording_language_and_data(self):
         market = {"mode": "CLOSE", "briefing": {"at": "2026-12-04T15:40"}}
@@ -109,7 +125,7 @@ class AskTest(unittest.TestCase):
         with patch("terminal.ask.time.monotonic", return_value=10):
             self.assertIsNone(cache.get("b"))
 
-    @patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"})
+    @patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key", "ANTHROPIC_EFFORT": ""})
     @patch("terminal.ask._HTTP.post")
     def test_stock_lookup_streams_text_and_citations(self, post):
         post.side_effect = [
@@ -136,7 +152,7 @@ class AskTest(unittest.TestCase):
         self.assertNotIn("spark", first)
         sent = post.call_args.kwargs["json"]
         self.assertTrue(post.call_args.kwargs["stream"] and sent["stream"])
-        self.assertEqual(sent["output_config"], {"effort": "low"})
+        self.assertEqual(sent["output_config"], {"effort": "medium"})
         self.assertEqual(sent["cache_control"], {"type": "ephemeral"})
         self.assertEqual([b.get("cache_control") for b in sent["system"]], [{"type": "ephemeral"}] * 2)
         self.assertIn("Write the whole answer in English", sent["system"][0]["text"])
