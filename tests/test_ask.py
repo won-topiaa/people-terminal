@@ -66,6 +66,49 @@ def response(content, reason="end_turn", usage=None):
 
 
 class AskTest(unittest.TestCase):
+    def setUp(self):
+        no_cache = patch.object(server, "ASK_ANSWERS", ask.AnswerCache(ttl=0))
+        no_cache.start()
+        self.addCleanup(no_cache.stop)
+
+    def test_snapshot_gives_site_data_in_the_answer_language(self):
+        data = {"now": "2026-12-04T21:21:00+09:00", "retail": {"deposit": {"date": "2026-12-03", "value": 904695, "w1": 6.3}},
+                "life": {"rates": {"base": {"value": 3.25, "changed": "2026-11-26"}}},
+                "filings": {"items": [{"date": "20261204", "corp": "엘에스일렉트릭", "corp_en": "LS ELECTRIC",
+                                       "summary_ko": "공급 계약 증액", "summary_en": "Supply contract raised"}]},
+                "leaders": {"KR": [{"name": "삼성전자", "name_en": "Samsung Electronics", "code": "005930", "price": 190900,
+                                    "change_pct": -5.02, "url": "https://example.org"}]},
+                "foreign": {"rows": [{"code": "005930", "net": -2758.6, "net5": 18388.5}]},
+                "briefing": {"clusters": [{"headline": "급락", "headline_en": "Plunge", "articles": [{"title": "코스피 5% 급락"}]}]}}
+        ko, en = ask.snapshot(data, "ko"), ask.snapshot(data, "en")
+        self.assertEqual(en["top_stocks"], [{"name": "Samsung Electronics", "code": "005930", "price": 190900, "change_pct": -5.02,
+                                             "foreign_net": "-275.86 billion won", "foreign_net_5d": "1.84 trillion won"}])
+        self.assertEqual((ko["top_stocks"][0]["name"], ko["filings"]["items"][0]["summary"]), ("삼성전자", "공급 계약 증액"))
+        self.assertEqual(en["filings"]["items"][0]["company"], "LS ELECTRIC")
+        self.assertEqual(en["briefing"]["domestic_news"], [{"headline": "Plunge", "summary": None}])
+        self.assertEqual(ko["briefing"]["domestic_news"][0]["titles"], ["코스피 5% 급락"])
+        self.assertEqual((ko["top_stocks"][0]["foreign_net"], ko["top_stocks"][0]["foreign_net_5d"]), ("-2,759억원", "1조 8,388억원"))
+        self.assertEqual((ko["retail"]["deposit"]["value"], ko["korea_rates"]["base"]["value"]), ("90조 4,695억원", 3.25))
+        self.assertEqual((ko["weekdays"]["2026-12-04"], en["weekdays"]["2026-12-05"]), ("금", "Sat"))
+
+    def test_answer_cache_matches_wording_language_and_data(self):
+        market = {"mode": "CLOSE", "briefing": {"at": "2026-12-04T15:40"}}
+        key = lambda text, language="ko", data=market: ask.AnswerCache.key([{"role": "user", "content": text}], data, language)
+        self.assertEqual(key("오늘 코스피는  어땠나요?"), key("오늘 코스피는 어땠나요"))
+        self.assertNotEqual(key("KOSPI?"), key("KOSPI?", "en"))
+        self.assertNotEqual(key("KOSPI?"), key("KOSPI?", data={**market, "briefing": {"at": "2026-12-04T18:00"}}))
+        self.assertIsNone(ask.AnswerCache.key([{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"},
+                                               {"role": "user", "content": "KOSPI?"}], market, "ko"))
+        cache = ask.AnswerCache(ttl=10, size=1)
+        with patch("terminal.ask.time.monotonic", return_value=0):
+            cache.put("a", {"parts": [], "web_search_failed": True})
+            self.assertIsNone(cache.get("a"))
+            cache.put("a", {"parts": ["A"]})
+            cache.put("b", {"parts": ["B"]})
+            self.assertEqual((cache.get("a"), cache.get("b")), (None, {"parts": ["B"]}))
+        with patch("terminal.ask.time.monotonic", return_value=10):
+            self.assertIsNone(cache.get("b"))
+
     @patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"})
     @patch("terminal.ask._HTTP.post")
     def test_stock_lookup_streams_text_and_citations(self, post):
@@ -95,7 +138,9 @@ class AskTest(unittest.TestCase):
         self.assertTrue(post.call_args.kwargs["stream"] and sent["stream"])
         self.assertEqual(sent["output_config"], {"effort": "low"})
         self.assertEqual(sent["cache_control"], {"type": "ephemeral"})
-        self.assertIn("Respond in English", sent["system"])
+        self.assertEqual([b.get("cache_control") for b in sent["system"]], [{"type": "ephemeral"}] * 2)
+        self.assertIn("Write the whole answer in English", sent["system"][0]["text"])
+        self.assertIn('"as_of":"2026-12-04"', sent["system"][1]["text"])
         self.assertEqual(sent["messages"][-1]["content"][0]["tool_use_id"], "tool-2")
         self.assertEqual(sent["messages"][-2]["content"], [{"type": "tool_use", "id": "tool-2", "name": "stock_lookup",
                                                            "input": {"query": "000660"}}])
@@ -241,6 +286,30 @@ class AskTest(unittest.TestCase):
             self.assertFalse(client.get("/api/ask/status", headers=visitor).json()["enabled"])
             self.assertEqual(client.post("/api/ask", json=question, headers=visitor).status_code, 404)
 
+    def test_repeated_opening_question_is_answered_from_cache_for_free(self):
+        lines = lambda result: [json.loads(line) for line in result.text.splitlines()]
+        ask_ = lambda *turns, language="en": client.post("/api/ask", headers=visitor, json={
+            "messages": [{"role": role, "content": text} for role, text in zip(("user", "assistant") * 2, turns)],
+            "language": language})
+        client = TestClient(server.app, base_url="https://workersterminal.com", client=("127.0.0.1", 1234))
+        visitor = {"cf-connecting-ip": "203.0.113.7"}
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.dict("os.environ", {"PT_AI_LOCAL": "0", "PT_AI_PUBLIC": "1", "ANTHROPIC_API_KEY": "test-key"}), \
+                patch.dict(server.state, {"payload": {"now": "2026-12-04T21:21", "mode": "CLOSE", "briefing": {"at": "15:40"}}}), \
+                patch.object(server, "_today", return_value="2026-12-04"), \
+                patch.object(server, "AI_LIMITS", ask_limits.Limits(Path(folder) / "budget.json", per_visitor=5, budget_usd=1.0)), \
+                patch.object(server, "ASK_ANSWERS", ask.AnswerCache()), \
+                patch.object(server.ASK, "answer", side_effect=self.streamed_with_cost) as answer:
+            self.assertEqual(lines(ask_("KOSPI?"))[-1]["remaining"], 4)
+            self.assertEqual(lines(ask_(" kospi ")), [{"type": "text", "text": "OK"}, {"type": "done", "cached": True, "remaining": 4,
+                                                                                     "parts": [{"text": "OK", "citations": []}]}])
+            self.assertEqual(answer.call_count, 1)
+            ask_("KOSPI?", language="ko")
+            ask_("Samsung?", "Down 5%.", "KOSPI?")
+            server.state["payload"] = {**server.state["payload"], "briefing": {"at": "18:00"}}
+            ask_("KOSPI?")
+            self.assertEqual(answer.call_count, 4)
+
     def test_limits_cap_concurrency_and_group_ipv6(self):
         limits = ask_limits.Limits(Path(tempfile.gettempdir()) / "unused.json", per_visitor=5, budget_usd=1.0, concurrent=1)
         self.assertIsNone(limits.start("a", "2026-12-04"))
@@ -278,7 +347,7 @@ class AskTest(unittest.TestCase):
     def test_question_cost_limit_drops_tools_then_stops(self, post):
         tool = lambda: response([{"type": "tool_use", "id": "t", "name": "stock_lookup", "input": {"query": ""}}], "tool_use",
                                 usage={"input_tokens": 80_000, "output_tokens": 100})
-        sent = lambda: [(c.kwargs["json"].get("tool_choice"), c.kwargs["json"]["system"].endswith(ask.FINAL))
+        sent = lambda: [(c.kwargs["json"].get("tool_choice"), c.kwargs["json"]["system"][-1] == {"type": "text", "text": ask.FINAL})
                         for c in post.call_args_list]
         question = [{"role": "user", "content": "KOSPI?"}]
         # 80k 토큰 뒤 검색 결과까지 더하면 장문 요금 구간이라 0.05달러를 넘을 수 있다: 도구 없이 바로 답하게 한다

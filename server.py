@@ -416,6 +416,7 @@ def _env_number(name: str, default: float) -> float:
 AI_LIMITS = AL.Limits(S.CACHE / "ask_budget.json", per_visitor=int(_env_number("PT_AI_DAILY_PER_IP", 5)),
                       budget_usd=_env_number("PT_AI_DAILY_BUDGET_USD", 1))
 ASK_HISTORY_CHARS = 6000  # 앞선 대화가 길면 오래된 문답부터 빼서 질문 하나의 비용을 묶는다
+ASK_ANSWERS = ASK.AnswerCache()  # 같은 자료에 같은 첫 질문이면 5분 동안 저장한 답을 비용 없이(횟수 차감 없이) 다시 보낸다
 
 
 def _ai_configured() -> bool:
@@ -467,6 +468,15 @@ def ask(body: AskIn, request: Request) -> JSONResponse | StreamingResponse:
         return JSONResponse({"error": "invalid_input"}, status_code=400)
     if not _ai_configured():
         return JSONResponse({"error": "not_configured"}, status_code=503)
+    market = state["payload"] or ({**state["snap"], "stale": True} if _fresh(state["snap"], "now") else None)
+    cache_key = ASK_ANSWERS.key([turn.model_dump() for turn in turns], market, body.language)
+    if cached := ASK_ANSWERS.get(cache_key):
+        done = {"type": "done", **cached, "cached": True}
+        if who:
+            done["remaining"] = AI_LIMITS.remaining(who, _today())
+        text = {"type": "text", "text": "".join(part["text"] for part in cached["parts"])}
+        return StreamingResponse((json.dumps(event, ensure_ascii=False) + "\n" for event in (text, done)),
+                                 media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
     while len(turns) > 1 and sum(len(turn.content) for turn in turns) > ASK_HISTORY_CHARS:
         turns = turns[2:]
     started = _today()
@@ -482,7 +492,6 @@ def ask(body: AskIn, request: Request) -> JSONResponse | StreamingResponse:
             raise LookupError("stock unavailable")
         return json.loads(response.body)
 
-    market = state["payload"] or ({**state["snap"], "stale": True} if _fresh(state["snap"], "now") else None)
     events: queue.Queue = queue.Queue()
     closed = threading.Event()
 
@@ -500,9 +509,10 @@ def ask(body: AskIn, request: Request) -> JSONResponse | StreamingResponse:
 
         event: dict = {"type": "error", "error": "provider_error"}
         try:
-            event = {"type": "done", **ASK.answer([turn.model_dump() for turn in turns], market, WL.search, stock,
-                                                  body.language, on_event=emit, on_cost=add,
-                                                  max_usd=AL.RESERVE_USD if who else None)}
+            result = ASK.answer([turn.model_dump() for turn in turns], market, WL.search, stock, body.language,
+                                on_event=emit, on_cost=add, max_usd=AL.RESERVE_USD if who else None)
+            ASK_ANSWERS.put(cache_key, result)
+            event = {"type": "done", **result}
         except ASK.AskError as exc:
             event = {"type": "error", "error": str(exc)}
         except Exception as exc:
