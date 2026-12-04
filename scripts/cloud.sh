@@ -4,7 +4,8 @@
 #
 #   scripts/cloud.sh setup     처음 한 번: 코드 올리기 + 파이썬·의존성·서비스 설치
 #   scripts/cloud.sh deploy    코드 올리기(커밋한 것만). requirements.txt가 바뀌었으면 의존성도
-#   scripts/cloud.sh env       .env의 키(ECOS_KEY·DART_KEY·GEMINI_*·TERMINAL_ORIGINS·X_*)만 골라 서버에 넣고 다시 켬
+#   scripts/cloud.sh env       .env의 키(ECOS_KEY·DART_KEY·GEMINI_*·ANTHROPIC_API_KEY·TERMINAL_ORIGINS·X_*)만 골라 서버 .env를 바꾸고 다시 켬
+#   scripts/cloud.sh ai-key    .env의 ANTHROPIC_API_KEY만 서버 .env에 넣거나 바꾸고 다시 켬(다른 줄은 그대로)
 #   scripts/cloud.sh tunnel    .env의 CLOUDFLARE_TUNNEL_TOKEN으로 Cloudflare Tunnel 설치·실행
 #   scripts/cloud.sh status    서비스 상태·마지막 갱신 시각·메모리
 #   scripts/cloud.sh log [줄]  서버 기록
@@ -56,10 +57,18 @@ deploy)
   ;;
 env)
   tmp="$TMPD/app.env"; (umask 077; : > "$tmp")
-  grep -E '^(ECOS_KEY|DART_KEY|GEMINI_API_KEY|GEMINI_MODEL|GEMINI_THINKING|TERMINAL_ORIGINS|X_RELAY_SECRET|X_API_KEY|X_API_SECRET|X_ACCESS_TOKEN|X_ACCESS_TOKEN_SECRET|X_DAILY_LIMIT)=' .env > "$tmp" || true
+  grep -E '^(ECOS_KEY|DART_KEY|GEMINI_API_KEY|GEMINI_MODEL|GEMINI_THINKING|ANTHROPIC_API_KEY|TERMINAL_ORIGINS|X_RELAY_SECRET|X_CLIENT_ID|X_CLIENT_SECRET|X_OAUTH2_REFRESH_TOKEN|X_API_KEY|X_API_SECRET|X_ACCESS_TOKEN|X_ACCESS_TOKEN_SECRET|X_DAILY_LIMIT)=' .env > "$tmp" || true
   echo "서버에 넣는 키: $(cut -d= -f1 "$tmp" | tr '\n' ' ')"
   scp_ "$tmp" "$VM:/tmp/app.env"
   ssh_ "sudo install -o root -g terminal -m 640 /tmp/app.env $APP/app/.env && rm -f /tmp/app.env && sudo systemctl restart workers-terminal"
+  health
+  ;;
+ai-key)
+  grep -qE '^ANTHROPIC_API_KEY=.+' .env || { echo ".env에 ANTHROPIC_API_KEY가 없습니다"; exit 1; }
+  tmp="$TMPD/ai.env"; (umask 077; : > "$tmp")
+  grep -E '^ANTHROPIC_API_KEY=' .env | tail -1 > "$tmp"
+  scp_ "$tmp" "$VM:/tmp/ai.env"
+  ssh_ "set -e; umask 077; { sudo grep -v '^ANTHROPIC_API_KEY=' $APP/app/.env 2>/dev/null || true; cat /tmp/ai.env; } > /tmp/app.env.new; rm -f /tmp/ai.env; sudo install -o root -g terminal -m 640 /tmp/app.env.new $APP/app/.env; rm -f /tmp/app.env.new; sudo systemctl restart workers-terminal"
   health
   ;;
 tunnel)
@@ -70,7 +79,7 @@ tunnel)
   ssh_ "sudo bash $APP/app/deploy/gce/tunnel.sh"
   ;;
 status)
-  ssh_ "echo \"서버 \$(systemctl is-active workers-terminal) · 터널 \$(systemctl is-active workers-tunnel 2>/dev/null || true)\"; curl -sf http://127.0.0.1:8787/api/health; echo; free -m | awk 'NR==2{print \"메모리 사용 \"\$3\"MB / \"\$2\"MB\"}'; echo \"방문 \$(sudo cat $APP/cache/visits.json 2>/dev/null | head -c 300)\"; echo \"문의 \$(sudo cat $APP/cache/inquiries.jsonl 2>/dev/null | wc -l)건\""
+  ssh_ "echo \"서버 \$(systemctl is-active workers-terminal) · 터널 \$(systemctl is-active workers-tunnel 2>/dev/null || true)\"; curl -sf http://127.0.0.1:8787/api/health; echo; free -m | awk 'NR==2{print \"메모리 사용 \"\$3\"MB / \"\$2\"MB\"}'; echo \"방문 \$(sudo cat $APP/cache/visits.json 2>/dev/null | head -c 300)\"; echo \"문의 \$(sudo cat $APP/cache/inquiries.jsonl 2>/dev/null | wc -l)건\"; echo \"AI 비용 \$(sudo cat $APP/cache/ask_budget.json 2>/dev/null || echo 없음)\""
   ;;
 inbox)
   ssh_ "sudo tail -n ${2:-20} $APP/cache/inquiries.jsonl 2>/dev/null || echo '받은 문의 없음'"
@@ -81,5 +90,5 @@ log)
 ssh)
   "$G" compute ssh "$VM" --zone "$ZONE" --project "$GCP" --tunnel-through-iap
   ;;
-*) sed -n '2,13p' "$0"; exit 2 ;;
+*) sed -n '2,14p' "$0"; exit 2 ;;
 esac

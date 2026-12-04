@@ -31,6 +31,17 @@ def kr_last_trade_day(market: dict) -> str | None:
     return (q or {}).get("as_of", "")[:10] or None
 
 
+def usd_kospi_return(market: dict, usd_view: dict | None) -> dict | None:
+    """기존 달러 기준 지수 계산을 인사이트 카드 형태로 전달한다."""
+    kospi = B.find(market["indices"], "KOSPI") or {}
+    row = B.find((usd_view or {}).get("rows", []), "KOSPI") or {}
+    month = row.get("month")
+    days = kospi.get("days") or []
+    if not month or not days:
+        return None
+    return {"from": month["from"], "to": days[-1], "krw_pct": month["krw"], "usd_pct": month["usd"]}
+
+
 def _life(market: dict, life: dict | None, checkpoints: list[dict]) -> dict:
     """생활 경제 칸: 달러는 매크로 값을 같이 쓰고, 금리 칸엔 다음 금통위를 붙인다."""
     life = life or {}
@@ -41,7 +52,7 @@ def _life(market: dict, life: dict | None, checkpoints: list[dict]) -> dict:
         mpc = next((e for e in checkpoints if "금통위" in e["title"]), None)
         rates = {**rates, "next_mpc": {"date": mpc["date"], "d_day": mpc["d_day"]} if mpc else None}
     return {"rates": rates, "fx": [{k: q.get(k) for k in ("key", "name", "value", "change", "change_pct", "spark", "url", "status", "as_of")} for q in fx],
-            "usd_broad": life.get("usd_broad"),
+            "usd_broad": life.get("usd_broad"), "semiconductor_exports": life.get("semiconductor_exports"),
             "house": life.get("house"), "prices": life.get("prices"), "fear_greed": life.get("fg"),
             "semi": life.get("semi"), **_us_rates_keys(_us_rates(market, life, rates, checkpoints)), "us_prices": life.get("us_prices")}
 
@@ -97,7 +108,8 @@ def _etf_en(etf: dict | None) -> dict | None:
 
 def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_at: str | None,
              world: dict | None = None, life: dict | None = None, etf: dict | None = None, etf_at: str | None = None,
-             overnight: dict | None = None, themes: list[dict] | None = None) -> dict:
+             overnight: dict | None = None, themes: list[dict] | None = None,
+             flow_history: list[dict] | None = None) -> dict:
     """1분 시세 + 30분 뉴스 + 정기·긴급 브리핑을 화면용 한 덩어리로."""
     mode = B.mode_for(now, kr_last_trade_day(market))
     macro = []
@@ -113,7 +125,9 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
     t = brief.get("temperature") or {}
     if t.get("score") is not None:  # 저장된 옛 브리핑의 이름표도 지금 구간 이름으로
         brief = {**brief, "label": B.band(t["score"]), "temperature": {**t, "label": B.band(t["score"])}}
-    checkpoints = S.checkpoints(now.date(), limit=12)
+    all_checkpoints = S.checkpoints(now.date(), limit=100)
+    checkpoints = all_checkpoints[:12]
+    usd_view = F.usd_view(market)
     order = [".INX", ".IXIC", ".DJI", ".VIX", "KOSPI", "KOSDAQ"] if mode == "MORNING" else ["KOSPI", "KOSDAQ", ".INX", ".IXIC", ".DJI", ".VIX"]
     indices = sorted(market["indices"], key=lambda q: order.index(q["key"]) if q["key"] in order else 99)
     return {
@@ -129,6 +143,8 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         "indices": indices,
         "macro": macro,
         "flows": market["flows"],
+        "korea_insight": {"usd_return": usd_kospi_return(market, usd_view), "foreign_flow": flow_history or [],
+                          "events": [e for e in all_checkpoints if e.get("country") == "KR"]},
         "leaders": {m: [{**r, "name_en": r.get("name_en") or N.en(r.get("name"))} for r in rows]
                     for m, rows in market["leaders"].items()},
         "heatmap_default": "US" if mode == "MORNING" else "KR",
@@ -138,7 +154,7 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         "checkpoints": checkpoints[:4],  # 예전 화면(검토 중인 토스 묶음)용. 새 화면은 schedule을 쓴다
         "schedule": schedule(now.date(), checkpoints),
         # 외국인 눈으로 본 한국: 달러 기준 등락 · 밤사이 EWY·ADR · 종목별 외국인 수급 · 주요 공시(영어 요약)
-        "usd_view": F.usd_view(market),
+        "usd_view": usd_view,
         "overnight": overnight,
         "foreign": F.flows(),
         "filings": FL.recent(now.date()),
@@ -155,6 +171,7 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         "sources": [
             {"name": "네이버 증권", "what": "지수·환율·금리·유가·수급·시총 상위", "url": "https://m.stock.naver.com"},
             {"name": "업비트", "what": "비트코인 원화 시세", "url": "https://upbit.com"},
+            {"name": "코인베이스", "what": "비트코인 달러 시세(영어 화면)", "url": "https://www.coinbase.com"},
             {"name": "구글 뉴스", "what": "증시 헤드라인", "url": "https://news.google.com"},
             {"name": "Reuters·AP·CNBC·Yahoo Finance·BBC·Guardian·Investing.com", "what": "해외 기사 RSS(제목·요약만, 무료로 읽히는 곳)", "url": None},
             {"name": "한국은행 ECOS", "what": "금리·물가", "url": "https://ecos.bok.or.kr"},

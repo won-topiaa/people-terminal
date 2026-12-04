@@ -79,7 +79,7 @@ function sections(d) {
   const mk = [];
   d.indices.forEach((q) => mk.push([c(t("지수", "Index")), c(t(q.name)), c(fmt(q.value)), c(pct(q.change_pct), tone(q.change_pct))]));
   (L.fx || []).forEach((q) => mk.push([c(t("환율")), c(t(q.name)), c(fmt(q.value, q.value < 300 ? 2 : 1)), c(pct(q.change_pct), tone(q.change_pct))]));
-  d.macro.filter((q) => q.key !== "usdkrw").forEach((q) => mk.push([c(t("금리·유가·코인")), c(t(q.name)), c(quoteValue(q)),
+  macroOf(d).filter((q) => q.key !== "usdkrw").forEach((q) => mk.push([c(t("금리·유가·코인")), c(t(q.name)), c(quoteValue(q)),
     c(q.change_text, q.key === "us10y" ? tone(q.change) : tone(q.change_pct))]));
   out.push({ id: "market", name: t("시장", "Markets"), sender: t("시장 데이터", "Market Data"), subject: t(`${day} 시장 데이터`, `Market data · ${day}`),
     title: t("시장 현황"), head: [t("구분", "Category"), t("항목", "Item"), t("현재가"), t("등락")], widths: [110, 140, 120, 90], rows: mk });

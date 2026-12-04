@@ -148,6 +148,25 @@ class CloseWordTest(unittest.TestCase):
         self.assertIn("마감", B.rule_lines("EVENING", m, [])[0])
 
 
+class BitcoinUsdTest(unittest.TestCase):
+    def test_coinbase_quote_compares_with_todays_utc_open(self):
+        from datetime import timezone
+        from unittest import mock
+        from terminal import sources as S
+        now = datetime.now(timezone.utc)
+        today = int(datetime(now.year, now.month, now.day, tzinfo=timezone.utc).timestamp())
+        candles = [[today, 50000, 53000, 50000.0, 52000.0, 1], [today - 86400, 49000, 51000, 49500, 49800.0, 1],
+                   [today - 2 * 86400, 48000, 50000, 48500, 49000.0, 1]]
+        ticker = {"price": "52215.07", "time": "2026-12-04T13:31:49.112202708Z"}
+        with mock.patch.object(S, "_json", return_value=ticker), mock.patch.object(S, "_history", return_value=candles):
+            q = S.bitcoin_usd()
+        self.assertEqual((q["value"], q["change"], q["change_pct"], q["currency"]), (52215.07, 2215.07, 4.43, "USD"))
+        self.assertEqual(q["spark"], [49000.0, 49800.0, 52215.07])  # 오늘 일봉 종가 대신 현재가
+        self.assertEqual(q["as_of"], "2026-12-04T22:31:49+09:00")
+        self.assertEqual(B.value_text_en({"key": "btc", "value": 71098000.0, "usd": q}), "$52,215")
+        self.assertEqual(B.value_text_en({"key": "btc", "value": 71098000.0}), "₩71,098,000")
+
+
 class SurgeTest(unittest.TestCase):
     def test_thresholds_fire_once_per_level(self):
         self.assertEqual(B.surge_marks(market(kospi=1.4), "d"), {})
@@ -271,6 +290,18 @@ class WorldTest(unittest.TestCase):
             W._fetch(("The Guardian", "https://www.theguardian.com/business/rss"))
         self.assertEqual(get.call_args.kwargs["headers"]["User-Agent"], W.FEED_UA)
         self.assertNotIn("Mozilla", W.FEED_UA)
+
+    def test_feed_retries_one_refusal(self):
+        import requests
+        from unittest import mock
+        feed = ("AP", "https://news.google.com/rss/search?q=x")
+        ok = mock.Mock(content=b"<rss><channel><item><title>Stocks rise</title></item></channel></rss>")
+        refused = mock.Mock(**{"raise_for_status.side_effect": requests.HTTPError("503")})
+        with mock.patch.object(W, "RETRY_AFTER", 0), mock.patch.object(W._S, "get", side_effect=[refused, ok]):
+            self.assertEqual([i["title"] for i in W._safe_fetch(feed)], ["Stocks rise"])
+        with mock.patch.object(W, "RETRY_AFTER", 0), mock.patch.object(W._S, "get", side_effect=[refused, refused]) as get:
+            self.assertIsInstance(W._safe_fetch(feed), requests.HTTPError)
+        self.assertEqual(get.call_count, 2)
 
     def test_ai_off_without_key(self):
         import os
@@ -633,6 +664,114 @@ class LifeTest(unittest.TestCase):
         self.assertIsNone(L.last_change([("20260801", 3.0), ("20260901", 3.0)]))
         s = [("202509", 100.0), ("202510", 101.0), ("202609", 102.0), ("202610", 103.02)]
         self.assertEqual(L.yoy(s), [("202609", 2.0), ("202610", 2.0)])
+
+    def test_semiconductor_exports_latest_month_and_unavailable(self):
+        from datetime import date
+        from unittest.mock import patch
+        with patch.object(SM, "exports", return_value={"202610": 12.34, "202609": -2}):
+            got = L.semiconductor_exports(date(2026, 11, 26))
+        self.assertEqual((got["as_of"], got["change_pct"]), ("2026-10", 12.3))
+        with patch.object(SM, "exports", return_value={}):
+            self.assertIsNone(L.semiconductor_exports(date(2026, 11, 26)))
+
+
+class KoreaInsightTest(unittest.TestCase):
+    def test_dollar_return_reuses_production_view(self):
+        from terminal import build, foreign
+        days = [f"2026-11-{n:02}" for n in range(1, 11)]
+        m = {"indices": [{"key": "KOSPI", "name": "KOSPI", "days": days, "spark": [100] * 9 + [120],
+                          "as_of": "2026-11-10", "change_pct": 1}],
+             "macro": [{"key": "usdkrw", "days": days, "spark": [1000] * 9 + [1200],
+                        "as_of": "2026-11-10", "change_pct": 1}]}
+        result = build.usd_kospi_return(m, foreign.usd_view(m))
+        self.assertEqual((result["from"], result["to"]), ("2026-11-01", "2026-11-10"))
+        self.assertEqual((result["krw_pct"], result["usd_pct"]), (20.0, 0.0))
+        m["macro"][0]["days"] = days[:-1] + ["2026-11-11"]
+        self.assertIsNone(build.usd_kospi_return(m, foreign.usd_view(m)))
+
+    def test_english_lines_are_only_used_when_complete(self):
+        from unittest.mock import patch
+        b = B.CommuterBriefing(three_line_summary=["하나", "둘", "셋"], three_line_summary_en=["One", "Two", "Three"],
+                                macro_comments=[], top_news=[])
+        with patch.object(B, "ai_briefing", return_value=b):
+            result = B.make_briefing("LIVE", market(), [], at("2026-11-19T12:00"), "정기")
+            self.assertEqual(result["lines_en"], ["One", "Two", "Three"])
+            self.assertEqual(result["lines_en_by"], "ai")
+            b.three_line_summary_en = ["One", ""]
+            result = B.make_briefing("LIVE", market(), [], at("2026-11-19T12:00"), "정기")
+            self.assertTrue(result["lines_en"])
+            self.assertNotEqual(result.get("lines_en_by"), "ai")
+            self.assertNotIn("One", result["lines_en"])
+
+    def test_flow_history_updates_and_survives_reload(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import server
+        saved = server.state.copy()
+        try:
+            with tempfile.TemporaryDirectory() as tmp, patch.object(server, "FLOW_HISTORY", Path(tmp) / "flow.json"):
+                server.state["flow_history"] = []
+                m = market(foreign=10)
+                server._record_foreign_flow(m)
+                m["flows"][0]["foreign"] = 20
+                server._record_foreign_flow(m)
+                m["flows"][0]["date"], m["flows"][0]["foreign"] = "2026-11-19", -30
+                server._record_foreign_flow(m)
+                server.state["flow_history"] = []
+                server._load_brief()
+                self.assertEqual(server.state["flow_history"], [{"date": "2026-11-18", "foreign": 20},
+                                                                 {"date": "2026-11-19", "foreign": -30}])
+        finally:
+            server.state.clear()
+            server.state.update(saved)
+
+    def test_flow_history_retains_252_dates_and_observation_time(self):
+        import tempfile
+        from datetime import date, timedelta
+        from pathlib import Path
+        from unittest.mock import patch
+        import server
+        saved = server.state.copy()
+        try:
+            with tempfile.TemporaryDirectory() as tmp, patch.object(server, "FLOW_HISTORY", Path(tmp) / "flow.json"):
+                server.state["flow_history"] = []
+                m = market()
+                for n in range(255):
+                    day = (date(2025, 1, 1) + timedelta(days=n)).isoformat()
+                    m["flows"][0]["date"] = day
+                    m["flows"][0]["foreign"] = n
+                    m["fetched_at"] = f"{day}T14:00:00+09:00"
+                    server._record_foreign_flow(m)
+                self.assertEqual(len(server.state["flow_history"]), 252)
+                self.assertEqual(server.state["flow_history"][0]["foreign"], 3)
+                self.assertEqual(server.state["flow_history"][-1]["observed_at"], m["fetched_at"])
+                server.state["flow_history"] = []
+                server._load_brief()
+                self.assertEqual(len(server.state["flow_history"]), 252)
+        finally:
+            server.state.clear()
+            server.state.update(saved)
+
+    def test_briefing_basis_is_a_snapshot_of_inputs(self):
+        from unittest.mock import patch
+        m = market(foreign=-1000)
+        m["fetched_at"] = "2026-11-19T12:00:00+09:00"
+        m["indices"][0]["as_of"] = "2026-11-19T11:59:00+09:00"
+        items = [{"id": 0, "title": "Original headline", "source": "Example",
+                  "link": "https://example.com/news", "published": "2026-11-19T11:00:00+09:00"}]
+        with patch.object(B, "ai_briefing", return_value=None):
+            result = B.make_briefing("LIVE", m, items, at("2026-11-19T12:01"), "정기",
+                                     news_at="2026-11-19T11:58:00+09:00")
+        m["flows"][0]["foreign"] = 3000
+        m["indices"][0]["change_pct"] = -5
+        items[0]["title"] = "Changed"
+        basis = result["basis"]
+        self.assertEqual(basis["quotes_at"], "2026-11-19T12:00:00+09:00")
+        self.assertEqual(basis["news_at"], "2026-11-19T11:58:00+09:00")
+        self.assertEqual(basis["kospi"]["change_pct"], 1.0)
+        self.assertEqual(basis["flow"]["foreign"], -1000)
+        self.assertEqual(basis["headlines"][0]["title"], "Original headline")
 
 
 class UsLifeTest(unittest.TestCase):

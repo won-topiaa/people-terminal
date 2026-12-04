@@ -13,6 +13,7 @@
 <meta property="og:description" content="출퇴근 3분 브리핑 주식 터미널: 오늘 시장이 왜 움직였고 무엇을 봐야 하는지 한 화면에.">
 <meta property="og:type" content="website">
 <script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
+<script>try{if(localStorage.getItem("pt.marketColors")==="global")document.documentElement.dataset.marketColors="global";}catch(e){}</script>
 <script>try{var m=localStorage.getItem("pt.disguise");var q=new URLSearchParams(location.search).get("lang"),s=localStorage.getItem("pt.lang"),l=(q==="en"||q==="ko")?q:(s==="en"||s==="ko")?s:(/^ko\b/i.test((navigator.languages&&navigator.languages[0])||navigator.language||"ko")?"ko":"en");var n=(l==="en"?{sheet:"Status_Report.xlsx",slides:"Work Report.pptx",mail:"Inbox - Mail"}:{sheet:"업무현황.xlsx",slides:"업무보고.pptx",mail:"받은편지함 - 메일"})[m];if(n){document.documentElement.classList.add("disguise-on");document.title=n;}}catch(e){}</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -49,6 +50,7 @@
         <ul class="results" id="qResults" hidden></ul>
       </div>
       <div class="tb-pill tb-right">
+        <button type="button" class="market-colors" data-market-color-toggle></button>
         <button type="button" class="icon-btn language-btn" id="languageBtn">EN</button>
         <button type="button" class="icon-btn" id="themeBtn"></button>
         <!-- 회사용 화면: 무슨 기능인지 바로 알게 아이콘 대신 글자로 늘어놓는다 -->
@@ -75,12 +77,19 @@
       </div>
     </div>
 
+    <div class="value-prop" id="valueProp"></div>
+
     <main class="board" id="board">
       <h1 class="sr-only">출퇴근 3분 브리핑</h1>
       <p class="tab-empty" id="tabEmpty" hidden>아직 자료가 없습니다.</p>
 
       <!-- 왼쪽 열: 브리핑 · 시장 현황 · 대장주 · 수급 -->
       <div class="col col-a">
+        <section class="panel o1" id="korea" aria-labelledby="koreaT">
+          <div class="ph"><h2 id="koreaT">한국 시장 핵심</h2></div>
+          <div class="pb korea-insights" id="koreaBody"></div>
+        </section>
+
         <section class="panel o1" id="brief" aria-labelledby="briefT">
           <div class="ph">
             <h2 id="briefT" data-icon="thermo">브리핑</h2>
@@ -103,8 +112,9 @@
               <div class="thermo-scale"><span>공포</span><span>50</span><span>탐욕</span></div>
             </div>
             <p class="brief-change" id="briefChange" hidden></p>
-            <p class="source-language muted small" lang="en">Briefing in Korean</p>
+            <p class="source-language muted small" id="briefLanguage" lang="en">Briefing in Korean</p>
             <ol class="lines" id="lines" lang="ko"></ol>
+            <div id="briefBasis"></div>
             <div class="us" id="usBox" hidden>
               <div class="us-h"><b>미국장</b><span class="chip" id="usWhen"></span></div>
               <div class="us-idx" id="usIdx"></div>
@@ -119,6 +129,11 @@
               <ul id="tempComps"></ul>
             </details>
           </div>
+        </section>
+
+        <section class="panel o1" id="koreaMore" aria-labelledby="koreaMoreT">
+          <div class="ph"><h2 id="koreaMoreT">한국 수출·일정</h2></div>
+          <div class="pb korea-insights" id="koreaMoreBody"></div>
         </section>
 
         <section class="panel o4" id="market" aria-labelledby="marketT">
@@ -363,7 +378,7 @@
 
 <!-- 아래 탭 (휴대폰) -->
 <nav class="tabbar" aria-label="탭">
-  <a href="#brief" data-icon="thermo" data-for="brief fg semi">브리핑</a>
+  <a href="#brief" data-icon="thermo" data-for="brief korea koreaMore fg semi">브리핑</a>
   <a href="#watch" data-icon="star" data-for="watch">관심</a>
   <a href="#market" data-icon="chart" data-for="market heat flows etf foreign overnight valueup themes">시장</a>
   <a href="#rates" data-icon="percent" data-for="rates prices apt signals">생활</a>
@@ -375,5 +390,6 @@
 <script src="app.js"></script>
 <script src="disguise.js"></script>
 <script src="mobile.js"></script>
+<script src="ask.js"></script>
 </body>
 </html>

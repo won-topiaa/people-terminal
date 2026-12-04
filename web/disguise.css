@@ -13,6 +13,10 @@ html.disguise-on #disguise {
 .dz-app { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .dz-up { color: #c00000; }
 .dz-down { color: #0b5394; }
+.dz-sentiment-up { color: #c00000; }
+.dz-sentiment-down { color: #0b5394; }
+html[data-market-colors="global"] #disguise .dz-up { color: #08733f; }
+html[data-market-colors="global"] #disguise .dz-down { color: #c32c3c; }
 .dz-link { color: #0563c1; text-decoration: underline; }
 .dz-muted { color: #777; }
 

@@ -15,22 +15,28 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import ipaddress
 import json
 import logging
+import math
 import os
+import queue
 import re
 import secrets
+import threading
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from terminal import briefing as B
+from terminal import ask as ASK
+from terminal import ask_limits as AL
 from terminal import build
 from terminal import contact as CT
 from terminal import sources as S
@@ -60,6 +66,8 @@ NEWS_EVERY = 30 * 60
 WORLD_RETRY = 10 * 60
 STORE = S.CACHE / "briefing.json"  # 서버를 다시 켜도 마지막 브리핑을 이어 쓴다
 FIRED = S.CACHE / "fired.json"     # 오늘 이미 알린 급변 문턱(다시 켜도 같은 긴급 브리핑을 또 내지 않게)
+FLOW_HISTORY = S.CACHE / "kospi_foreign_flow.json"
+FLOW_HISTORY_LIMIT = 252
 # 마지막으로 내보낸 화면 자료. 서버를 다시 켜면 첫 수집(15초~1분)이 끝날 때까지 503 대신 이걸 준다.
 # (앱인토스 검수 반려 2026-11-20: '최초 접속 20초 초과' — 배포 직후 열면 '모으는 중'으로 기다렸다)
 # SNAP_MAX_AGE보다 오래된 저장본은 안 준다(밤새 꺼졌다 켜진 서버가 어제 시세를 실시간처럼 내보내지 않게).
@@ -71,7 +79,7 @@ SNAP_EVERY = 5 * 60
 VISITS = VS.Visits()
 INBOX = CT.Inbox()
 
-state: dict = {"snap": None, "etf_snap": None, "snap_at": 0.0, "payload": None, "market": None, "items": [], "news_at": None, "news_mode": None, "brief": None, "fired": set(), "world": None, "overnight": None,
+state: dict = {"snap": None, "etf_snap": None, "snap_at": 0.0, "payload": None, "market": None, "items": [], "news_at": None, "news_mode": None, "brief": None, "fired": set(), "world": None, "overnight": None, "flow_history": [],
          "life": None, "etf_rows": [], "etf_at": None, "etf_detail": None}
 
 
@@ -84,6 +92,19 @@ def _load_brief() -> None:
         state["fired"] = set(json.loads(FIRED.read_text(encoding="utf-8")))
     except (OSError, ValueError, TypeError):
         state["fired"] = set()
+    try:
+        history = json.loads(FLOW_HISTORY.read_text(encoding="utf-8"))
+        if not isinstance(history, list) or not all(
+            isinstance(x, dict) and isinstance(x.get("date"), str)
+            and isinstance(x.get("foreign"), (int, float)) and math.isfinite(x["foreign"]) for x in history
+        ):
+            raise ValueError("수급 기록이 배열이 아닙니다")
+        state["flow_history"] = history
+    except FileNotFoundError:
+        state["flow_history"] = []
+    except (OSError, ValueError) as e:
+        log.warning("외국인 수급 기록을 읽지 못했습니다: %s", type(e).__name__)
+        state["flow_history"] = []
     for key, path in (("snap", SNAP), ("etf_snap", ETF_SNAP)):
         try:
             state[key] = json.loads(path.read_text(encoding="utf-8"))
@@ -111,8 +132,28 @@ def _save_brief(b: dict) -> None:
     _save(STORE, b)
 
 
+def _record_foreign_flow(market: dict) -> None:
+    flow = B.find(market.get("flows", []), "KOSPI")
+    if not flow or not flow.get("date") or not isinstance(flow.get("foreign"), (int, float)) \
+            or not math.isfinite(flow["foreign"]):
+        return
+    entry = {"date": flow["date"], "foreign": flow["foreign"]}
+    if market.get("fetched_at"):
+        entry["observed_at"] = market["fetched_at"]
+    history = [x for x in state["flow_history"] if x.get("date") != entry["date"]]
+    history = sorted(history + [entry], key=lambda x: x["date"])[-FLOW_HISTORY_LIMIT:]
+    if history != state["flow_history"]:
+        try:
+            _save(FLOW_HISTORY, history)
+        except OSError:
+            log.exception("외국인 수급 기록을 저장하지 못했습니다")
+            return
+        state["flow_history"] = history
+
+
 def tick(now: datetime) -> None:
     market = S.collect_market()
+    _record_foreign_flow(market)
     # 지수를 하나도 못 받으면 시세는 직전 값으로 두되, 뉴스·해외 기사·생활·ETF는 출처가 달라 계속 갱신한다.
     # 브리핑(정기·긴급)은 낡은 시세로 쓰지 않고, 시세가 돌아오면 그때 쓴다.
     quotes_ok = bool(market["indices"])
@@ -198,7 +239,7 @@ def tick(now: datetime) -> None:
         en = B.surge_marks(market, today, "en")
         reason_en = "Alert · " + " · ".join(en[k] for k in new_marks if k in en)
     if reason:
-        b = B.make_briefing(mode, market, state["items"], now, reason, brief, reason_en)
+        b = B.make_briefing(mode, market, state["items"], now, reason, brief, reason_en, state["news_at"])
         state["brief"] = b
         _save_brief(b)
         log.info("브리핑 생성(%s, %s): %s", b["by"], reason, b["label"])
@@ -283,7 +324,8 @@ async def note_origin(request: Request, call_next):
 def _payload() -> dict:
     return build.assemble(state["market"], state["items"], state["brief"], S.now_kst(), state["news_at"],
                           state["world"], state["life"], E.summary(state["etf_rows"]) if state["etf_rows"] else None,
-                          etf_at=state["etf_at"], overnight=state["overnight"], themes=_themes())
+                          etf_at=state["etf_at"], overnight=state["overnight"], themes=_themes(),
+                          flow_history=state["flow_history"])
 
 
 def _themes() -> list[dict] | None:
@@ -348,6 +390,156 @@ def stock_page(code: str = Query("", max_length=6)) -> JSONResponse:
         return JSONResponse({"error": "잠시 뒤 다시 시도해 주세요."}, status_code=502)
 
 
+def _local_ai_allowed(request: Request) -> bool:
+    if os.environ.get("PT_AI_LOCAL") != "1" or not request.client:
+        return False
+    try:
+        if not ipaddress.ip_address(request.client.host).is_loopback:
+            return False
+    except ValueError:
+        return False
+    if request.url.hostname not in ("localhost", "127.0.0.1", "::1"):
+        return False
+    if any(h in request.headers for h in ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip", "cf-connecting-ip")):
+        return False
+    origin = request.headers.get("origin")
+    return not origin or origin == f"{request.url.scheme}://{request.headers.get('host')}"
+
+
+def _env_number(name: str, default: float) -> float:
+    try:
+        value = float(os.environ.get(name, default))
+    except ValueError:
+        return default
+    return value if math.isfinite(value) and value >= 0 else default
+
+
+# 공개 AI 질문(PT_AI_PUBLIC=1): 방문자(IP, IPv6는 /64)당 하루 횟수와 하루 예상 비용(USD)을 넘으면 멈춘다. 날짜는 한국 시간
+AI_LIMITS = AL.Limits(S.CACHE / "ask_budget.json", per_visitor=int(_env_number("PT_AI_DAILY_PER_IP", 5)),
+                      budget_usd=_env_number("PT_AI_DAILY_BUDGET_USD", 1))
+ASK_HISTORY_CHARS = 6000  # 앞선 대화가 길면 오래된 문답부터 빼서 질문 하나의 비용을 묶는다
+ASK_ANSWERS = ASK.AnswerCache()  # 같은 자료에 같은 첫 질문이면 5분 동안 저장한 답을 비용 없이(횟수 차감 없이) 다시 보낸다
+
+
+def _ai_configured() -> bool:
+    return bool(os.environ.get("ANTHROPIC_API_KEY", "").strip())
+
+
+def _public_visitor(request: Request) -> str | None:
+    """공개 모드에서 질문할 수 있는 방문자 키. 공개가 꺼졌거나 키가 없거나 IP를 모르면 None."""
+    if os.environ.get("PT_AI_PUBLIC") != "1" or not _ai_configured():
+        return None
+    return AL.visitor(_ip(request))
+
+
+def _today() -> str:
+    return S.now_kst().date().isoformat()
+
+
+class AskTurn(BaseModel):
+    role: str = Field(pattern="^(user|assistant)$")
+    content: str = Field(min_length=1, max_length=8000)
+
+
+class AskIn(BaseModel):
+    messages: list[AskTurn] = Field(min_length=1, max_length=7)
+    language: str = Field("ko", pattern="^(ko|en)$")
+
+
+@app.get("/api/ask/status")
+def ask_status(request: Request) -> JSONResponse:
+    if _local_ai_allowed(request):
+        body = {"enabled": True, "configured": _ai_configured()}
+    elif who := _public_visitor(request):
+        body = {"enabled": True, "configured": True, "public": True, "limit": AI_LIMITS.per_visitor,
+                "remaining": AI_LIMITS.remaining(who, _today())}
+    else:
+        body = {"enabled": False, "configured": False}
+    return JSONResponse(body, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/ask", response_model=None)
+def ask(body: AskIn, request: Request) -> JSONResponse | StreamingResponse:
+    """답을 만드는 대로 한 줄씩(NDJSON) 보낸다: status·text 조각, 끝에 done 또는 error."""
+    who = None if _local_ai_allowed(request) else _public_visitor(request)
+    if who is None and not _local_ai_allowed(request):
+        return JSONResponse({"error": "disabled"}, status_code=404)
+    turns = body.messages
+    if (turns[-1].role != "user" or len(turns[-1].content.strip()) > 800 or not turns[-1].content.strip()
+            or any(turn.role != ("user" if i % 2 == 0 else "assistant") for i, turn in enumerate(turns))):
+        return JSONResponse({"error": "invalid_input"}, status_code=400)
+    if not _ai_configured():
+        return JSONResponse({"error": "not_configured"}, status_code=503)
+    market = state["payload"] or ({**state["snap"], "stale": True} if _fresh(state["snap"], "now") else None)
+    cache_key = ASK_ANSWERS.key([turn.model_dump() for turn in turns], market, body.language)
+    if cached := ASK_ANSWERS.get(cache_key):
+        done = {"type": "done", **cached, "cached": True}
+        if who:
+            done["remaining"] = AI_LIMITS.remaining(who, _today())
+        text = {"type": "text", "text": "".join(part["text"] for part in cached["parts"])}
+        return StreamingResponse((json.dumps(event, ensure_ascii=False) + "\n" for event in (text, done)),
+                                 media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+    while len(turns) > 1 and sum(len(turn.content) for turn in turns) > ASK_HISTORY_CHARS:
+        turns = turns[2:]
+    started = _today()
+    if who and (refused := AI_LIMITS.start(who, started)):
+        return JSONResponse({"error": refused, "remaining": AI_LIMITS.remaining(who, started)},
+                            status_code=429 if refused == "rate_limited" else 503, headers={"Cache-Control": "no-store"})
+
+    def stock(code: str) -> dict:
+        if not WL.KR_CODE.fullmatch(code):
+            raise ValueError("invalid code")
+        response = stock_page(code)
+        if response.status_code != 200:
+            raise LookupError("stock unavailable")
+        return json.loads(response.body)
+
+    events: queue.Queue = queue.Queue()
+    closed = threading.Event()
+
+    def emit(event: dict) -> None:
+        if closed.is_set():
+            raise ASK.AskError("cancelled")
+        events.put(event)
+
+    def run() -> None:
+        spent = 0.0
+
+        def add(usd: float) -> None:
+            nonlocal spent
+            spent += usd
+
+        event: dict = {"type": "error", "error": "provider_error"}
+        try:
+            result = ASK.answer([turn.model_dump() for turn in turns], market, WL.search, stock, body.language,
+                                on_event=emit, on_cost=add, max_usd=AL.RESERVE_USD if who else None)
+            ASK_ANSWERS.put(cache_key, result)
+            event = {"type": "done", **result}
+        except ASK.AskError as exc:
+            event = {"type": "error", "error": str(exc)}
+        except Exception as exc:
+            log.warning("AI 답변 실패: %s", type(exc).__name__)
+        finally:
+            if who:
+                AI_LIMITS.finish(who, started, _today(), spent)
+                event["remaining"] = AI_LIMITS.remaining(who, _today())
+            events.put(event)
+
+    def lines():
+        try:
+            while True:
+                event = events.get()
+                yield json.dumps(event, ensure_ascii=False) + "\n"
+                if event["type"] in ("done", "error"):
+                    return
+        finally:
+            closed.set()
+
+    threading.Thread(target=run, name="ask", daemon=True).start()
+    return StreamingResponse(lines(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
 @app.get("/api/groups")
 def groups() -> JSONResponse:
     """그룹 지도(web/groups.html): 계열사 시세·그룹 안 주주(DART)·우선주 괴리율."""
@@ -401,7 +593,7 @@ def health() -> dict:
     m = state["market"] or {}
     try:  # X 자동 게시 현황(비밀값은 빼고 오늘 올린 수·남은 한도만)
         xs = XP.status()
-        x = {k: xs.get(k) for k in ("enabled", "configured", "date", "posted", "limit", "remaining", "last_at")}
+        x = {k: xs.get(k) for k in ("enabled", "configured", "auth", "date", "posted", "limit", "remaining", "last_at")}
     except Exception:
         x = {"enabled": XP.enabled()}
     return {"quotes": m.get("fetched_at"), "news": state["news_at"],
