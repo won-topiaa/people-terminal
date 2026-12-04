@@ -10,16 +10,24 @@
 [피클 check.sh 1시간마다]  →  올릴 것이 있고 한도가 남으면 피클을 깨움
         ↓  피클이 기사 발췌를 읽고 280자 영문 요약 작성(끝에 Sources: 언론사명)
         ↓  POST /api/x/publish
-[X API v2 POST /2/tweets, OAuth 1.0a]  →  이력·오늘 수는 /opt/workers-terminal/cache/x/publish.json
+[X API v2 POST /2/tweets, OAuth 2.0 사용자 토큰]  →  이력·오늘 수는 /opt/workers-terminal/cache/x/publish.json
 ```
 
 ## 1. 서버에 넣는 설정
 
-1. **X 앱 키 발급** — <https://console.x.com> → Projects & Apps → 앱(또는 새로 만들기) → *Keys and tokens*
-   - 앱 권한을 **Read and write**로 두고 저장한 뒤 키를 다시 만든다(권한을 바꾸면 기존 토큰은 죽는다).
-   - 필요한 네 가지: `API Key`(`X_API_KEY`), `API Key Secret`(`X_API_SECRET`),
-     `Access Token`(`X_ACCESS_TOKEN`), `Access Token Secret`(`X_ACCESS_TOKEN_SECRET`).
-     Access Token은 **@workersterminal 계정으로 로그인한 상태**에서 만든 것이어야 한다(계정 주인이 있어야 글을 쓴다).
+1. **X 앱 키 발급** — <https://console.x.com>에 **@workersterminal로 로그인**한 채로 → 앱 → *Keys & Tokens*
+   - **2026-12-01 이후 만든 앱은 OAuth 1.0a를 쓸 수 없다**(콘솔 안내). 그래서 OAuth 2.0 사용자 토큰으로 올린다.
+   - *사용자 인증 설정*: 앱 유형 **웹 앱, 자동화 앱 또는 봇**(기밀 클라이언트), 권한 읽기 및 쓰기,
+     콜백 `http://127.0.0.1:8976/callback`(콘솔에서 토큰을 바로 만들므로 실제로는 쓰지 않음), 웹사이트 `https://workersterminal.com`.
+     저장하면 나오는 **클라이언트 ID**(`X_CLIENT_ID`)·**클라이언트 시크릿**(`X_CLIENT_SECRET`)을 받아 둔다.
+   - *액세스 토큰 → 생성*: 범위는 `tweet.read`·`tweet.write`·`users.read` + **갱신 토큰 포함(offline.access)**만.
+     여기서 나오는 **갱신 토큰**을 `X_OAUTH2_REFRESH_TOKEN`에 넣는다(액세스 토큰은 2시간짜리라 넣지 않는다).
+   - 서버는 갱신 토큰으로 액세스 토큰을 받아 쓰고, X가 갱신 때마다 새로 주는 갱신 토큰을
+     `/opt/workers-terminal/cache/x/oauth2.json`(0600)에 남긴다. 옛 갱신 토큰은 X가 바로 죽이므로
+     **같은 갱신 토큰을 맥과 서버 두 곳에서 쓰지 않는다**(맥에서 이 `.env`로 서버를 띄우면 서버 쪽이 끊긴다).
+     갱신 토큰은 6개월 안 쓰면 끝난다. 끊기면 게시가 503(`X 토큰 갱신 실패`)으로 돌아오니 콘솔에서 토큰을 다시 만들어
+     `.env`의 `X_OAUTH2_REFRESH_TOKEN`만 바꾸고 `scripts/cloud.sh env`(값이 바뀌면 서버가 저장본을 버리고 새 값부터 쓴다).
+   - 예전 앱이면 OAuth 1.0a 네 개(`X_API_KEY`·`X_API_SECRET`·`X_ACCESS_TOKEN`·`X_ACCESS_TOKEN_SECRET`)도 받는다. 둘 다 있으면 OAuth 2.0.
 2. **피클이 쓸 열쇠 하나** — 피클이 이 서버에만 보내는 토큰. X 키와 별개다.
    ```bash
    python3 -c "import secrets;print(secrets.token_urlsafe(32))"   # → X_RELAY_SECRET
@@ -27,25 +35,24 @@
 3. **`.env`에 적고 올린다** (저장소에는 올리지 않는다)
    ```
    X_RELAY_SECRET=...
-   X_API_KEY=...
-   X_API_SECRET=...
-   X_ACCESS_TOKEN=...
-   X_ACCESS_TOKEN_SECRET=...
+   X_CLIENT_ID=...
+   X_CLIENT_SECRET=...
+   X_OAUTH2_REFRESH_TOKEN=...
    X_DAILY_LIMIT=8        # 하루 상한. KST 날짜 기준, 6~10만 받는다(기본 8)
    ```
    ```bash
-   scripts/cloud.sh env      # .env의 X_* 키만 골라 서버(.env, 640 root:terminal)에 넣고 다시 켬
+   scripts/cloud.sh env      # 허용 키(ECOS·DART·ANTHROPIC·X_* 등)만 골라 서버 .env를 통째로 바꾸고 다시 켬(640 root:terminal)
    scripts/cloud.sh deploy   # 이 브랜치를 합친 뒤 코드도 올린다
    ```
 4. **확인**
    ```bash
    curl -s https://workersterminal.com/api/health | python3 -c "import json,sys;print(json.load(sys.stdin)['x'])"
-   # {'enabled': True, 'configured': True, 'date': '2026-12-05', 'posted': 0, 'limit': 8, 'remaining': 8, 'last_at': None}
+   # {'enabled': True, 'configured': True, 'auth': 'oauth2', 'date': '2026-12-05', 'posted': 0, 'limit': 8, 'remaining': 8, 'last_at': None}
 
    curl -s https://workersterminal.com/api/x/candidates \
         -H "Authorization: Bearer $X_RELAY_SECRET" | python3 -m json.tool | head -40
    ```
-   `enabled`는 `X_RELAY_SECRET`이, `configured`는 X 키 네 개가 다 있는지를 뜻한다. 둘 다 `true`여야 실제 게시가 된다.
+   `enabled`는 `X_RELAY_SECRET`이, `configured`는 X 키(OAuth 2.0 세 개 또는 OAuth 1.0a 네 개)가 다 있는지, `auth`는 쓰는 인증을 뜻한다. 둘 다 `true`여야 실제 게시가 된다.
 
 ## 2. API
 

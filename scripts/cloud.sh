@@ -57,7 +57,7 @@ deploy)
   ;;
 env)
   tmp="$TMPD/app.env"; (umask 077; : > "$tmp")
-  grep -E '^(ECOS_KEY|DART_KEY|GEMINI_API_KEY|GEMINI_MODEL|GEMINI_THINKING|ANTHROPIC_API_KEY|TERMINAL_ORIGINS|X_RELAY_SECRET|X_API_KEY|X_API_SECRET|X_ACCESS_TOKEN|X_ACCESS_TOKEN_SECRET|X_DAILY_LIMIT)=' .env > "$tmp" || true
+  grep -E '^(ECOS_KEY|DART_KEY|GEMINI_API_KEY|GEMINI_MODEL|GEMINI_THINKING|ANTHROPIC_API_KEY|TERMINAL_ORIGINS|X_RELAY_SECRET|X_CLIENT_ID|X_CLIENT_SECRET|X_OAUTH2_REFRESH_TOKEN|X_API_KEY|X_API_SECRET|X_ACCESS_TOKEN|X_ACCESS_TOKEN_SECRET|X_DAILY_LIMIT)=' .env > "$tmp" || true
   echo "서버에 넣는 키: $(cut -d= -f1 "$tmp" | tr '\n' ' ')"
   scp_ "$tmp" "$VM:/tmp/app.env"
   ssh_ "sudo install -o root -g terminal -m 640 /tmp/app.env $APP/app/.env && rm -f /tmp/app.env && sudo systemctl restart workers-terminal"

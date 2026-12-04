@@ -593,7 +593,7 @@ def health() -> dict:
     m = state["market"] or {}
     try:  # X 자동 게시 현황(비밀값은 빼고 오늘 올린 수·남은 한도만)
         xs = XP.status()
-        x = {k: xs.get(k) for k in ("enabled", "configured", "date", "posted", "limit", "remaining", "last_at")}
+        x = {k: xs.get(k) for k in ("enabled", "configured", "auth", "date", "posted", "limit", "remaining", "last_at")}
     except Exception:
         x = {"enabled": XP.enabled()}
     return {"quotes": m.get("fetched_at"), "news": state["news_at"],

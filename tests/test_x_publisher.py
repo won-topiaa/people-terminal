@@ -31,18 +31,19 @@ class TempStore(unittest.TestCase):
 
     def setUp(self):
         self._dir = tempfile.TemporaryDirectory()
-        self._store = XP.STORE
+        self._store, self._tokens = XP.STORE, XP.TOKENS
         XP.STORE = Path(self._dir.name) / "x" / "publish.json"
+        XP.TOKENS = Path(self._dir.name) / "x" / "oauth2.json"
         self._data = XP._DATA
         XP._DATA = {"at": None, "candidates": [], "errors": []}
         self._env = mock.patch.dict(os.environ, {}, clear=False)
         self._env.start()
-        for k in XP.KEYS + ("X_RELAY_SECRET", "X_DAILY_LIMIT"):
+        for k in XP.KEYS + XP.OAUTH2_KEYS + ("X_RELAY_SECRET", "X_DAILY_LIMIT"):
             os.environ.pop(k, None)
 
     def tearDown(self):
         self._env.stop()
-        XP.STORE = self._store
+        XP.STORE, XP.TOKENS = self._store, self._tokens
         XP._DATA = self._data
         self._dir.cleanup()
 
@@ -204,7 +205,7 @@ class PublishTest(TempStore):
             self.assertEqual(e.exception.status, code, bad[:20])
 
 
-class OAuthTest(unittest.TestCase):
+class OAuthTest(TempStore):
     def test_signature_matches_oauth_core_example(self):
         """OAuth Core 1.0 Appendix A.2(사진 예시)의 알려진 서명과 같아야 한다."""
         params = {"oauth_consumer_key": "dpf43f3p2l4k3l03", "oauth_token": "nnch734d00sl2jdk",
@@ -243,6 +244,98 @@ class OAuthTest(unittest.TestCase):
                 XP.post_tweet("hello")
         self.assertEqual(e.exception.status, 502)
         self.assertIn("403", str(e.exception))
+
+
+class OAuth2Test(TempStore):
+    """2026-12-01 이후 만든 X 앱은 OAuth 2.0 사용자 토큰만 된다. 갱신 토큰은 쓸 때마다 바뀐다."""
+
+    ENV = {"X_CLIENT_ID": "cid", "X_CLIENT_SECRET": "csec", "X_OAUTH2_REFRESH_TOKEN": "seed-rt"}
+
+    def fake_x(self, tweet_codes=(201,), token_status=200):
+        """토큰 갱신마다 새 액세스·갱신 토큰을 주고, 글 올리기는 tweet_codes 순서대로 답하는 가짜 X."""
+        calls = {"token": [], "tweet": []}
+        codes = list(tweet_codes)
+
+        def post(url, **kw):
+            r = mock.Mock()
+            if url == XP.TOKEN_URL:
+                n = len(calls["token"]) + 1
+                calls["token"].append(kw)
+                r.status_code = token_status
+                r.json.return_value = ({"access_token": f"at{n}", "refresh_token": f"rt{n}", "expires_in": 7200}
+                                       if token_status == 200 else {"error": "invalid_request",
+                                                                     "error_description": "Value passed for the token was invalid."})
+                return r
+            calls["tweet"].append(kw)
+            r.status_code = codes.pop(0) if codes else 201
+            r.json.return_value = {"data": {"id": str(100 + len(calls["tweet"]))}} if r.status_code == 201 else {"title": "Unauthorized"}
+            return r
+        return calls, post
+
+    def test_mode_prefers_oauth2_and_needs_all_values(self):
+        self.assertIsNone(XP.auth_mode())
+        os.environ.update({k: "v" for k in XP.KEYS})
+        self.assertEqual(XP.auth_mode(), "oauth1")
+        os.environ.update(X_CLIENT_ID="cid", X_CLIENT_SECRET="csec")
+        self.assertEqual(XP.auth_mode(), "oauth1")       # 갱신 토큰이 없으면 아직 OAuth 1.0a
+        os.environ["X_OAUTH2_REFRESH_TOKEN"] = "rt"
+        self.assertEqual(XP.auth_mode(), "oauth2")
+        self.assertEqual(XP.status()["auth"], "oauth2")
+
+    def test_refreshes_once_keeps_rotated_token_private_and_reuses_access_token(self):
+        os.environ.update(self.ENV)
+        calls, post = self.fake_x()
+        with mock.patch.object(XP.S._S, "post", side_effect=post):
+            self.assertEqual(XP.post_tweet("one"), "101")
+            self.assertEqual(XP.post_tweet("two"), "102")
+        self.assertEqual(len(calls["token"]), 1)          # 두 번째 글은 저장한 액세스 토큰을 그대로
+        first = calls["token"][0]
+        self.assertEqual(first["data"]["grant_type"], "refresh_token")
+        self.assertEqual(first["data"]["refresh_token"], "seed-rt")
+        self.assertEqual(first["auth"], ("cid", "csec"))  # 기밀 클라이언트는 Basic 인증
+        self.assertEqual([c["headers"]["Authorization"] for c in calls["tweet"]], ["Bearer at1", "Bearer at1"])
+        saved = json.loads(XP.TOKENS.read_text())
+        self.assertEqual(saved["refresh_token"], "rt1")    # X가 바꿔 준 갱신 토큰을 남긴다
+        self.assertNotIn("seed-rt", XP.TOKENS.read_text())  # .env 값은 해시로만
+        self.assertEqual(os.stat(XP.TOKENS).st_mode & 0o777, 0o600)
+
+    def test_expired_access_token_and_new_seed(self):
+        os.environ.update(self.ENV)
+        calls, post = self.fake_x()
+        with mock.patch.object(XP.S._S, "post", side_effect=post):
+            XP.post_tweet("one")
+            saved = json.loads(XP.TOKENS.read_text())
+            saved["expires_at"] = 0
+            XP._save_tokens(saved)
+            XP.post_tweet("two")                          # 끝난 토큰 → 저장된 갱신 토큰(rt1)으로
+            os.environ["X_OAUTH2_REFRESH_TOKEN"] = "new-seed"
+            XP.post_tweet("three")                        # .env 값이 바뀌면 그 값부터
+        self.assertEqual([c["data"]["refresh_token"] for c in calls["token"]], ["seed-rt", "rt1", "new-seed"])
+
+    def test_401_forces_one_refresh_then_retries(self):
+        os.environ.update(self.ENV)
+        calls, post = self.fake_x(tweet_codes=(401, 201))
+        with mock.patch.object(XP.S._S, "post", side_effect=post):
+            self.assertEqual(XP.post_tweet("hello"), "102")
+        self.assertEqual(len(calls["token"]), 2)
+        self.assertEqual([c["headers"]["Authorization"] for c in calls["tweet"]], ["Bearer at1", "Bearer at2"])
+        calls, post = self.fake_x(tweet_codes=(401, 401))
+        with mock.patch.object(XP.S._S, "post", side_effect=post):
+            with self.assertRaises(XP.XError) as e:
+                XP.post_tweet("hello")
+        self.assertEqual((e.exception.status, len(calls["tweet"])), (502, 2))  # 두 번째 401에서 멈춘다
+
+    def test_dead_refresh_token_is_503_without_leaking_values(self):
+        os.environ.update(self.ENV)
+        calls, post = self.fake_x(token_status=400)
+        with mock.patch.object(XP.S._S, "post", side_effect=post):
+            with self.assertRaises(XP.XError) as e:
+                XP.post_tweet("hello")
+        self.assertEqual(e.exception.status, 503)
+        self.assertEqual(calls["tweet"], [])
+        for secret_value in self.ENV.values():
+            self.assertNotIn(secret_value, str(e.exception))
+        self.assertFalse(XP.TOKENS.exists())
 
 
 class ExcerptTest(unittest.TestCase):

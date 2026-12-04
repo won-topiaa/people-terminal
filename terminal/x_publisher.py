@@ -10,7 +10,10 @@ POST /api/x/publish로 보낸다. 이 모듈은 그 두 API 뒤의 일을 맡는
   + 최신성. 한 곳만 다룬 기사는 1점 깎아, 확인된 이야기가 먼저 올라가게 한다.
 - 본문 발췌는 결제 없이 읽히는 기사만, 앞부분 1,200자. 직접 RSS를 주는 언론사 기사에서만 읽는다
   (구글 뉴스 주소는 자바스크립트로 넘겨 서버가 본문을 받을 수 없다). 못 읽으면 제목·RSS 요약만 준다.
-- 게시는 X API v2(POST https://api.twitter.com/2/tweets) OAuth 1.0a(표준 라이브러리 hmac·hashlib만).
+- 게시는 X API v2(POST https://api.twitter.com/2/tweets). 인증은 OAuth 2.0 사용자 토큰이 기본이다
+  (2026-12-01 이후 만든 X 앱은 OAuth 1.0a를 못 쓴다). 콘솔에서 만든 갱신 토큰(X_OAUTH2_REFRESH_TOKEN)으로
+  2시간짜리 액세스 토큰을 받아 쓰고, X가 갱신할 때마다 새로 주는 갱신 토큰은 S.CACHE/x/oauth2.json(0600)에 남긴다.
+  예전 앱의 OAuth 1.0a 키 네 개(X_API_KEY…)도 그대로 받는다(둘 다 있으면 OAuth 2.0).
 - 게시 이력과 오늘 올린 수는 캐시(S.CACHE/x/publish.json)에 남긴다. 서버를 다시 켜도 한도가 되살아나지 않는다.
   한도는 KST 날짜 기준(X_DAILY_LIMIT, 기본 8, 6~10만 받는다). 글 사이 최소 간격 30분.
 """
@@ -39,7 +42,10 @@ from . import world as W
 log = logging.getLogger("terminal.x_publisher")
 
 TWEET_URL = "https://api.twitter.com/2/tweets"
-KEYS = ("X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_TOKEN_SECRET")
+TOKEN_URL = "https://api.x.com/2/oauth2/token"
+KEYS = ("X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_TOKEN_SECRET")      # OAuth 1.0a(예전 앱)
+OAUTH2_KEYS = ("X_CLIENT_ID", "X_CLIENT_SECRET", "X_OAUTH2_REFRESH_TOKEN")           # OAuth 2.0(지금 앱)
+REFRESH_EARLY = 120      # 액세스 토큰이 이 초 안에 끝나면 미리 새로 받는다
 
 MAX_CHARS = 280          # X 글자 수(URL은 길이와 상관없이 23자로 센다)
 URL_LEN = 23
@@ -83,7 +89,9 @@ def prio(source: str) -> int:
     return PRIORITY.get((source or "").lower(), 0)
 
 STORE = S.CACHE / "x" / "publish.json"
+TOKENS = S.CACHE / "x" / "oauth2.json"   # 갱신될 때마다 바뀌는 OAuth 2.0 토큰(0600). 지우면 .env의 갱신 토큰부터 다시
 _lock = threading.Lock()
+_tok_lock = threading.Lock()
 _DATA: dict = {"at": None, "candidates": [], "errors": []}
 
 
@@ -106,9 +114,18 @@ def enabled() -> bool:
     return bool(secret())
 
 
+def auth_mode() -> str | None:
+    """게시에 쓸 인증. OAuth 2.0 세 값이 다 있으면 'oauth2', 아니면 OAuth 1.0a 네 값이 다 있으면 'oauth1'."""
+    if all(os.environ.get(k, "").strip() for k in OAUTH2_KEYS):
+        return "oauth2"
+    if all(os.environ.get(k, "").strip() for k in KEYS):
+        return "oauth1"
+    return None
+
+
 def configured() -> bool:
-    """X에 실제로 올릴 수 있는 키 네 개가 다 있는지."""
-    return all(os.environ.get(k, "").strip() for k in KEYS)
+    """X에 실제로 올릴 수 있는 키가 다 있는지(OAuth 2.0 세 개 또는 OAuth 1.0a 네 개)."""
+    return auth_mode() is not None
 
 
 def daily_limit() -> int:
@@ -382,7 +399,7 @@ def status(now: datetime | None = None) -> dict:
     return {"date": today, "limit": limit, "posted": posted, "remaining": max(0, limit - posted),
             "last_at": last, "next_at": next_at, "min_gap_minutes": int(MIN_GAP.total_seconds() // 60),
             "wait": _too_soon(posts, now),  # 아직 올리면 안 되는 이유(없으면 None)
-            "enabled": enabled(), "configured": configured()}
+            "enabled": enabled(), "configured": configured(), "auth": auth_mode()}
 
 
 def _too_soon(posts: list[dict], now: datetime) -> str | None:
@@ -468,15 +485,95 @@ def _oauth_header(method: str, url: str, params: dict | None = None) -> str:
     return "OAuth " + ", ".join(f'{_enc(k)}="{_enc(v)}"' for k, v in sorted(oauth.items()))
 
 
+# ---------------------------------------------------------------- X API v2 (OAuth 2.0 사용자 토큰)
+
+def _seed_tag(seed: str) -> str:
+    """.env의 갱신 토큰을 알아보는 표(값 대신 해시 앞부분만 파일에 남긴다)."""
+    return hashlib.sha256(seed.encode("utf-8")).hexdigest()[:16]
+
+
+def _load_tokens() -> dict:
+    try:
+        data = json.loads(TOKENS.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_tokens(data: dict) -> None:
+    """토큰 파일은 서버 계정만 읽게(0600) 임시 파일에 다 쓴 뒤 바꿔 끼운다."""
+    TOKENS.parent.mkdir(parents=True, exist_ok=True)
+    tmp = TOKENS.with_name(TOKENS.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, TOKENS)
+
+
+def _access_token(force: bool = False) -> str:
+    """쓸 수 있는 OAuth 2.0 액세스 토큰. 끝나 가면(또는 force) 갱신 토큰으로 새로 받는다.
+
+    X는 갱신할 때마다 갱신 토큰도 바꾸고 옛것을 죽이므로, 새 갱신 토큰을 곧바로 TOKENS에 남긴다.
+    .env의 X_OAUTH2_REFRESH_TOKEN이 바뀌면(콘솔에서 다시 만들어 cloud.sh env) 저장본을 버리고 그 값부터 쓴다.
+    """
+    seed = os.environ.get("X_OAUTH2_REFRESH_TOKEN", "").strip()
+    cid = os.environ.get("X_CLIENT_ID", "").strip()
+    csecret = os.environ.get("X_CLIENT_SECRET", "").strip()
+    with _tok_lock:
+        tok = _load_tokens()
+        if tok.get("seed") != _seed_tag(seed) or not tok.get("refresh_token"):
+            tok = {"seed": _seed_tag(seed), "refresh_token": seed}
+        if not force and tok.get("access_token") and float(tok.get("expires_at") or 0) - REFRESH_EARLY > time.time():
+            return tok["access_token"]
+        try:
+            r = S._S.post(TOKEN_URL, data={"grant_type": "refresh_token", "refresh_token": tok["refresh_token"],
+                                           "client_id": cid},
+                          auth=(cid, csecret), timeout=15)
+        except Exception as e:
+            raise XError(502, f"X 토큰 갱신 요청이 닿지 못했습니다: {type(e).__name__}") from e
+        if r.status_code != 200:
+            try:
+                j = r.json()
+                detail = j.get("error_description") or j.get("error") or j.get("detail") or ""
+            except ValueError:
+                detail = ""
+            # 400·401 = 갱신 토큰이 죽었거나 클라이언트 키가 틀림 → 사람이 콘솔에서 토큰을 다시 만들어야 한다
+            raise XError(503 if r.status_code in (400, 401) else 502,
+                         f"X 토큰 갱신 실패({r.status_code}): {detail[:120]} — 콘솔에서 토큰을 다시 만들어 "
+                         ".env의 X_OAUTH2_REFRESH_TOKEN을 바꾸고 scripts/cloud.sh env".strip())
+        try:
+            j = r.json()
+            access = j["access_token"]
+        except (ValueError, KeyError, TypeError) as e:
+            raise XError(502, "X 토큰 갱신 응답에 액세스 토큰이 없습니다.") from e
+        tok.update(access_token=access, refresh_token=j.get("refresh_token") or tok["refresh_token"],
+                   expires_at=time.time() + int(j.get("expires_in") or 7200),
+                   refreshed_at=S.now_kst().isoformat(timespec="seconds"))
+        _save_tokens(tok)
+        log.info("X 토큰 갱신(%s초)", int(j.get("expires_in") or 7200))
+        return access
+
+
+def _auth_header(mode: str, force: bool = False) -> str:
+    return "Bearer " + _access_token(force) if mode == "oauth2" else _oauth_header("POST", TWEET_URL)
+
+
 def post_tweet(text: str) -> str:
     """X에 한 건 올리고 글 번호를 돌려준다. 실패하면 XError(502/503)."""
-    if not configured():
-        raise XError(503, "X API 키(X_API_KEY·X_API_SECRET·X_ACCESS_TOKEN·X_ACCESS_TOKEN_SECRET)가 없습니다.")
-    headers = {"Authorization": _oauth_header("POST", TWEET_URL), "Content-Type": "application/json"}
-    try:
-        r = S._S.post(TWEET_URL, json={"text": text}, headers=headers, timeout=15)
-    except Exception as e:
-        raise XError(502, f"X에 닿지 못했습니다: {type(e).__name__}") from e
+    mode = auth_mode()
+    if not mode:
+        raise XError(503, "X 키가 없습니다(OAuth 2.0: X_CLIENT_ID·X_CLIENT_SECRET·X_OAUTH2_REFRESH_TOKEN, "
+                          "또는 OAuth 1.0a: X_API_KEY·X_API_SECRET·X_ACCESS_TOKEN·X_ACCESS_TOKEN_SECRET).")
+    for attempt in range(2):
+        headers = {"Authorization": _auth_header(mode, force=attempt > 0), "Content-Type": "application/json"}
+        try:
+            r = S._S.post(TWEET_URL, json={"text": text}, headers=headers, timeout=15)
+        except Exception as e:
+            raise XError(502, f"X에 닿지 못했습니다: {type(e).__name__}") from e
+        # 저장해 둔 액세스 토큰이 먼저 죽었으면(401) 한 번만 새로 받아 다시 올린다. 401이면 글은 안 올라갔다
+        if not (r.status_code == 401 and mode == "oauth2" and attempt == 0):
+            break
     if r.status_code not in (200, 201):
         try:
             detail = (r.json().get("detail") or r.json().get("title") or "")
