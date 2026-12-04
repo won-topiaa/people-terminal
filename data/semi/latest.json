@@ -2,9 +2,8 @@
  "version": 2,
  "score": 29,
  "band": "공포",
- "change": 2.3,
+ "change": -0.5,
  "spark": [
-  41.5,
   43.1,
   43.2,
   40.2,
@@ -63,9 +62,10 @@
   23.3,
   27.0,
   27.2,
-  29.5
+  29.5,
+  29.0
  ],
- "as_of": "20261203",
+ "as_of": "20261204",
  "markets": [
   {
    "key": "US",
@@ -230,48 +230,48 @@
    "key": "KR",
    "name": "국내 · KODEX 반도체",
    "url": "https://m.stock.naver.com/domestic/stock/091160/total",
-   "date": "20261203",
-   "score": 36,
+   "date": "20261204",
+   "score": 35,
    "band": "공포",
-   "change": 2.8,
+   "change": -0.9,
    "groups": [
     {
      "key": "trend",
      "name": "추세",
-     "score": 21,
+     "score": 17,
      "weight": 1.0,
      "items": [
       {
        "key": "mom",
        "name": "125일 평균 대비",
-       "value": "-21.7%",
-       "score": 7
+       "value": "-26.6%",
+       "score": 2
       },
       {
        "key": "dd",
        "name": "1년 고점 대비",
-       "value": "-47.3%",
-       "score": 3
+       "value": "-50.8%",
+       "score": 2
       },
       {
        "key": "rsi",
        "name": "RSI(14일)",
-       "value": "52",
-       "score": 52
+       "value": "47",
+       "score": 47
       }
      ]
     },
     {
      "key": "vol",
      "name": "변동성",
-     "score": 9,
+     "score": 10,
      "weight": 1.0,
      "items": [
       {
        "key": "rv",
        "name": "20일 변동성(낮을수록 탐욕)",
-       "value": "92%",
-       "score": 9
+       "value": "90%",
+       "score": 10
       }
      ]
     },
@@ -298,26 +298,26 @@
     {
      "key": "flow",
      "name": "자금 흐름",
-     "score": 59,
+     "score": 58,
      "weight": 1.0,
      "items": [
       {
        "key": "rs",
        "name": "상대 강도(60일)",
-       "value": "-2.6%",
-       "score": 34
+       "value": "-5.1%",
+       "score": 25
       },
       {
        "key": "upratio",
        "name": "오른 날 거래대금 비중(20일)",
-       "value": "53%",
-       "score": 48
+       "value": "54%",
+       "score": 52
       },
       {
        "key": "foreign",
        "name": "외국인 보유율 20일 변화",
-       "value": "+0.71%p",
-       "score": 96
+       "value": "+0.85%p",
+       "score": 98
       }
      ]
     },
@@ -337,7 +337,6 @@
     }
    ],
    "spark": [
-    47.8,
     48.4,
     51.2,
     51.4,
@@ -396,9 +395,10 @@
     31.2,
     33.1,
     33.4,
-    36.2
+    36.3,
+    35.4
    ]
   }
  ],
- "generated_at": "2026-12-04T06:46:44+09:00"
+ "generated_at": "2026-12-04T20:14:17+09:00"
 }
