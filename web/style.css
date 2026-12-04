@@ -286,7 +286,7 @@ html.disguise-on .ask-widget { display: none; }
 @media (max-width: 520px) { .topbar.solo .brand-t, .topbar.solo .clock { display: none; } }
 
 /* 검색: 가운데 유리 알약 */
-.search { position: relative; flex: 1; display: flex; align-items: center; min-width: 180px; max-width: 560px; height: 44px; margin-left: auto; }
+.search { position: relative; flex: 1; display: flex; align-items: center; min-width: 260px; max-width: 560px; height: 44px; margin-left: auto; }
 @media (max-width: 639px) { .search { display: none; } }
 .search .lead { position: absolute; left: 15px; top: 50%; transform: translateY(-50%); color: var(--faint); display: flex; }
 .search .lead .ic { width: 16px; height: 16px; }

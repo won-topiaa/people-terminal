@@ -88,6 +88,31 @@ class WebLanguageTest(unittest.TestCase):
         else:
             route.fulfill(status=404, body="")
 
+    def test_top_search_placeholder_fits_in_both_languages(self):
+        page = self.page
+        for language in ("ko", "en"):
+            page.goto(f"{SITE}?lang={language}")
+            search = page.locator("#q")
+            search.wait_for(state="visible")
+            for width in (641, 820, 900, 1024, 1200, 1280, 1440, 1920):
+                with self.subTest(language=language, width=width):
+                    page.set_viewport_size({"width": width, "height": 900})
+                    sizes = search.evaluate("""input => {
+                        const style = getComputedStyle(input);
+                        const context = document.createElement("canvas").getContext("2d");
+                        context.font = style.font;
+                        return {
+                            available: input.getBoundingClientRect().width - parseFloat(style.paddingLeft)
+                                - parseFloat(style.paddingRight) - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth),
+                            text: context.measureText(input.placeholder).width,
+                            right: input.getBoundingClientRect().right,
+                            controls: document.querySelector(".tb-right").getBoundingClientRect()
+                        };
+                    }""")
+                    self.assertGreaterEqual(sizes["available"], sizes["text"])
+                    self.assertLessEqual(sizes["right"], sizes["controls"]["left"])
+                    self.assertLessEqual(sizes["controls"]["right"], width)
+
     def test_watchlist_world_and_etf_share_the_preference(self):
         page = self.page
         page.goto(SITE)
