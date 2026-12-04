@@ -1,6 +1,6 @@
 /* 휴대폰(폭 640px 이하) 전용 화면. PC 터미널과 같은 블록 느낌: 무채색 바탕(어두우면 보라·하늘 빛 번짐) · 얇은 선의 둥근 블록 ·
    알약 칩 · 화면 아래 떠 있는 유리 알약 메뉴 · 고정폭 숫자.
-   색은 터미널과 같은 규칙(상승 빨강 · 하락 파랑, 공포 파랑 · 탐욕 빨강). */
+   색은 터미널과 같은 설정을 따르고 공포·탐욕 색은 고정한다. */
 
 #m, .m-back { display: none; }
 @media (max-width: 640px) {
@@ -22,6 +22,7 @@
 #m button { font: inherit; color: inherit; }
 #m .ic { width: 18px; height: 18px; }
 #m .up { color: var(--up); } #m .down { color: var(--down); } #m .flat { color: var(--m-sub); }
+#m .sentiment-up { color: var(--sentiment-up); } #m .sentiment-down { color: var(--sentiment-down); }
 
 /* 머리 */
 .m-top { display: flex; align-items: center; gap: 10px; height: 56px; }
@@ -34,6 +35,8 @@
 .m-hello h1 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.15; }
 .m-hello p { margin: 4px 0 0; color: var(--m-sub); font-size: 14px; }
 .m-body { display: grid; gap: 10px; }
+.m-settings { display: flex; justify-content: flex-end; }
+#m .market-colors { color: var(--m-sub); font-size: 12px; }
 
 /* 카드 */
 .m-card { display: block; padding: 16px; border: 1px solid var(--m-line); border-radius: 20px; background: var(--m-card); }
@@ -51,7 +54,7 @@
 .m-num { font: 600 64px/1 var(--mono); letter-spacing: -0.07em; }
 .m-temp div { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .m-temp small { color: var(--m-sub); font-size: 12.5px; }
-.m-bar { position: relative; height: 6px; margin: 16px 0 14px; border-radius: 3px; background: linear-gradient(90deg, var(--down), var(--flat) 50%, var(--up)); }
+.m-bar { position: relative; height: 6px; margin: 16px 0 14px; border-radius: 3px; background: linear-gradient(90deg, var(--sentiment-down), var(--flat) 50%, var(--sentiment-up)); }
 .m-bar span { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: var(--m-card); border: 3px solid var(--m-ink); }
 .m-lines { list-style: none; counter-reset: l; display: grid; gap: 10px; margin: 0; padding: 0; }
 .m-lines li { counter-increment: l; display: grid; grid-template-columns: 24px 1fr; gap: 10px; font-size: 16px; line-height: 1.5; }

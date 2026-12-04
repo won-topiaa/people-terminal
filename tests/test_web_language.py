@@ -319,13 +319,86 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.locator("#lines").inner_text(), "English briefing")
         self.assertEqual(page.locator("#lines").get_attribute("lang"), "en")
         self.assertFalse(page.locator("#briefLanguage").is_visible())
-        text = page.locator("#koreaBody").inner_text()
+        text = page.locator("#koreaBody").inner_text() + page.locator("#koreaMoreBody").inner_text()
         for expected in ("KOSPI in US dollars", "+5.00%", "Export value index", "2026-10", "−₩100.0bn",
                          "Bank of Korea rate decision", "2026-11-19"):
             self.assertIn(expected, text)
         page.set_viewport_size({"width": 360, "height": 800})
         self.assertEqual(page.locator("#m .m-lines").inner_text(), "English briefing")
-        self.assertIn("KOSPI in US dollars", page.locator("#m .korea-insights").inner_text())
+        self.assertIn("KOSPI in US dollars", page.locator("#m .m-korea-primary").inner_text())
+        self.assertIn("Bank of Korea rate decision", page.locator("#m .m-korea-more").inner_text())
+
+    def test_market_colors_persist_across_views_themes_and_languages(self):
+        page = self.page
+        page.goto(SITE)
+        toggle = page.locator(".app [data-market-color-toggle]")
+        colors = lambda: page.evaluate("""() => {
+            const s = getComputedStyle(document.documentElement);
+            return [s.getPropertyValue('--up').trim(), s.getPropertyValue('--down').trim(),
+                    s.getPropertyValue('--sentiment-up').trim(), s.getPropertyValue('--heat-up').trim()];
+        }""")
+        self.assertEqual(colors()[:2], ["#d2323e", "#2156d9"])
+        toggle.click()
+        self.assertEqual(colors(), ["#08733f", "#c32c3c", "#d2323e", "#08733f"])
+        self.assertEqual(page.locator("#marketTbl .up").first.evaluate("(e) => getComputedStyle(e).color"), "rgb(8, 115, 63)")
+        page.locator("#languageBtn").click()
+        self.assertEqual(toggle.inner_text(), "↑Green ↓Red")
+        page.locator("#themeBtn").click()
+        self.assertEqual(colors(), ["#43d698", "#ff6a74", "#ff5c68", "#168859"])
+        page.reload()
+        self.assertEqual(colors()[:2], ["#43d698", "#ff6a74"])
+        page.goto(SITE + "etf.html")
+        self.assertEqual(colors()[:2], ["#43d698", "#ff6a74"])
+        self.assertEqual(page.locator("[data-market-color-toggle]").inner_text(), "↑Green ↓Red")
+        page.goto(SITE + "stock.html?code=017670")
+        self.assertEqual(colors()[:2], ["#43d698", "#ff6a74"])
+        for path in ("groups.html", "guide.html"):
+            page.goto(SITE + path)
+            self.assertEqual(colors()[:2], ["#43d698", "#ff6a74"])
+        page.goto(SITE)
+        page.locator('[data-dz="sheet"]').click()
+        page.locator(".xl-tabs button", has_text="Markets").click()
+        self.assertEqual(page.locator("#disguise .dz-up").first.evaluate("(e) => getComputedStyle(e).color"), "rgb(8, 115, 63)")
+        page.keyboard.press("`")
+        page.set_viewport_size({"width": 360, "height": 800})
+        mobile = page.locator("#m [data-market-color-toggle]")
+        self.assertEqual(mobile.inner_text(), "↑Green ↓Red")
+        page.evaluate("render(DATA)")
+        self.assertEqual(mobile.inner_text(), "↑Green ↓Red")
+        page.get_by_role("button", name="한국어로 전환").click()
+        self.assertEqual(mobile.inner_text(), "↑초록 ↓빨강")
+        self.assertEqual(colors()[:2], ["#43d698", "#ff6a74"])
+        mobile.click()
+        self.assertEqual(colors()[:2], ["#ff5c68", "#5b8cff"])
+        page.reload()
+        self.assertEqual(page.locator("#m [data-market-color-toggle]").inner_text(), "↑빨강 ↓파랑")
+
+    def test_market_colors_follow_system_dark_unless_theme_is_explicit(self):
+        page = self.page
+        page.emulate_media(color_scheme="dark")
+        page.goto(SITE)
+        page.locator(".app [data-market-color-toggle]").click()
+        color = lambda: page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--up').trim()")
+        self.assertEqual(color(), "#43d698")
+        page.locator("#themeBtn").click()
+        self.assertEqual(color(), "#08733f")
+
+    def test_primary_insights_precede_briefing_with_empty_data(self):
+        page = self.page
+        page.add_init_script('localStorage.setItem("pt.lang", "en")')
+        page.goto(SITE)
+        self.assertLess(page.locator("#korea").bounding_box()["y"], page.locator("#brief").bounding_box()["y"])
+        self.assertLess(page.locator("#brief").bounding_box()["y"], page.locator("#koreaMore").bounding_box()["y"])
+        blocks = page.locator("#koreaBody .ki-block")
+        self.assertIn("KOSPI in US dollars", blocks.nth(0).inner_text())
+        self.assertIn("Not enough matching", blocks.nth(0).inner_text())
+        self.assertIn("Foreign flows into KOSPI", blocks.nth(1).inner_text())
+        self.assertIn("Collecting flow history", blocks.nth(1).inner_text())
+        page.set_viewport_size({"width": 360, "height": 800})
+        self.assertLess(page.locator("#m .m-korea-primary").bounding_box()["y"], page.locator("#m .m-hero").bounding_box()["y"])
+        self.assertLess(page.locator("#m .m-hero").bounding_box()["y"], page.locator("#m .m-korea-more").bounding_box()["y"])
+        page.locator("#m .m-fullbtn").click()
+        self.assertTrue(page.locator("#koreaMore").is_visible())
 
     def test_highlights_flow_history_and_briefing_inputs(self):
         history = [{"date": f"2026-11-{n:02}", "foreign": n, "observed_at": f"2026-11-{n:02}T14:00:00+09:00"}
@@ -346,6 +419,8 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("2026-11-24 14:00 KST", page.locator("#briefBasis").inner_text())
         self.assertIn("Institutional −₩50.0bn", page.locator("#briefBasis").inner_text())
         self.assertEqual(page.locator("#briefBasis a", has_text="Input headline").get_attribute("href"), "https://example.org/a")
+        self.assertIn("2026-11-07", page.locator("#koreaBody").inner_text())
+        self.assertNotIn("2026-11-06", page.locator("#koreaBody").inner_text())
         page.locator("#koreaBody .ki-history summary").click()
         self.assertIn("2026-11-01", page.locator("#koreaBody .ki-history").inner_text())
         page.evaluate("render(DATA)")

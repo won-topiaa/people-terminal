@@ -210,6 +210,26 @@ function initTheme(btn) {
 initLanguage($("#languageBtn"));
 document.addEventListener("pt:language", initTheme($("#themeBtn")));
 
+function paintMarketColors() {
+  const global = document.documentElement.dataset.marketColors === "global";
+  document.querySelectorAll("[data-market-color-toggle]").forEach((btn) => {
+    btn.textContent = global ? t("↑초록 ↓빨강", "↑Green ↓Red") : t("↑빨강 ↓파랑", "↑Red ↓Blue");
+    btn.setAttribute("aria-label", global
+      ? t("상승 초록, 하락 빨강. 누르면 상승 빨강, 하락 파랑으로 변경", "Green up, red down. Switch to red up, blue down")
+      : t("상승 빨강, 하락 파랑. 누르면 상승 초록, 하락 빨강으로 변경", "Red up, blue down. Switch to green up, red down"));
+    btn.title = btn.getAttribute("aria-label");
+  });
+}
+document.addEventListener("click", (event) => {
+  if (!event.target.closest("[data-market-color-toggle]")) return;
+  const root = document.documentElement;
+  root.dataset.marketColors = root.dataset.marketColors === "global" ? "korea" : "global";
+  try { localStorage.setItem("pt.marketColors", root.dataset.marketColors); } catch (_) { /* preference remains active on this page */ }
+  paintMarketColors();
+});
+document.addEventListener("pt:language", paintMarketColors);
+paintMarketColors();
+
 // ---------- 검색 칸 하나를 살린다(위쪽 검색창, 관심 칸). local(q)가 주는 지표를 먼저, 그 아래 서버 종목 검색. 고르면 onPick(항목)
 function bindSearch(input, list, onPick, local) {
   let timer = null, seq = 0, items = [];

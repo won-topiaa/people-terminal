@@ -144,8 +144,11 @@ function mToday(d) {
   const fg = L.fear_greed, sm = L.semi, us = d.us;
   const week = d.mode === "WEEKEND" ? ((d.week || {}).indices || []) : [];  // 주말엔 미국장 줄 대신 한 주 등락
   const out = [], change = briefChange(b), lines = briefLines(b);
+  const insights = koreaInsights(d);
 
   out.push(h("div", { class: "value-prop" }, ...valueHighlights()));
+  out.push(h("article", { class: "m-card m-korea-primary" }, mHead(t("한국 시장 핵심", "Korea market essentials")),
+    h("div", { class: "korea-insights" }, ...insights.slice(0, 2))));
   out.push(h("article", { class: "m-card m-hero" },
     h("div", { class: "m-temp" }, h("span", { class: "m-num", text: temp.score ?? "--" }),
       h("div", null, mBand(b.label), briefAi(b) ? mAi("AI 요약") : null, h("small", { text: t("시장 온도 · 100점 만점") }), dataTime(b.at, "작성"))),
@@ -170,8 +173,8 @@ function mToday(d) {
   if (chips.length) out.push(h("div", { class: "m-pills" }, chips.map((c) => link(c.url, { class: "m-pill" },
     h("span", null, t(c.name), dataTime(c.at)), h("b", { text: c.value }), mChg(c.v, c.text)))));
 
-  out.push(h("article", { class: "m-card" }, mHead(t("한국 시장 인사이트", "Korea market insights")),
-    h("div", { class: "korea-insights" }, ...koreaInsights(d))));
+  out.push(h("article", { class: "m-card m-korea-more" }, mHead(t("한국 수출·일정", "Korea exports & events")),
+    h("div", { class: "korea-insights" }, ...insights.slice(2))));
 
   const gauges = [fg && ["공포탐욕", "CNN", fg.cnn, fg.cnn.fg_date], fg && ["실질 공포탐욕", "나스닥 100", fg.rfg[1], fg.as_of], sm && ["반도체", "공포탐욕", sm, sm.as_of]].filter(Boolean);
   if (gauges.length) out.push(h("article", { class: "m-card" }, mHead("투자 심리", mMore("자세히", "market")),
@@ -419,13 +422,16 @@ function renderMobile(d, auto = false) {
       mTab === "news" && d && newsAi(d) ? mAi() : null));
   const body = !d ? [h("p", { class: "m-empty", text: t(LOAD_MSG || "데이터를 모으는 중입니다.") })]
     : mTab === "watch" ? mWatch() : mTab === "market" ? mMarket(d) : mTab === "news" ? mNews(d) : mToday(d);
-  root.replaceChildren(head, title, h("main", { class: "m-body" }, ...body, h("p", { class: "m-note", text: aiUsed(d) ? `${t(M_NOTE)} ${t(AI_NOTE)}` : t(M_NOTE) }),
+  root.replaceChildren(head, title, h("div", { class: "m-settings" },
+      h("button", { type: "button", class: "market-colors", "data-market-color-toggle": "" })),
+    h("main", { class: "m-body" }, ...body, h("p", { class: "m-note", text: aiUsed(d) ? `${t(M_NOTE)} ${t(AI_NOTE)}` : t(M_NOTE) }),
       h("div", { class: "m-foot" }, h("p", { "data-visits": true, hidden: !visitsText(VISITS), text: visitsText(VISITS) }),
         // 토스 안에선 PC·웹의 전체 터미널로 가는 길(웹에선 이미 그 사이트라 안 보임). 바깥 링크라 openURL로 열린다
         TOSS ? h("p", { class: "m-site" }, link(SITE_URL, null, t("더 자세히 보기 · workersterminal.com", "More on workersterminal.com"))) : null, M_CONTACT)),
     h("nav", { class: "m-nav", "aria-label": t("탭") }, M_TABS.map(([k, label, ic]) => h("button", { type: "button",
       class: k === mTab ? "on" : null, "aria-current": k === mTab ? "page" : null, onclick: () => mGo(k) }, icon(ic), h("span", { text: t(label) })))));
   initTheme(theme);
+  paintMarketColors();
 }
 
 // 전체 터미널을 보다가 간단한 화면으로 돌아오는 버튼

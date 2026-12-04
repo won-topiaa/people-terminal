@@ -6,6 +6,7 @@
 <title>ETF 섹터 · worker's terminal</title>
 <meta name="description" content="섹터별 ETF의 오늘·1개월·3개월 수익률과 변동성.">
 <script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
+<script>try{if(localStorage.getItem("pt.marketColors")==="global")document.documentElement.dataset.marketColors="global";}catch(e){}</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#ECEDF2" media="(prefers-color-scheme: light)">
@@ -26,6 +27,7 @@
   </nav>
   <div class="tb-pill tb-right">
     <p class="clock" id="stamp">불러오는 중</p>
+    <button type="button" class="market-colors" data-market-color-toggle></button>
     <button type="button" class="icon-btn language-btn" id="languageBtn">EN</button>
     <button type="button" class="icon-btn" id="themeBtn"></button>
   </div>
