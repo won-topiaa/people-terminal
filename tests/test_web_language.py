@@ -51,6 +51,8 @@ class WebLanguageTest(unittest.TestCase):
         self.addCleanup(context.close)
         self.offline = False
         self.data = DATA
+        self.chat_status = None
+        self.chat_requests = []
         context.route("**/*", self.serve)
         self.page = context.new_page()
         errors = []
@@ -60,6 +62,20 @@ class WebLanguageTest(unittest.TestCase):
 
     def serve(self, route):
         path = route.request.url.removeprefix(SITE).partition("?")[0]
+        if path == "api/ask/status" and self.chat_status is not None:
+            route.fulfill(content_type="application/json", body=json.dumps(self.chat_status))
+            return
+        if path == "api/ask" and self.chat_status is not None:
+            self.chat_requests.append(route.request.post_data_json)
+            events = [{"type": "status", "status": "web_search"}, {"type": "text", "text": "**Research** result"},
+                      {"type": "text", "text": " More context"}, {
+                "type": "done",
+                "parts": [{"text": "**Research** result", "citations": [{"title": "Source", "url": "https://example.org/news"}]},
+                          {"text": " More context", "citations": [{"title": "Source", "url": "https://example.org/news"}]}],
+                "web_search_failed": True, "market_as_of": NOW,
+                "site_sources": [{"title": "Samsung", "url": "https://example.org/stock", "as_of": NOW}]}]
+            route.fulfill(content_type="application/x-ndjson", body="\n".join(map(json.dumps, events)) + "\n")
+            return
         payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": [], "api/stock": STOCK, "api/groups": GROUPS}.get(path)
         if payload is not None and not self.offline:
             route.fulfill(content_type="application/json", body=json.dumps(payload))
@@ -382,6 +398,121 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(color(), "#43d698")
         page.locator("#themeBtn").click()
         self.assertEqual(color(), "#08733f")
+
+    def test_local_ai_chat_sources_and_followup(self):
+        self.chat_status = {"enabled": True, "configured": True}
+        page = self.page
+        page.goto(SITE + "?lang=en")
+        page.locator(".ask-launch").click()
+        self.assertIn("Don't enter sensitive information", page.locator(".ask-notice").inner_text())
+        page.locator(".ask-form textarea").fill("How is Samsung?")
+        page.locator(".ask-submit").click()
+        self.assertEqual(page.locator(".ask-user").inner_text(), "How is Samsung?")
+        sources = page.locator(".ask-sources")
+        sources.wait_for()
+        self.assertEqual(page.locator(".ask-progress").count(), 0)
+        self.assertEqual(page.locator(".ask-text").inner_text(), "Research result More context")
+        self.assertEqual(sources.locator("summary").inner_text(), "Sources (2)")
+        self.assertFalse(sources.locator("a").first.is_visible())
+        self.assertEqual(page.locator(".ask-answer > :last-child").get_attribute("class"), "ask-sources")
+        sources.locator("summary").click()
+        self.assertTrue(sources.locator("a").first.is_visible())
+        self.assertEqual(page.locator(".ask-citations a", has_text="Source").get_attribute("href"), "https://example.org/news")
+        self.assertIn("Some web searches failed", page.locator(".ask-warning").inner_text())
+        self.assertIn("Stock data provided", page.locator(".ask-answer").inner_text())
+        self.assertEqual(sources.locator("a").count(), 2)
+        page.locator(".ask-form textarea").fill("What about its valuation?")
+        page.locator(".ask-submit").click()
+        page.locator(".ask-answer").nth(1).wait_for()
+        self.assertEqual(page.locator(".ask-answer").count(), 2)
+        self.assertEqual([x["role"] for x in self.chat_requests[-1]["messages"]], ["user", "assistant", "user"])
+        page.locator("#languageBtn").click()
+        self.assertEqual(page.locator(".ask-submit").inner_text(), "보내기")
+        self.assertEqual(page.locator(".ask-answer").count(), 2)
+        page.locator(".ask-clear").click()
+        self.assertEqual(page.locator(".ask-message").count(), 0)
+
+    def test_local_ai_chat_panel_drags_and_resets(self):
+        self.chat_status = {"enabled": True, "configured": True}
+        page = self.page
+        page.set_viewport_size({"width": 1280, "height": 800})
+        page.goto(SITE + "?lang=en")
+        page.locator(".ask-launch").click()
+        panel = page.locator(".ask-panel")
+        start = panel.bounding_box()
+        title = page.locator(".ask-head h2").bounding_box()
+        page.mouse.move(title["x"] + 5, title["y"] + 5)
+        page.mouse.down()
+        page.mouse.move(title["x"] - 395, title["y"] - 195, steps=4)
+        page.mouse.up()
+        moved = panel.bounding_box()
+        self.assertIn("moved", panel.get_attribute("class"))
+        self.assertAlmostEqual(moved["x"], start["x"] - 400, delta=2)
+        self.assertAlmostEqual(moved["y"], start["y"] - 200, delta=2)
+        page.mouse.move(title["x"] - 395, title["y"] - 195)
+        page.mouse.down()
+        page.mouse.move(-500, -500, steps=4)
+        page.mouse.up()
+        self.assertEqual((panel.bounding_box()["x"], panel.bounding_box()["y"]), (8, 8))
+        page.reload()
+        page.locator(".ask-launch").click()
+        self.assertEqual((panel.bounding_box()["x"], panel.bounding_box()["y"]), (8, 8))
+        close = page.locator(".ask-close").bounding_box()
+        page.mouse.move(close["x"] + 5, close["y"] + 5)
+        page.mouse.down()
+        page.mouse.move(close["x"] + 300, close["y"] + 300, steps=4)
+        page.mouse.up()
+        self.assertTrue(panel.is_visible())
+        self.assertEqual((panel.bounding_box()["x"], panel.bounding_box()["y"]), (8, 8))
+        page.locator(".ask-head h2").dblclick()
+        self.assertNotIn("moved", panel.get_attribute("class"))
+        self.assertEqual(panel.bounding_box(), start)
+        page.locator(".ask-move").focus()
+        page.keyboard.press("ArrowLeft")
+        self.assertAlmostEqual(panel.bounding_box()["x"], start["x"] - 10, delta=1)
+        page.set_viewport_size({"width": 390, "height": 680})
+        page.wait_for_function("""() => {
+            const rect = document.querySelector('.ask-panel').getBoundingClientRect();
+            return rect.left >= 8 && rect.top >= 8 && rect.right <= innerWidth - 8 && rect.bottom <= innerHeight - 8;
+        }""")
+
+    def test_local_ai_stream_displays_text_before_completion_and_handles_failure(self):
+        self.chat_status = {"enabled": True, "configured": True}
+        page = self.page
+        page.add_init_script("""(() => {
+          const original = window.fetch;
+          window.fetch = (url, options) => {
+            if (url !== '/api/ask') return original(url, options);
+            return Promise.resolve(new Response(new ReadableStream({
+              start(controller) {
+                window.askPush = event => controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + '\\n'));
+                window.askEnd = () => controller.close();
+              }
+            }), {headers: {'Content-Type': 'application/x-ndjson'}}));
+          };
+        })()""")
+        page.goto(SITE + "?lang=en")
+        page.locator(".ask-launch").click()
+        page.locator(".ask-form textarea").fill("How is KOSPI?")
+        page.locator(".ask-submit").click()
+        page.wait_for_function("typeof window.askPush === 'function'")
+        page.evaluate("askPush({type: 'text', text: '첫 글자'})")
+        page.wait_for_function("document.querySelector('.ask-text').textContent === '첫 글자'")
+        self.assertEqual(page.locator(".ask-answer").get_attribute("aria-busy"), "true")
+        self.assertTrue(page.locator(".ask-submit").is_disabled())
+        page.evaluate("askPush({type: 'error', error: 'incomplete_response'}); askEnd()")
+        page.wait_for_function("!document.querySelector('.ask-submit').disabled")
+        self.assertEqual(page.locator(".ask-answer").count(), 0)
+        self.assertIn("incomplete", page.locator(".ask-status").inner_text())
+        self.assertEqual(page.locator(".ask-form textarea").input_value(), "How is KOSPI?")
+
+    def test_local_ai_chat_missing_key(self):
+        self.chat_status = {"enabled": True, "configured": False}
+        page = self.page
+        page.goto(SITE)
+        page.locator(".ask-launch").click()
+        self.assertIn("API 키", page.locator(".ask-status").inner_text())
+        self.assertTrue(page.locator(".ask-submit").is_disabled())
 
     def test_primary_insights_precede_briefing_with_empty_data(self):
         page = self.page

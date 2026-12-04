@@ -225,6 +225,51 @@ html:not([lang="en"]) .source-language, .source-language:has(+ #lines:empty) { d
 .ki-note, .ki-event small { display: block; color: var(--muted); font-size: 12px; line-height: 1.5; margin: 6px 0 0; }
 .ki-source { display: inline-block; font-size: 12px; margin-top: 5px; }
 .ki-event + .ki-event { margin-top: 8px; }
+
+/* 로컬 AI 시험 */
+.ask-widget { position: fixed; right: 20px; bottom: 20px; z-index: 90; }
+html.disguise-on .ask-widget { display: none; }
+.ask-launch, .ask-submit { border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent); padding: 10px 16px; font-weight: 700; cursor: pointer; }
+.ask-panel { position: absolute; right: 0; bottom: 52px; width: min(420px, calc(100vw - 32px)); max-height: min(680px, calc(100dvh - 100px));
+  display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); overflow: hidden; }
+.ask-panel[hidden] { display: none; }
+.ask-panel.moved { position: fixed; right: auto; bottom: auto; }
+.ask-head { display: flex; align-items: flex-start; gap: 8px; padding: 16px 16px 8px; cursor: grab; user-select: none; touch-action: none; }
+.ask-head.dragging, .ask-head.dragging .ask-move { cursor: grabbing; }
+.ask-move { border: 0; background: none; color: var(--muted); padding: 4px 0; margin-left: -6px; cursor: grab; }
+.ask-head > div { flex: 1; min-width: 0; }
+.ask-head h2 { margin: 0; font-size: 16px; }
+.ask-sub, .ask-notice, .ask-status { color: var(--muted); font-size: 12px; }
+.ask-sub { margin: 2px 0 0; }
+.ask-notice { margin: 0; padding: 0 16px 8px; }
+.ask-close, .ask-clear { border: 0; background: none; color: var(--muted); cursor: pointer; }
+.ask-close { padding: 4px; }
+.ask-clear { padding: 5px; font-size: 12px; }
+.ask-examples { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 8px; }
+.ask-examples button { border: 1px solid var(--line); border-radius: 12px; background: var(--band); padding: 5px 8px; color: var(--ink-2); font-size: 12px; text-align: left; cursor: pointer; }
+.ask-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 10px; padding: 0 16px; }
+.ask-message { padding: 10px 12px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.ask-user { background: var(--band); }
+.ask-answer { border: 1px solid var(--line); }
+.ask-answer p { margin: 0 0 8px; }
+.ask-answer p:last-child { margin-bottom: 0; }
+.ask-answer small { color: var(--muted); }
+.ask-text:empty { display: none; }
+.ask-progress { color: var(--muted); font-size: 12px; animation: ask-pulse 1.2s ease-in-out infinite; }
+@keyframes ask-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .ask-progress { animation: none; } }
+.ask-sources { margin-top: 8px; color: var(--muted); font-size: 11px; white-space: normal; }
+.ask-sources summary { cursor: pointer; }
+.ask-citations { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.ask-warning, .ask-status { color: var(--warn); }
+.ask-status { margin: 0; padding: 0 16px; }
+.ask-form { display: flex; gap: 8px; padding: 12px 16px 16px; align-items: flex-end; }
+.ask-form textarea { flex: 1; min-width: 0; resize: vertical; max-height: 120px; padding: 9px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; }
+.ask-form button:disabled, .ask-examples button:disabled, .ask-clear:disabled { opacity: .5; cursor: default; }
+@media (max-width: 819px) {
+  .ask-widget { right: 16px; bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .ask-panel { max-height: min(680px, calc(100dvh - 150px)); }
+}
 /* ETF 섹터 쪽 머리줄: 메뉴 대신 '터미널 · ETF 섹터' 두 칸, 오른쪽 알약에 시각 */
 .topbar.solo .tb-nav a.tb-link { display: flex; }
 .topbar.solo .brand-t { display: inline; }

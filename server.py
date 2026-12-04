@@ -15,22 +15,26 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import ipaddress
 import json
 import logging
 import math
 import os
+import queue
 import re
+import threading
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from terminal import briefing as B
+from terminal import ask as ASK
 from terminal import build
 from terminal import contact as CT
 from terminal import sources as S
@@ -381,6 +385,93 @@ def stock_page(code: str = Query("", max_length=6)) -> JSONResponse:
     except Exception as e:
         log.warning("종목 한 장 실패: %s", type(e).__name__)
         return JSONResponse({"error": "잠시 뒤 다시 시도해 주세요."}, status_code=502)
+
+
+def _local_ai_allowed(request: Request) -> bool:
+    if os.environ.get("PT_AI_LOCAL") != "1" or not request.client:
+        return False
+    try:
+        if not ipaddress.ip_address(request.client.host).is_loopback:
+            return False
+    except ValueError:
+        return False
+    if request.url.hostname not in ("localhost", "127.0.0.1", "::1"):
+        return False
+    if any(h in request.headers for h in ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip", "cf-connecting-ip")):
+        return False
+    origin = request.headers.get("origin")
+    return not origin or origin == f"{request.url.scheme}://{request.headers.get('host')}"
+
+
+class AskTurn(BaseModel):
+    role: str = Field(pattern="^(user|assistant)$")
+    content: str = Field(min_length=1, max_length=8000)
+
+
+class AskIn(BaseModel):
+    messages: list[AskTurn] = Field(min_length=1, max_length=7)
+    language: str = Field("ko", pattern="^(ko|en)$")
+
+
+@app.get("/api/ask/status")
+def ask_status(request: Request) -> JSONResponse:
+    return JSONResponse({"enabled": _local_ai_allowed(request),
+                         "configured": bool(os.environ.get("ANTHROPIC_API_KEY")) if _local_ai_allowed(request) else False},
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/ask", response_model=None)
+def ask(body: AskIn, request: Request) -> JSONResponse | StreamingResponse:
+    """답을 만드는 대로 한 줄씩(NDJSON) 보낸다: status·text 조각, 끝에 done 또는 error."""
+    if not _local_ai_allowed(request):
+        return JSONResponse({"error": "disabled"}, status_code=404)
+    turns = body.messages
+    if (turns[-1].role != "user" or len(turns[-1].content.strip()) > 800 or not turns[-1].content.strip()
+            or any(turn.role != ("user" if i % 2 == 0 else "assistant") for i, turn in enumerate(turns))):
+        return JSONResponse({"error": "invalid_input"}, status_code=400)
+    if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+        return JSONResponse({"error": "not_configured"}, status_code=503)
+
+    def stock(code: str) -> dict:
+        if not WL.KR_CODE.fullmatch(code):
+            raise ValueError("invalid code")
+        response = stock_page(code)
+        if response.status_code != 200:
+            raise LookupError("stock unavailable")
+        return json.loads(response.body)
+
+    market = state["payload"] or ({**state["snap"], "stale": True} if _fresh(state["snap"], "now") else None)
+    events: queue.Queue = queue.Queue()
+    closed = threading.Event()
+
+    def emit(event: dict) -> None:
+        if closed.is_set():
+            raise ASK.AskError("cancelled")
+        events.put(event)
+
+    def run() -> None:
+        try:
+            events.put({"type": "done", **ASK.answer([turn.model_dump() for turn in turns], market, WL.search, stock,
+                                                     body.language, on_event=emit)})
+        except ASK.AskError as exc:
+            events.put({"type": "error", "error": str(exc)})
+        except Exception as exc:
+            log.warning("AI 답변 실패: %s", type(exc).__name__)
+            events.put({"type": "error", "error": "provider_error"})
+
+    def lines():
+        try:
+            while True:
+                event = events.get()
+                yield json.dumps(event, ensure_ascii=False) + "\n"
+                if event["type"] in ("done", "error"):
+                    return
+        finally:
+            closed.set()
+
+    threading.Thread(target=run, name="ask", daemon=True).start()
+    return StreamingResponse(lines(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 @app.get("/api/groups")
