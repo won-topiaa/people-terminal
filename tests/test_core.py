@@ -272,6 +272,18 @@ class WorldTest(unittest.TestCase):
         self.assertEqual(get.call_args.kwargs["headers"]["User-Agent"], W.FEED_UA)
         self.assertNotIn("Mozilla", W.FEED_UA)
 
+    def test_feed_retries_one_refusal(self):
+        import requests
+        from unittest import mock
+        feed = ("AP", "https://news.google.com/rss/search?q=x")
+        ok = mock.Mock(content=b"<rss><channel><item><title>Stocks rise</title></item></channel></rss>")
+        refused = mock.Mock(**{"raise_for_status.side_effect": requests.HTTPError("503")})
+        with mock.patch.object(W, "RETRY_AFTER", 0), mock.patch.object(W._S, "get", side_effect=[refused, ok]):
+            self.assertEqual([i["title"] for i in W._safe_fetch(feed)], ["Stocks rise"])
+        with mock.patch.object(W, "RETRY_AFTER", 0), mock.patch.object(W._S, "get", side_effect=[refused, refused]) as get:
+            self.assertIsInstance(W._safe_fetch(feed), requests.HTTPError)
+        self.assertEqual(get.call_count, 2)
+
     def test_ai_off_without_key(self):
         import os
         for k in ("GEMINI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"):

@@ -13,12 +13,14 @@ from __future__ import annotations
 import html
 import logging
 import re
+import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from typing import List
 
+import requests
 from pydantic import BaseModel, Field
 
 from . import ai
@@ -125,6 +127,7 @@ def parse_feed(source: str, xml_bytes: bytes) -> list[dict]:
 # RSS는 프로그램이 읽으라고 내놓은 것이라 우리 이름을 밝힌다. 가디언은 2026-11 무렵부터 크롬 흉내 UA(공통 세션 _S의 기본값)를
 # 403으로 막고 이 UA는 받아 준다(맥·공개 서버 모두 확인). 나머지 피드도 이 UA로 똑같이 받힌다
 FEED_UA = "workers-terminal/1.0 (+https://workersterminal.com)"
+RETRY_AFTER = 3
 
 
 def _fetch(feed: tuple[str, str]) -> list[dict]:
@@ -146,10 +149,15 @@ def fetch_all() -> tuple[list[dict], list[str]]:
 
 
 def _safe_fetch(feed):
-    try:
-        return _fetch(feed)
-    except Exception as e:  # 한 곳이 막혀도 나머지는 보여 준다
-        return e
+    for attempt in range(2):
+        try:
+            return _fetch(feed)
+        except requests.RequestException as e:  # 구글 뉴스가 가끔(갱신의 7%쯤) 한 번 거절한다: 잠깐 쉬고 한 번 더
+            if attempt:
+                return e
+            time.sleep(RETRY_AFTER)
+        except Exception as e:  # 한 곳이 막혀도 나머지는 보여 준다
+            return e
 
 
 # ---------------------------------------------------------------- 고르기
