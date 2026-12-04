@@ -327,6 +327,35 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.locator("#m .m-lines").inner_text(), "English briefing")
         self.assertIn("KOSPI in US dollars", page.locator("#m .korea-insights").inner_text())
 
+    def test_highlights_flow_history_and_briefing_inputs(self):
+        history = [{"date": f"2026-11-{n:02}", "foreign": n, "observed_at": f"2026-11-{n:02}T14:00:00+09:00"}
+                   for n in range(1, 8)]
+        basis = {"quotes_at": "2026-11-24T14:00:00+09:00",
+                 "kospi": {"as_of": "2026-11-24T13:59:00+09:00", "change_pct": -1},
+                 "flow": {"date": "2026-11-24", "foreign": -1000, "institution": -500},
+                 "news_at": "2026-11-24T13:30:00+09:00",
+                 "headlines": [{"title": "Input headline", "source": "Example", "link": "https://example.org/a"}]}
+        self.data = {**DATA, "briefing": {**DATA["briefing"], "basis": basis},
+                     "korea_insight": {"foreign_flow": history}}
+        page = self.page
+        page.add_init_script('localStorage.setItem("pt.lang", "en")')
+        page.goto(SITE)
+        self.assertIn("Korean stocks in USD", page.locator("#valueProp").inner_text())
+        self.assertIn("current quotes and flows may differ", page.locator("#briefBasis").inner_text())
+        page.locator("#briefBasis summary").click()
+        self.assertIn("2026-11-24 14:00 KST", page.locator("#briefBasis").inner_text())
+        self.assertIn("Institutional −₩50.0bn", page.locator("#briefBasis").inner_text())
+        self.assertEqual(page.locator("#briefBasis a", has_text="Input headline").get_attribute("href"), "https://example.org/a")
+        page.locator("#koreaBody .ki-history summary").click()
+        self.assertIn("2026-11-01", page.locator("#koreaBody .ki-history").inner_text())
+        page.evaluate("render(DATA)")
+        self.assertTrue(page.locator("#briefBasis details").evaluate("(e) => e.open"))
+        self.assertTrue(page.locator("#koreaBody .ki-history").evaluate("(e) => e.open"))
+        page.set_viewport_size({"width": 390, "height": 800})
+        self.assertIn("Foreign investor flows", page.locator("#m .value-prop").inner_text())
+        self.assertIn("current quotes and flows may differ", page.locator("#m .brief-context").inner_text())
+        self.assertIn("Input headline", page.locator("#m .brief-basis").inner_text())
+
     def test_source_dates_and_temperature_comparison(self):
         self.data = {**DATA, "updated": {"quotes": "2026-11-24T15:59:00+09:00"},
                      "indices": [{**DATA["indices"][0], "as_of": "2026-11-23T16:00:00-05:00"}],

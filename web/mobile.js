@@ -145,6 +145,7 @@ function mToday(d) {
   const week = d.mode === "WEEKEND" ? ((d.week || {}).indices || []) : [];  // 주말엔 미국장 줄 대신 한 주 등락
   const out = [], change = briefChange(b), lines = briefLines(b);
 
+  out.push(h("div", { class: "value-prop" }, ...valueHighlights()));
   out.push(h("article", { class: "m-card m-hero" },
     h("div", { class: "m-temp" }, h("span", { class: "m-num", text: temp.score ?? "--" }),
       h("div", null, mBand(b.label), briefAi(b) ? mAi("AI 요약") : null, h("small", { text: t("시장 온도 · 100점 만점") }), dataTime(b.at, "작성"))),
@@ -152,6 +153,7 @@ function mToday(d) {
     change ? h("p", { class: "brief-change", text: change }) : null,
     language === "en" && lines.lang === "ko" && lines.list.length ? h("small", { text: "Briefing in Korean" }) : null,
     h("ol", { class: "m-lines", lang: lines.lang }, lines.list.map((l) => h("li", { text: l }))),
+    briefBasis(b),
     week.length ? h("p", { class: "m-us" }, h("b", { text: t("이번 주") }), ...week.flatMap((q) => [" · ", `${t(q.name)} `, mChg(q.change_pct)]))
       : us && d.mode !== "MORNING" && d.mode !== "WEEKEND" ? h("p", { class: "m-us" }, h("b", { text: us.open ? t("미국장 거래 중", "US market open") : t(`미국장 ${md(us.date)} 마감`, `US close: ${md(us.date)}`) }),
         ...us.indices.slice(0, 2).flatMap((q) => [" · ", `${t(q.name)} `, mChg(q.change_pct)])) : null));

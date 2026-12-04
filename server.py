@@ -60,6 +60,7 @@ WORLD_RETRY = 10 * 60
 STORE = S.CACHE / "briefing.json"  # 서버를 다시 켜도 마지막 브리핑을 이어 쓴다
 FIRED = S.CACHE / "fired.json"     # 오늘 이미 알린 급변 문턱(다시 켜도 같은 긴급 브리핑을 또 내지 않게)
 FLOW_HISTORY = S.CACHE / "kospi_foreign_flow.json"
+FLOW_HISTORY_LIMIT = 252
 # 마지막으로 내보낸 화면 자료. 서버를 다시 켜면 첫 수집(15초~1분)이 끝날 때까지 503 대신 이걸 준다.
 # (앱인토스 검수 반려 2026-11-20: '최초 접속 20초 초과' — 배포 직후 열면 '모으는 중'으로 기다렸다)
 # SNAP_MAX_AGE보다 오래된 저장본은 안 준다(밤새 꺼졌다 켜진 서버가 어제 시세를 실시간처럼 내보내지 않게).
@@ -130,8 +131,10 @@ def _record_foreign_flow(market: dict) -> None:
             or not math.isfinite(flow["foreign"]):
         return
     entry = {"date": flow["date"], "foreign": flow["foreign"]}
+    if market.get("fetched_at"):
+        entry["observed_at"] = market["fetched_at"]
     history = [x for x in state["flow_history"] if x.get("date") != entry["date"]]
-    history = sorted(history + [entry], key=lambda x: x["date"])[-30:]
+    history = sorted(history + [entry], key=lambda x: x["date"])[-FLOW_HISTORY_LIMIT:]
     if history != state["flow_history"]:
         try:
             _save(FLOW_HISTORY, history)
@@ -229,7 +232,7 @@ def tick(now: datetime) -> None:
         en = B.surge_marks(market, today, "en")
         reason_en = "Alert · " + " · ".join(en[k] for k in new_marks if k in en)
     if reason:
-        b = B.make_briefing(mode, market, state["items"], now, reason, brief, reason_en)
+        b = B.make_briefing(mode, market, state["items"], now, reason, brief, reason_en, state["news_at"])
         state["brief"] = b
         _save_brief(b)
         log.info("브리핑 생성(%s, %s): %s", b["by"], reason, b["label"])

@@ -695,6 +695,53 @@ class KoreaInsightTest(unittest.TestCase):
             server.state.clear()
             server.state.update(saved)
 
+    def test_flow_history_retains_252_dates_and_observation_time(self):
+        import tempfile
+        from datetime import date, timedelta
+        from pathlib import Path
+        from unittest.mock import patch
+        import server
+        saved = server.state.copy()
+        try:
+            with tempfile.TemporaryDirectory() as tmp, patch.object(server, "FLOW_HISTORY", Path(tmp) / "flow.json"):
+                server.state["flow_history"] = []
+                m = market()
+                for n in range(255):
+                    day = (date(2025, 1, 1) + timedelta(days=n)).isoformat()
+                    m["flows"][0]["date"] = day
+                    m["flows"][0]["foreign"] = n
+                    m["fetched_at"] = f"{day}T14:00:00+09:00"
+                    server._record_foreign_flow(m)
+                self.assertEqual(len(server.state["flow_history"]), 252)
+                self.assertEqual(server.state["flow_history"][0]["foreign"], 3)
+                self.assertEqual(server.state["flow_history"][-1]["observed_at"], m["fetched_at"])
+                server.state["flow_history"] = []
+                server._load_brief()
+                self.assertEqual(len(server.state["flow_history"]), 252)
+        finally:
+            server.state.clear()
+            server.state.update(saved)
+
+    def test_briefing_basis_is_a_snapshot_of_inputs(self):
+        from unittest.mock import patch
+        m = market(foreign=-1000)
+        m["fetched_at"] = "2026-11-19T12:00:00+09:00"
+        m["indices"][0]["as_of"] = "2026-11-19T11:59:00+09:00"
+        items = [{"id": 0, "title": "Original headline", "source": "Example",
+                  "link": "https://example.com/news", "published": "2026-11-19T11:00:00+09:00"}]
+        with patch.object(B, "ai_briefing", return_value=None):
+            result = B.make_briefing("LIVE", m, items, at("2026-11-19T12:01"), "정기",
+                                     news_at="2026-11-19T11:58:00+09:00")
+        m["flows"][0]["foreign"] = 3000
+        m["indices"][0]["change_pct"] = -5
+        items[0]["title"] = "Changed"
+        basis = result["basis"]
+        self.assertEqual(basis["quotes_at"], "2026-11-19T12:00:00+09:00")
+        self.assertEqual(basis["news_at"], "2026-11-19T11:58:00+09:00")
+        self.assertEqual(basis["kospi"]["change_pct"], 1.0)
+        self.assertEqual(basis["flow"]["foreign"], -1000)
+        self.assertEqual(basis["headlines"][0]["title"], "Original headline")
+
 
 class UsLifeTest(unittest.TestCase):
     """미국 지표: 연준 목표 범위, 장단기 금리차, 광의 달러지수, 프레디맥 주담대, BLS 물가."""

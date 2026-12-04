@@ -604,7 +604,7 @@ class NewsCluster(BaseModel):
 
 
 class CommuterBriefing(BaseModel):
-    three_line_summary: List[str] = Field(description="출퇴근길 3줄 핵심 브리핑. 각 줄에 원인과 결과를 함께, 40자 이내")
+    three_line_summary: List[str] = Field(description="출퇴근길 3줄 핵심 브리핑. 확인된 사실 중심, 각 줄 40자 이내")
     three_line_summary_en: List[str] = Field(default_factory=list, description="three_line_summary 3줄을 같은 순서로 영어로 옮긴 것(영어 화면용). "
                                              "짧은 영어 기사체, 한글 없이. 지수·종목은 영어 이름(KOSPI, Samsung Electronics), "
                                              "원화 금액은 ₩와 bn/tn(예: ₩573.3bn)")
@@ -688,7 +688,7 @@ def ai_briefing(mode: str, market: dict, temp: dict, items: list[dict], week: di
 현재 모드는 [{mode}]입니다. 아래 시세·수급·뉴스만 근거로 지정된 스키마에 맞춰 브리핑을 쓰세요.
 
 [작성 원칙]
-1. 어려운 금융 용어는 쉬운 일상 언어로 풀고, 왜 올랐고 왜 떨어졌는지 인과관계를 설명합니다.
+1. 어려운 금융 용어는 쉬운 일상 언어로 풉니다. 기사 제목에 명시된 이유만 보도된 설명으로 쓰고, 가격 움직임과 뉴스가 함께 있다는 이유만으로 인과관계를 단정하지 않습니다.
 2. 숫자는 아래 데이터에 있는 것만 씁니다. 지어내지 않습니다. 뉴스 제목에 없는 사실도 쓰지 않습니다.
 3. 매수·매도 권유, 목표가, '지금 사라/팔아라' 같은 표현은 쓰지 않습니다.
 4. 중복되는 헤드라인은 하나의 이슈로 묶어 중요한 순서로 3~5개를 고르고, 각 이슈의 기사 번호를 article_ids에 적습니다.
@@ -727,7 +727,8 @@ def _ai_clusters(b: CommuterBriefing, items: list[dict]) -> list[dict]:
 # ---------------------------------------------------------------- 브리핑 한 벌
 
 def make_briefing(mode: str, market: dict, items: list[dict], now: datetime, reason: str,
-                  previous: dict | None = None, reason_en_text: str | None = None) -> dict:
+                  previous: dict | None = None, reason_en_text: str | None = None,
+                  news_at: str | None = None) -> dict:
     temp = temperature(market)
     rule_clusters = newsmod.cluster(items)
     quiet = us_quiet(market, now) if mode == "MORNING" else None
@@ -743,6 +744,15 @@ def make_briefing(mode: str, market: dict, items: list[dict], now: datetime, rea
         "lines_en": rule_lines_en(mode, market, rule_clusters, week, events, quiet),
         "macro_comments": {q["key"]: macro_today(q) for q in market["macro"]},
         "clusters": rule_clusters,
+        "basis": {
+            "quotes_at": market.get("fetched_at"),
+            "kospi": {k: v for k, v in (find(market["indices"], "KOSPI") or {}).items()
+                      if k in ("as_of", "change_pct")},
+            "flow": {k: v for k, v in (find(market["flows"], "KOSPI") or {}).items()
+                     if k in ("date", "foreign", "institution")},
+            "news_at": news_at,
+            "headlines": [{k: it.get(k) for k in ("title", "source", "link", "published")} for it in items],
+        },
         "seen": sorted({_seen_key(it["title"]) for it in items}),  # 주말에 '새 큰 소식'을 가릴 때 쓴다(화면엔 안 보냄)
     }
     if previous and temp["score"] is not None:

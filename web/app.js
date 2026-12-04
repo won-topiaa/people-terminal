@@ -40,6 +40,48 @@ function briefChange(b) {
 const briefLines = (b) => (language === "en" && (b.lines_en || []).length ? { list: b.lines_en, lang: "en" } : { list: b.lines || [], lang: "ko" });
 // 'AI 요약' 표시: 지금 보이는 3줄을 AI가 썼을 때만(영어 3줄이 규칙으로 만든 것이면 표시 안 함)
 const briefAi = (b) => (briefLines(b).lang === "en" && language === "en" ? b.lines_en_by === "ai" : b.by === "ai");
+function valueHighlights() {
+  return [
+    h("strong", { text: t("한국 시장을 3분 안에", "Korea's market in three minutes") }),
+    ...[t("달러 기준 한국 증시", "Korean stocks in USD"),
+      t("외국인 투자자 수급", "Foreign investor flows"),
+      t("한·영 시장 브리핑", "English market briefing")].map((text) => h("span", { text })),
+  ];
+}
+
+let briefBasisOpen = false, kiHistoryOpen = false;
+function briefBasis(b) {
+  const basis = b.basis;
+  const contents = [];
+  if (!basis) {
+    contents.push(h("p", { text: t("이전 브리핑의 입력 자료는 저장되지 않았습니다. 다음 브리핑부터 표시됩니다.",
+      "Inputs were not saved for this older briefing. They will appear with the next briefing.") }));
+  } else {
+    const quotesAt = stampText(basis.quotes_at), newsAt = stampText(basis.news_at);
+    const q = basis.kospi || {}, flow = basis.flow || {}, qAt = stampText(q.as_of);
+    contents.push(h("p", { text: t("아래는 브리핑 작성 당시의 일부 입력 자료입니다. 입력된 기사가 각 문장의 원인을 입증하지는 않습니다.",
+      "These are selected inputs captured for this briefing. Headline inputs do not establish the cause of each statement.") }));
+    if (quotesAt) contents.push(h("p", { text: t(`시세·수급 수집: ${quotesAt}`, `Quotes and flows fetched: ${quotesAt}`) }));
+    if (q.change_pct != null) contents.push(h("p", null,
+      link("https://m.stock.naver.com/domestic/index/KOSPI/total", null, t("코스피", "KOSPI")), ` ${pct(q.change_pct)}${qAt ? ` · ${qAt}` : ""}`));
+    if (flow.foreign != null || flow.institution != null) contents.push(h("p", null,
+      t("코스피 수급", "KOSPI flows"), flow.date ? ` · ${flow.date}` : "",
+      flow.foreign != null ? ` · ${t("외국인", "Foreign")} ${eok(flow.foreign)}` : "",
+      flow.institution != null ? ` · ${t("기관", "Institutional")} ${eok(flow.institution)}` : ""));
+    if (newsAt) contents.push(h("p", { text: t(`뉴스 수집: ${newsAt}`, `News fetched: ${newsAt}`) }));
+    if (basis.headlines?.length) contents.push(
+      h("p", { text: t("입력된 뉴스 제목 (원문)", "Input headlines (original language)") }),
+      h("ul", null, basis.headlines.map((it) => h("li", null,
+        link(it.link, null, it.title || ""), it.source ? ` · ${it.source}` : "",
+        stampText(it.published) ? ` · ${stampText(it.published)}` : ""))));
+  }
+  return h("div", { class: "brief-context" },
+    h("p", { text: t("브리핑은 작성 당시 자료 기준입니다. 현재 시세·수급과 다를 수 있습니다.",
+      "Briefing uses data from when it was written; current quotes and flows may differ.") }),
+    h("details", { class: "brief-basis", open: briefBasisOpen },
+      h("summary", { text: t("브리핑 근거·시점", "Briefing inputs & timing"),
+        onclick: (event) => { briefBasisOpen = !event.currentTarget.parentElement.open; } }), ...contents));
+}
 function renderBrief(d) {
   const b = d.briefing, temp = b.temperature || {};
   $("#boardTitle").textContent = t(d.mode_label);
@@ -59,6 +101,8 @@ function renderBrief(d) {
   const lines = briefLines(b);
   $("#lines").lang = lines.lang;
   $("#lines").replaceChildren(...lines.list.map((l) => h("li", { text: l })));
+  $("#briefBasis").replaceChildren(briefBasis(b));
+  $("#valueProp").replaceChildren(...valueHighlights());
   $(".source-language").hidden = !(language === "en" && lines.lang === "ko" && lines.list.length);  // 영어판이 없을 때만 'Briefing in Korean'
   $("#tempComps").replaceChildren(...(temp.components || []).map((c) => h("li", null,
     h("span", null, t(c.name), c.note ? h("small", { text: t(c.note) }) : null),
@@ -88,10 +132,17 @@ function koreaInsights(d) {
       note(`${ex.as_of} · ${t("한국은행 ECOS · 수출액 자체가 아닌 지수", "Bank of Korea ECOS · index, not export value")}`),
       link(ex.url, { class: "ki-source" }, t("출처 보기", "Source")))
       : note(t("수출 지수 자료를 사용할 수 없습니다.", "Export index data is unavailable."))));
+  const entries = history.slice().reverse();
+  const flowRow = (x) => h("div", null, row(x.date, eok(x.foreign)),
+    x.observed_at ? dataTime(x.observed_at, "수집") : null);
   blocks.push(block(t("외국인 코스피 수급 추이", "Foreign flows into KOSPI"),
-    history.length ? h("div", null, ...history.slice(-5).reverse().map((x) => row(x.date, eok(x.foreign))),
-      note(t("서버가 수집한 날짜만 표시합니다. 각 날짜의 마지막 관측값이며 장중 수치는 잠정치일 수 있습니다.",
-        "Only dates collected by this server are shown. Each is the last observation recorded for that date and may be provisional.")),
+    history.length ? h("div", null, ...entries.slice(0, 5).map(flowRow),
+      entries.length > 5 ? h("details", { class: "ki-history", open: kiHistoryOpen },
+        h("summary", { text: t(`이전 기록 ${entries.length - 5}개 더 보기`, `Show ${entries.length - 5} earlier observations`),
+          onclick: (event) => { kiHistoryOpen = !event.currentTarget.parentElement.open; } }),
+        ...entries.slice(5).map(flowRow)) : null,
+      note(t("서버가 수집한 날짜의 마지막 관측값입니다. 지난 날짜도 최종 마감값이 아닐 수 있습니다.",
+        "Last observation collected for each date. Even past dates may not be final closing figures.")),
       link("https://m.stock.naver.com/domestic/index/KOSPI/total", { class: "ki-source" }, t("출처: 네이버 증권", "Source: Naver Finance")))
       : note(t("수급 기록을 모으는 중입니다.", "Collecting flow history."))));
   blocks.push(block(t("한국 주요 일정", "Korea events to watch"),

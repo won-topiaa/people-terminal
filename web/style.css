@@ -175,6 +175,18 @@ button { font: inherit; color: inherit; }
 }
 .language-btn { font-weight: 650; }
 html:not([lang="en"]) .source-language, .source-language:has(+ #lines:empty) { display: none; }
+.value-prop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.value-prop strong { font-size: 13px; }
+.value-prop span { color: var(--muted); font-size: 12px; }
+.value-prop span::before { content: "·"; padding-right: 8px; }
+.brief-context { margin-top: 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.brief-context > p { margin: 0 0 5px; }
+.brief-basis summary { cursor: pointer; color: var(--ink-2); font-weight: 600; }
+.brief-basis p { margin: 8px 0; }
+.brief-basis ul { margin: 6px 0; padding-left: 18px; }
+.brief-basis li + li { margin-top: 4px; }
+.ki-history { margin-top: 8px; font-size: 12px; }
+.ki-history summary { cursor: pointer; color: var(--ink-2); }
 .korea-insights { display: grid; gap: 16px; }
 .ki-block + .ki-block { border-top: 1px solid var(--line); padding-top: 14px; }
 .ki-block h3 { margin: 0 0 8px; font-size: 13px; }
