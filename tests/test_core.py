@@ -149,6 +149,36 @@ class CloseWordTest(unittest.TestCase):
 
 
 class BitcoinUsdTest(unittest.TestCase):
+    def test_recovers_from_connection_reset(self):
+        from io import BytesIO
+        from unittest import mock
+        from urllib3.connectionpool import HTTPSConnectionPool
+        from urllib3.exceptions import ProtocolError
+        from urllib3.response import HTTPResponse
+        from terminal import sources as S
+
+        reset = ProtocolError("Connection aborted.", ConnectionResetError(104, "Connection reset by peer"))
+        response = HTTPResponse(body=BytesIO(b'{"price": "90000"}'), status=200, preload_content=False)
+        with mock.patch.object(HTTPSConnectionPool, "_make_request", side_effect=[reset, response]) as request:
+            self.assertEqual(S._json(f"{S.COINBASE}/ticker"), {"price": "90000"})
+        self.assertEqual(request.call_count, 2)
+
+    def test_persistent_connection_reset_remains_an_error(self):
+        from unittest import mock
+        from urllib3.connectionpool import HTTPSConnectionPool
+        from urllib3.exceptions import ProtocolError
+        from terminal import sources as S
+
+        reset = ProtocolError("Connection aborted.", ConnectionResetError(104, "Connection reset by peer"))
+        errors = []
+        with mock.patch.object(HTTPSConnectionPool, "_make_request", side_effect=reset) as request, \
+                mock.patch("urllib3.util.retry.time.sleep"):
+            result = S._safe(S.bitcoin_usd, errors=errors, label="비트코인(달러)")
+        self.assertIsNone(result)
+        self.assertEqual(request.call_count, 3)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("ConnectionError", errors[0])
+
     def test_coinbase_quote_compares_with_todays_utc_open(self):
         from datetime import timezone
         from unittest import mock
