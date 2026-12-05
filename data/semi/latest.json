@@ -2,7 +2,7 @@
  "version": 2,
  "score": 26,
  "band": "공포",
- "change": -3.2,
+ "change": -3.8,
  "spark": [
   43.1,
   43.2,
@@ -63,7 +63,7 @@
   27.0,
   27.2,
   29.5,
-  26.3
+  25.7
  ],
  "as_of": "20261204",
  "markets": [
@@ -72,27 +72,27 @@
    "name": "미국 · 필라델피아 반도체",
    "url": "https://m.stock.naver.com/worldstock/index/.SOX",
    "date": "20261204",
-   "score": 17,
+   "score": 16,
    "band": "극단적 공포",
-   "change": -5.4,
+   "change": -6.7,
    "groups": [
     {
      "key": "trend",
      "name": "추세",
-     "score": 17,
+     "score": 16,
      "weight": 1.0,
      "items": [
       {
        "key": "mom",
        "name": "125일 평균 대비",
-       "value": "-19.6%",
-       "score": 3
+       "value": "-20.1%",
+       "score": 2
       },
       {
        "key": "dd",
        "name": "1년 고점 대비",
-       "value": "-35.6%",
-       "score": 2
+       "value": "-36.0%",
+       "score": 1
       },
       {
        "key": "rsi",
@@ -105,20 +105,20 @@
     {
      "key": "vol",
      "name": "변동성",
-     "score": 17,
+     "score": 13,
      "weight": 1.0,
      "items": [
       {
        "key": "rv",
        "name": "20일 변동성(낮을수록 탐욕)",
-       "value": "90%",
+       "value": "91%",
        "score": 2
       },
       {
        "key": "vix",
        "name": "VIX(50일 평균 대비, 낮을수록 탐욕)",
-       "value": "+6%",
-       "score": 32
+       "value": "+10%",
+       "score": 24
       }
      ]
     },
@@ -145,20 +145,20 @@
     {
      "key": "flow",
      "name": "자금 흐름",
-     "score": 5,
+     "score": 4,
      "weight": 1.0,
      "items": [
       {
        "key": "rs",
        "name": "상대 강도(60일)",
-       "value": "-15.9%",
-       "score": 4
+       "value": "-16.1%",
+       "score": 3
       },
       {
        "key": "upratio",
        "name": "오른 날 거래대금 비중(20일)",
-       "value": "42%",
-       "score": 6
+       "value": "41%",
+       "score": 5
       }
      ]
     }
@@ -223,7 +223,7 @@
     21.0,
     21.0,
     22.7,
-    17.3
+    16.0
    ]
   },
   {
@@ -400,5 +400,5 @@
    ]
   }
  ],
- "generated_at": "2026-12-05T01:26:27+09:00"
+ "generated_at": "2026-12-05T12:47:49+09:00"
 }
