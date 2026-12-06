@@ -1,6 +1,8 @@
 """해외 언론 핵심 기사.
 
-- 결제 없이 읽히는 곳만: CNBC·BBC·가디언·인베스팅닷컴은 공개 RSS, 로이터·AP·야후 파이낸스는 구글 뉴스 검색 RSS.
+- 결제 없이 읽히는 곳만: CNBC(증시·경제·기술·세계)·BBC·가디언·마켓워치·테크크런치(AI)는 공개 RSS,
+  로이터·AP·야후 파이낸스(블룸버그 기사 포함)·닛카이 아시아·코인데스크는 구글 뉴스 검색 RSS(site: 그 매체 기사만).
+- 유럽·중국·일본 증시와 빅테크 실적은 구글 뉴스 주제 검색으로 넓게 받는다(언론사는 기사마다 다르다).
 - 제목과 RSS 요약(언론사가 배포용으로 낸 한두 문장)만 쓰고 본문은 가져오지 않는다. 카드를 누르면 원문으로 간다.
 - 순서는 규칙으로 정한다: 여러 곳이 함께 다룬 기사 > 시장 낱말이 많은 기사 > 최근 기사. 한 언론사는 최대 4건.
 - AI가 켜져 있으면(terminal/ai.py) 후보 가운데 한국 투자자에게 중요한 순서로 고르고 한국어 제목·한 줄 요약을 붙인다.
@@ -14,6 +16,7 @@ import html
 import logging
 import re
 import time
+import urllib.parse
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -28,21 +31,46 @@ from .sources import KST, _S
 
 log = logging.getLogger("terminal.world")
 
-# 결제 없이 읽을 수 있는 곳만(블룸버그·FT·WSJ·마켓워치는 대부분 유료라 뺐다).
-# 로이터·AP·야후 파이낸스는 공개 RSS가 없어 구글 뉴스 검색으로 받는다.
+# 결제 없이 읽을 수 있는 곳만(블룸버그·FT·WSJ는 본문이 유료라 직접 RSS를 넣지 않았다. 블룸버그 기사는 야후가 싣는 것만).
+# 로이터·AP·야후 파이낸스·블룸버그·닛카이 아시아·코인데스크는 공개 RSS가 없거나 막혀 구글 뉴스 검색(site:)으로 받는다.
+# 2026-12-07 확인: 아래 24개 피드 모두 200 응답. 닛카이 아시아 직접 RSS(asia.nikkei.com/rss/feed/nar)는 빈 문서,
+# 코인데스크 직접 RSS(coindesk.com/arc/outboundfeeds/rss/)는 429(Too Many Requests)가 계속 나 구글 뉴스로 받는다.
+GN = "https://news.google.com/rss/search?q={}&hl=en-US&gl=US&ceid=US:en"
+
+
+def _gn(query: str) -> str:
+    return GN.format(urllib.parse.quote(query))
+
+
 FEEDS = [
-    ("Reuters", "https://news.google.com/rss/search?q=site:reuters.com+(stocks+OR+markets+OR+economy+OR+fed)"
-                "+when:1d&hl=en-US&gl=US&ceid=US:en"),
-    ("AP", "https://news.google.com/rss/search?q=site:apnews.com+(stocks+OR+markets+OR+economy+OR+fed)"
-                "+when:1d&hl=en-US&gl=US&ceid=US:en"),
-    ("Yahoo Finance", "https://news.google.com/rss/search?q=site:finance.yahoo.com+(stocks+OR+markets+OR+fed)"
-                "+when:1d&hl=en-US&gl=US&ceid=US:en"),
+    # 공개 RSS — 증시·경제 (CNBC는 섹션 피드가 따로 있다: 종합·증시·경제·기술·세계)
     ("CNBC", "https://www.cnbc.com/id/100003114/device/rss/rss.html"),
     ("CNBC", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839069"),
     ("CNBC", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258"),
+    ("CNBC", "https://www.cnbc.com/id/19854910/device/rss/rss.html"),
+    ("CNBC", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100727362"),
     ("BBC", "https://feeds.bbci.co.uk/news/business/rss.xml"),
     ("The Guardian", "https://www.theguardian.com/business/rss"),
-    ("Investing.com", "https://www.investing.com/rss/news.rss"),
+    ("MarketWatch", "https://feeds.content.dowjones.io/public/rss/mw_topstories"),
+    # 공개 RSS — AI (AI 칩·모델 기사가 여기서 먼저 나온다)
+    ("TechCrunch", "https://techcrunch.com/category/artificial-intelligence/feed/"),
+    # 구글 뉴스 검색 — 통신사·매체별(site: 그 매체 기사만, 최근 1일)
+    ("Reuters", _gn("site:reuters.com (stocks OR markets OR economy OR fed) when:1d")),
+    ("Reuters", _gn('site:reuters.com ("Federal Reserve" OR FOMC OR "rate cut" OR inflation OR Powell) when:1d')),
+    ("Reuters", _gn('site:reuters.com (semiconductor OR chipmaker OR Nvidia OR "artificial intelligence") when:1d')),
+    ("Reuters", _gn('site:reuters.com (tariffs OR "trade war" OR sanctions OR "China economy") when:1d')),
+    ("Reuters", _gn("site:reuters.com (oil OR OPEC OR gold OR commodities) when:1d")),
+    ("AP", _gn("site:apnews.com (stocks OR markets OR economy OR fed) when:1d")),
+    ("AP", _gn('site:apnews.com ("Federal Reserve" OR inflation OR earnings OR tariffs) when:1d')),
+    ("Yahoo Finance", _gn("site:finance.yahoo.com (stocks OR markets OR fed) when:1d")),
+    ("Bloomberg", _gn("site:finance.yahoo.com Bloomberg when:1d")),  # 야후 파이낸스가 싣는 블룸버그 기사
+    ("Nikkei Asia", _gn("site:asia.nikkei.com (economy OR stocks OR chip OR China) when:1d")),
+    ("CoinDesk", _gn("site:coindesk.com (bitcoin OR crypto) when:1d")),
+    # 구글 뉴스 주제 검색 — 유럽·중국·일본 증시, 빅테크 실적(언론사가 기사마다 달라 이름을 'Google News'로 둔다)
+    ("Google News", _gn('("European stocks" OR DAX OR FTSE OR ECB) when:1d')),
+    ("Google News", _gn('("China stocks" OR yuan OR "People\'s Bank of China") when:1d')),
+    ("Google News", _gn('("Japan stocks" OR Nikkei OR yen OR "Bank of Japan") when:1d')),
+    ("Google News", _gn('("Big Tech" OR Nvidia OR Microsoft OR Apple OR Amazon) earnings when:1d')),
 ]
 # 결제해야 읽는 기사 주소(CNBC Pro 등)는 뺀다
 PAYWALL = ("cnbc.com/pro/", "/pro/news", "investing.com/pro/")
@@ -50,11 +78,13 @@ PAYWALL = ("cnbc.com/pro/", "/pro/news", "investing.com/pro/")
 PAYWALL_TITLE = re.compile(r"buy it now|analyst calls|biggest calls|stocks? to buy|to buy now|stock picks|top picks|"
                            r"should you buy|is it a buy|buy the dip|sell it now", re.I)
 # 같은 기사를 여러 곳이 썼을 때 대표로 보여 줄 순서
-PRIORITY = {"Reuters": 3, "AP": 3, "CNBC": 2, "Yahoo Finance": 2, "BBC": 2, "The Guardian": 2, "Investing.com": 1}
+PRIORITY = {"Reuters": 3, "AP": 3, "Bloomberg": 3, "CNBC": 2, "Yahoo Finance": 2, "BBC": 2, "The Guardian": 2,
+            "MarketWatch": 2, "Nikkei Asia": 2, "CoinDesk": 1, "TechCrunch": 1, "Investing.com": 1}
 PER_FEED = 25
 HOURS = 24
 LIMIT = 10
 PER_SOURCE = 4
+FETCH_WORKERS = 20  # 피드를 동시에 받는 수(24개 피드가 두 바퀴 안에 끝난다)
 
 # 시장 낱말과 무게. 제목에 있으면 그대로, 요약에만 있으면 절반.
 TERMS = {
@@ -139,7 +169,7 @@ def _fetch(feed: tuple[str, str]) -> list[dict]:
 
 def fetch_all() -> tuple[list[dict], list[str]]:
     items, errors = [], []
-    with ThreadPoolExecutor(max_workers=len(FEEDS)) as ex:
+    with ThreadPoolExecutor(max_workers=min(FETCH_WORKERS, len(FEEDS))) as ex:
         for feed, res in zip(FEEDS, ex.map(_safe_fetch, FEEDS)):
             if isinstance(res, Exception):
                 errors.append(f"{feed[0]}: {type(res).__name__}")

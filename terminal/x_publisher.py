@@ -4,7 +4,12 @@
 피클이 기사 본문 발췌를 읽어 280자 영문 요약(끝에 `Sources: 언론사명`)을 써서
 POST /api/x/publish로 보낸다. 이 모듈은 그 두 API 뒤의 일을 맡는다.
 
-- 후보는 무료로 읽히는 RSS·구글 뉴스 검색에서만 모은다(X API 검색은 건마다 과금).
+- 후보는 무료로 읽히는 RSS·구글 뉴스 검색에서만 모은다(X API 검색은 건마다 과금). 해외 소스는 world.py의 24개 피드
+  (공개 RSS + 구글 뉴스 site: 검색)로 넓혔고, 그 위에 한국 언론 영문판·한국 관련 구글 뉴스 검색을 더한다.
+- 사장님 지시(2026-12-06): "해외 기사를 집중적으로 분석해서 올리고 도저히 없으면 한국 기사로 올려".
+  그래서 후보마다 origin(global/korea)을 붙이고 global을 먼저, 그 안에서만 점수 순으로 놓는다. korea는 해외 후보가
+  전혀 없을 때 쓰는 예비 후보다(이야기를 다룬 언론사가 모두 한국 언론 영문판(krnews.FEEDS)일 때만 korea).
+- 한 번에 12건(LIMIT)까지 후보를 만들고 상위 8건의 기사 본문 발췌를 읽는다(EXCERPT_MAX).
 - 12시간이 지난 기사, 최근에 이미 올린 이야기(같은 제목·낱말이 겹치는 이야기)는 뺀다.
 - 점수 = 증시 낱말 무게(world.TERMS) + 종목 티커 + 같은 이야기를 다룬 언론사 수(교차 보도 2곳 이상 우선)
   + 최신성. 한 곳만 다룬 기사는 1점 깎아, 확인된 이야기가 먼저 올라가게 한다.
@@ -52,9 +57,10 @@ URL_LEN = 23
 DAILY_DEFAULT, DAILY_MIN, DAILY_MAX = 8, 6, 10
 MIN_GAP = timedelta(minutes=30)
 HOURS = 12               # 이보다 오래된 기사는 후보에서 뺀다
-LIMIT = 3                # 한 번에 보여 줄 후보 수
+LIMIT = 12               # 한 번에 보여 줄 후보 수(해외 먼저)
+MAX_LIMIT = 15           # API가 받는 limit 상한(후보를 만드는 양은 LIMIT까지만)
 EXCERPT_CHARS = 1200
-EXCERPT_MAX = 4          # 한 번에 읽어 줄 기사 본문 수(상위 3건 × 교차 보도 확인용)
+EXCERPT_MAX = 8          # 한 번에 읽어 줄 기사 본문 수(상위 후보들이 대부분 발췌를 갖도록)
 EXCERPT_TIMEOUT = 8
 MIN_SCORE = 4.5          # 한 곳만 다룬 기사는 증시 낱말이 무겁거나 티커가 있어야 넘는다
 DEDUPE_DAYS = 2          # 이 안에 올린 이야기와 겹치면 다시 올리지 않는다
@@ -180,7 +186,7 @@ def _safe_fetch(feed):
 
 def fetch_all() -> tuple[list[dict], list[str]]:
     items, errors = [], []
-    with ThreadPoolExecutor(max_workers=min(12, len(FEEDS))) as ex:
+    with ThreadPoolExecutor(max_workers=min(W.FETCH_WORKERS, len(FEEDS))) as ex:
         for feed, res in zip(FEEDS, ex.map(_safe_fetch, FEEDS)):
             if isinstance(res, Exception):
                 errors.append(f"{feed[0]}: {type(res).__name__}")
@@ -209,6 +215,19 @@ def story_id(tokens: set[str]) -> str:
     return hashlib.sha1(" ".join(sorted(tokens)).encode("utf-8")).hexdigest()[:12]
 
 
+# 한국 언론 영문판(krnews.FEEDS) 이름. 'The Korea Herald'처럼 관사가 붙는 표기도 같은 곳으로 본다.
+KR_SOURCES = {n for name, _, _ in K.FEEDS for n in (name.lower(), "the " + name.lower())}
+
+
+def origin_of(outlets: set[str]) -> str:
+    """그 이야기를 다룬 언론사가 모두 한국 언론 영문판이면 'korea', 아니면 'global'.
+
+    로이터·CNBC가 다룬 한국 관련 뉴스도 해외 보도라 global이다(사장님 지시: 해외 먼저, 한국은 예비).
+    """
+    names = {(o or "").strip().lower() for o in outlets if (o or "").strip()}
+    return "korea" if names and names <= KR_SOURCES else "global"
+
+
 def _posted(tokens: set[str], sid: str, links: set[str], posts: list[dict]) -> bool:
     """최근 게시 이력과 같은 이야기인지(번호·낱말 겹침·같은 기사 주소)."""
     for p in posts:
@@ -222,7 +241,7 @@ def _posted(tokens: set[str], sid: str, links: set[str], posts: list[dict]) -> b
 
 
 def stories(items: list[dict], now: datetime, posts: list[dict] | None = None, limit: int = LIMIT) -> list[dict]:
-    """기사 → 이야기(같은 사건 묶음) 목록. 12시간·중복을 거르고 점수 순으로 돌려준다."""
+    """기사 → 이야기(같은 사건 묶음) 목록. 12시간·중복을 거르고 **해외 먼저**, 그 안에서 점수 순으로 돌려준다."""
     fresh, seen = [], set()
     for it in items:
         if not it.get("published"):
@@ -271,6 +290,7 @@ def stories(items: list[dict], now: datetime, posts: list[dict] | None = None, l
             "story_id": sid,
             "title": lead["title"],
             "source": lead["source"],
+            "origin": origin_of(outlets),  # global 먼저, korea는 해외 후보가 없을 때의 예비
             "also": also,
             "outlets": len(outlets),
             "cross": len(outlets) >= 2,  # 두 곳 이상이 함께 다룬 이야기
@@ -284,7 +304,9 @@ def stories(items: list[dict], now: datetime, posts: list[dict] | None = None, l
             "links": [{"source": x["source"], "url": x["link"]} for x in ordered],
             "keywords": sorted(lead["_tok"]),
         }))
-    scored.sort(key=lambda x: -x[0])  # 같은 점수면 최신 이야기가 먼저(묶음 순서가 최신순)
+    # 해외 후보가 먼저, 그 안에서 점수 내림차순, 그다음 한국 후보(해외가 없을 때만 쓰이는 예비).
+    # 점수가 같으면 묶음 순서(=최신순)를 지켜 최신 이야기가 먼저 온다.
+    scored.sort(key=lambda x: (0 if x[1]["origin"] == "global" else 1, -x[0]))
     return [c for _, c in scored[:limit]]
 
 
@@ -624,7 +646,7 @@ def candidates(now: datetime | None = None, limit: int = LIMIT, force: bool = Fa
         "ok": True, "at": data.get("at"), "status": st,
         # 올릴 만한 게 있고 한도·간격이 남았을 때만 true. 피클은 이 값이 true일 때만 깨어난다.
         "wake": bool(cands) and st["remaining"] > 0 and not st["wait"],
-        "candidates": cands[:max(1, min(limit, 5))],
+        "candidates": cands[:max(1, min(limit, LIMIT))],
         "errors": data.get("errors") or [],
     }
 
