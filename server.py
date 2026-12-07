@@ -617,8 +617,8 @@ def _x_relay(request: Request) -> None:
 
 
 @app.get("/api/x/candidates")
-def x_candidates(request: Request, limit: int = Query(XP.LIMIT, ge=1, le=5)) -> JSONResponse:
-    """남은 일일 한도·마지막 게시 시각·상위 후보(제목·언론사·점수·본문 발췌)."""
+def x_candidates(request: Request, limit: int = Query(XP.LIMIT, ge=1, le=XP.MAX_LIMIT)) -> JSONResponse:
+    """남은 일일 한도·마지막 게시 시각·상위 후보(제목·언론사·점수·본문 발췌). 해외 후보가 먼저 온다."""
     _x_relay(request)
     try:
         data = XP.candidates(limit=limit)

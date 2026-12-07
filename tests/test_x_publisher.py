@@ -106,6 +106,72 @@ class StoriesTest(TempStore):
         self.assertIsNone(got[0]["summary"])  # 구글 뉴스 요약은 링크 목록이라 쓰지 않는다
 
 
+class OriginTest(TempStore):
+    """해외 우선: global 후보가 점수가 낮아도 korea 후보보다 앞에 온다(2026-12-06 사장님 지시)."""
+
+    NOW = at("2026-12-05T09:00")
+    KOREA = [art("Yonhap", "KOSPI surges 3% on Samsung Electronics, SK Hynix rally", 1, now=NOW, link="https://y/1"),
+             art("Korea Herald", "KOSPI jumps 3% led by Samsung, SK Hynix", 2, now=NOW, link="https://k/1"),
+             art("KED Global", "KOSPI rallies 3% as Samsung, SK Hynix gain", 0.5, now=NOW, link="https://kg/1")]
+    GLOBAL = [art("CNBC", "S&P 500 slips as traders weigh Fed rate cut", 5, now=NOW, link="https://c/1"),
+              art("Reuters", "S&P 500 edges lower before Fed decision", 6, now=NOW, link="https://r/1")]
+
+    def test_global_candidates_come_before_korea_ones(self):
+        got = XP.stories(self.KOREA + self.GLOBAL, self.NOW)
+        self.assertEqual([s["origin"] for s in got], ["global", "korea"])
+        self.assertGreater(got[1]["score"], got[0]["score"])  # 점수는 한국이 높아도 순서는 해외가 먼저
+        self.assertIn(got[0]["title"], ["S&P 500 slips as traders weigh Fed rate cut",
+                                       "S&P 500 edges lower before Fed decision"])
+        self.assertEqual(got[0]["source"], "Reuters")  # 대표 기사는 통신사가 먼저
+
+    def test_korea_is_reserved_until_no_global_candidate_is_left(self):
+        self.assertEqual([s["origin"] for s in XP.stories(self.KOREA, self.NOW)], ["korea"])  # 해외가 없으면 한국이 나온다
+        self.assertNotEqual(XP.stories(self.KOREA, self.NOW), [])
+
+    def test_origin_field_judges_by_the_outlets_that_covered_the_story(self):
+        self.assertEqual(XP.origin_of({"Yonhap"}), "korea")
+        self.assertEqual(XP.origin_of({"Yonhap", "Korea Herald", "KED Global"}), "korea")
+        self.assertEqual(XP.origin_of({"The Korea Herald"}), "korea")        # 관사가 붙어도 같은 곳
+        self.assertEqual(XP.origin_of({"Yonhap", "Reuters"}), "global")     # 로이터가 다룬 한국 뉴스 = 해외 보도
+        self.assertEqual(XP.origin_of({"CNBC"}), "global")
+        self.assertEqual(XP.origin_of({"매일경제"}), "global")               # krnews.FEEDS에 없는 곳은 해외 후보로
+        # 후보 dict에 실제로 실린다
+        self.assertEqual(XP.stories(self.KOREA, self.NOW)[0]["origin"], "korea")
+
+
+class CandidateLimitTest(TempStore):
+    """후보 상한 확대(LIMIT 12, API le=15)."""
+
+    NOW = at("2026-12-05T09:00")
+    NAMES = [("Nvidia", "NVDA"), ("Tesla", "TSLA"), ("Apple", "AAPL"), ("Microsoft", "MSFT"),
+             ("Amazon", "AMZN"), ("Alphabet", "GOOGL"), ("Meta", "META"), ("Broadcom", "AVGO"),
+             ("Oracle", "ORCL"), ("Netflix", "NFLX"), ("Boeing", "BA"), ("Walmart", "WMT"),
+             ("Disney", "DIS"), ("Pfizer", "PFE"), ("Ford", "F")]
+
+    def items(self):
+        out = []
+        for i, (name, ticker) in enumerate(self.NAMES):
+            title = f"{name} shares rise ${ticker}"
+            out.append(art("Reuters", title, 1, now=self.NOW, link=f"https://r/{i}"))
+            out.append(art("CNBC", title, 1.5, now=self.NOW, link=f"https://c/{i}"))
+        return out
+
+    def test_stories_returns_twelve_candidates(self):
+        self.assertEqual(XP.LIMIT, 12)
+        got = XP.stories(self.items(), self.NOW)
+        self.assertEqual(len(got), 12)
+        self.assertEqual(len({s["story_id"] for s in got}), 12)
+        self.assertTrue(all(s["origin"] == "global" for s in got))
+        self.assertEqual(len(XP.stories(self.items(), self.NOW, limit=5)), 5)
+
+    def test_candidates_accepts_limit_up_to_fifteen_but_serves_at_most_twelve(self):
+        with mock.patch.object(XP, "fetch_all", return_value=(self.items(), [])), \
+             mock.patch.object(XP, "excerpt", return_value=None):
+            self.assertEqual(len(XP.candidates(self.NOW, limit=12, force=True)["candidates"]), 12)
+            self.assertEqual(len(XP.candidates(self.NOW, limit=15, force=True)["candidates"]), 12)
+            self.assertEqual(len(XP.candidates(self.NOW, force=True)["candidates"]), 12)  # 기본값
+
+
 class StatusTest(TempStore):
     """일일 한도(KST 날짜 기준)와 최소 간격."""
 
@@ -414,6 +480,14 @@ class ServerApiTest(TempStore):
         self.assertTrue(r.json()["ok"])
         self.assertEqual(r.json()["status"]["limit"], 8)
         self.assertEqual(r.headers["cache-control"], "no-store")
+
+    def test_candidates_limit_is_accepted_up_to_fifteen(self):
+        """limit=12(기본)까지 422 없이 통과, 상한을 넘는 요청만 422."""
+        os.environ["X_RELAY_SECRET"] = "s3cret"
+        h = {"Authorization": "Bearer s3cret"}
+        with mock.patch.object(XP, "fetch_all", return_value=([], [])):
+            for q, code in (("?limit=12", 200), ("?limit=15", 200), ("?limit=16", 422), ("?limit=0", 422)):
+                self.assertEqual(self.client.get("/api/x/candidates" + q, headers=h).status_code, code, q)
 
     def test_publish_dry_run_and_validation(self):
         os.environ["X_RELAY_SECRET"] = "s3cret"

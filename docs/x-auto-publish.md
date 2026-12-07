@@ -4,6 +4,10 @@
 서버가 `@workersterminal` 계정으로 올린다. X API **검색**은 건마다 과금이라 쓰지 않고, 무료인 RSS·구글 뉴스로
 후보를 모은다. 코드는 `terminal/x_publisher.py`, API는 `server.py`의 `/api/x/*` 두 개다.
 
+**해외 우선(2026-12-07)**: 사장님 지시 "해외 기사를 집중적으로 분석해서 올리고 도저히 없으면 한국 기사로 올려"에 맞춰
+해외 소스를 24개 피드로 넓히고, 후보마다 `origin`(global/korea)을 붙여 **global을 먼저, 그 안에서 점수 순**으로 놓는다.
+korea 후보는 해외 후보가 하나도 없을 때만 쓰는 예비다. 한 번에 후보 12건까지 만든다.
+
 ```
 [RSS · 구글 뉴스(무료)]  →  후보·점수·중복 제거·본문 발췌   ← terminal/x_publisher.py
         ↓  GET /api/x/candidates (Bearer X_RELAY_SECRET)
@@ -59,7 +63,9 @@
 두 API 모두 `Authorization: Bearer <X_RELAY_SECRET>`가 필요하다. `X_RELAY_SECRET`이 없으면 **503**(자동 게시 꺼짐),
 토큰이 틀리면 **401**. 이 값이 없을 때 다른 화면·API는 예전과 똑같이 동작한다.
 
-### `GET /api/x/candidates?limit=3`
+### `GET /api/x/candidates?limit=12`
+
+`limit`은 1~15(기본 12, 넘는 요청은 422). 응답 후보는 많아야 `LIMIT`(12)건이다.
 
 ```json
 {
@@ -74,6 +80,7 @@
       "story_id": "3f9c1a7b2d40",
       "title": "Neoclouds, chip stocks plunge as WSJ reports OpenAI revenue weakness",
       "source": "CNBC",
+      "origin": "global",
       "also": ["Chosunbiz", "theoptimist.news"],
       "outlets": 3, "cross": true, "score": 15.0,
       "published": "2026-12-04T23:40+09:00",
@@ -90,9 +97,13 @@
 ```
 
 - `wake`: 후보가 있고, 오늘 한도가 남았고, 최소 간격(30분)도 지났을 때만 `true`. **피클은 이 값이 `true`일 때만 깨어난다.**
-- `candidates`: 최대 3건(점수 순). 같은 사건을 여러 곳이 다룬 기사는 묶어서 한 건으로 센다(`outlets`·`also`).
-- `excerpts`: 직접 RSS를 주는 언론사(CNBC·BBC·가디언·인베스팅닷컴·연합 영문·코리아헤럴드 등)의 **본문 앞부분 1,200자**.
+- `candidates`: 최대 12건. **`origin`이 `global`인 후보가 먼저**(그 안에서 점수 순), 그다음 `korea` 후보(해외 후보가 없을 때만 나온다).
+  같은 사건을 여러 곳이 다룬 기사는 묶어서 한 건으로 센다(`outlets`·`also`).
+- `origin`: 그 이야기를 다룬 언론사가 **모두** 한국 언론 영문판(`krnews.FEEDS` — 연합 영문·코리아헤럴드·코리아타임스·KED Global·BusinessKorea)일 때만 `korea`,
+  아니면 `global`이다. 로이터·CNBC가 다룬 한국 관련 뉴스도 해외 보도라 `global`이다.
+- `excerpts`: 직접 RSS를 주는 언론사(CNBC·BBC·가디언·마켓워치·테크크런치·연합 영문·코리아헤럴드 등)의 **본문 앞부분 1,200자**.
   구글 뉴스 주소는 자바스크립트로 넘겨 서버가 본문을 못 읽으므로, 그런 기사만 있는 이야기는 `excerpts: []`로 온다.
+  상위 후보부터 최대 8건(이야기마다 2건까지)의 본문을 병렬로 읽는다(한 건 8초 제한).
   그때는 피클이 기사 제목으로 원문을 찾아 읽는다.
 - 후보 모음은 10분 재사용한다(피클이 한 시간에 한 번 불러도 바깥 출처는 한 번씩만 부른다).
 
@@ -148,6 +159,12 @@ PY
 
 ## 4. 점수와 거르기 (운영자가 알면 좋은 것)
 
+- **소스**: `terminal/world.py`의 `FEEDS` 24개 — 공개 RSS(CNBC 종합·증시·경제·기술·세계, BBC, 가디언, 마켓워치, 테크크런치 AI)
+  + 구글 뉴스 `site:` 검색(로이터 5종[증시·연준·반도체·관세·원자재], AP 2종, 야후 파이낸스, 야후 경유 블룸버그, 닛카이 아시아, 코인데스크)
+  + 주제 검색(유럽·중국·일본 증시, 빅테크 실적). 여기에 한국 언론 영문판 5곳(`terminal/krnews.py`)과 한국 관련 구글 뉴스 3개가 더해진다.
+  피드는 20개씩 병렬로 받는다(`world.FETCH_WORKERS`).
+- **해외 우선**: 후보마다 `origin`(global/korea)을 붙여 **global 후보를 먼저**, 그 안에서 점수 내림차순, 그다음 korea 후보 순으로 정렬한다.
+  korea 후보는 해외 후보가 전혀 없을 때만 쓰이는 예비다(점수·`MIN_SCORE`·중복 제거·교차 보도 규칙은 그대로다).
 - **거르기**: 12시간이 지난 기사, 시각을 모르는 기사, 한국어 제목, 유료(CNBC Pro 등)와 'Buy it now'·'애널리스트 콜' 같은
   투자 권유형 제목은 후보에서 뺀다. 최근 48시간 안에 올린 이야기(`story_id`·기사 주소·제목 낱말 2개 이상 겹침)도 뺀다.
 - **점수** = `3 × (함께 다룬 언론사 수 − 1)` + 증시 낱말 무게(`terminal/world.py`의 `TERMS`) + 최신성(3시간 안 +2, 6시간 안 +1)
