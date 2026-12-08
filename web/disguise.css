@@ -227,3 +227,6 @@ button.of-tab:hover { background: var(--of-dark); }
 @media (max-width: 1279px) { .dz-lab > span { display: none; } }
 .dz-pick button { height: 36px; padding: 0 13px; border: 0; border-radius: 18px; background: none; color: var(--muted); font: 500 13px var(--font); white-space: nowrap; cursor: pointer; }
 .dz-pick button:hover { background: var(--hover); color: var(--ink); }
+/* 좁은 PC: 회사용 화면 버튼을 줄여 위쪽 메뉴(리서치 포함)가 가려지지 않게 */
+@media (max-width: 1099px) { .dz-pick button { padding: 0 7px; } }
+@media (max-width: 999px) { .dz-pick { padding-left: 4px; } .dz-lab { display: none; } }

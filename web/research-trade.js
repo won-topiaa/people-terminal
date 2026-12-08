@@ -2,30 +2,8 @@
 
 const tradeProduct = $("#tradeProduct");
 const tradeDirection = $("#tradeDirection");
-const tradeState = { flow: "X", partner: null, data: null };
-const mapWidth = 800, mapHeight = 350;
-const noValue = "—";
-const tradeLabel = (entry) => t(entry.ko, entry.en);
-const money = (usd) => language === "en"
-  ? (usd >= 1e9 ? `$${fmt(usd / 1e9, 2)}B` : `$${fmt(usd / 1e6, 1)}M`)
-  : `${fmt(usd / 1e8, 1)}억 달러`;
-const change = (current, prior) => prior > 0 && current != null ? (current / prior - 1) * 100 : null;
-const svg = (name, attrs, ...children) => {
-  const el = document.createElementNS("http://www.w3.org/2000/svg", name);
-  for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
-  el.append(...children);
-  return el;
-};
-const point = ([lon, lat]) => [((lon + 70 + 360) % 360) / 360 * mapWidth, (83 - lat) / 143 * mapHeight];
-const korea = point([127.8, 36.4]);
-const mapIsDark = () => document.documentElement.dataset.theme
-  ? document.documentElement.dataset.theme === "dark"
-  : matchMedia("(prefers-color-scheme: dark)").matches;
-const syncTradeMapTheme = () => document.querySelectorAll(".trade-map image").forEach((image) => {
-  image.setAttribute("href", mapIsDark() ? "trade-map.svg" : "trade-map-light.svg");
-});
-new MutationObserver(syncTradeMapTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncTradeMapTheme);
+const tradeMapView = { x: 0, y: 0, w: 800 };
+const tradeState = { flow: new URLSearchParams(location.search).get("flow") === "M" ? "M" : "X", partner: null, data: null };
 const productDescriptions = {
   "8542": {
     ko: "집적회로(HS 8542)는 메모리·프로세서 등 전자 집적회로와 그 부분품입니다. 반도체 전체나 HBM만을 집계한 수치는 아닙니다.",
@@ -40,58 +18,6 @@ const productDescriptions = {
     en: "Beauty & cosmetics (HS 3304) covers makeup, skin care, sun protection and manicure/pedicure preparations. It does not cover every cosmetic product, such as perfume or shampoo."
   }
 };
-
-function flowMap(rows, countries, selectPartner) {
-  const out = tradeState.flow === "X";
-  const title = out ? t("한국에서 교역국으로 향하는 수출 화살표", "Arrows showing exports from Korea to trading partners")
-    : t("교역국에서 한국으로 향하는 수입 화살표", "Arrows showing imports from trading partners into Korea");
-  const marker = (id, width, height) => svg("marker", { id, viewBox: "0 0 24 20", markerWidth: width,
-    markerHeight: height, markerUnits: "userSpaceOnUse", refX: 6, refY: 10, orient: "auto" },
-  svg("path", { d: "M2 2 21 10 2 18 6 10Z", class: "trade-arrowhead" }));
-  const routes = [], dots = [], used = [korea];
-  const outside = tradeState.partner === "0";
-  rows.forEach((row, i) => {
-    const place = countries[row.code];
-    if (!place?.at) return;
-    const [x, y] = point(place.at), [kx, ky] = korea;
-    const dx = x - kx, dy = y - ky;
-    const length = Math.hypot(dx, dy);
-    const ux = dx / length, uy = dy / length;
-    const bend = Math.min(68, length * 0.23) * (x < kx ? 1 : -1);
-    const control = [(x + kx) / 2 - uy * bend, (y + ky) / 2 + ux * bend];
-    const trim = Math.min(length / 4, 24);
-    const origin = [kx + ux * trim, ky + uy * trim], dest = [x - ux * trim, y - uy * trim];
-    const active = row.code === tradeState.partner;
-    const route = svg("path", {
-      d: `M ${out ? origin : dest} Q ${control} ${out ? dest : origin}`,
-      class: `trade-route${active ? " selected" : outside ? "" : " secondary"}`,
-      "stroke-width": (1.6 + 7.4 * Math.sqrt(row.usd / rows[0].usd)).toFixed(2),
-      "marker-end": length < 56 ? "url(#tradeArrowNear)" : "url(#tradeArrow)", "data-partner": row.code
-    });
-    if (active) routes.push(route);
-    else routes.unshift(route);
-    const offsets = [[0, 0], [-18, 0], [18, 0], [0, 19], [0, -19], [-20, 18], [20, 18], [-24, -22], [24, -22]];
-    const [ox, oy] = offsets.find(([a, b]) => used.every(([px, py]) => Math.hypot(x + a - px, y + b - py) >= 18)) || [0, 0];
-    used.push([x + ox, y + oy]);
-    const dot = svg("g", { class: `trade-dot${active ? " selected" : ""}`, "data-partner": row.code },
-      svg("title", {}, tradeLabel(place)),
-      ...(ox || oy ? [svg("line", { x1: x, y1: y, x2: x + ox, y2: y + oy })] : []),
-      svg("circle", { cx: x + ox, cy: y + oy, r: 8 }),
-      svg("text", { class: "trade-dot-number", x: x + ox, y: y + oy, dy: ".34em" }, String(i + 1)),
-      ...(active ? [svg("text", { class: "trade-place-label", x: x + ox, y: y + oy - 12,
-        "text-anchor": x > mapWidth - 100 ? "end" : "middle" }, tradeLabel(place))] : []));
-    dot.addEventListener("click", () => selectPartner(row.code));
-    dots.push(dot);
-  });
-  return svg("svg", { class: `trade-map ${out ? "export" : "import"}`, viewBox: `0 0 ${mapWidth} ${mapHeight}`,
-    role: "img", "aria-label": title },
-  svg("defs", {}, marker("tradeArrow", 24, 20), marker("tradeArrowNear", 17, 14)),
-  svg("image", { href: mapIsDark() ? "trade-map.svg" : "trade-map-light.svg", width: mapWidth, height: mapHeight }),
-  ...routes, ...dots,
-  svg("circle", { class: "trade-hub-ring", cx: korea[0], cy: korea[1], r: 10 }),
-  svg("circle", { class: "trade-hub", cx: korea[0], cy: korea[1], r: 4 }),
-  svg("text", { class: "trade-hub-label", x: korea[0] + 13, y: korea[1] - 11 }, t("한국", "KOREA")));
-}
 
 function tradeStats(row, title, year, comparison) {
   const old = row.previous;
@@ -147,7 +73,7 @@ function renderTrade(data) {
   const description = productDescriptions[productCode];
   body.replaceChildren(
     description ? h("p", { id: "tradeProductDescription", class: "muted small", text: tradeLabel(description) }) : null,
-    flowMap(rows, data.countries, selectPartner),
+    zoomableMap(flowMap(rows, data.countries, { flow: tradeState.flow, partner: tradeState.partner, onSelect: selectPartner, view: { ...tradeMapView } }), tradeMapView),
     h("div", { class: "trade-legend small muted" },
       h("span", { class: "trade-key", "aria-hidden": "true", text: "➝" }),
       t("굵을수록 교역금액이 큽니다. 실제 운송 항로가 아닙니다.",

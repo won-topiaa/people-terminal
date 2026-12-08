@@ -162,6 +162,59 @@ function renderKorea(d) {
   $("#koreaMoreBody").replaceChildren(...blocks.slice(2));
 }
 
+// 홈 '한국 교역 지도': 대표 품목(집적회로)의 수출·수입 핵심만. 누르면 리서치 산업 탭으로 간다
+const TRADE_HOME = { flow: "X", data: null };
+const TRADE_HOME_HS = "8542";
+
+async function loadTradeHome() {
+  try {
+    let r = await getJSON(`${API}api/research`, { cache: "no-store" });
+    if (!API && r.status === 404) r = await getJSON("data/research.json", { cache: "no-store" });
+    const trade = r.ok ? r.data?.trade : null;
+    if (trade?.products?.[TRADE_HOME_HS]?.flows?.X && trade.products[TRADE_HOME_HS].flows.M) TRADE_HOME.data = trade;
+  } catch (error) {
+    console.warn("Could not load trade map:", error.message);
+  }
+  renderTradeHome();
+  if (typeof DATA !== "undefined" && typeof renderMobile === "function") renderMobile(DATA);
+}
+
+function tradeHomeView(onFlow) {
+  const data = TRADE_HOME.data;
+  if (!data || typeof flowMap !== "function") return null;
+  const product = data.products[TRADE_HOME_HS], flow = product.flows[TRADE_HOME.flow];
+  const href = `research.html?tab=industry&flow=${TRADE_HOME.flow}`;
+  const world = flow.world, yoy = change(world.usd, world.previous?.usd);
+  const seg = h("div", { class: "seg trade-home-flow", role: "group", "aria-label": t("교역 방향", "Trade direction") },
+    ...[["X", "수출", "Exports"], ["M", "수입", "Imports"]].map(([key, ko, en]) => h("button", {
+      type: "button", "aria-pressed": String(key === TRADE_HOME.flow),
+      onclick: () => { if (TRADE_HOME.flow !== key) { TRADE_HOME.flow = key; onFlow(); } }
+    }, t(ko, en))));
+  return h("div", { class: "trade-home" },
+    h("div", { class: "trade-home-top" },
+      h("span", { class: "muted small", text: t(`${tradeLabel(product)}(HS ${TRADE_HOME_HS}) · ${data.year}년`, `${tradeLabel(product)} (HS ${TRADE_HOME_HS}) · ${data.year}`) }), seg),
+    h("a", { class: "trade-home-map", href, "aria-label": t("리서치에서 교역 지도 자세히 보기", "Open the full trade map in Research") },
+      flowMap(flow.partners, data.countries, { flow: TRADE_HOME.flow })),
+    h("a", { class: "trade-home-stats", href },
+      h("div", { class: "trade-home-total" },
+        h("small", { text: TRADE_HOME.flow === "X" ? t("전 세계 수출", "Exports to world") : t("전 세계 수입", "Imports from world") }),
+        h("b", { text: money(world.usd) }),
+        h("small", { class: yoy == null ? "muted" : tone(yoy), text: yoy == null ? "" : `${t("전년 대비", "YoY")} ${pct(yoy)}` })),
+      h("ol", { class: "trade-home-top3" }, ...flow.partners.slice(0, 3).map((row) => h("li", null,
+        h("span", { text: tradeLabel(data.countries[row.code]) }),
+        h("b", { text: money(row.usd) }),
+        h("small", { class: "muted", text: world.usd > 0 ? `${fmt(row.usd / world.usd * 100, 0)}%` : "" }))))),
+    h("p", { class: "muted small", text: t("굵은 화살표일수록 교역금액이 큽니다. UN Comtrade 연간 자료.", "Thicker arrows mean higher trade value. UN Comtrade annual data.") }));
+}
+
+function renderTradeHome() {
+  const view = tradeHomeView(renderTradeHome);
+  $("#tradeHome").hidden = !view;
+  $("#tradeHomeT").textContent = t("한국 교역 지도", "Korea trade map");
+  $("#tradeHomeMore").href = `research.html?tab=industry&flow=${TRADE_HOME.flow}`;
+  $("#tradeHomeBody").replaceChildren(...(view ? [view] : []));
+}
+
 // 주말 브리핑 안 '이번 주' 줄: 지난주 마지막 종가 → 이번 주 마지막 종가
 function renderWeek(d) {
   const w = d.mode === "WEEKEND" && d.week, rows = (w && w.indices) || [];
@@ -1108,6 +1161,7 @@ document.querySelectorAll(".tabbar a").forEach((a) => a.addEventListener("click"
 
 mountIcons();
 document.addEventListener("pt:language", () => {
+  renderTradeHome();
   if (DATA) render(DATA, true);
   else showLoadState(loadStamp, LOAD_MSG);
 });
@@ -1133,5 +1187,6 @@ document.querySelectorAll("#themeSeg button").forEach((b) => b.addEventListener(
 syncTabs();
 $("#footContact").replaceWith(contactBox());
 load();
+loadTradeHome();
 countVisit();
 setInterval(() => { if (LIVE && document.visibilityState === "visible") load(); }, 60000);

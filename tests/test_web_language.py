@@ -427,6 +427,38 @@ class WebLanguageTest(unittest.TestCase):
         page.wait_for_url(SITE + "stock.html?code=017670")
         self.assertEqual(page.locator("#stName").inner_text(), "SK Telecom")
 
+    def test_home_trade_map_and_research_tab_open_research(self):
+        trade = json.loads((WEB.parent / "data" / "research" / "trade.json").read_text(encoding="utf-8"))
+        self.research = {**RESEARCH, "trade": trade}
+        page = self.page
+        page.set_viewport_size({"width": 900, "height": 900})
+        page.goto(SITE + "?lang=en")
+        self.assertTrue(page.locator(".tb-nav").get_by_role("link", name="Research").is_visible())
+        self.assertTrue(page.evaluate("""(() => { const n = document.querySelector('.tb-nav').getBoundingClientRect(),
+            a = document.querySelector('.tb-nav .tb-page').getBoundingClientRect(); return a.width > 0 && a.right <= n.right; })()"""))
+        card = page.locator("#tradeHome")
+        card.get_by_role("button", name="Imports").click()
+        self.assertIn("Imports from world", card.inner_text())
+        self.assertEqual(card.locator(".trade-home-top3 li").count(), 3)
+        dots = page.evaluate("""[...document.querySelectorAll('#tradeHome .trade-dot circle')]
+            .map((c) => [+c.getAttribute('cx'), +c.getAttribute('cy')])""")
+        self.assertGreaterEqual(min(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** .5
+                                    for i, a in enumerate(dots) for b in dots[i + 1:]), 21)
+        card.get_by_role("link", name="Open the full trade map in Research").click()
+        page.wait_for_url(SITE + "research.html?tab=industry&flow=M")
+        industry = page.get_by_role("tabpanel", name="Industry")
+        self.assertEqual(industry.get_by_role("button", name="Imports").get_attribute("aria-pressed"), "true")
+        industry.get_by_role("button", name="Zoom in").click()
+        image = industry.locator(".trade-map image")
+        self.assertIn("scale(1.6)", image.get_attribute("transform"))
+        self.assertEqual(industry.locator(".trade-dot circle").first.get_attribute("r"), "8")
+        industry.locator('.trade-dot[data-partner="392"]').click()
+        self.assertEqual(industry.locator("#tradeDetails h3").inner_text(), "Japan")
+        self.assertIn("scale(1.6)", image.get_attribute("transform"))
+        industry.get_by_role("button", name="Reset map").click()
+        self.assertEqual(image.get_attribute("transform"), "translate(0 0) scale(1)")
+        self.assertEqual(page.locator(".tb-nav a[aria-current=page]").inner_text(), "Research")
+
     def test_research_failure_and_saved_snapshot_fallback(self):
         self.research = None
         page = self.page
