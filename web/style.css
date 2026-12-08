@@ -867,3 +867,33 @@ a.th-s:hover span:first-child { text-decoration: underline; }
 .tbl.gr .tr { grid-template-columns: minmax(0, 1fr) 64px; align-items: start; padding-block: 8px; }
 .tbl.gr .own { display: block; margin-top: 2px; color: var(--muted); font-size: 11.5px; white-space: normal; }
 .tbl.pf .tr { grid-template-columns: minmax(0, 1fr) 90px 90px 70px; }
+
+/* 온체인 주식 */
+.page.onchain { max-width: 980px; }
+.oc-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.oc-card { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--band); }
+.oc-card b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.oc-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.oc-t { min-width: 720px; }
+.oc-t td, .oc-t th { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.oc-t td small { display: block; }
+.oc-t td:first-child small { display: inline; }
+.oc-t td.up { color: var(--up); } .oc-t td.down { color: var(--down); }
+.oc-card b.up { color: var(--up); } .oc-card b.down { color: var(--down); }
+.oc-spark { width: 110px; }
+.oc-spark .spark { height: 26px; margin: 0; }
+.oc-bias { font-weight: 650; }
+.oc-bias.up { color: var(--up); } .oc-bias.down { color: var(--down); } .oc-bias.flat { color: var(--flat); }
+.oc-guide { margin: 0 0 10px; padding-left: 18px; line-height: 1.6; font-size: 13px; }
+.oc-guide li + li { margin-top: 4px; }
+@media (max-width: 640px) {
+  .oc-t { min-width: 0; }
+  .oc-t thead { display: none; }
+  .oc-t, .oc-t tbody { display: block; }
+  .oc-t tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .oc-t td { display: flex; flex-direction: column; padding: 0; border: 0; text-align: left; }
+  .oc-t td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 11px; font-family: inherit; }
+  .oc-t td:first-child, .oc-t td.oc-spark { grid-column: 1 / -1; display: block; }
+  .oc-t td.oc-spark::before { display: none; }
+  .oc-spark { width: auto; }
+}

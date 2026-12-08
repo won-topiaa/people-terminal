@@ -51,6 +51,7 @@ from terminal import themes as TH
 from terminal import retail as R
 from terminal import life as L
 from terminal import names as N
+from terminal import onchain as OC
 from terminal import visits as VS
 from terminal import watch as WL
 from terminal import world as W
@@ -367,6 +368,17 @@ def etf_detail() -> JSONResponse:
 @app.get("/api/research")
 def korea_research() -> JSONResponse:
     data = build.research_view(S.now_kst().date(), state["life"])
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/onchain")
+def onchain_stocks() -> JSONResponse:
+    fx = next((q.get("value") for q in (state["market"] or {}).get("macro", []) if q.get("key") == "usdkrw"), None)
+    try:
+        data = OC.view(fx)
+    except Exception as e:
+        log.warning("Onchain view failed: %s", e)
+        return JSONResponse({"error": "온체인 시세를 불러오지 못했습니다."}, status_code=503)
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
 
@@ -697,6 +709,8 @@ EN_META = {
     "groups.html": ("Korean business groups · worker's terminal", "Samsung, SK, Hyundai Motor, LG, Hanwha and HD Hyundai: who owns what, and preferred-share discounts."),
     "research.html": ("Korea Research · worker's terminal",
                       "Key Korean filings, product-by-partner trade, port volumes and ocean freight, and company profiles for overseas investors."),
+    "onchain.html": ("Stocks on-chain · worker's terminal",
+                     "Korean and US stock perpetuals on Hyperliquid: on-chain price vs the KRX close, open interest and funding."),
 }
 
 

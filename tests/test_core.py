@@ -1854,6 +1854,43 @@ class ThirdTierTest(unittest.TestCase):
         self.assertIn('<html lang="en">', research)
         self.assertIn("<title>Korea Research", research)
         self.assertIn('src="research.js?v=', research)
+        self.assertIn("<title>Stocks on-chain", server.page_html("onchain.html", "en"))
+
+
+class OnchainTest(unittest.TestCase):
+    def test_view_sums_venues_and_compares_with_krx_close(self):
+        from unittest import mock
+        from terminal import onchain as OC
+
+        def ctx(mark, oi, funding, prev):
+            return {"markPx": str(mark), "openInterest": str(oi), "funding": str(funding), "dayNtlVlm": "1000", "prevDayPx": str(prev)}
+
+        books = {
+            "xyz": {"SMSN": ctx(141.15, 1000, -0.00003, 140), "SKHX": ctx(955.75, 100, 0.00003, 950),
+                    "NVDA": ctx(130, 10, 0.000007, 131)},
+            "io": {"SKHX": ctx(956, 50, 0.0, 950)},
+        }
+
+        def post(body):
+            if body["type"] == "candleSnapshot":
+                return [{"c": "1"}, {"c": "2"}]
+            names = books[body["dex"]]
+            return [{"universe": [{"name": f"{body['dex']}:{n}"} for n in names]}, list(names.values())]
+
+        quotes = {"005930": {"price": 186200, "status": "CLOSE", "as_of": "x"}, "000660": {"price": 1261000, "status": "CLOSE", "as_of": "x"}}
+        with mock.patch.object(OC, "_post", post), mock.patch.object(OC.WL, "quote", lambda code: quotes.get(code)), \
+                mock.patch.object(OC, "_C", OC.S.TTLCache(64)):
+            got = OC.view(1319.4)
+        kr = {r["symbol"]: r for r in got["korea"]}
+        self.assertEqual(list(kr), ["SKHX", "SMSN"])  # 상장 안 된 종목은 뺀다
+        self.assertAlmostEqual(kr["SKHX"]["oi_usd"], 955.75 * 100 + 956 * 50)
+        self.assertEqual(kr["SKHX"]["venues"], ["xyz", "io"])
+        self.assertEqual(kr["SKHX"]["bias"], "long")
+        self.assertEqual(kr["SMSN"]["bias"], "short")
+        self.assertAlmostEqual(kr["SMSN"]["gap_pct"], (141.15 * 1319.4 / 186200 - 1) * 100)
+        self.assertEqual([r["symbol"] for r in got["us"]], ["NVDA"])
+        self.assertEqual(got["us"][0]["bias"], "neutral")
+        self.assertEqual(got["us"][0]["spark"], [1.0, 2.0])
 
 
 class ReviewFixTest(unittest.TestCase):

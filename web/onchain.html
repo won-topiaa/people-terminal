@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>온체인 주식 · worker's terminal</title>
+<meta name="description" content="국내 장이 닫힌 밤과 주말에도 블록체인에서 거래되는 삼성전자·SK하이닉스와 미국 대형주의 가격, 미결제약정, 펀딩을 확인하세요.">
+<link rel="alternate" hreflang="ko" href="https://workersterminal.com/onchain.html">
+<link rel="alternate" hreflang="en" href="https://workersterminal.com/onchain.html?lang=en">
+<script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#ECEDF2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B0C11" media="(prefers-color-scheme: dark)">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@5.2.8/index.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar solo">
+  <nav class="tb-pill tb-nav" aria-label="메뉴">
+    <a class="brand" href="./" title="worker's terminal"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" width="28" height="28"><rect width="32" height="32" rx="8" fill="#0B1220"/><path d="M7 11 L12 16 L7 21" fill="none" stroke="#35C48F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="15" y="17" width="3" height="5" rx="1" fill="#E8EDF4" opacity="0.5"/><rect x="19.5" y="13" width="3" height="9" rx="1" fill="#E8EDF4" opacity="0.78"/><rect x="24" y="8.5" width="3" height="13.5" rx="1" fill="#35C48F"/></svg></span><span class="brand-t">worker's terminal</span></a>
+    <a class="tb-page" href="research.html">리서치</a>
+    <a class="tb-page on" href="onchain.html" aria-current="page">온체인</a>
+  </nav>
+  <div class="tb-pill tb-right">
+    <button type="button" class="icon-btn language-btn" id="languageBtn">EN</button>
+    <button type="button" class="icon-btn" id="themeBtn"></button>
+  </div>
+</header>
+
+<main class="page research onchain">
+  <a class="text-btn back" href="./">← 터미널</a>
+  <div class="page-head"><h1 id="onchainTitle">온체인 주식</h1></div>
+  <p class="muted small"><span data-l="ko">국내 장이 닫힌 밤과 주말에도 블록체인 위 무기한선물로 거래되는 한국·미국 주식의 가격과 포지션을 봅니다.</span><span data-l="en">Korean and US stocks keep trading as on-chain perpetual futures at night and on weekends. See their prices and positioning here.</span></p>
+  <p class="muted small" id="onchainStatus" role="status">불러오는 중</p>
+  <button class="text-btn" type="button" id="onchainRetry" hidden><span data-l="ko">다시 시도</span><span data-l="en">Retry</span></button>
+
+  <section class="panel" id="onchainSummary" hidden>
+    <div class="ph"><h2><span data-l="ko">한눈에 보기</span><span data-l="en">At a glance</span></h2><span class="chip" id="onchainAt" hidden></span></div>
+    <div class="pb oc-cards" id="onchainCards"></div>
+  </section>
+
+  <section class="panel" id="onchainKorea" hidden>
+    <div class="ph">
+      <div>
+        <p class="research-kicker"><span data-l="ko">국내 장 밖의 가격</span><span data-l="en">Prices outside KRX hours</span></p>
+        <h2><span data-l="ko">한국 종목</span><span data-l="en">Korean stocks</span></h2>
+      </div>
+    </div>
+    <div class="pb"><div class="oc-wrap" id="onchainKoreaRows"></div></div>
+  </section>
+
+  <section class="panel" id="onchainUs" hidden>
+    <div class="ph"><h2><span data-l="ko">미국 대형주·지수</span><span data-l="en">US large caps &amp; indices</span></h2></div>
+    <div class="pb"><div class="oc-wrap" id="onchainUsRows"></div></div>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><h2><span data-l="ko">읽는 법</span><span data-l="en">How to read this</span></h2></div>
+    <div class="pb">
+      <ul class="oc-guide">
+        <li><span data-l="ko"><b>온체인 가격</b>: 블록체인 거래소에서 24시간 거래되는 무기한선물 가격입니다. 한국 종목은 달러 가격에 원·달러 환율을 곱해 원화로 바꿨습니다.</span><span data-l="en"><b>On-chain price</b>: the price of a 24/7 perpetual future on a blockchain exchange. Korean stocks trade in dollars and are converted to won at the current USD/KRW rate.</span></li>
+        <li><span data-l="ko"><b>국내 종가 대비</b>: 국내 장이 닫힌 뒤 온체인에서 가격이 얼마나 움직였는지 보여 줍니다. 다음 날 시초가를 예측하지는 않습니다.</span><span data-l="en"><b>Vs KRX close</b>: how far the on-chain price has moved since the Korean market closed. It does not predict the next open.</span></li>
+        <li><span data-l="ko"><b>미결제약정</b>: 아직 청산되지 않은 포지션 규모(한쪽 기준)입니다. 무기한선물은 롱과 숏 합계가 늘 같아서 롱숏 비율은 만들 수 없습니다.</span><span data-l="en"><b>Open interest</b>: the size of positions still open (one side). Long and short totals are always equal in perpetuals, so there is no long/short ratio.</span></li>
+        <li><span data-l="ko"><b>펀딩·쏠림</b>: 펀딩이 기본값보다 높으면 롱이 숏에게 비용을 내고 있어 롱 쏠림, 음수면 숏 쏠림으로 봅니다. 연 환산 값입니다.</span><span data-l="en"><b>Funding &amp; tilt</b>: funding above the baseline means longs pay shorts (long tilt); negative funding means a short tilt. Shown annualized.</span></li>
+      </ul>
+      <p class="muted small"><span data-l="ko">Hyperliquid의 trade.xyz·EntropyIO 시장 공개 자료입니다. 거래 규모가 작은 종목은 가격이 쉽게 튈 수 있으며, 투자 권유가 아닙니다.</span><span data-l="en">Public data from trade.xyz and EntropyIO markets on Hyperliquid. Thinly traded markets can move sharply. Not investment advice.</span></p>
+      <a href="https://app.hyperliquid.xyz/" target="_blank" rel="noopener noreferrer" class="ki-source"><span data-l="ko">출처: Hyperliquid</span><span data-l="en">Source: Hyperliquid</span></a>
+    </div>
+  </section>
+</main>
+<script src="i18n.js"></script>
+<script src="common.js"></script>
+<script src="onchain.js"></script>
+</body>
+</html>

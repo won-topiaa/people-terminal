@@ -48,6 +48,17 @@ RESEARCH = {
                   "pbr": 0.92, "div": None, "url": STOCK["naver"]}]}}
 
 
+def onchain_row(symbol, name, name_en, **extra):
+    return {"symbol": symbol, "name": name, "name_en": name_en, "price": 141.15, "change_pct": 1.2, "oi_usd": 25_400_000,
+            "volume_usd": 1e6, "venues": ["xyz"], "funding_apr": -23.4, "bias": "short", "spark": [1, 2, 3], **extra}
+
+
+ONCHAIN = {"at": NOW, "usdkrw": 1319.4, "errors": [], "source": "Hyperliquid",
+           "korea": [onchain_row("SMSN", "삼성전자", "Samsung Electronics", code="005930", krx_close=186200,
+                                 krx_status="CLOSE", krw=186235, gap_pct=0.02)],
+           "us": [onchain_row("NVDA", "엔비디아", "NVIDIA", bias="long", funding_apr=18.1)]}
+
+
 @unittest.skipUnless(sync_playwright, "optional: install playwright and its Chromium browser")
 class WebLanguageTest(unittest.TestCase):
     @classmethod
@@ -65,6 +76,7 @@ class WebLanguageTest(unittest.TestCase):
         self.data = DATA
         self.research = RESEARCH
         self.research_snapshot = None
+        self.onchain = ONCHAIN
         self.chat_status = None
         self.chat_requests = []
         context.route("**/*", self.serve)
@@ -95,7 +107,8 @@ class WebLanguageTest(unittest.TestCase):
             route.fulfill(content_type="application/x-ndjson", body="\n".join(map(json.dumps, events)) + "\n")
             return
         payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": [], "api/stock": STOCK, "api/groups": GROUPS,
-                   "api/research": self.research, "data/research.json": self.research_snapshot}.get(path)
+                   "api/research": self.research, "data/research.json": self.research_snapshot,
+                   "api/onchain": self.onchain}.get(path)
         if payload is not None and not self.offline:
             route.fulfill(content_type="application/json", body=json.dumps(payload))
         elif path == "" or path in {p.name for p in WEB.iterdir() if p.is_file()}:
@@ -471,6 +484,27 @@ class WebLanguageTest(unittest.TestCase):
         industry.get_by_role("button", name="Reset map").click()
         self.assertEqual(image.get_attribute("transform"), "translate(0 0) scale(1)")
         self.assertEqual(page.locator(".tb-nav a[aria-current=page]").inner_text(), "Research")
+
+    def test_onchain_page_in_both_languages_and_failure(self):
+        page = self.page
+        page.goto(SITE + "onchain.html")
+        korea = page.locator("#onchainKoreaRows tbody tr")
+        korea.first.wait_for()
+        self.assertIn("186,235원", korea.inner_text())
+        self.assertIn("+0.02%", korea.inner_text())
+        self.assertIn("숏 쏠림", korea.inner_text())
+        self.assertEqual(korea.get_by_role("link", name="삼성전자").get_attribute("href"), "stock.html?code=005930")
+        self.assertIn("롱 쏠림", page.locator("#onchainUsRows").inner_text())
+        self.assertEqual(page.locator(".tb-nav a[aria-current=page]").inner_text(), "온체인")
+        page.get_by_role("button", name="EN").click()
+        self.assertIn("Samsung Electronics", korea.inner_text())
+        self.assertIn("Vs KRX close", page.locator("#onchainKoreaRows thead").inner_text())
+
+        self.onchain = None
+        page.goto(SITE + "onchain.html?lang=en")
+        page.get_by_role("button", name="Retry").wait_for()
+        self.assertIn("Could not load on-chain data.", page.locator("#onchainStatus").inner_text())
+        self.assertFalse(page.locator("#onchainKorea").is_visible())
 
     def test_research_failure_and_saved_snapshot_fallback(self):
         self.research = None

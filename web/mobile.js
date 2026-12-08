@@ -417,6 +417,7 @@ function renderMobile(d, auto = false) {
   const head = h("header", { class: "m-top" },
     h("a", { class: "m-brand", href: "./" }, $(".logo") ? $(".logo").cloneNode(true) : null, h("span", { text: "worker's terminal" })),
     h("a", { class: "m-page", href: "research.html", text: t("리서치") }),
+    h("a", { class: "m-page", href: "onchain.html", text: t("온체인") }),
     h("span", { class: "m-clock" }, d ? hm(d.now) : "", LIVE && !(d && d.stale) ? h("i", { class: "m-live", title: t("1분마다 갱신", "Updates every minute") }) : null),
     mLanguage, theme);
   const newsTitle = mChip.news === "cal" ? t("주요 일정") : mChip.news === "filings" ? t("주요 공시") : mChip.news === "kren" ? "Korea news in English"
