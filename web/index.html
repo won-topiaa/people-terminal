@@ -84,7 +84,7 @@
       <h1 class="sr-only">출퇴근 3분 브리핑</h1>
       <p class="tab-empty" id="tabEmpty" hidden>아직 자료가 없습니다.</p>
 
-      <!-- 왼쪽 열: 브리핑 · 시장 현황 · 대장주 · 수급 -->
+      <!-- 왼쪽 열: 한국 시장 핵심 · 교역 지도 · 시장 현황 · 대장주 · 수급 -->
       <div class="col col-a">
         <section class="panel o1" id="korea" aria-labelledby="koreaT">
           <div class="ph"><h2 id="koreaT">한국 시장 핵심</h2><div class="act"><a class="text-btn" href="research.html"><span>한국 리서치</span><span aria-hidden="true">&nbsp;→</span></a></div></div>
@@ -94,47 +94,6 @@
         <section class="panel o1" id="tradeHome" aria-labelledby="tradeHomeT" hidden>
           <div class="ph"><h2 id="tradeHomeT" data-icon="globe">한국 교역 지도</h2><div class="act"><a class="text-btn" id="tradeHomeMore" href="research.html?tab=industry"><span>리서치</span><span aria-hidden="true">&nbsp;→</span></a></div></div>
           <div class="pb" id="tradeHomeBody"></div>
-        </section>
-
-        <section class="panel o1" id="brief" aria-labelledby="briefT">
-          <div class="ph">
-            <h2 id="briefT" data-icon="thermo">브리핑</h2>
-            <div class="act">
-              <span class="chip warn" id="urgent" hidden></span>
-              <span class="chip" id="aiChip" hidden>AI 요약</span>
-            </div>
-          </div>
-          <div class="card-date" id="briefDate"></div>
-          <div class="pb">
-            <div class="temp">
-              <div class="score"><span id="tempScore">--</span><small>/100</small></div>
-              <div class="temp-txt">
-                <span class="band-chip flat" id="tempBand">-</span>
-                <span class="muted small">시장 온도</span>
-              </div>
-            </div>
-            <div class="thermo" aria-hidden="true">
-              <div class="thermo-bar"><span class="thermo-mark" id="thermoMark"></span></div>
-              <div class="thermo-scale"><span>공포</span><span>50</span><span>탐욕</span></div>
-            </div>
-            <p class="brief-change" id="briefChange" hidden></p>
-            <p class="source-language muted small" id="briefLanguage" lang="en">Briefing in Korean</p>
-            <ol class="lines" id="lines" lang="ko"></ol>
-            <div id="briefBasis"></div>
-            <div class="us" id="usBox" hidden>
-              <div class="us-h"><b>미국장</b><span class="chip" id="usWhen"></span></div>
-              <div class="us-idx" id="usIdx"></div>
-              <p class="us-line" id="usLine"></p>
-            </div>
-            <div class="us" id="weekBox" hidden>
-              <div class="us-h"><b>이번 주</b><span class="chip" id="weekWhen"></span></div>
-              <div class="us-idx" id="weekIdx"></div>
-            </div>
-            <details class="why">
-              <summary>온도 계산법</summary>
-              <ul id="tempComps"></ul>
-            </details>
-          </div>
         </section>
 
         <section class="panel o1" id="koreaMore" aria-labelledby="koreaMoreT">
@@ -207,8 +166,49 @@
         </section>
       </div>
 
-      <!-- 가운데 열: 공포탐욕지수 · 반도체 · 관심 · 해외 핵심 기사 · 핵심 이슈 -->
+      <!-- 가운데 열: 브리핑 · 공포탐욕지수 · 반도체 · 관심 · 해외 핵심 기사 · 핵심 이슈 -->
       <div class="col col-b">
+        <section class="panel o1" id="brief" aria-labelledby="briefT">
+          <div class="ph">
+            <h2 id="briefT" data-icon="thermo">브리핑</h2>
+            <div class="act">
+              <span class="chip warn" id="urgent" hidden></span>
+              <span class="chip" id="aiChip" hidden>AI 요약</span>
+            </div>
+          </div>
+          <div class="card-date" id="briefDate"></div>
+          <div class="pb">
+            <div class="temp">
+              <div class="score"><span id="tempScore">--</span><small>/100</small></div>
+              <div class="temp-txt">
+                <span class="band-chip flat" id="tempBand">-</span>
+                <span class="muted small">시장 온도</span>
+              </div>
+            </div>
+            <div class="thermo" aria-hidden="true">
+              <div class="thermo-bar"><span class="thermo-mark" id="thermoMark"></span></div>
+              <div class="thermo-scale"><span>공포</span><span>50</span><span>탐욕</span></div>
+            </div>
+            <p class="brief-change" id="briefChange" hidden></p>
+            <p class="source-language muted small" id="briefLanguage" lang="en">Briefing in Korean</p>
+            <ol class="lines" id="lines" lang="ko"></ol>
+            <div id="briefBasis"></div>
+            <div class="us" id="usBox" hidden>
+              <div class="us-h"><b>미국장</b><span class="chip" id="usWhen"></span></div>
+              <div class="us-idx" id="usIdx"></div>
+              <p class="us-line" id="usLine"></p>
+            </div>
+            <div class="us" id="weekBox" hidden>
+              <div class="us-h"><b>이번 주</b><span class="chip" id="weekWhen"></span></div>
+              <div class="us-idx" id="weekIdx"></div>
+            </div>
+            <details class="why">
+              <summary>온도 계산법</summary>
+              <ul id="tempComps"></ul>
+            </details>
+          </div>
+        </section>
+
         <a class="panel panel-link o2" id="fg" href="https://won-topiaa.github.io/Real-Fear-Greed-Index/" target="_blank" rel="noopener noreferrer" aria-labelledby="fgT" hidden>
           <div class="ph"><h2 id="fgT" data-icon="gauge">공포탐욕지수</h2><div class="act"><span class="muted small" id="fgWhen"></span><span class="ext" data-icon="external"></span></div></div>
           <div class="fg-grid" id="fgGrid"></div>

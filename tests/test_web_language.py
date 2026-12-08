@@ -730,12 +730,17 @@ class WebLanguageTest(unittest.TestCase):
         page.locator("#languageBtn").click()
         self.assertEqual(page.locator(".ask-sub").inner_text(), "Claude Haiku · 오늘 0/5회 남음")
 
-    def test_primary_insights_precede_briefing_with_empty_data(self):
+    def test_primary_insights_and_briefing_share_desktop_top_row(self):
         page = self.page
         page.add_init_script('localStorage.setItem("pt.lang", "en")')
         page.goto(SITE)
-        self.assertLess(page.locator("#korea").bounding_box()["y"], page.locator("#brief").bounding_box()["y"])
-        self.assertLess(page.locator("#brief").bounding_box()["y"], page.locator("#koreaMore").bounding_box()["y"])
+        for width in (900, 1440):
+            page.set_viewport_size({"width": width, "height": 900})
+            korea = page.locator("#korea").bounding_box()
+            brief = page.locator("#brief").bounding_box()
+            self.assertAlmostEqual(korea["y"], brief["y"], delta=1)
+            self.assertGreater(brief["x"], korea["x"] + korea["width"])
+            self.assertLess(brief["y"], page.locator("#koreaMore").bounding_box()["y"])
         blocks = page.locator("#koreaBody .ki-block")
         self.assertIn("KOSPI in US dollars", blocks.nth(0).inner_text())
         self.assertIn("Not enough matching", blocks.nth(0).inner_text())
