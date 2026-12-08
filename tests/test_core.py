@@ -1858,6 +1858,17 @@ class ThirdTierTest(unittest.TestCase):
 
 
 class OnchainTest(unittest.TestCase):
+    def test_api_uses_saved_market_fx_while_live_quotes_load(self):
+        import json
+        from unittest import mock
+        import server
+
+        with mock.patch.object(server, "state", {"market": None, "snap": {"macro": [{"key": "usdkrw", "value": 1319.4}]}}), \
+                mock.patch.object(server.OC, "view", side_effect=lambda fx: {"usdkrw": fx}):
+            response = server.onchain_stocks()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(json.loads(response.body), {"usdkrw": 1319.4})
+
     def test_view_sums_venues_and_compares_with_krx_close(self):
         from unittest import mock
         from terminal import onchain as OC

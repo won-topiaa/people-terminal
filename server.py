@@ -373,7 +373,8 @@ def korea_research() -> JSONResponse:
 
 @app.get("/api/onchain")
 def onchain_stocks() -> JSONResponse:
-    fx = next((q.get("value") for q in (state["market"] or {}).get("macro", []) if q.get("key") == "usdkrw"), None)
+    market = state["market"] or state["snap"] or {}
+    fx = next((q.get("value") for q in market.get("macro", []) if q.get("key") == "usdkrw"), None)
     try:
         data = OC.view(fx)
     except Exception as e:
