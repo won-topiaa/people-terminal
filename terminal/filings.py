@@ -303,17 +303,31 @@ def refresh_soon(now: datetime) -> None:
     threading.Thread(target=run, name="filings", daemon=True).start()
 
 
+def _published(data: dict, today: date, days: int, limit: int, *, returns_only: bool = False) -> list[dict]:
+    cut = (today - timedelta(days=days)).strftime("%Y%m%d")
+    items = sorted((v for v in (data.get("items") or {}).values() if (v.get("date") or "") >= cut
+                    and (not returns_only or v.get("kind") in RETURN_KINDS)),
+                   key=lambda v: v["rcept_no"], reverse=True)[:limit]
+    keep = ("rcept_no", "date", "code", "corp", "title", "kind", "kind_ko", "kind_en", "summary_ko", "summary_en", "by", "corrected")
+    return [{**{k: v.get(k) for k in keep}, "corp_en": N.en(v.get("corp")),
+             "url": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={v['rcept_no']}"} for v in items]
+
+
 def recent(today: date, limit: int = SHOW) -> dict | None:
     """화면용: 최근 DAYS일 공시, 새것부터. 회사 영어 이름은 지금 아는 것으로."""
-    cut = (today - timedelta(days=DAYS)).strftime("%Y%m%d")
-    items = sorted((v for v in (_DATA.get("items") or {}).values() if (v.get("date") or "") >= cut),
-                   key=lambda v: v["rcept_no"], reverse=True)[:limit]
-    if not items and not _DATA.get("at"):
-        return None
-    keep = ("rcept_no", "date", "code", "corp", "title", "kind", "kind_ko", "kind_en", "summary_ko", "summary_en", "by", "corrected")
-    return {"at": _DATA.get("at"),
-            "items": [{**{k: v.get(k) for k in keep}, "corp_en": N.en(v.get("corp")),
-                       "url": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={v['rcept_no']}"} for v in items]}
+    data = _DATA
+    items = _published(data, today, DAYS, limit)
+    return {"at": data.get("at"), "items": items} if items or data.get("at") else None
+
+
+def research(today: date) -> dict:
+    """리서치 공시 두 목록: 기존 캐시만 읽고, 수집 범위와 누락 가능성을 함께 알린다."""
+    data = _DATA
+    return {"at": data.get("at"), "days": DAYS, "return_days": BACKFILL,
+            "partial": data.get("through") != today.isoformat() or bool(data.get("errors")),
+            "return_partial": not data.get("backfilled"),
+            "major": _published(data, today, DAYS, SHOW),
+            "returns": _published(data, today, BACKFILL, SHOW, returns_only=True)}
 
 
 def returns_by_code(today: date, days: int = BACKFILL) -> dict[str, list[dict]]:

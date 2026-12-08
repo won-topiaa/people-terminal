@@ -16,6 +16,7 @@ import os
 import re
 import threading
 import zipfile
+from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 
 from . import earnings as EARN
@@ -40,6 +41,7 @@ GROUPS = [  # (id, 한국어, 영어, 계열사 종목 코드 — 지배 구조 
 PREFS = [("005930", "005935"), ("005380", "005385"), ("005380", "005387"), ("051910", "051915"), ("066570", "066575"),
          ("006400", "006405"), ("000810", "000815"), ("009150", "009155"), ("051900", "051905"), ("090430", "090435")]
 REPORTS = ["11014", "11012", "11013"]  # 3분기 · 반기 · 1분기(올해), 없으면 지난해 사업보고서(11011)
+REPORT_MONTH = {"11013": "03", "11012": "06", "11014": "09", "11011": "12"}
 
 _DATA: dict = {"at": None, "corp": {}, "holders": {}, "errors": []}
 _lock = threading.Lock()
@@ -75,7 +77,7 @@ def _clean(name: str) -> str:
 
 
 def _is_common(kind: str | None) -> bool:
-    return bool(re.search(r"보통|의결권", kind or ""))
+    return bool(re.search(r"보통|의결권(?:이)?\s*있", kind or ""))
 
 
 SUFFIX = ("", "보험", "생명보험", "해상보험")  # DART 주주 이름이 회사 정식 이름일 때(삼성생명보험㈜ = 삼성생명)
@@ -108,28 +110,47 @@ def _latest(corp_code: str, today: date) -> tuple[list[dict], str]:
     for yr, rc in tries:
         d = EARN._dart("hyslrSttus.json", corp_code=corp_code, bsns_year=yr, reprt_code=rc).json()
         rows = d.get("list") or []
+        if d.get("status") not in ("000", "013"):
+            raise ValueError("DART shareholder report unavailable")
         if d.get("status") == "000" and any(S.num(r.get("trmend_posesn_stock_qota_rt")) for r in rows):
             return rows, f"{yr}-{rc}"
     return [], ""
+
+
+def _report_month(report: str) -> str:
+    year, _, code = report.partition("-")
+    return f"{year}-{REPORT_MONTH[code]}" if re.fullmatch(r"\d{4}", year) and code in REPORT_MONTH else ""
+
+
+def _ownership(row: dict) -> dict | None:
+    pct, receipt = row.get("related"), row.get("receipt")
+    period = _report_month(row.get("report") or "")
+    if period and type(pct) in (int, float) and 0 <= pct <= 100 and isinstance(receipt, str) and re.fullmatch(r"\d{14}", receipt):
+        return {"pct": pct, "period": period, "url": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={receipt}"}
+    return None
 
 
 def refresh(now: datetime) -> dict:
     if not os.environ.get("DART_KEY"):
         return {**_DATA, "errors": ["그룹 지도: DART_KEY 없음"]}
     corp = corp_codes(_codes())
-    holders, errs = {}, []
+    known = _DATA.get("holders") or {}
+    holders, errs = dict(known), []
     for code, v in corp.items():
         try:
             rows, rep = _latest(v["corp_code"], now.date())
-            if not rows:  # 보고서를 못 찾았으면 지난번 지분을 지우지 않는다
-                if code in (_DATA.get("holders") or {}):
-                    holders[code] = _DATA["holders"][code]
+            old = known.get(code)
+            if not rows or (old and _report_month(rep) < _report_month(old.get("report") or "")):
                 continue
-            holders[code] = {**holders_of(rows, corp, code), "report": rep}
+            receipts = {r.get("rcept_no") for r in rows}
+            receipt = next(iter(receipts)) if len(receipts) == 1 else None
+            fresh = {**holders_of(rows, corp, code), "report": rep, "receipt": receipt}
+            if old and _ownership(old) and not _ownership(fresh):
+                errs.append(f"{code} 지분 합계 또는 원문 누락")
+                continue
+            holders[code] = fresh
         except Exception as e:
             errs.append(f"{code} {type(e).__name__}")
-            if code in (_DATA.get("holders") or {}):
-                holders[code] = _DATA["holders"][code]
     return {"at": now.isoformat(timespec="seconds"), "corp": corp, "holders": holders,
             "errors": [f"그룹 지도: {len(errs)}곳 못 읽음({errs[0]})"] if errs else []}
 
@@ -211,6 +232,15 @@ def view() -> dict:
 
 def errors() -> list[str]:
     return list(_DATA.get("errors") or [])
+
+
+def research_ownership(codes: Iterable[str]) -> dict:
+    holders = _DATA.get("holders") or {}
+    result = {}
+    for code in codes:
+        if row := _ownership(holders.get(code, {})):
+            result[code] = row
+    return result
 
 
 def status() -> dict:

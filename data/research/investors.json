@@ -1,0 +1,71 @@
+{
+  "005930": {
+    "name": {"ko": "삼성전자", "en": "Samsung Electronics"},
+    "securities": {
+      "ko": "KRX 보통주 005930·우선주 005935. 런던증권거래소에는 보통주·우선주 기반 GDR도 상장되어 있습니다.",
+      "en": "KRX common 005930 and preferred 005935. Common and preferred GDRs are also listed on the London Stock Exchange.",
+      "url": "https://www.samsung.com/global/ir/stock-information/listing-Info/"
+    },
+    "english": {
+      "ko": "영문 분기 실적 발표, 연결재무제표, 사업보고서.",
+      "en": "Quarterly results, consolidated financial statements and business reports in English.",
+      "url": "https://www.samsung.com/global/ir/financial-information/earnings-release/"
+    },
+    "returns": {
+      "ko": "2026-04-02 자사주 소각: 보통주 73,359,314주, 우선주 13,603,461주.",
+      "en": "On 2026-04-02, the company cancelled 73,359,314 common and 13,603,461 preferred treasury shares.",
+      "url": "https://www.samsung.com/global/ir/stock-information/listing-Info/"
+    },
+    "governance": {
+      "ko": "2026년 3분기 말 보통주: 최대주주·특수관계인 20%, 외국인 45% (회사 IR 반올림).",
+      "en": "At Q3 2026 end: the largest shareholder and related parties held 20% of common shares; foreign investors held 45% (rounded by the issuer).",
+      "url": "https://www.samsung.com/global/ir/stock-information/ownership-structure/"
+    }
+  },
+  "000660": {
+    "name": {"ko": "SK하이닉스", "en": "SK hynix"},
+    "securities": {
+      "ko": "KRX 보통주 000660. 회사 IR에 따르면 국내 상장 주식은 모두 보통주입니다(2026-09-30).",
+      "en": "KRX common shares: 000660. The issuer reports all domestically listed shares as common stock as of 2026-09-30.",
+      "url": "https://www.skhynix.com/ir/UI-FR-IR04/"
+    },
+    "english": {
+      "ko": "영문 IR 뉴스룸에서 분기 실적과 실적발표 컨퍼런스콜 안내를 볼 수 있습니다.",
+      "en": "Quarterly results and earnings call information in the English IR newsroom.",
+      "url": "https://news.skhynix.com/en/category/ir/"
+    },
+    "returns": {
+      "ko": "회사 IR 지급 이력 기준 2025사업연도 주당 배당금 3,000원.",
+      "en": "The issuer's payment history shows KRW 3,000 per share for FY2025.",
+      "url": "https://www.skhynix.com/ir/UI-FR-IR05/"
+    },
+    "governance": {
+      "ko": "최대주주 SK스퀘어 20.0% (2026-08-21, 회사 IR 기준).",
+      "en": "Largest shareholder: SK Square, 20.0% as of 2026-08-21, per the issuer.",
+      "url": "https://www.skhynix.com/ir/UI-FR-IR04/"
+    }
+  },
+  "005380": {
+    "name": {"ko": "현대차", "en": "Hyundai Motor"},
+    "securities": {
+      "ko": "KRX 보통주 005380과 별도의 우선주 3종. 배당 이력은 주식 종류별로 구분됩니다.",
+      "en": "KRX common shares 005380 plus three distinct preferred series. Dividend history is split by share class.",
+      "url": "https://www.hyundai.com/worldwide/en/company/ir/stock-information/shareholder-return-policy"
+    },
+    "english": {
+      "ko": "영문 분기 실적과 재무 보고서.",
+      "en": "Quarterly earnings and financial reports in English.",
+      "url": "https://www.hyundai.com/worldwide/en/company/ir/financial-information/quarterly-earnings"
+    },
+    "returns": {
+      "ko": "회사 IR 지급 이력 기준 2026-09-30 보통주·우선주 3종에 각각 주당 2,500원 지급.",
+      "en": "The issuer records a payment of KRW 2,500 per share for common and all three preferred series on 2026-09-30.",
+      "url": "https://www.hyundai.com/worldwide/en/company/ir/stock-information/shareholder-return-policy"
+    },
+    "governance": {
+      "ko": "2025년 말 회사 IR 주주구성: 특수관계인 30.67%. 현대모비스는 보통주 약 4,578만 주를 보유했습니다.",
+      "en": "At end-2025, the issuer reported 30.67% ownership by affiliated persons. Hyundai Mobis held about 45.78 million common shares.",
+      "url": "https://www.hyundai.com/worldwide/en/company/ir/stock-information/stock-information"
+    }
+  }
+}

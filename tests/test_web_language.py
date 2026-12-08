@@ -34,6 +34,18 @@ GROUPS = {"at": NOW, "groups": [{"id": "samsung", "name": "삼성", "name_en": "
                "common_price": 194600, "pref_price": 159200, "discount": 18.2}]}
 ETF = {"at": NOW, "sectors": [{"id": "semi", "name": "반도체", "today": 1, "m1": 2,
        "m3": 3, "count": 1, "etfs": [{"name": "ETF A", "vol": 1}]}]}
+EARNINGS_FILING = {"code": "017670", "corp": "SK텔레콤", "corp_en": "SK Telecom", "date": "20261124",
+                   "kind": "earnings", "kind_ko": "실적", "kind_en": "Earnings", "title": "영업실적",
+                   "summary_en": "Preliminary earnings", "by": "ai", "url": "https://dart.fss.or.kr/earnings"}
+RESEARCH = {
+    "filings": {"at": NOW, "days": 7, "return_days": 90, "partial": False, "return_partial": True,
+                "major": [EARNINGS_FILING] * 9, "returns": [{
+                    "code": "005930", "corp": "삼성전자", "corp_en": "Samsung Electronics", "date": "20261024",
+                    "kind": "buyback", "kind_ko": "자사주", "title": "주식소각결정", "corrected": True,
+                    "url": "https://dart.fss.or.kr/cancellation"}]},
+    "semiconductor_exports": {"as_of": "2026-10", "change_pct": 12.3, "url": "https://ecos.bok.or.kr/"},
+    "companies": {"date": NOW, "rows": [{"code": "017670", "name": "SK텔레콤", "name_en": "SK Telecom",
+                  "pbr": 0.92, "div": None, "url": STOCK["naver"]}]}}
 
 
 @unittest.skipUnless(sync_playwright, "optional: install playwright and its Chromium browser")
@@ -51,6 +63,8 @@ class WebLanguageTest(unittest.TestCase):
         self.addCleanup(context.close)
         self.offline = False
         self.data = DATA
+        self.research = RESEARCH
+        self.research_snapshot = None
         self.chat_status = None
         self.chat_requests = []
         context.route("**/*", self.serve)
@@ -80,7 +94,8 @@ class WebLanguageTest(unittest.TestCase):
                 "site_sources": [{"title": "Samsung", "url": "https://example.org/stock", "as_of": NOW}], **quota}]
             route.fulfill(content_type="application/x-ndjson", body="\n".join(map(json.dumps, events)) + "\n")
             return
-        payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": [], "api/stock": STOCK, "api/groups": GROUPS}.get(path)
+        payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": [], "api/stock": STOCK, "api/groups": GROUPS,
+                   "api/research": self.research, "data/research.json": self.research_snapshot}.get(path)
         if payload is not None and not self.offline:
             route.fulfill(content_type="application/json", body=json.dumps(payload))
         elif path == "" or path in {p.name for p in WEB.iterdir() if p.is_file()}:
@@ -372,6 +387,110 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.locator("#m .m-lines").inner_text(), "English briefing")
         self.assertIn("KOSPI in US dollars", page.locator("#m .m-korea-primary").inner_text())
         self.assertIn("Bank of Korea rate decision", page.locator("#m .m-korea-more").inner_text())
+
+    def test_korea_research_navigation_and_source_labels(self):
+        page = self.page
+        page.goto(SITE)
+        self.assertTrue(page.locator("#korea").get_by_role("link", name="한국 리서치").is_visible())
+        page.locator("#languageBtn").click()
+        self.assertTrue(page.locator("#korea").get_by_role("link", name="Korea Research").is_visible())
+        page.set_viewport_size({"width": 320, "height": 800})
+        self.assertEqual(page.locator(".m-nav button").count(), 4)
+        page.locator(".m-korea-primary").get_by_role("link", name="Korea Research").click()
+        filings = page.get_by_role("tabpanel", name="Filings & returns")
+        filings.get_by_text("Preliminary earnings", exact=True).first.wait_for()
+        self.assertEqual(filings.locator("li").count(), 8)
+        self.assertEqual(filings.get_by_role("link", name="DART original (Korean)").first.get_attribute("href"),
+                         EARNINGS_FILING["url"])
+        self.assertTrue(filings.get_by_text("AI summary", exact=True).first.is_visible())
+        filings.get_by_role("button", name="Show more filings").click()
+        self.assertEqual(filings.locator("li").count(), 9)
+
+        filings.get_by_role("combobox", name="Filing feed").select_option("returns")
+        self.assertIn("They do not verify", filings.inner_text())
+        self.assertIn("Coverage may be incomplete", filings.inner_text())
+        self.assertIn("No English summary.", filings.inner_text())
+        self.assertIn("Amended", filings.inner_text())
+        self.assertNotIn("Preliminary earnings", filings.inner_text())
+        self.assertNotIn("AI summary", filings.inner_text())
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+        page.get_by_role("tab", name="Filings & returns").press("ArrowRight")
+        self.assertFalse(filings.is_visible())
+        industry = page.get_by_role("tabpanel", name="Industry")
+        self.assertIn("+12.30%", industry.inner_text())
+        self.assertIn("does not isolate HBM", industry.inner_text())
+        page.get_by_role("tab", name="Companies").click()
+        companies = page.get_by_role("tabpanel", name="Companies")
+        self.assertIn("0.92x", companies.inner_text())
+        companies.get_by_role("link", name="SK Telecom").click()
+        page.wait_for_url(SITE + "stock.html?code=017670")
+        self.assertEqual(page.locator("#stName").inner_text(), "SK Telecom")
+
+    def test_research_failure_and_saved_snapshot_fallback(self):
+        self.research = None
+        page = self.page
+        page.goto(SITE + "research.html?lang=en")
+        retry = page.get_by_role("button", name="Retry")
+        retry.wait_for()
+        self.assertIn("Could not load research data.", page.locator("#researchStatus").inner_text())
+
+        self.research_snapshot = {**RESEARCH, "filings": {**RESEARCH["filings"], "at": None, "major": [], "returns": []}}
+        retry.click()
+        page.get_by_text("Filings data is not yet available.").wait_for()
+        self.assertIn("saved snapshot", page.locator("#researchStatus").inner_text())
+        page.get_by_role("tab", name="Companies").click()
+        self.assertEqual(page.get_by_role("link", name="SK Telecom").get_attribute("href"), STOCK["naver"])
+        self.assertFalse(page.locator("#researchGroups").is_visible())
+
+    def test_research_trade_direction_amounts_and_source_links(self):
+        dataset = WEB.parent / "data" / "research"
+        self.research = {**RESEARCH, **{
+            key: json.loads((dataset / f"{name}.json").read_text(encoding="utf-8"))
+            for key, name in (("trade", "trade"), ("logistics", "logistics"), ("investor_profiles", "investors"))
+        }, "refresh": {"freight": {"error": True}, "trade": {"error": False}},
+            "ownership": {"005930": {"period": "2026-09", "pct": 19.69, "url": EARNINGS_FILING["url"]}}}
+        page = self.page
+        page.goto(SITE + "research.html?tab=industry&lang=en")
+        trade_map = page.get_by_role("img", name="Arrows showing exports from Korea to trading partners")
+        trade_map.wait_for()
+        self.assertEqual(trade_map.locator("image").get_attribute("href"), "trade-map-light.svg")
+        page.locator("#themeBtn").click()
+        page.wait_for_function("document.querySelector('.trade-map image')?.getAttribute('href') === 'trade-map.svg'")
+        page.locator("#themeBtn").click()
+        page.wait_for_function("document.querySelector('.trade-map image')?.getAttribute('href') === 'trade-map-light.svg'")
+        page.get_by_role("combobox", name="Product").select_option("8703")
+        self.assertIn("Buses and goods vehicles", page.locator("#tradeProductDescription").inner_text())
+        industry = page.get_by_role("tabpanel", name="Industry")
+        usa = trade_map.locator('.trade-route[data-partner="842"]')
+        country_path = usa.get_attribute("d")
+        self.assertGreater(float(usa.get_attribute("stroke-width")),
+                           float(trade_map.locator('.trade-route[data-partner="124"]').get_attribute("stroke-width")))
+        industry.get_by_role("button", name="Imports").click()
+        reversed_path = page.locator('.trade-route[data-partner="842"]').get_attribute("d")
+        self.assertEqual(country_path.split()[1], reversed_path.split()[-1])
+        self.assertEqual(country_path.split()[-1], reversed_path.split()[1])
+        industry.get_by_role("button", name="United States").click()
+        self.assertEqual(industry.locator("#tradeDetails h3").inner_text(), "United States")
+        self.assertIn("/kg", industry.locator("#tradeDetails").inner_text())
+        self.assertTrue(industry.get_by_role("link", name="Korea Customs Service").is_visible())
+        self.assertTrue(industry.get_by_role("columnheader", name="Transshipment").is_visible())
+        self.assertIn("Freight: refresh delayed.", industry.locator("#researchIndustryStatus").inner_text())
+        self.assertNotIn("Trade", industry.locator("#researchIndustryStatus").inner_text())
+
+        page.set_viewport_size({"width": 320, "height": 800})
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        page.locator("#languageBtn").click()
+        self.assertIn("운임: 공식 자료 갱신이 지연", page.locator("#researchIndustryStatus").inner_text())
+        self.assertEqual(page.locator("#tradeDetails h3").inner_text(), "미국")
+        self.assertIn("버스·화물차", page.locator("#tradeProductDescription").inner_text())
+        page.get_by_role("tab", name="기업").click()
+        panel = page.get_by_role("tabpanel", name="기업")
+        self.assertIn("주주환원 이행", panel.inner_text())
+        self.assertIn("73,359,314주", panel.inner_text())
+        self.assertIn("19.69%", panel.inner_text())
+        self.assertEqual(panel.get_by_role("link", name="DART 원문").get_attribute("href"), EARNINGS_FILING["url"])
+        self.assertTrue(panel.locator('a[href$="/listing-Info/"]').first.is_visible())
 
     def test_market_colors_persist_across_views_themes_and_languages(self):
         page = self.page

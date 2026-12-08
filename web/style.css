@@ -664,6 +664,113 @@ html[lang="en"] .fl-row { grid-template-columns: 72px minmax(0, 1fr) 88px; }
 
 /* 토스 미니앱의 ETF 섹터 쪽: 이름·뒤로가기는 토스 내비게이션 바가 맡는다(우리 것과 겹치면 안 됨) */
 html.toss .topbar.solo, html.toss .page > .back { display: none !important; }
+.page.research { max-width: 760px; }
+.research-tabs { display: flex; flex-wrap: wrap; margin: 14px 0 12px; }
+.research-tabs button { height: 42px; }
+.research-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 14px 0; }
+.research-head label { font-size: 13px; font-weight: 600; }
+.research-head select, .trade-picker select { max-width: 100%; min-height: 36px; padding: 0 8px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
+.research-meta p { margin: 4px 0; line-height: 1.5; }
+.research-meta p:empty { display: none; }
+.research-filing-top, .research-sources { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.research-filing-top a, .research-companies a { text-decoration: none; }
+.research-filing-top a:hover, .research-companies a:hover { text-decoration: underline; }
+.research .fi-sum { margin-bottom: 4px; }
+.research .ki-source { margin-top: 0; }
+.research-companies { margin: 8px 0; }
+.research-companies td small { display: block; }
+.research-panels { display: grid; gap: 12px; min-width: 0; }
+.research-panels .ph { justify-content: space-between; align-items: center; padding-top: 14px; }
+.research-panels .ph h2 { color: var(--ink); font-size: 17px; white-space: normal; }
+.research-kicker { margin: 0 0 3px; color: var(--muted); font-size: 11px; font-weight: 650; }
+.trade-controls, .trade-picker, .trade-subhead { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.trade-controls { justify-content: space-between; margin: 6px 0 10px; }
+.trade-controls .seg { padding: 2px; border: 1px solid var(--line); border-radius: 12px; }
+.trade-controls .seg button { height: 32px; border-radius: 9px; }
+.trade-controls button[aria-pressed="true"] { background: var(--press); color: var(--ink); font-weight: 700; }
+.trade-picker { font-size: 12px; font-weight: 650; }
+.trade-map { display: block; width: 100%; height: auto; border-radius: 12px; background: #0b1b2e; color: #63e1bf; }
+.trade-map.import { color: #83baff; }
+.trade-route { fill: none; stroke: currentColor; stroke-linecap: butt; opacity: .72; }
+.trade-route.secondary { opacity: .52; }
+.trade-route.selected, .trade-dot.selected { opacity: 1; }
+.trade-arrowhead { fill: currentColor; stroke: #0b1b2e; stroke-width: 1.6; stroke-linejoin: round; }
+.trade-dot { cursor: pointer; }
+.trade-dot circle { fill: #102437; stroke: currentColor; stroke-width: 1.2; }
+.trade-dot-number { fill: #e8f4ff; font: 650 10px var(--mono); text-anchor: middle; pointer-events: none; }
+.trade-dot line { stroke: currentColor; stroke-width: 1; opacity: .65; }
+.trade-dot.selected circle, .trade-dot:hover circle { fill: currentColor; }
+.trade-dot.selected .trade-dot-number, .trade-dot:hover .trade-dot-number { fill: #0b1b2e; }
+.trade-hub-ring { fill: currentColor; opacity: .24; }
+.trade-hub { fill: #f4fbff; }
+.trade-hub-label, .trade-place-label { fill: #f4fbff; font: 750 14px var(--font); paint-order: stroke; stroke: #0b1b2e;
+  stroke-width: 3px; pointer-events: none; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .trade-map { background: #edf1f6; color: #087c68; }
+  :root:not([data-theme="dark"]) .trade-map.import { color: #2861ba; }
+  :root:not([data-theme="dark"]) .trade-arrowhead { stroke: #edf1f6; }
+  :root:not([data-theme="dark"]) .trade-dot circle { fill: #fff; }
+  :root:not([data-theme="dark"]) .trade-dot-number { fill: #344253; }
+  :root:not([data-theme="dark"]) .trade-dot.selected .trade-dot-number,
+  :root:not([data-theme="dark"]) .trade-dot:hover .trade-dot-number { fill: #fff; }
+  :root:not([data-theme="dark"]) .trade-hub-label,
+  :root:not([data-theme="dark"]) .trade-place-label { fill: #253448; stroke: #edf1f6; }
+  :root:not([data-theme="dark"]) .trade-hub { fill: #fff; stroke: #087c68; stroke-width: 1.5; }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .trade-map { background: #0b1b2e; color: #63e1bf; }
+  :root:not([data-theme="light"]) .trade-map.import { color: #83baff; }
+  :root:not([data-theme="light"]) .trade-arrowhead { stroke: #0b1b2e; }
+}
+:root[data-theme="light"] .trade-map { background: #edf1f6; color: #087c68; }
+:root[data-theme="light"] .trade-map.import { color: #2861ba; }
+:root[data-theme="light"] .trade-arrowhead { stroke: #edf1f6; }
+:root[data-theme="light"] .trade-dot circle { fill: #fff; }
+:root[data-theme="light"] .trade-dot-number { fill: #344253; }
+:root[data-theme="light"] .trade-dot.selected .trade-dot-number,
+:root[data-theme="light"] .trade-dot:hover .trade-dot-number { fill: #fff; }
+:root[data-theme="light"] .trade-hub-label,
+:root[data-theme="light"] .trade-place-label { fill: #253448; stroke: #edf1f6; }
+:root[data-theme="light"] .trade-hub { fill: #fff; stroke: #087c68; stroke-width: 1.5; }
+:root[data-theme="dark"] .trade-map { background: #0b1b2e; color: #63e1bf; }
+:root[data-theme="dark"] .trade-map.import { color: #83baff; }
+:root[data-theme="dark"] .trade-arrowhead { stroke: #0b1b2e; }
+.trade-legend { display: flex; align-items: baseline; gap: 6px; margin: 5px 0 12px; }
+.trade-key { font: 700 16px var(--mono); }
+.trade-subhead { justify-content: space-between; margin: 10px 0 6px; }
+.trade-subhead h3 { margin: 0; font-size: 14px; }
+.trade-markets, .trade-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.trade-market { display: flex; align-items: center; gap: 5px; min-height: 38px; min-width: 0; padding: 5px 7px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); text-align: left; font: 550 12px var(--font); cursor: pointer; }
+.trade-market:hover, .trade-market[aria-pressed="true"] { background: var(--press); border-color: var(--muted); }
+.trade-market b { margin-left: auto; text-align: right; }
+.trade-rank { display: grid; place-items: center; flex: 0 0 17px; height: 17px; border-radius: 50%; background: var(--press);
+  color: var(--muted); font: 650 10px var(--mono); }
+.trade-details { margin-top: 12px; border-top: 1px solid var(--line); }
+.trade-metrics { margin: 0; }
+.trade-metrics > div { padding: 9px; border-radius: 8px; background: var(--band); }
+.trade-metrics dt, .profile-grid dt { color: var(--muted); font-size: 12px; font-weight: 650; }
+.trade-metrics dd, .profile-grid dd { margin: 4px 0 0; }
+.trade-metrics b { display: block; overflow-wrap: anywhere; font-size: 14px; font-variant-numeric: tabular-nums; }
+.trade-metrics small { font: 550 11px var(--mono); }
+.logistics-table th { white-space: normal; }
+.logistics-table th[scope="row"] { font-size: 12px; color: var(--ink); }
+.logistics-table tbody tr:last-child th { border-bottom: 0; }
+.research-profile { border-top: 1px solid var(--line); }
+.research-profile summary { padding: 9px 0; font-size: 14px; cursor: pointer; }
+.research-profile summary span { margin-left: 8px; font: 500 11px var(--mono); }
+.profile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 0 0 12px; }
+.profile-grid dd { font-size: 13px; line-height: 1.55; }
+@media (max-width: 530px) {
+  .trade-markets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .trade-market { font-size: 11px; }
+  .trade-market b { white-space: normal; }
+  .trade-metrics > div { padding: 7px 5px; }
+  .trade-metrics b { font-size: 12px; }
+  .trade-hub-label, .trade-place-label { font-size: 18px; }
+  .profile-grid { grid-template-columns: 1fr; }
+}
 /* 밸류업 판: 이름 · PBR · PER · 배당 */
 .v-sum { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 2px 14px 10px; font-size: 12.5px; color: var(--muted); }
 .v-sum b { color: var(--ink); font-family: var(--mono); font-weight: 600; }

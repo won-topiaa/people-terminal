@@ -1483,7 +1483,256 @@ class ForeignViewTest(unittest.TestCase):
         self.assertIsNone(FL.kind_of("자기주식처분결과보고서"))
 
 
+class ResearchRefreshTest(unittest.TestCase):
+    def test_trade_resumes_without_publishing_partial_or_mismatched_flows(self):
+        import json
+        from datetime import date
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from terminal import research as RS
+        from terminal import research_sources as feeds
+
+        seed = RS._seed("trade")
+        requested = []
+
+        def encoded(rows):
+            return json.dumps({"data": rows, "count": len(rows), "error": ""}).encode()
+
+        def official(session, url, params):
+            if "getDA" in url:
+                return encoded([{"period": y, "datasetChecksum": y, "lastReleased": f"{y + 1}-04-01",
+                                 "isOriginalClassification": True, "reporterCode": 410,
+                                 "freqCode": "A", "classificationSearchCode": "HS"} for y in (2025, 2026)])
+            product, year = params["cmdCode"], params["period"]
+            requested.append((product, year))
+            if len(requested) == 2 and not resume:
+                raise feeds.RetryLater(429, "3600")
+            partners = (156, 490, 704, 344, 702, 999)
+            rows = [{"freqCode": "A", "refYear": year, "reporterCode": 410, "cmdCode": product,
+                     "partner2Code": 0, "customsCode": "C00", "motCode": 0, "partnerCode": partner,
+                     "flowCode": flow, "primaryValue": 210 if partner == 0 else (i * 10 if year == 2026 else (7-i)*10),
+                     "netWgt": 0 if partner == 0 else year, "isNetWgtEstimated": True, "partnerDesc": "Official partner label"}
+                    for flow in ("X", "M") for i, partner in enumerate((0, *partners))]
+            if incomplete and product == "3304" and year == 2026:
+                rows.pop()
+            return encoded(rows)
+
+        with TemporaryDirectory() as directory, patch.object(feeds, "get", side_effect=official), \
+                patch.object(feeds.time, "sleep"):
+            path = Path(directory) / "staging.json"
+            resume, incomplete = False, True
+            with self.assertRaises(feeds.RetryLater):
+                feeds.trade(None, date(2027, 5, 1), seed, staging=path)
+            self.assertEqual(len(json.loads(path.read_text())["series"]), 1)
+            resume = True
+            with self.assertRaisesRegex(feeds.SourceError, "do not reconcile"):
+                feeds.trade(None, date(2027, 5, 1), seed, staging=path)
+            self.assertEqual(requested.count(("8542", 2025)), 1)
+            incomplete = False
+            data = feeds.trade(None, date(2027, 5, 1), seed, staging=path)
+        flow = data["products"]["8542"]["flows"]["X"]
+        self.assertEqual((data["year"], data["previous_year"]), (2026, 2025))
+        self.assertEqual([r["usd"] for r in flow["partners"]], [60, 50, 40, 30, 20, 10])
+        self.assertEqual(flow["partners"][0]["previous"]["usd"], 10)
+        self.assertIsNone(flow["world"]["kg"])
+        self.assertIsNone(data["countries"]["999"]["at"])
+        self.assertIsNone(data["countries"]["490"]["at"])
+
+    def test_schedule_retries_independently_and_survives_reload(self):
+        from datetime import timedelta
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from terminal import research as RS
+
+        now = at("2026-12-08T09:00:00")
+        freight = {**RS._seed("logistics")["freight"], "month": "2026-11"}
+
+        with TemporaryDirectory() as directory, patch.object(RS, "PATH", Path(directory)), \
+                patch.object(RS, "_records", {}), patch.object(RS, "_running", set()), \
+                patch.object(RS.S, "now_kst", return_value=now), patch.object(RS.threading, "Thread") as thread, \
+                patch.object(RS.feeds, "trade", side_effect=RS.feeds.RetryLater(429, "7200")), \
+                patch.object(RS.feeds, "freight", return_value=freight), \
+                patch.object(RS.feeds, "ports", side_effect=lambda session, today, current: current):
+            RS.refresh_soon(now)
+            RS.refresh_soon(now)
+            self.assertEqual(thread.call_count, 3)
+            trade, ports, freight_worker = [c.kwargs for c in thread.call_args_list]
+            with self.assertLogs(RS.log, level="WARNING"):
+                trade["target"](*trade["args"])
+            for worker in (ports, freight_worker):
+                worker["target"](*worker["args"])
+            self.assertEqual(RS.snapshot("trade")["year"], 2025)
+            self.assertEqual(RS.snapshot("logistics")["freight"]["month"], "2026-11")
+            self.assertFalse(RS.status()["trade"]["error"])                   # 재시도가 남아 있으면 알림 없음
+            self.assertFalse(RS.status()["freight"]["error"])
+
+            RS._records.clear()
+            RS.load()
+            self.assertEqual(RS.snapshot("logistics")["freight"], freight)
+            self.assertEqual(RS.status()["trade"]["next_check_at"], (now + timedelta(hours=2)).isoformat())
+            thread.reset_mock()
+            RS.refresh_soon(now + timedelta(hours=1))
+            thread.assert_not_called()
+            RS.refresh_soon(now + timedelta(hours=2))
+            self.assertEqual(thread.call_args.kwargs["args"], ("trade",))
+
+    def test_two_retries_then_notice_until_next_cycle(self):
+        from datetime import timedelta
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from terminal import research as RS
+
+        now = at("2026-12-08T09:00:00")
+        good = {**RS._seed("logistics")["freight"], "month": "2026-11"}
+        with TemporaryDirectory() as directory, patch.object(RS, "PATH", Path(directory)), \
+                patch.object(RS, "_records", {}), patch.object(RS.S, "now_kst", return_value=now), \
+                patch.object(RS.feeds, "freight", side_effect=RS.feeds.SourceError("down")) as fetch:
+            waits = []
+            for _ in range(3):
+                with self.assertLogs(RS.log, level="WARNING"):
+                    RS._refresh("freight", now)
+                waits.append(RS.status()["freight"]["next_check_at"])
+            self.assertEqual(waits, [(now + d).isoformat() for d in
+                                     (timedelta(minutes=30), timedelta(hours=1), timedelta(days=1))])
+            self.assertTrue(RS.status()["freight"]["error"])                  # 세 번 모두 실패하면 알림
+            with self.assertLogs(RS.log, level="WARNING"):
+                RS._refresh("freight", now)                                   # 다음 정기 주기: 다시 세 번
+            self.assertEqual(RS.status()["freight"]["next_check_at"], (now + timedelta(minutes=30)).isoformat())
+            self.assertTrue(RS.status()["freight"]["error"])                  # 성공 전까지 알림 유지
+            fetch.side_effect, fetch.return_value = None, good
+            RS._refresh("freight", now)
+            self.assertFalse(RS.status()["freight"]["error"])
+            self.assertEqual(RS.snapshot("logistics")["freight"], good)
+
+    def test_older_release_and_failed_commit_keep_last_good_freight(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from terminal import research as RS
+
+        now = at("2026-12-08T09:00:00")
+        last = {**RS._seed("logistics")["freight"], "month": "2026-11"}
+
+        with TemporaryDirectory() as directory, patch.object(RS, "PATH", Path(directory)), \
+                patch.object(RS, "_records", {}), patch.object(RS.S, "now_kst", return_value=now), \
+                patch.object(RS.feeds, "freight", return_value=last) as fetch:
+            RS._refresh("freight", now)
+            fetch.return_value = {**last, "month": "2026-10"}
+            with self.assertLogs(RS.log, level="WARNING"):
+                RS._refresh("freight", now)
+            fetch.return_value = {**last, "month": "2026-12"}
+            with patch.object(Path, "replace", side_effect=OSError("disk error")), self.assertLogs(RS.log, level="ERROR"):
+                RS._refresh("freight", now)
+            self.assertEqual(RS._records["freight"]["failures"], 2)
+            self.assertEqual(RS.snapshot("logistics")["freight"], last)
+            self.assertFalse((Path(directory) / "freight.tmp").exists())
+            RS.load()
+            self.assertEqual(RS.snapshot("logistics")["freight"], last)
+
+    def test_freight_reads_only_complete_export_table_in_published_units(self):
+        from terminal import research_sources as feeds
+
+        header = "<tr><th>구분</th><th>평균 운송비용</th><th>증감률(전월대비)</th></tr>"
+        rows = [f"<tr><td>{route}</td><td>9,377천원</td><td>−0.01%</td></tr>" for route in feeds.ROUTES]
+        lead = "2026년 11월 수출입 운송비용 · 2TEU = 40피트 <p>〔<b>해상수출</b>〕</p>"
+        imports = "<p>〔해상수입〕</p><table>" + header + "".join(rows).replace("9,377천원", "1천원") + "</table>"
+        release = lambda r: lead + "<table>" + header + "".join(r) + "</table>" + imports
+        self.assertEqual(feeds.freight_rows(release(rows), "2026-11")[0]["krw"], 9377000)
+        self.assertEqual(feeds.freight_rows(release(rows), "2026-11")[0]["mom"], -0.01)
+        with self.assertRaisesRegex(feeds.SourceError, "incomplete"):
+            feeds.freight_rows(release(rows[:-1]), "2026-11")
+        with self.assertRaisesRegex(feeds.SourceError, "period"):
+            feeds.freight_rows(release(rows), "2026-10")
+
+    def test_ports_use_annual_column_and_never_mix_monthly_or_prior_values(self):
+        from io import BytesIO
+        from zipfile import ZipFile
+        from terminal import research_sources as feeds
+
+        rows = [("구분", "2024년", "’25년"), ("12월", "4분기", "1~4분기"),
+                ("총물동량", "31,735", "2,725", "7,966", "32,109"),
+                ("수출입", "17,685", "1,523", "4,302", "17,532(△0.9)"),
+                ("환적", "13,889", "1,184", "3,616", "14,414(3.8)"),
+                ("연안", "162", "18", "48", "163(1.1)")]
+        xml = "<doc><tbl>" + "".join("<tr>" + "".join(f"<tc>{v}</tc>" for v in cells) + "</tr>" for cells in rows) + "</tbl></doc>"
+        doc = BytesIO()
+        with ZipFile(doc, "w") as archive:
+            archive.writestr("Contents/section0.xml", xml)
+        html = ("컨테이너 물동량(2025년) · 단위: 천 TEU · 주요 항만별 물동량을 살펴보면, "
+                "부산항은 전년(2,440만 TEU) 대비 2,488만 TEU, 수출입 1,078만 TEU, 환적 1,410만 TEU. "
+                "인천항은 344만 TEU, 수출입 340만 TEU, 환적 3.9만 TEU. "
+                "광양항은 206만 TEU, 수출입 180만 TEU, 환적 25만 TEU. 《 비컨테이너 화물 》")
+        data = feeds.port_rows(html, doc.getvalue(), 2025, None)
+        self.assertEqual((data[0]["total"], data[0]["trade"], data[0]["transshipment"]), (32109, 17532, 14414))
+        self.assertEqual((data[1]["total"], data[2]["transshipment"]), (24880, 39))
+        self.assertTrue(data[1]["rounded"])
+        with self.assertRaisesRegex(feeds.SourceError, "광양항"):
+            feeds.port_rows(html.replace("환적 25만 TEU", ""), doc.getvalue(), 2025, None)
+
+
 class SecondTierTest(unittest.TestCase):
+    def test_research_endpoint_keeps_major_and_return_feeds_independent(self):
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        import server
+        from terminal import filings as FL
+
+        now = at("2026-12-01T11:00:00")
+        def filing(day, kind, **extra):
+            return {"rcept_no": f"{day}000001", "date": day, "code": "005930", "corp": "삼성전자",
+                    "kind": kind, **extra}
+
+        latest = filing("20261201", "earnings", summary_en="Preliminary earnings")
+        buyback = filing("20261001", "buyback", corrected=True)
+        fixtures = [latest, buyback, filing("20261002", "contract"), filing("20260831", "dividend")]
+        cache = {"at": now.isoformat(), "through": "2026-12-01", "items": {r["rcept_no"]: r for r in fixtures}}
+        with patch.object(FL, "_DATA", cache), patch.object(server.S, "now_kst", return_value=now), \
+                patch.dict(server.state, market=None, life=None, payload=None, snap=None):
+            response = TestClient(server.app).get("/api/research")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        data = response.json()["filings"]
+        self.assertEqual([r["rcept_no"] for r in data["major"]], [latest["rcept_no"]])
+        self.assertEqual(data["major"][0]["summary_en"], "Preliminary earnings")
+        self.assertEqual([r["rcept_no"] for r in data["returns"]], [buyback["rcept_no"]])
+        self.assertTrue(data["returns"][0]["corrected"])
+        self.assertEqual(data["returns"][0]["url"], "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261001000001")
+        self.assertFalse(data["partial"])
+        self.assertTrue(data["return_partial"])
+
+    def test_research_supplements_exist_without_market_cache(self):
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        import server
+
+        with patch.dict(server.state, life=None), patch.object(server.F, "valuation", return_value=None):
+            data = TestClient(server.app).get("/api/research").json()
+        self.assertIsNone(data["companies"])
+        self.assertIsNone(data["semiconductor_exports"])
+        self.assertTrue(data["logistics"]["ports"]["rows"])
+        self.assertTrue(data["logistics"]["freight"]["rows"])
+        self.assertIn("005930", data["investor_profiles"])
+        for product in data["trade"]["products"].values():
+            for flow in product["flows"].values():
+                values = [r["usd"] for r in flow["partners"]]
+                self.assertEqual(values, sorted(values, reverse=True))
+                self.assertGreater(flow["world"]["usd"], sum(values))
+
+    def test_research_ownership_uses_only_a_linked_dart_report(self):
+        from unittest.mock import patch
+        import server
+
+        holdings = {"005930": {"report": "2026-11014", "related": 19.69, "receipt": "20261113000001"},
+                    "000660": {"report": "2026-11014", "related": 20.05},  # Old cache has no report link.
+                    "123456": {"report": "2026-11014", "related": 25, "receipt": "20261113000002"}}
+        with patch.dict(server.G._DATA, holders=holdings):
+            data = server.build.research_view(at("2026-12-08T09:00:00").date(), None)
+        self.assertEqual(data["ownership"], {"005930": {"period": "2026-09", "pct": 19.69,
+                                                        "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261113000001"}})
+
     """밸류업 판 · 수출 잠정치 · 개인 투자자 온도 · 종목 한 장."""
 
     def test_valuation_cap_weighted(self):
@@ -1601,6 +1850,10 @@ class ThirdTierTest(unittest.TestCase):
         self.assertIn('hreflang="en"', html)
         self.assertIn('<html lang="ko">', server.page_html("index.html"))
         self.assertIn("Korea market 101", server.page_html("guide.html", "en"))
+        research = server.page_html("research.html", "en")
+        self.assertIn('<html lang="en">', research)
+        self.assertIn("<title>Korea Research", research)
+        self.assertIn('src="research.js?v=', research)
 
 
 class ReviewFixTest(unittest.TestCase):

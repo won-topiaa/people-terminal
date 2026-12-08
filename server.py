@@ -46,6 +46,7 @@ from terminal import foreign as F
 from terminal import exports as X
 from terminal import groups as G
 from terminal import krnews as K
+from terminal import research as RS
 from terminal import themes as TH
 from terminal import retail as R
 from terminal import life as L
@@ -262,6 +263,7 @@ async def loop() -> None:
     pruned = None
     while True:
         now = S.now_kst()
+        RS.refresh_soon(now)
         try:
             await asyncio.to_thread(tick, now)
         except Exception:
@@ -285,6 +287,7 @@ async def lifespan(_: FastAPI):
     X.load()
     R.load()
     G.load()
+    RS.load()
     task = asyncio.create_task(loop())
     yield
     task.cancel()
@@ -359,6 +362,12 @@ def etf_detail() -> JSONResponse:
     if _fresh(state["etf_snap"], "at"):
         return JSONResponse(state["etf_snap"], headers={"Cache-Control": "no-store"})
     return JSONResponse({"error": "ETF 시세를 모으는 중입니다."}, status_code=503)
+
+
+@app.get("/api/research")
+def korea_research() -> JSONResponse:
+    data = build.research_view(S.now_kst().date(), state["life"])
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/search")
@@ -598,7 +607,8 @@ def health() -> dict:
         x = {"enabled": XP.enabled()}
     return {"quotes": m.get("fetched_at"), "news": state["news_at"],
             "briefing": (state["brief"] or {}).get("at"), "world": (state["world"] or {}).get("at"),
-            "earnings": EARN.status(), "foreign": F.status(), "filings": FL.status(), "exports": X.status(), "retail": R.status(), "groups": G.status(), "errors": m.get("errors", []), "x": x,
+            "earnings": EARN.status(), "foreign": F.status(), "filings": FL.status(), "exports": X.status(), "retail": R.status(), "groups": G.status(),
+            "research": RS.status(), "errors": m.get("errors", []), "x": x,
             # 생활 경제 항목마다 마지막으로 새로 받은 시각(주기대로 갱신되는지 보려고) + 못 받은 것
             "life": {k: datetime.fromtimestamp(t, S.KST).isoformat(timespec="seconds") for k, t in sorted(L.stamps().items(), key=lambda x: x[1])},
             "life_errors": (state["life"] or {}).get("errors", [])}
@@ -685,6 +695,8 @@ EN_META = {
     "stock.html": ("Korean stock · worker's terminal", "A Korean stock on one page: price in won and dollars, valuation, foreign ownership and flows, recent filings."),
     "guide.html": ("Korea market 101 · worker's terminal", "Trading hours, price limits, settlement, taxes, accounts and short selling for foreign investors in Korean stocks."),
     "groups.html": ("Korean business groups · worker's terminal", "Samsung, SK, Hyundai Motor, LG, Hanwha and HD Hyundai: who owns what, and preferred-share discounts."),
+    "research.html": ("Korea Research · worker's terminal",
+                      "Key Korean filings, product-by-partner trade, port volumes and ocean freight, and company profiles for overseas investors."),
 }
 
 

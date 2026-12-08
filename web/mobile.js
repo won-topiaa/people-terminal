@@ -147,7 +147,8 @@ function mToday(d) {
   const insights = koreaInsights(d);
 
   out.push(h("div", { class: "value-prop" }, ...valueHighlights()));
-  out.push(h("article", { class: "m-card m-korea-primary" }, mHead(t("한국 시장 핵심", "Korea market essentials")),
+  out.push(h("article", { class: "m-card m-korea-primary" }, mHead(t("한국 시장 핵심", "Korea market essentials"),
+    link("research.html", { class: "m-more" }, t("한국 리서치"), icon("chevR"))),
     h("div", { class: "korea-insights" }, ...insights.slice(0, 2))));
   out.push(h("article", { class: "m-card m-hero" },
     h("div", { class: "m-temp" }, h("span", { class: "m-num", text: temp.score ?? "--" }),
