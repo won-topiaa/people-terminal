@@ -437,11 +437,24 @@ class WebLanguageTest(unittest.TestCase):
         self.assertTrue(page.evaluate("""(() => { const n = document.querySelector('.tb-nav').getBoundingClientRect(),
             a = document.querySelector('.tb-nav .tb-page').getBoundingClientRect(); return a.width > 0 && a.right <= n.right; })()"""))
         card = page.locator("#tradeHome")
+        card.locator(".trade-map").wait_for()
+        export_zoom = card.locator(".trade-map image").evaluate("(image) => image.transform.baseVal.consolidate().matrix.a")
+        self.assertGreaterEqual(export_zoom, 2)
+        export_dots = card.locator(".trade-dot circle").evaluate_all(
+            "(dots) => dots.map((dot) => [+dot.getAttribute('cx'), +dot.getAttribute('cy')])")
+        self.assertEqual(len(export_dots), sum(bool(trade["countries"][row["code"]].get("at"))
+                                              for row in trade["products"]["8542"]["flows"]["X"]["partners"]))
+        self.assertTrue(all(10 <= x <= 790 and 10 <= y <= 340 for x, y in export_dots))
+        self.assertGreaterEqual(min(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** .5
+                                    for i, a in enumerate(export_dots) for b in export_dots[i + 1:]), 21)
         card.get_by_role("button", name="Imports").click()
         self.assertIn("Imports from world", card.inner_text())
         self.assertEqual(card.locator(".trade-home-top3 li").count(), 3)
         dots = page.evaluate("""[...document.querySelectorAll('#tradeHome .trade-dot circle')]
             .map((c) => [+c.getAttribute('cx'), +c.getAttribute('cy')])""")
+        self.assertTrue(all(10 <= x <= 790 and 10 <= y <= 340 for x, y in dots))
+        self.assertLess(card.locator(".trade-map image").evaluate(
+            "(image) => image.transform.baseVal.consolidate().matrix.a"), export_zoom)
         self.assertGreaterEqual(min(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** .5
                                     for i, a in enumerate(dots) for b in dots[i + 1:]), 21)
         card.get_by_role("link", name="Open the full trade map in Research").click()

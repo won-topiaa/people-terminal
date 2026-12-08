@@ -16,6 +16,21 @@ const svg = (name, attrs, ...children) => {
 };
 const point = ([lon, lat]) => [((lon + 70 + 360) % 360) / 360 * mapWidth, (83 - lat) / 143 * mapHeight];
 const korea = point([127.8, 36.4]);
+function fitTradeMap(rows, countries) {
+  const locations = [korea, ...rows.flatMap((row) => countries[row.code]?.at ? [point(countries[row.code].at)] : [])];
+  const xs = locations.map(([x]) => x), ys = locations.map(([, y]) => y);
+  const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
+  // 화면 좌표 기준 여백으로 화살표의 곡선과 가까운 나라의 분리 표시까지 포함한다.
+  const w = Math.min(mapWidth, Math.max(mapWidth / 4,
+    (right - left) / (1 - 144 / mapWidth),
+    (bottom - top) * mapWidth / mapHeight / (1 - 96 / mapHeight)));
+  const height = w * mapHeight / mapWidth;
+  return {
+    x: Math.max(0, Math.min(mapWidth - w, (left + right - w) / 2)),
+    y: Math.max(0, Math.min(mapHeight - height, (top + bottom - height) / 2)),
+    w
+  };
+}
 const mapIsDark = () => document.documentElement.dataset.theme
   ? document.documentElement.dataset.theme === "dark"
   : matchMedia("(prefers-color-scheme: dark)").matches;

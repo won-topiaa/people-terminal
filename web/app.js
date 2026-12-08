@@ -194,7 +194,7 @@ function tradeHomeView(onFlow) {
     h("div", { class: "trade-home-top" },
       h("span", { class: "muted small", text: t(`${tradeLabel(product)}(HS ${TRADE_HOME_HS}) · ${data.year}년`, `${tradeLabel(product)} (HS ${TRADE_HOME_HS}) · ${data.year}`) }), seg),
     h("a", { class: "trade-home-map", href, "aria-label": t("리서치에서 교역 지도 자세히 보기", "Open the full trade map in Research") },
-      flowMap(flow.partners, data.countries, { flow: TRADE_HOME.flow })),
+      flowMap(flow.partners, data.countries, { flow: TRADE_HOME.flow, view: fitTradeMap(flow.partners, data.countries) })),
     h("a", { class: "trade-home-stats", href },
       h("div", { class: "trade-home-total" },
         h("small", { text: TRADE_HOME.flow === "X" ? t("전 세계 수출", "Exports to world") : t("전 세계 수입", "Imports from world") }),
