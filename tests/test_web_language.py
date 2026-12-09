@@ -875,6 +875,32 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("current quotes and flows may differ", page.locator("#m .brief-context").inner_text())
         self.assertIn("Input headline", page.locator("#m .brief-basis").inner_text())
 
+    def test_prediction_source_notes_clear_rounded_panel_edges(self):
+        source = {"source": "Kalshi", "url": "https://kalshi.com"}
+        self.data = {**DATA, "life": {
+            "us_rates": {"items": []},
+            "us_prices": {"cpi": {"value": 3, "as_of": "2026-09"}, "items": []},
+            "us_fomc_market": {**source, "meeting": NOW, "outcomes": [{"key": "H0", "name": "동결", "name_en": "Hold", "prob": 0.5}]},
+            "us_cpi_market": {**source, "close": NOW, "buckets": [{"value": 3.7, "prob": 0.5}]},
+        }}
+        page = self.page
+        page.set_viewport_size({"width": 960, "height": 800})
+        page.goto(SITE)
+        for panel_id in ("rates", "prices"):
+            with self.subTest(panel=panel_id):
+                panel = page.locator(f"#{panel_id}")
+                note = panel.locator(".mkt-note")
+                note.wait_for()
+                bounds = note.evaluate("""note => {
+                    const range = document.createRange();
+                    range.selectNodeContents(note);
+                    const text = range.getBoundingClientRect();
+                    const panel = note.closest(".panel").getBoundingClientRect();
+                    return [text.left - panel.left, panel.right - text.right, panel.bottom - text.bottom];
+                }""")
+                self.assertGreaterEqual(min(bounds), 10)
+                self.assertTrue(note.get_by_role("link", name="Kalshi").is_visible())
+
     def test_source_dates_and_temperature_comparison(self):
         self.data = {**DATA, "updated": {"quotes": "2026-11-24T15:59:00+09:00"},
                      "indices": [{**DATA["indices"][0], "as_of": "2026-11-23T16:00:00-05:00"}],
