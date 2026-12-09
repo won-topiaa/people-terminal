@@ -146,7 +146,9 @@ function renderPreliminaryExports(data) {
     return;
   }
   controls.hidden = false;
-  const release = releases.find((row) => preliminaryKey(row) === selectedPreliminaryRelease) || releases[0];
+  const release = releases.find((row) => preliminaryKey(row) === selectedPreliminaryRelease)
+    || releases.find((row) => Array.isArray(row.industries) && row.industries.length) || releases[0];
+  const latestMissingDetails = release !== releases[0] && !releases[0].industries?.length;
   selectedPreliminaryRelease = preliminaryKey(release);
   select.value = selectedPreliminaryRelease;
   period.textContent = preliminaryLabel(release);
@@ -157,7 +159,8 @@ function renderPreliminaryExports(data) {
     : t("조업일수 자료가 없어 일평균 보정치를 계산할 수 없습니다.", "Working-day counts are missing, so an adjusted estimate cannot be calculated.");
   const items = release.industries;
   if (!Array.isArray(items) || !items.length) {
-    chart.replaceChildren(note(t("산업별 품목 자료를 가져오지 못했습니다. 잠정 총수출 자료와 구분해 표시합니다.", "Product-level figures are unavailable; they are kept separate from the preliminary total exports.")));
+    chart.replaceChildren(note(t("관세청 첨부표의 품목별 자료를 읽지 못했습니다. 총수출 잠정치와 혼합하지 않고 별도로 표시합니다.",
+      "Could not read the product table in the Customs attachment. It is kept separate from the preliminary total exports.")));
   } else {
     const max = Math.max(1, ...items.flatMap((item) => [Math.abs(item.yoy_pct), Math.abs(item.daily_avg_yoy || 0)]).filter(Number.isFinite));
     chart.replaceChildren(
@@ -179,14 +182,17 @@ function renderPreliminaryExports(data) {
             h("span", { class: tone(item.yoy_pct), text: raw }),
             h("span", { class: tone(item.daily_avg_yoy), text: adjusted })));
       })),
+      ...(latestMissingDetails ? [note(t("최신 발표에는 품목별 표가 없어, 가장 최근 품목표가 있는 발표 기간을 표시합니다.",
+        "The latest release has no product table; showing the most recent release that has one."))] : []),
       note(t("관세청 첨부표의 주요 수출 품목만 표시합니다. 표에 없는 품목은 0이 아니라 미수록이며, 일평균 보정치는 전체 조업일수를 적용한 추정치입니다.",
         "Only major export products listed in the customs attachment are shown. Omitted products are not zero; the adjusted daily average is an estimate using total working days.")),
       note(t("막대는 0%를 가운데 두며, 길이는 선택한 발표 기간 내 최대 절댓값을 기준으로 합니다.",
         "Bars are centered at 0%; lengths are scaled to the largest absolute change in the selected release.")));
   }
-  source.replaceChildren(
-    release.industry_error ? h("span", { class: "chip" }, t("업종별 자료 갱신 지연", "Industry detail refresh delayed")) : null,
-    link(release.url, { class: "ki-source" }, t("출처: 관세청 원문", "Source: Korea Customs Service")));
+  const sourceItems = [];
+  if (release.industry_error) sourceItems.push(h("span", { class: "chip" }, t("업종별 자료 갱신 지연", "Industry detail refresh delayed")));
+  sourceItems.push(link(release.url, { class: "ki-source" }, t("출처: 관세청 원문", "Source: Korea Customs Service")));
+  source.replaceChildren(...sourceItems);
 }
 
 const INDUSTRY_CYCLE_LABELS = {

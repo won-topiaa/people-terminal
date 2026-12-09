@@ -45,11 +45,13 @@ RESEARCH = {
                     "kind": "buyback", "kind_ko": "자사주", "title": "주식소각결정", "corrected": True,
                     "url": "https://dart.fss.or.kr/cancellation"}]},
     "semiconductor_exports": {"as_of": "2026-10", "change_pct": 12.3, "url": "https://ecos.bok.or.kr/"},
-    "industry_exports": {"at": NOW, "releases": [{
-        "kind": "10d", "start": "2026-11-01", "end": "2026-11-10", "workdays": 7.5, "workdays_prev": 7.0,
-        "industry_error": False, "url": "https://www.customs.go.kr/release",
-        "industries": [{"name": "반도체", "exports_usd_m": 16632, "yoy_pct": 331.2, "daily_avg_yoy": 302.5},
-                       {"name": "승용차", "exports_usd_m": 1474, "yoy_pct": -4.3, "daily_avg_yoy": -10.7}]}]},
+    "industry_exports": {"at": NOW, "releases": [
+        {"kind": "20d", "start": "2026-11-01", "end": "2026-11-20", "workdays": 16.0, "workdays_prev": 15.5,
+         "industry_error": True, "url": "https://www.customs.go.kr/latest", "industries": None},
+        {"kind": "10d", "start": "2026-11-01", "end": "2026-11-10", "workdays": 7.5, "workdays_prev": 7.0,
+         "industry_error": False, "url": "https://www.customs.go.kr/release",
+         "industries": [{"name": "반도체", "exports_usd_m": 16632, "yoy_pct": 331.2, "daily_avg_yoy": 302.5},
+                        {"name": "승용차", "exports_usd_m": 1474, "yoy_pct": -4.3, "daily_avg_yoy": -10.7}]}]},
     "industry_cycle": {"through": "2026-10", "source": "Bank of Korea ECOS / Statistics Korea",
         "source_url": "https://ecos.bok.or.kr/", "series": {
             "semiconductors": {"industry_ko": "전자부품, 컴퓨터, 영상 음향 및 통신장비 제조업",
@@ -465,6 +467,9 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("Semiconductors", industry.inner_text())
         self.assertIn("+302.5%", industry.inner_text())
         self.assertIn("Industry-specific working days are not published.", industry.inner_text())
+        self.assertIn("The latest release has no product table", industry.locator("#preliminaryExportsChart").inner_text())
+        self.assertIn("2026-11-01–2026-11-10", industry.locator("#preliminaryPeriod").inner_text())
+        self.assertNotIn("null", industry.locator("#preliminaryExportSource").inner_text())
         self.assertIn("+12.5%", industry.locator("#industryCycleMetrics").inner_text())
         self.assertIn("+22.3%", industry.locator("#industryCycleMetrics").inner_text())
         self.assertEqual(industry.locator("#industryCycleChart svg").count(), 1)

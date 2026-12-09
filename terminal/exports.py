@@ -273,6 +273,10 @@ def _release_day(now: datetime) -> bool:
 def stale(now: datetime) -> bool:
     if _tried and now - _tried < RETRY:
         return False
+    if any(row.get("kind") in ("10d", "20d")
+           and not {"industries", "industry_error"}.issubset(row)
+           for row in _DATA.get("releases") or []):
+        return True
     try:
         return now - datetime.fromisoformat(_DATA["at"]) >= (SOON if _release_day(now) else EVERY)
     except (TypeError, KeyError, ValueError):
@@ -318,8 +322,11 @@ def industry_releases() -> dict | None:
            if x.get("kind") in ("10d", "20d") and x.get("exports") is not None]
     if not rel:
         return None
-    keep = ("kind", "start", "end", "title", "workdays", "workdays_prev", "industries", "industry_error", "url")
-    return {"at": _DATA.get("at"), "releases": [{k: x.get(k) for k in keep} for x in rel]}
+    keep = ("kind", "start", "end", "title", "workdays", "workdays_prev", "industries", "url")
+    return {"at": _DATA.get("at"), "releases": [
+        {**{k: x.get(k) for k in keep},
+         "industry_error": bool(x.get("industry_error")) or not bool(x.get("industries"))}
+        for x in rel]}
 
 
 def errors() -> list[str]:

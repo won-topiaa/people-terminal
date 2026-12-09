@@ -1863,6 +1863,17 @@ class SecondTierTest(unittest.TestCase):
         self.assertEqual(X.parse(text), {"exports": 774.0, "exports_yoy": 101.5, "imports": 503.0, "imports_yoy": -39.4,
                                          "balance": 271.0, "daily_avg": 48.4, "daily_avg_yoy": 95.2, "workdays": 16.0, "workdays_prev": 15.5})
 
+    def test_export_cache_missing_product_detail_schema_refreshes_immediately(self):
+        from unittest.mock import patch
+        from terminal import exports as X
+
+        now = at("2026-12-09T12:00:00")
+        previous = {"at": now.isoformat(), "releases": [{"kind": "20d", "start": "2026-11-01",
+                    "end": "2026-11-20", "exports": 774.0}]}
+        with patch.object(X, "_DATA", previous), patch.object(X, "_tried", None):
+            self.assertTrue(X.stale(now))
+            self.assertTrue(X.industry_releases()["releases"][0]["industry_error"])
+
     def test_preliminary_export_attachment_extracts_industries_and_workday_estimates(self):
         import io
         from zipfile import ZipFile
