@@ -27,6 +27,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -37,6 +38,7 @@ from pydantic import BaseModel, Field
 from terminal import briefing as B
 from terminal import ask as ASK
 from terminal import ask_limits as AL
+from terminal import backtest as BT
 from terminal import build
 from terminal import contact as CT
 from terminal import sources as S
@@ -52,6 +54,7 @@ from terminal import retail as R
 from terminal import life as L
 from terminal import names as N
 from terminal import onchain as OC
+from terminal import spillover as SP
 from terminal import visits as VS
 from terminal import watch as WL
 from terminal import world as W
@@ -177,6 +180,7 @@ def tick(now: datetime) -> None:
     R.refresh_soon(now)     # 개인 투자자 온도(금융투자협회 예탁금·신용융자): 6시간마다
     K.refresh_soon(now)     # 영어로 읽는 한국 뉴스(한국 언론 영문판 RSS): 30분마다
     G.refresh_soon(now)     # 그룹 지도(DART 최대주주 현황): 1주일마다
+    SP.refresh_soon(now)    # 코인 충격 → 주식 DEX 포지션 관측: 5분 표본, 주소는 메모리에만
     try:
         state["overnight"] = F.overnight() or state["overnight"]  # EWY·ADR(5분 캐시)
     except Exception as e:
@@ -377,6 +381,8 @@ def onchain_stocks() -> JSONResponse:
     fx = next((q.get("value") for q in market.get("macro", []) if q.get("key") == "usdkrw"), None)
     try:
         data = OC.view(fx)
+        SP.refresh_soon()
+        data["spillover"] = SP.view()
     except Exception as e:
         log.warning("Onchain view failed: %s", e)
         return JSONResponse({"error": "온체인 시세를 불러오지 못했습니다."}, status_code=503)
@@ -384,12 +390,27 @@ def onchain_stocks() -> JSONResponse:
 
 
 @app.get("/api/search")
-def stock_search(q: str = Query("", max_length=30)) -> JSONResponse:
+def stock_search(q: str = Query("", max_length=30), nation: Literal["KOR", "USA"] | None = None) -> JSONResponse:
     try:
-        return JSONResponse(WL.search(q))
+        return JSONResponse(WL.search(q, country=nation))
     except Exception as e:
         log.warning("종목 검색 실패: %s", type(e).__name__)
         return JSONResponse([], status_code=502)
+
+
+@app.get("/api/backtest")
+def stock_backtest(kr: str = Query(max_length=6), us: str = Query(max_length=13),
+                   days: int = Query(180, ge=30, le=BT.MAX_DAYS), direction: Literal["up", "down"] = "up",
+                   threshold_bps: int = Query(100, ge=1, le=1000), cost_bps: int = Query(20, ge=0, le=200)) -> JSONResponse:
+    if not WL.KR_CODE.fullmatch(kr) or not WL.US_CODE.fullmatch(us):
+        return JSONResponse({"error": "invalid_symbols"}, status_code=400)
+    try:
+        return JSONResponse(BT.view(kr, us, S.now_kst().date(), days, direction, threshold_bps, cost_bps))
+    except LookupError:
+        return JSONResponse({"error": "not_enough_history"}, status_code=422)
+    except Exception as e:
+        log.warning("백테스트 시세 조회 실패: %s", type(e).__name__)
+        return JSONResponse({"error": "history_unavailable"}, status_code=502)
 
 
 @app.get("/api/stock")
@@ -712,6 +733,8 @@ EN_META = {
                       "Key Korean filings, product-by-partner trade, port volumes and ocean freight, and company profiles for overseas investors."),
     "onchain.html": ("Stocks on-chain · worker's terminal",
                      "Korean and US stock perpetuals on Hyperliquid: on-chain price vs the KRX close, open interest and funding."),
+    "backtest.html": ("Korea–US stock backtest · worker's terminal",
+                      "Test whether a US stock's regular-session move carried over to a Korean stock the next session."),
 }
 
 

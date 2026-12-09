@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>한미 주식 백테스트 · worker's terminal</title>
+<meta name="description" content="미국 주식의 정규장 등락이 다음 한국 정규장에 이어졌는지 원하는 종목과 조건으로 검증합니다.">
+<link rel="alternate" hreflang="ko" href="https://workersterminal.com/backtest.html">
+<link rel="alternate" hreflang="en" href="https://workersterminal.com/backtest.html?lang=en">
+<script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@5.2.8/index.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar solo">
+  <nav class="tb-pill tb-nav" aria-label="메뉴">
+    <a class="brand" href="./" title="worker's terminal"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" width="28" height="28"><rect width="32" height="32" rx="8" fill="#0B1220"/><path d="M7 11 L12 16 L7 21" fill="none" stroke="#35C48F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="15" y="17" width="3" height="8" rx="1" fill="#E8EDF4" opacity="0.5"/><rect x="19.5" y="13" width="3" height="12" rx="1" fill="#E8EDF4" opacity="0.65"/><rect x="24" y="8.5" width="3" height="16.5" rx="1" fill="#E8EDF4" opacity="0.78"/></svg></span><span class="brand-t">worker's terminal</span></a>
+    <a class="tb-page" href="onchain.html">온체인</a>
+    <a class="tb-page on" href="backtest.html" aria-current="page">백테스트</a>
+  </nav>
+  <div class="tb-pill tb-right">
+    <button type="button" class="icon-btn language-btn" id="languageBtn">EN</button>
+    <button type="button" class="icon-btn" id="themeBtn"></button>
+  </div>
+</header>
+
+<main class="page research backtest">
+  <a class="text-btn back" href="./">← 터미널</a>
+  <div class="page-head"><h1><span data-l="ko">한미 주식 백테스트</span><span data-l="en">Korea–US stock backtest</span></h1></div>
+  <p class="muted"><span data-l="ko">간밤 미국 주식이 움직인 날, 관련 한국 주식은 장중에 어떻게 움직였을까요?</span><span data-l="en">When a US stock moved overnight, how did a related Korean stock trade the next session?</span></p>
+  <section class="panel" aria-labelledby="btSetup">
+    <div class="ph"><h2 id="btSetup"><span data-l="ko">전략 설정</span><span data-l="en">Set up a strategy</span></h2></div>
+    <form class="pb" id="btForm">
+      <fieldset id="btControls">
+        <div class="bt-presets" id="btPresets"></div>
+        <div class="bt-fields bt-stocks">
+          <div>
+            <label for="btUs"><span data-l="ko">미국 종목 · 신호</span><span data-l="en">US stock · signal</span></label>
+            <p class="bt-picked" id="btUsPicked"></p>
+            <input id="btUs" type="search" maxlength="30" autocomplete="off" placeholder="이름 또는 티커 검색" aria-describedby="btUsPicked">
+            <ul class="results" id="btUsList" hidden></ul>
+          </div>
+          <div>
+            <label for="btKr"><span data-l="ko">한국 종목 · 거래</span><span data-l="en">Korean stock · trade</span></label>
+            <p class="bt-picked" id="btKrPicked"></p>
+            <input id="btKr" type="search" maxlength="30" autocomplete="off" placeholder="이름 또는 티커 검색" aria-describedby="btKrPicked">
+            <ul class="results" id="btKrList" hidden></ul>
+          </div>
+        </div>
+        <div class="bt-fields bt-params">
+          <div><label for="btDays">기간</label><select id="btDays"><option value="90">90일</option><option value="180" selected>180일</option><option value="365">365일</option></select></div>
+          <div><label for="btDirection">미국 신호</label><select id="btDirection"><option value="up">상승</option><option value="down">하락</option></select></div>
+          <div><label for="btThreshold">최소 등락 폭 (%)</label><input id="btThreshold" type="number" min="0.01" max="10" step="0.01" value="1" required></div>
+          <div><label for="btCost">왕복 거래비용 (%)</label><input id="btCost" type="number" min="0" max="2" step="0.01" value="0.20" required></div>
+        </div>
+        <button class="text-btn bt-run" type="submit"><span data-l="ko">백테스트 실행</span><span data-l="en">Run backtest</span></button>
+      </fieldset>
+      <p class="muted small" id="btStatus" role="status" hidden></p>
+    </form>
+  </section>
+
+  <section class="panel" id="btResults" aria-labelledby="btResultsTitle" hidden>
+    <div class="ph"><h2 id="btResultsTitle"><span data-l="ko">백테스트 결과</span><span data-l="en">Backtest results</span></h2></div>
+    <div class="pb" id="btOutput"></div>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><h2><span data-l="ko">계산 기준</span><span data-l="en">Methodology</span></h2></div>
+    <div class="pb">
+      <ul class="oc-guide" data-l="ko">
+        <li>미국 종목의 정규장 종가를 직전 미국 종가와 비교합니다. 한국장 시가 전에 새로 나온 미국 종가 중 가장 최근 것만 쓰고, 같은 신호를 재사용하지 않습니다.</li>
+        <li>조건에 맞으면 한국 종목을 정규장 시가에 매수해 종가에 매도한 것으로 가정합니다. 하락 신호를 골라도 한국 종목은 매수합니다.</li>
+        <li>비교 기준은 같은 기간 한국 종목을 매 거래일 시가에 매수하고 종가에 매도한 결과입니다. 두 수익률 모두 왕복 비용을 차감한 뒤 복리로 계산합니다.</li>
+        <li>네이버 증권 현물 일봉 기준이며 당일 한국장은 제외합니다. 배당·체결 가능성·세금은 별도 모델링하지 않습니다. 과거 성과는 미래 수익을 보장하지 않습니다.</li>
+      </ul>
+      <ul class="oc-guide" data-l="en">
+        <li>Compare consecutive US regular-session closes. Use only the latest new US close available before the Korean open, and never reuse a signal.</li>
+        <li>When the condition is met, buy the Korean stock at its regular-session open and sell at the close. A down signal still opens a long position.</li>
+        <li>The benchmark buys at the open and sells at the close of every observed Korean session in the same period. Both curves compound after round-trip costs.</li>
+        <li>Daily cash-market bars from Naver Finance; the current Korean date is excluded. Dividends, fill availability, and taxes are not modeled separately. Past results do not guarantee future returns.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+<script src="i18n.js"></script>
+<script src="common.js"></script>
+<script src="backtest.js"></script>
+</body>
+</html>

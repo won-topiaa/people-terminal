@@ -2,6 +2,7 @@
 import json
 import unittest
 from datetime import datetime
+from urllib.parse import parse_qs, urlsplit
 from pathlib import Path
 
 try:
@@ -56,7 +57,12 @@ def onchain_row(symbol, name, name_en, **extra):
 ONCHAIN = {"at": NOW, "usdkrw": 1319.4, "errors": [], "source": "Hyperliquid",
            "korea": [onchain_row("SMSN", "삼성전자", "Samsung Electronics", code="005930", krx_close=186200,
                                  krx_status="CLOSE", krw=186235, gap_pct=0.02)],
-           "us": [onchain_row("NVDA", "엔비디아", "NVIDIA", bias="long", funding_apr=18.1)]}
+           "us": [onchain_row("NVDA", "엔비디아", "NVIDIA", bias="long", funding_apr=18.1)],
+           "spillover": {"status": "ready", "sampled_at": NOW, "interval_minutes": 5,
+                         "events": [{"at": NOW, "drivers": ["BTC"], "moves_pct": {"BTC": -3.2},
+                                     "status": "complete", "results": [
+                                         {"symbol": "xyz:SKHX", "crypto_long": {"ready": True, "accounts": 5, "median_change_pct": -12.0},
+                                          "no_crypto_long": {"ready": True, "accounts": 6, "median_change_pct": -2.0}}]}]}}
 
 
 @unittest.skipUnless(sync_playwright, "optional: install playwright and its Chromium browser")
@@ -519,6 +525,7 @@ class WebLanguageTest(unittest.TestCase):
         self.assertLessEqual(rail["x"] + rail["width"], board["x"])
         self.assertFalse(page.locator(".tb-nav a[href='research.html']").is_visible())
         self.assertEqual(nav.get_by_role("link", name="On-chain").get_attribute("href"), "onchain.html")
+        self.assertEqual(nav.get_by_role("link", name="Backtest").get_attribute("href"), "backtest.html")
 
         nav.get_by_role("link", name="Calendar").click()
         page.wait_for_url(SITE + "?lang=en#cal")
@@ -529,6 +536,53 @@ class WebLanguageTest(unittest.TestCase):
         page.set_viewport_size({"width": 390, "height": 800})
         self.assertFalse(page.locator(".home-nav").is_visible())
         self.assertTrue(page.locator("#m").get_by_role("link", name="On-chain").is_visible())
+        self.assertTrue(page.locator("#m").get_by_role("link", name="Backtest").is_visible())
+
+    def test_backtest_selects_stock_and_renders_comparison_on_mobile(self):
+        page = self.page
+        page.set_viewport_size({"width": 360, "height": 800})
+        searches, runs = [], []
+
+        def search(route):
+            searches.append(parse_qs(urlsplit(route.request.url).query))
+            route.fulfill(json=[{"name": "애플", "name_en": "Apple", "code": "AAPL.O", "nation": "USA"}])
+
+        def run(route):
+            runs.append(parse_qs(urlsplit(route.request.url).query))
+            if len(runs) == 2:
+                route.fulfill(status=422, json={"error": "not_enough_history"})
+                return
+            route.fulfill(json={"sessions": 40, "matched": 38, "trades": 12, "return_pct": 6.5, "benchmark_pct": 1.2,
+                                "win_pct": 50, "avg_pct": 0.5, "drawdown_pct": -3,
+                                "curve": [{"date": "2026-11-24", "strategy_pct": 6.5, "benchmark_pct": 1.2}],
+                                "recent": [{"date": "2026-11-24", "us_date": "2026-11-23", "signal_pct": -2, "return_pct": 0.5}]})
+
+        page.route("**/api/search?*", search)
+        page.route("**/api/backtest?*", run)
+        page.goto(SITE + "?lang=en")
+        page.locator("#m").get_by_role("link", name="Backtest").click()
+        page.get_by_role("button", name="Tesla → Hyundai Motor").click()
+        page.get_by_label("US stock · signal").fill("AAPL")
+        page.get_by_role("button", name="Apple").click()
+        page.get_by_label("US signal", exact=True).select_option("down")
+        page.get_by_label("Minimum move (%)").fill("1.25")
+        page.get_by_label("Round-trip cost (%)").fill("0.35")
+        page.get_by_role("button", name="Run backtest").click()
+        output = page.locator("#btOutput")
+        output.get_by_role("heading", name="Apple → Hyundai Motor").wait_for()
+        self.assertEqual(searches, [{"q": ["AAPL"], "nation": ["USA"]}])
+        self.assertEqual(runs, [{"kr": ["005380"], "us": ["AAPL.O"], "days": ["180"], "direction": ["down"],
+                                 "threshold_bps": ["125"], "cost_bps": ["35"]}])
+        self.assertIn("Fewer than 20 trades", output.inner_text())
+        self.assertIn("+6.50%", output.inner_text())
+        self.assertIn("+1.20%", output.inner_text())
+        self.assertIn("2026-11-23", output.get_by_role("table").inner_text())
+        self.assertTrue(output.locator(".bt-strategy-line").is_visible())
+        self.assertEqual(page.locator("body").evaluate("e => e.scrollWidth"), 360)
+
+        page.get_by_role("button", name="Run backtest").click()
+        page.get_by_text("Not enough matching sessions", exact=False).wait_for()
+        self.assertFalse(page.locator("#btResults").is_visible())
 
     def test_onchain_page_in_both_languages_and_failure(self):
         page = self.page
@@ -536,6 +590,14 @@ class WebLanguageTest(unittest.TestCase):
         korea = page.locator("#onchainKoreaRows tbody tr")
         korea.first.wait_for()
         self.assertIn("186,235원", korea.inner_text())
+        spillover = page.locator("#onchainSpillover")
+        self.assertTrue(spillover.is_visible())
+        self.assertIn("코인 충격 → 주식 DEX 포지션", spillover.inner_text())
+        self.assertIn("BTC·ETH 롱 보유", spillover.inner_text())
+        self.assertIn("-12.0%", spillover.inner_text())
+        self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+        page.set_viewport_size({"width": 390, "height": 800})
+        self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"))
         self.assertIn("+0.02%", korea.inner_text())
         self.assertIn("숏 쏠림", korea.inner_text())
         self.assertEqual(korea.get_by_role("link", name="삼성전자").get_attribute("href"), "stock.html?code=005930")
@@ -543,6 +605,7 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.locator(".tb-nav a[aria-current=page]").inner_text(), "온체인")
         page.get_by_role("button", name="EN").click()
         self.assertIn("Samsung Electronics", korea.inner_text())
+        self.assertIn("Crypto shocks → stock DEX positions", spillover.inner_text())
         self.assertIn("Vs KRX close", page.locator("#onchainKoreaRows thead").inner_text())
 
         self.onchain = None

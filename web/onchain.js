@@ -90,6 +90,61 @@ function renderCards(data) {
       t(widest.name, widest.name_en), tone(widest.gap_pct)) : null].filter(Boolean));
 }
 
+function spilloverPct(summary) {
+  if (!summary?.ready) return t("표본 부족", "Insufficient sample");
+  return `${signed(summary.median_change_pct)} · ${fmt(summary.accounts, 0)}${t("개", "")}`;
+}
+
+function renderSpillover(data) {
+  const section = $("#onchainSpillover");
+  const spill = data.spillover;
+  section.hidden = !spill;
+  if (!spill) return;
+  const sampled = spill.sampled_at ? dataTime(spill.sampled_at, "마지막 표본") : "";
+  const at = $("#spilloverAt");
+  at.replaceChildren(...(sampled ? [sampled] : []));
+  at.hidden = !sampled;
+  const status = spill.status === "ready"
+    ? t(`BTC·ETH 15분 내 -3% 급락 기준 · 표본 간격 ${spill.interval_minutes}분 · 관측 지표`,
+      `BTC/ETH -3% in 15 minutes · ${spill.interval_minutes}-minute samples · observational only`)
+    : t("표본 수집 중입니다. 비교 가능한 급락 이벤트가 쌓이면 표시합니다.",
+      "Collecting samples. Comparable shock events will appear here when available.");
+  $("#spilloverStatus").textContent = status;
+  const names = { BTC: "BTC", ETH: "ETH" };
+  const cards = (spill.events || []).slice(0, 5).map((event) => {
+    const when = new Date(event.at).toLocaleString(t("ko-KR", "en-US"), {
+      timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"
+    });
+    const drops = (event.drivers || []).map((coin) => `${names[coin] || coin} ${signed(event.moves_pct?.[coin])}`).join(" · ");
+    const rows = event.status === "pending"
+      ? [h("p", { class: "muted small", text: t("급락 뒤 30분 동안 계정 포지션을 관측 중입니다.", "Observing account positions for 30 minutes after the drop.") })]
+      : event.status !== "complete"
+        ? [h("p", { class: "muted small", text: t("전후 표본이 부족해 비교할 수 없습니다.", "Not enough before/after samples to compare.") })]
+        : (event.results || []).map((result) => {
+          const label = result.symbol === "xyz:SKHX" ? t("SK하이닉스", "SK hynix") : t("삼성전자", "Samsung Electronics");
+          const a = result.crypto_long, b = result.no_crypto_long;
+          if (!a?.ready || !b?.ready) {
+            return h("div", { class: "spill-row" }, h("b", { text: label }),
+              h("span", { class: "muted", text: t("집단별 표본 5개 미만 · 결과 비공개", "Fewer than 5 per cohort · suppressed") }));
+          }
+          return h("div", { class: "spill-row" },
+            h("b", { text: label }),
+            h("span", null, h("small", { class: "muted", text: t("BTC·ETH 롱 보유", "BTC/ETH long") }),
+              h("strong", { class: tone(a.median_change_pct), text: spilloverPct(a) })),
+            h("span", null, h("small", { class: "muted", text: t("롱 미보유", "No BTC/ETH long") }),
+              h("strong", { class: tone(b.median_change_pct), text: spilloverPct(b) })));
+        });
+    return h("article", { class: "spill-event" },
+      h("div", { class: "spill-head" }, h("b", { text: `${drops} · ${when}` }),
+        h("small", { class: "muted", text: event.status === "complete"
+          ? t("15분 누적", "15-minute move") : t("관측 중", "Observing") })),
+      h("div", { class: "spill-rows" }, ...rows));
+  });
+  $("#spilloverEvents").replaceChildren(...(cards.length ? cards : [
+    h("p", { class: "muted small", text: t("아직 비교 가능한 급락 이벤트가 없습니다.", "No comparable shock events yet.") })
+  ]));
+}
+
 function renderOnchain() {
   document.title = `${t("온체인 주식", "Stocks on-chain")} · worker's terminal`;
   const status = $("#onchainStatus");
@@ -100,6 +155,7 @@ function renderOnchain() {
   if (failed && onchain) status.hidden = false;
   $("#onchainRetry").hidden = !failed;
   for (const id of ["#onchainSummary", "#onchainKorea", "#onchainUs"]) $(id).hidden = !onchain;
+  $("#onchainSpillover").hidden = !onchain;
   if (!onchain) return;
   const at = $("#onchainAt");
   at.replaceChildren(...[dataTime(onchain.at, "수집")].filter(Boolean));
@@ -107,6 +163,7 @@ function renderOnchain() {
   renderCards(onchain);
   renderKorea(onchain.korea);
   renderUs(onchain.us);
+  renderSpillover(onchain);
 }
 
 async function loadOnchain() {

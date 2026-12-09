@@ -429,6 +429,7 @@ function renderMobile(d, auto = false) {
   const body = !d ? [h("p", { class: "m-empty", text: t(LOAD_MSG || "데이터를 모으는 중입니다.") })]
     : mTab === "watch" ? mWatch() : mTab === "market" ? mMarket(d) : mTab === "news" ? mNews(d) : mToday(d);
   root.replaceChildren(head, title, h("div", { class: "m-settings" },
+      TOSS ? null : h("a", { class: "m-page m-backtest", href: "backtest.html", text: t("백테스트") }),
       h("button", { type: "button", class: "market-colors", "data-market-color-toggle": "" })),
     h("main", { class: "m-body" }, ...body, h("p", { class: "m-note", text: aiUsed(d) ? `${t(M_NOTE)} ${t(AI_NOTE)}` : t(M_NOTE) }),
       h("div", { class: "m-foot" }, h("p", { "data-visits": true, hidden: !visitsText(VISITS), text: visitsText(VISITS) }),

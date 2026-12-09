@@ -1,6 +1,6 @@
 """네트워크 없이 도는 순수 로직 시험.  .venv/bin/python -m unittest -v"""
 import unittest
-from datetime import datetime
+from datetime import date, datetime
 
 from terminal import briefing as B
 from terminal import news as N
@@ -948,6 +948,44 @@ class WatchTest(unittest.TestCase):
             self.assertIsNone(WL.nation(bad), bad)
 
 
+class BacktestTest(unittest.TestCase):
+    @staticmethod
+    def bars(rows):
+        return {date.fromisoformat(day): (opened, closed) for day, opened, closed in rows}
+
+    def test_uses_new_prior_us_close_once_and_compounds_net_of_costs(self):
+        from terminal import backtest as BT
+        kr = self.bars([
+            ("2026-11-20", 100, 90), ("2026-11-23", 100, 110), ("2026-11-24", 100, 96),
+            ("2026-11-25", 100, 101), ("2026-11-30", 100, 105),
+        ])
+        us = self.bars([
+            ("2026-11-19", 100, 100), ("2026-11-20", 100, 101), ("2026-11-23", 101, 105),
+            ("2026-11-25", 105, 120), ("2026-11-27", 120, 114), ("2026-11-30", 114, 200),
+        ])
+        start, end = date(2026, 11, 23), date(2026, 11, 30)
+        r = BT.run(kr, us, start, end, "up", 100, 100)
+        self.assertEqual((r["sessions"], r["matched"], r["trades"]), (4, 3, 2))
+        self.assertEqual([(x["date"], x["us_date"]) for x in r["recent"]],
+                         [("2026-11-24", "2026-11-23"), ("2026-11-23", "2026-11-20")])
+        self.assertAlmostEqual(r["return_pct"], (1.09 * 0.95 - 1) * 100)
+        self.assertAlmostEqual(r["benchmark_pct"], (1.09 * 0.95 * 1.00 * 1.04 - 1) * 100)
+        self.assertAlmostEqual(r["drawdown_pct"], -5)
+        self.assertEqual(r["win_pct"], 50)
+        r = BT.run(kr, us, start, end, "down", 100, 100)
+        self.assertEqual([(x["date"], x["us_date"]) for x in r["recent"]], [("2026-11-30", "2026-11-27")])
+        self.assertAlmostEqual(r["return_pct"], 4)  # 미국 하락 신호여도 한국 종목은 매수
+
+    def test_no_signals_at_threshold_stays_in_cash(self):
+        from terminal import backtest as BT
+        kr = self.bars([("2026-11-23", 100, 110)])
+        us = self.bars([("2026-11-19", 100, 100), ("2026-11-20", 100, 101)])
+        day = date(2026, 11, 23)
+        r = BT.run(kr, us, day, day, "up", 200, 20)
+        self.assertEqual((r["return_pct"], r["trades"], r["win_pct"], r["avg_pct"]), (0, 0, None, None))
+        self.assertAlmostEqual(r["benchmark_pct"], 9.8)
+
+
 class FearGreedTest(unittest.TestCase):
     def test_band_uses_rounded_score(self):
         self.assertEqual(L.fg_band(24.58), "공포")        # 화면엔 25로 보이니 공포
@@ -1864,10 +1902,62 @@ class OnchainTest(unittest.TestCase):
         import server
 
         with mock.patch.object(server, "state", {"market": None, "snap": {"macro": [{"key": "usdkrw", "value": 1319.4}]}}), \
-                mock.patch.object(server.OC, "view", side_effect=lambda fx: {"usdkrw": fx}):
+                mock.patch.object(server.OC, "view", side_effect=lambda fx: {"usdkrw": fx}), \
+                mock.patch.object(server.SP, "refresh_soon") as refresh, \
+                mock.patch.object(server.SP, "view", return_value={"status": "collecting", "events": []}):
             response = server.onchain_stocks()
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(json.loads(response.body), {"usdkrw": 1319.4})
+        self.assertEqual(json.loads(response.body), {"usdkrw": 1319.4, "spillover": {"status": "collecting", "events": []}})
+        refresh.assert_called_once_with()
+
+    def test_spillover_shock_threshold_and_freshness(self):
+        from terminal import spillover as SP
+        start, minute = 1_800_000_000_000, 60_000
+        prices = [(start + i * minute, 100.0 if i < 16 else 96.9) for i in range(18)]
+        shock = SP.detect_shocks(prices, start + 18 * minute)
+        self.assertEqual(shock, [{"at": start + 16 * minute, "change_pct": -3.1}])
+        self.assertEqual(SP.detect_shocks([(t, 100 if i < 16 else 97.1)
+                                          for i, (t, _) in enumerate(prices)], start + 16 * minute), [])
+        self.assertEqual(SP.detect_shocks(prices, start + 31 * minute), [])
+
+    def test_spillover_deduplicates_one_crossing_but_keeps_later_shocks(self):
+        from datetime import datetime, timezone
+        from terminal import spillover as SP
+        original = SP._events
+        SP._events = []
+        at = 1_800_000_000_000
+        try:
+            SP._add_shocks({"BTC": {"at": at, "change_pct": -3.2}},
+                           datetime.fromtimestamp(at / 1000, timezone.utc))
+            SP._add_shocks({"BTC": {"at": at, "change_pct": -3.2}},
+                           datetime.fromtimestamp(at / 1000, timezone.utc))
+            self.assertEqual(len(SP._events), 1)
+            later = at + 30 * 60 * 1000
+            SP._add_shocks({"BTC": {"at": later, "change_pct": -3.5}},
+                           datetime.fromtimestamp(later / 1000, timezone.utc))
+            self.assertEqual(len(SP._events), 2)
+        finally:
+            SP._events = original
+
+    def test_spillover_suppresses_small_cohorts_and_returns_only_aggregates(self):
+        from terminal import spillover as SP
+        before, after = {"positions": {}}, {"positions": {}}
+        for i in range(10):
+            address = f"0x{i:040x}"
+            before["positions"][address] = {"xyz:SKHX": 10.0, **({"BTC": 1.0} if i < 5 else {})}
+            after["positions"][address] = {"xyz:SKHX": 8.0}
+        result = SP._cohorts(before, after)
+        skhx = result[0]
+        self.assertEqual(skhx["crypto_long"], {"ready": True, "accounts": 5, "median_change_pct": -20.0})
+        self.assertEqual(skhx["no_crypto_long"], {"ready": True, "accounts": 5, "median_change_pct": -20.0})
+        selected = list(before["positions"].items())
+        keep = dict(selected[:4] + selected[5:9])
+        before["positions"] = keep
+        after["positions"] = {address: after["positions"][address] for address in keep}
+        suppressed = SP._cohorts(before, after)[0]
+        self.assertEqual(suppressed["crypto_long"], {"ready": False})
+        self.assertEqual(suppressed["no_crypto_long"], {"ready": False})
+        self.assertNotIn("0x", repr(result))
 
     def test_view_sums_venues_and_compares_with_krx_close(self):
         from unittest import mock

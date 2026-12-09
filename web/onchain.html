@@ -23,6 +23,7 @@
     <a class="brand" href="./" title="worker's terminal"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" width="28" height="28"><rect width="32" height="32" rx="8" fill="#0B1220"/><path d="M7 11 L12 16 L7 21" fill="none" stroke="#35C48F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="15" y="17" width="3" height="5" rx="1" fill="#E8EDF4" opacity="0.5"/><rect x="19.5" y="13" width="3" height="9" rx="1" fill="#E8EDF4" opacity="0.78"/><rect x="24" y="8.5" width="3" height="13.5" rx="1" fill="#35C48F"/></svg></span><span class="brand-t">worker's terminal</span></a>
     <a class="tb-page" href="research.html">리서치</a>
     <a class="tb-page on" href="onchain.html" aria-current="page">온체인</a>
+    <a class="tb-page" href="backtest.html">백테스트</a>
   </nav>
   <div class="tb-pill tb-right">
     <button type="button" class="icon-btn language-btn" id="languageBtn">EN</button>
@@ -40,6 +41,21 @@
   <section class="panel" id="onchainSummary" hidden>
     <div class="ph"><h2><span data-l="ko">한눈에 보기</span><span data-l="en">At a glance</span></h2><span class="chip" id="onchainAt" hidden></span></div>
     <div class="pb oc-cards" id="onchainCards"></div>
+  </section>
+
+  <section class="panel" id="onchainSpillover" hidden aria-labelledby="spilloverTitle">
+    <div class="ph">
+      <div>
+        <p class="research-kicker"><span data-l="ko">실험 지표 · 관측 중</span><span data-l="en">Experimental · observing</span></p>
+        <h2 id="spilloverTitle"><span data-l="ko">코인 충격 → 주식 DEX 포지션</span><span data-l="en">Crypto shocks → stock DEX positions</span></h2>
+      </div>
+      <span class="chip" id="spilloverAt" hidden></span>
+    </div>
+    <div class="pb">
+      <p class="muted small" id="spilloverStatus" role="status"></p>
+      <div id="spilloverEvents"></div>
+      <p class="muted small"><span data-l="ko">15분 안에 BTC·ETH가 3% 이상 하락한 사건을 관찰합니다. 최근 주식 DEX 체결 참여 계정 중 최대 60개의 BTC·ETH 및 SK하이닉스·삼성전자 포지션 변화를 비교합니다. 5분 간격 표본이며, 전체 시장을 대표하지 않습니다. BTC·ETH 롱 보유 집단과 그 외 집단의 동시 움직임이지, 청산·인과관계·매매 신호가 아닙니다. 집단별 표본이 5개 미만이면 수치를 숨깁니다.</span><span data-l="en">Tracks BTC/ETH drops of at least 3% within 15 minutes. It compares BTC/ETH and SK hynix/Samsung Electronics positions for up to 60 recent stock-DEX trade participants. Samples are taken every 5 minutes and do not represent the whole market. The comparison shows concurrent position changes between crypto-long accounts and others; it does not establish liquidation, causation, or a trading signal. Values are hidden when a cohort has fewer than 5 accounts.</span></p>
+    </div>
   </section>
 
   <section class="panel" id="onchainKorea" hidden>

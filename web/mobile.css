@@ -37,6 +37,7 @@
 .m-hello p { margin: 4px 0 0; color: var(--m-sub); font-size: 14px; }
 .m-body { display: grid; gap: 10px; }
 .m-settings { display: flex; justify-content: flex-end; }
+.m-backtest { margin-right: auto; }
 #m .market-colors { color: var(--m-sub); font-size: 12px; }
 
 /* 카드 */
