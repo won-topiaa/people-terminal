@@ -352,12 +352,16 @@ function mNews(d) {
   if (mChip.news === "cal") {
     // 30일 안의 경제 일정과 주요 기업 실적(토스 안에선 전체 터미널이 없어 여기서 다 본다)
     const evs = calEvents(d);
+    if (beaCalendarNote(d)) out.push(h("p", { class: "m-empty" }, beaCalendarNote(d), " ",
+      link("https://www.bea.gov/news/schedule", null, t("원문", "Source"))));
     out.push(...(evs.length ? evs.map((e) => link(e.source, { class: "m-card m-next" },
       h("span", { class: `m-dday ${e.d_day <= 3 ? "soon" : ""}`, text: e.d_day === 0 ? "D-day" : `D-${e.d_day}` }),
       h("span", { class: "m-nt" }, h("b", { text: eventTitle(e) }), h("small", { text: [when(e), earnTag(e)].filter(Boolean).join(" · ") }),
         dataTime(e.calendar_as_of, "일정표 기준"),
         e.why ? h("span", { class: "m-why", lang: langOf(e.why, e.why_en), text: enOr(e.why, e.why_en) }) : null)))
       : [h("p", { class: "m-empty", text: t("30일 안에 정해진 일정이 없습니다.", "No confirmed events in the next 30 days.") })]));
+    const economic = economicCalendar(d);
+    if (economic) out.push(economic);
     return out;
   }
   if (mChip.news === "kr") {

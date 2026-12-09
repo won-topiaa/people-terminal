@@ -90,6 +90,76 @@ function renderCards(data) {
       t(widest.name, widest.name_en), tone(widest.gap_pct)) : null].filter(Boolean));
 }
 
+function observationChart(entries, key) {
+  const rows = entries.filter((row) => Number.isFinite(row.value) && Number.isFinite(Date.parse(row.at)));
+  if (rows.length < 2) return null;
+  const first = Date.parse(rows[0].at), last = Date.parse(rows.at(-1).at);
+  if (first >= last) return null;
+  const values = rows.map((row) => row.value), lo = Math.min(...values), hi = Math.max(...values);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 1000 100"); svg.setAttribute("class", "bt-plot");
+  svg.setAttribute("role", "img"); svg.setAttribute("aria-label", key);
+  const line = document.createElementNS(svg.namespaceURI, "polyline");
+  line.setAttribute("points", rows.map((row) => `${(Date.parse(row.at) - first) * 1000 / (last - first)},${95 - (row.value - lo) / (hi - lo || 1) * 90}`).join(" "));
+  line.setAttribute("fill", "none"); line.setAttribute("stroke", "#2386c8");
+  line.setAttribute("vector-effect", "non-scaling-stroke"); svg.append(line);
+  return svg;
+}
+
+function renderTrends(data) {
+  const section = $("#onchainTrends"), body = $("#onchainTrendBody"), trends = data.trends;
+  section.hidden = !trends;
+  if (!trends) return;
+  const labels = { BTC: "BTC", ETH: "ETH", "xyz:SKHX": t("SK하이닉스", "SK hynix"), "xyz:SMSN": t("삼성전자", "Samsung Electronics") };
+  const colors = { BTC: "#d69117", ETH: "#8c78d8", "xyz:SKHX": "#2386c8", "xyz:SMSN": "#20a67e" };
+  const points = trends.prices || [], keys = Object.keys(labels);
+  const children = [];
+  if (points.length >= 2 && points.every((point) => keys.every((key) => Number.isFinite(point.values?.[key])))) {
+    const values = points.flatMap((point) => keys.map((key) => point.values[key]));
+    const min = Math.min(0, ...values), max = Math.max(0, ...values), range = max - min || 1;
+    const start = Date.parse(points[0].at), end = Date.parse(points.at(-1).at);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 1000 180"); svg.setAttribute("class", "bt-plot");
+    svg.setAttribute("role", "img"); svg.setAttribute("aria-label", t("동일 시점 대비 가격 변화 그래프", "Price change from the same starting hour"));
+    for (const key of keys) {
+      const line = document.createElementNS(svg.namespaceURI, "polyline");
+      line.setAttribute("points", points.map((point) => `${(Date.parse(point.at) - start) * 1000 / (end - start)},${170 - (point.values[key] - min) / range * 160}`).join(" "));
+      line.setAttribute("fill", "none"); line.setAttribute("stroke", colors[key]); line.setAttribute("stroke-width", "2");
+      line.setAttribute("vector-effect", "non-scaling-stroke"); svg.append(line);
+    }
+    children.push(h("p", { class: "muted small", text: t(`공통 시작 시각을 0%로 맞춘 1시간 종가 · 최대 48시간 · ${points.length}개 공통 시각. 누락 구간은 연결됩니다.`,
+      `Hourly closes rebased to 0% at the same starting hour · up to 48 hours · ${points.length} shared times. Gaps are connected.`) }),
+      h("p", { class: "muted small", text: `${signed(max, 1)} / ${signed(min, 1)}` }),
+      h("div", { class: "oc-wrap" }, svg),
+      h("div", { class: "oc-cards" }, ...keys.map((key) => h("div", { class: "oc-card" },
+        h("span", { class: "muted small" }, h("span", { style: `color:${colors[key]}`, text: "● " }), labels[key]),
+        h("b", { text: signed(points.at(-1).values[key], 2) })))),
+      h("p", { class: "muted small", text: `${points[0].at} – ${points.at(-1).at} · UTC` }));
+  } else children.push(h("p", { class: "muted small", text: t("동일 시각 가격 자료가 부족합니다.", "Not enough matching hourly prices.") }));
+  const history = trends.market_history || [];
+  for (const key of ["SKHX", "SMSN"]) {
+    const entries = history.filter((row) => row.markets?.[key]);
+    if (entries.length < 2) continue;
+    const first = entries[0], last = entries.at(-1), a = first.markets[key], b = last.markets[key];
+    children.push(h("p", { class: "muted small", text: t(
+      `${labels[`xyz:${key}`]} · 미결제약정 ${usd(a.oi_usd)} → ${usd(b.oi_usd)} · 연환산 펀딩 ${signed(a.funding_apr)} → ${signed(b.funding_apr)}`,
+      `${labels[`xyz:${key}`]} · Open interest ${usd(a.oi_usd)} → ${usd(b.oi_usd)} · Annualized funding ${signed(a.funding_apr)} → ${signed(b.funding_apr)}`) }));
+    for (const [field, title, format] of [["oi_usd", t("미결제약정", "Open interest"), usd],
+      ["funding_apr", t("연환산 펀딩", "Annualized funding"), signed]]) {
+      const values = entries.map((row) => ({ at: row.at, value: row.markets[key][field] })).filter((row) => Number.isFinite(row.value));
+      const chart = observationChart(values, `${labels[`xyz:${key}`]} · ${title}`);
+      if (chart) children.push(h("div", null, h("p", { class: "muted small", text: `${title} · ${format(Math.min(...values.map((row) => row.value)))} – ${format(Math.max(...values.map((row) => row.value)))}` }), chart));
+    }
+  }
+  children.push(h("p", { class: "muted small", text: history.length >= 2
+    ? t(`포지션 지표는 xyz 시장의 서버 관측값 ${history.length}개 · ${history[0].at}부터 ${history.at(-1).at}까지. 누락 구간은 연결됩니다. 미결제약정 달러값은 가격에도 영향을 받습니다.`,
+      `${history.length} server observations from xyz · ${history[0].at} to ${history.at(-1).at}. Gaps are connected. USD open interest also changes with price.`)
+    : t("미결제약정·펀딩 변화를 수집 중입니다.", "Collecting open interest and funding observations.") }),
+    h("p", { class: "muted small", text: t("동행은 인과관계나 매매 신호가 아닙니다. 가격은 각 시장의 달러 기준 무기한선물입니다.",
+      "Co-movement does not establish causation or a trading signal. Prices are USD perpetual futures.") }));
+  body.replaceChildren(...children);
+}
+
 function spilloverPct(summary) {
   if (!summary?.ready) return t("표본 부족", "Insufficient sample");
   return `${signed(summary.median_change_pct)} · ${fmt(summary.accounts, 0)}${t("개", "")}`;
@@ -161,6 +231,7 @@ function renderOnchain() {
   at.replaceChildren(...[dataTime(onchain.at, "수집")].filter(Boolean));
   at.hidden = !onchain.at;
   renderCards(onchain);
+  renderTrends(onchain);
   renderKorea(onchain.korea);
   renderUs(onchain.us);
   renderSpillover(onchain);

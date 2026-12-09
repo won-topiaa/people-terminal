@@ -82,6 +82,23 @@ function tradeTable(trades) {
           h("td", { class: tone(r.return_pct), text: pct(r.return_pct) })))))));
 }
 
+function periodResults(r) {
+  const rows = r.annual || [];
+  const holdout = r.holdout;
+  if (!rows.length) return null;
+  const periodRow = (item) => h("li", null, h("b", { text: `${item.from} – ${item.to}` }),
+    ` · ${t("전략", "Strategy")} ${pct(item.return_pct)} · ${t("매일 거래", "Every session")} ${pct(item.benchmark_pct)} · ${t("거래", "Trades")} ${fmt(item.trades, 0)}`);
+  return h("div", null, h("h3", { text: t("연도별 성과", "Annual performance") }),
+    h("ul", null, ...rows.map(periodRow)),
+    ...(holdout ? [h("h3", { text: t("시간순 구간 비교", "Chronological split") }),
+      h("p", { class: "muted small", text: t("앞 70% · 설정 구간", "First 70% · development period") }),
+      h("ul", null, periodRow(r.training)),
+      h("p", { class: "muted small", text: t("뒤 30% · 검증 구간", "Final 30% · evaluation period") }),
+      h("ul", null, periodRow(holdout)),
+      h("p", { class: "muted small", text: t("동일 설정을 사후에 나눈 결과입니다. 검증 구간을 보고 설정을 고르거나 반복 변경했다면 독립적인 표본 외 검증이 아닙니다.",
+        "This is a retrospective split using the same settings. It is not independent out-of-sample validation if settings were chosen or repeatedly changed after viewing the evaluation period.") })] : []));
+}
+
 function renderResult() {
   statusLine.hidden = !message;
   statusLine.textContent = messages[message]?.() || "";
@@ -91,10 +108,13 @@ function renderResult() {
     return;
   }
   const r = result;
-  output.replaceChildren(
+  output.replaceChildren(...[
     h("h3", { class: "bt-pair-title", text: pairName(us, kr) }),
     h("p", { class: "muted small", text: t(`한국 거래일 ${r.sessions}일 · 새 미국 신호 ${r.matched}일`,
       `${r.sessions} Korean sessions · ${r.matched} with a new US signal`) }),
+    r.requested_from ? h("p", { class: "muted small", text: t(
+      `요청 시작 ${r.requested_from} · 실제 한국 거래 자료 ${r.curve[0].date}부터 ${r.curve.at(-1).date}까지`,
+      `Requested from ${r.requested_from} · observed Korean sessions ${r.curve[0].date} to ${r.curve.at(-1).date}`) }) : null,
     h("div", { class: "oc-cards" },
       metric(netLabel(), pct(r.return_pct), tone(r.return_pct)),
       metric(benchmarkLabel(), pct(r.benchmark_pct), tone(r.benchmark_pct)),
@@ -106,7 +126,8 @@ function renderResult() {
       ? t("거래가 20회 미만입니다. 소수의 거래가 전체 성과를 크게 바꿀 수 있습니다.", "Fewer than 20 trades. A handful of trades can dominate the result.")
       : t("조건에 맞는 거래가 없습니다. 수익률은 현금 보유 기준입니다.", "No trades met the condition. The strategy stayed in cash.") }) : null,
     equityChart(r.curve),
-    r.recent.length ? tradeTable(r.recent) : null);
+    periodResults(r),
+    r.recent.length ? tradeTable(r.recent) : null].filter(Boolean));
 }
 
 function clearResult() {

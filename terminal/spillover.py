@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import onchain as OC
+from . import onchain_trends as OT
 from . import sources as S
 
 log = logging.getLogger("terminal.spillover")
@@ -226,6 +227,10 @@ def _add_shocks(found: dict[str, dict], stamp: datetime) -> None:
 
 
 def _collect(stamp: datetime) -> None:
+    try:
+        OT.record(stamp)
+    except Exception:
+        log.exception("On-chain market observation failed")
     now_ms = int(stamp.timestamp() * 1000)
     found = {}
     for coin in CRYPTO:

@@ -4,7 +4,7 @@
 #
 #   scripts/cloud.sh setup     처음 한 번: 코드 올리기 + 파이썬·의존성·서비스 설치
 #   scripts/cloud.sh deploy    코드 올리기(커밋한 것만). requirements.txt가 바뀌었으면 의존성도
-#   scripts/cloud.sh env       .env의 키(ECOS_KEY·DART_KEY·GEMINI_*·ANTHROPIC_API_KEY·TERMINAL_ORIGINS·X_*)만 골라 서버 .env를 바꾸고 다시 켬
+#   scripts/cloud.sh env       .env의 허용된 키(ECOS_KEY·DART_KEY·GEMINI_*·ANTHROPIC_API_KEY·TE_*·TERMINAL_ORIGINS·X_*)만 골라 서버 .env를 바꾸고 다시 켬
 #   scripts/cloud.sh ai-key    .env의 ANTHROPIC_API_KEY만 서버 .env에 넣거나 바꾸고 다시 켬(다른 줄은 그대로)
 #   scripts/cloud.sh tunnel    .env의 CLOUDFLARE_TUNNEL_TOKEN으로 Cloudflare Tunnel 설치·실행
 #   scripts/cloud.sh status    서비스 상태·마지막 갱신 시각·메모리
@@ -57,7 +57,7 @@ deploy)
   ;;
 env)
   tmp="$TMPD/app.env"; (umask 077; : > "$tmp")
-  grep -E '^(ECOS_KEY|DART_KEY|GEMINI_API_KEY|GEMINI_MODEL|GEMINI_THINKING|ANTHROPIC_API_KEY|TERMINAL_ORIGINS|X_RELAY_SECRET|X_CLIENT_ID|X_CLIENT_SECRET|X_OAUTH2_REFRESH_TOKEN|X_API_KEY|X_API_SECRET|X_ACCESS_TOKEN|X_ACCESS_TOKEN_SECRET|X_DAILY_LIMIT)=' .env > "$tmp" || true
+  grep -E '^(ECOS_KEY|DART_KEY|GEMINI_API_KEY|GEMINI_MODEL|GEMINI_THINKING|ANTHROPIC_API_KEY|TE_API_KEY|TE_CALENDAR_PUBLIC_DISPLAY|TERMINAL_ORIGINS|X_RELAY_SECRET|X_CLIENT_ID|X_CLIENT_SECRET|X_OAUTH2_REFRESH_TOKEN|X_API_KEY|X_API_SECRET|X_ACCESS_TOKEN|X_ACCESS_TOKEN_SECRET|X_DAILY_LIMIT)=' .env > "$tmp" || true
   echo "서버에 넣는 키: $(cut -d= -f1 "$tmp" | tr '\n' ' ')"
   scp_ "$tmp" "$VM:/tmp/app.env"
   ssh_ "sudo install -o root -g terminal -m 640 /tmp/app.env $APP/app/.env && rm -f /tmp/app.env && sudo systemctl restart workers-terminal"

@@ -1028,6 +1028,42 @@ const calEvents = (d) => d.schedule || (d.checkpoints || []).map((e) => ({ ...e,
 const earnTag = (e) => (e.kind === "earnings" ? (e.country === "KR" ? t("국내 실적", "Korean earnings") : t("미국 실적", "US earnings"))
   : e.kind === "index" ? (e.tag === "holiday" ? t("휴장", "Market closed") : t("지수 이벤트", "Index event")) : "");
 const eventTitle = (e) => language === "en" ? e.title_en || (e.kind === "earnings" && e.ticker ? `${e.ticker} earnings` : t(e.title)) : e.title;
+const beaCalendarNote = (d) => d.bea_calendar_status?.state === "unavailable"
+  ? t("BEA GDP·PCE 일정 확인 불가. 원문에서 확인하세요.", "BEA GDP/PCE calendar unavailable. Check the source.")
+  : d.bea_calendar_status?.state === "stale"
+    ? t("BEA GDP·PCE 일정 갱신 지연. 변경 여부를 확인하세요.", "BEA GDP/PCE calendar refresh delayed. Check for changes.") : "";
+function economicCalendar(d) {
+  const c = d.economic_calendar;
+  if (!c || c.state === "disabled") return null;
+  const warnings = {
+    missing_key: t("경제지표 API 키가 설정되지 않았습니다.", "Economic calendar API key is not configured."),
+    unavailable: t("경제지표를 가져오지 못했습니다.", "Economic calendar data is unavailable."),
+    stale: t("경제지표 갱신이 지연되어 이전 자료를 표시합니다.", "Economic calendar refresh is delayed; showing previous data."),
+  };
+  const row = (e) => {
+    const reference = e.reference || (e.reference_date || "").slice(0, 10) || "—";
+    const forecast = e.forecast ?? "—", actual = e.actual ?? "—";
+    const stamp = (value) => value ? stampText(value) : "—";
+    return h("li", { class: "econ-row" },
+      h("b", { text: `${e.country} · ${e.title}` }),
+      h("small", { text: `${when(e)} · ${t("대상", "Period")}: ${reference}${e.unit ? ` · ${t("단위", "Unit")}: ${e.unit}` : ""}` }),
+      h("span", { text: `${t("예상", "Consensus")}: ${forecast} · ${t("실제", "Actual")}: ${actual}` }),
+      h("small", { text: `${t("예상 수집", "Forecast captured")}: ${stamp(e.forecast_at)} · ${t("실제 수집", "Actual captured")}: ${stamp(e.actual_at)}` }),
+      e.source_name ? h("small", { text: `${t("발표처", "Release source")}: ${e.source_name}` }) : null);
+  };
+  const group = (title, items) => h("div", null, h("h4", { text: title }),
+    ...(items.length ? [h("ol", null, ...items.slice(0, 6).map(row))]
+      : [h("p", { class: "empty-note", text: t("자료 없음", "No data") })]));
+  return h("section", { class: "econ-calendar", "aria-label": t("경제지표 예상과 실제", "Economic releases and consensus") },
+    h("h3", { text: t("경제지표 예상과 실제", "Economic releases and consensus") }),
+    h("p", { class: "ci-why" }, link("https://tradingeconomics.com/calendar", null, "Trading Economics"),
+      ` · ${t("중요 지표·미 PCE · 미국·한국 · 시각 확정 일정만", "Key indicators and US PCE · US and Korea · confirmed times only")}`),
+    warnings[c.state] ? h("p", { class: "empty-note", text: warnings[c.state] }) : null,
+    c.at ? h("p", { class: "ci-why", text: `${t("마지막 수집", "Last fetched")}: ${stampText(c.at)}` }) : null,
+    h("p", { class: "ci-why", text: t("예상은 발표 전 수집한 경제학자 합의치입니다. 실제는 최신값으로 수정될 수 있습니다.",
+      "Consensus is captured before release. Actual is the latest value and may be revised.") }),
+    group(t("예정", "Upcoming"), c.upcoming || []), group(t("최근 발표", "Recent releases"), c.recent || []));
+}
 let calKind = "all";
 function renderCal(d) {
   for (const b of document.querySelectorAll("#calSeg button")) b.setAttribute("aria-selected", String(b.dataset.cal === calKind));
@@ -1040,6 +1076,10 @@ function renderCal(d) {
       h("div", { class: "ci-when" }, when(e), earnTag(e) && h("span", { class: "ci-tag", text: earnTag(e) })),
       h("div", { class: "ci-t" }, link(e.source, null, eventTitle(e))), dataTime(e.calendar_as_of, "일정표 기준"),
       h("p", { class: "ci-why", lang: langOf(e.why, e.why_en), text: enOr(e.why, e.why_en) })))) : [h("li", { class: "empty-note", text: none })]));
+  const note = beaCalendarNote(d);
+  $("#calStatus").replaceChildren(...(note ? [note + " ", link("https://www.bea.gov/news/schedule", null, t("원문", "Source"))] : []));
+  $("#calStatus").hidden = !note || (calKind !== "all" && calKind !== "macro");
+  $("#economicCalendar").replaceChildren(...(calKind === "all" || calKind === "macro" ? [economicCalendar(d)].filter(Boolean) : []));
 }
 document.querySelectorAll("#calSeg button").forEach((b) => b.addEventListener("click", () => { calKind = b.dataset.cal; if (DATA) renderCal(DATA); }));
 

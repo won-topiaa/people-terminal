@@ -57,12 +57,20 @@ function render() {
   $("#stBars").replaceChildren(...flows.map((f) => h("span", { class: "bcol", title: `${md(ymd8(f.date))} ${eok(f.net)}` },
     h("span", { class: "btop" }, f.net > 0 ? bar(f) : null), h("span", { class: "bbot" }, f.net < 0 ? bar(f) : null))));
   $("#stBarsCap").textContent = t("최근 20거래일 외국인 순매수(위: 순매수 · 아래: 순매도)", "Foreign net buying, last 20 sessions (up: buy · down: sell)");
+  const holdings = flows.filter((f) => Number.isFinite(f.hold));
+  $("#stHoldHistory").replaceChildren(...(holdings.length >= 2 ? [
+    h("h3", { text: t("외국인 보유 비율 추이", "Foreign ownership trend") }),
+    h("p", { class: "muted small", text: `${ymd8(holdings[0].date)} ${fmt(holdings[0].hold, 2)}% → ${ymd8(holdings.at(-1).date)} ${fmt(holdings.at(-1).hold, 2)}%` }),
+    spark(holdings.map((f) => f.hold)),
+    h("p", { class: "muted small", text: t(`최근 20거래일 중 ${holdings.length}개 관측치 · 누락된 날짜는 제외합니다.`,
+      `${holdings.length} observations in the last 20 sessions · missing dates are omitted.`) })
+  ] : [h("p", { class: "muted small", text: t("보유 비율 추이를 표시할 자료가 부족합니다.", "Not enough ownership observations for a trend.") })]));
 
   const fil = s.filings || [];
   $("#stFil").replaceChildren(...(fil.length ? fil.slice(0, 10).map((x) => {
     const line = filingLine(x);
     return h("li", { class: "fi" }, h("div", { class: "fi-top" }, h("span", { class: "ci-tag", text: language === "en" ? x.kind_en : x.kind_ko }),
-      h("span", { class: "fi-d", text: md(ymd8(x.date)) })), link(x.url, { class: "fi-sum", lang: line.lang }, line.text));
+      h("span", { class: "fi-d", text: ymd8(x.date) })), link(x.url, { class: "fi-sum", lang: line.lang }, line.text));
   }) : [h("li", { class: "fi muted small", text: t("최근 큰 공시가 없거나 시가총액 상위 50종목 밖입니다. DART에서 볼 수 있습니다.",
     "No recent key filings, or the company is outside the top 50 we track. See DART for all filings.") })]));
   $("#stSrc").replaceChildren(`${t("출처")} `, link(s.naver, null, t("네이버 증권")), " · ",

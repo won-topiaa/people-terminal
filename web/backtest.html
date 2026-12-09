@@ -107,7 +107,7 @@
           </div>
         </div>
         <div class="bt-fields bt-params">
-          <div><label for="btDays">기간</label><select id="btDays"><option value="90">90일</option><option value="180" selected>180일</option><option value="365">365일</option></select></div>
+          <div><label for="btDays">기간</label><select id="btDays"><option value="90">90일</option><option value="180" selected>180일</option><option value="365">365일</option><option value="730">730일</option><option value="1095">1095일</option></select></div>
           <div><label for="btDirection">미국 신호</label><select id="btDirection"><option value="up">상승</option><option value="down">하락</option></select></div>
           <div><label for="btThreshold">최소 등락 폭 (%)</label><input id="btThreshold" type="number" min="0.01" max="10" step="0.01" value="1" required></div>
           <div><label for="btCost">왕복 거래비용 (%)</label><input id="btCost" type="number" min="0" max="2" step="0.01" value="0.20" required></div>
@@ -130,12 +130,14 @@
         <li>미국 종목의 정규장 종가를 직전 미국 종가와 비교합니다. 한국장 시가 전에 새로 나온 미국 종가 중 가장 최근 것만 쓰고, 같은 신호를 재사용하지 않습니다.</li>
         <li>조건에 맞으면 한국 종목을 정규장 시가에 매수해 종가에 매도한 것으로 가정합니다. 하락 신호를 골라도 한국 종목은 매수합니다.</li>
         <li>비교 기준은 같은 기간 한국 종목을 매 거래일 시가에 매수하고 종가에 매도한 결과입니다. 두 수익률 모두 왕복 비용을 차감한 뒤 복리로 계산합니다.</li>
+        <li>연도별 수익률은 각 연도 첫 거래일 직전 값을 기준으로 합니다. 최근 30% 거래일 비교는 같은 설정을 사후에 나눈 것으로, 설정을 전체 기간에 맞춰 선택했다면 독립적인 표본 외 검증이 아닙니다.</li>
         <li>네이버 증권 현물 일봉 기준이며 당일 한국장은 제외합니다. 배당·체결 가능성·세금은 별도 모델링하지 않습니다. 과거 성과는 미래 수익을 보장하지 않습니다.</li>
       </ul>
       <ul class="oc-guide" data-l="en">
         <li>Compare consecutive US regular-session closes. Use only the latest new US close available before the Korean open, and never reuse a signal.</li>
         <li>When the condition is met, buy the Korean stock at its regular-session open and sell at the close. A down signal still opens a long position.</li>
         <li>The benchmark buys at the open and sells at the close of every observed Korean session in the same period. Both curves compound after round-trip costs.</li>
+        <li>Annual returns are rebased before each year. The final 30% of sessions is a retrospective split using the same settings, not an independent out-of-sample test if the settings were chosen using the full period.</li>
         <li>Daily cash-market bars from Naver Finance; the current Korean date is excluded. Dividends, fill availability, and taxes are not modeled separately. Past results do not guarantee future returns.</li>
       </ul>
     </div>

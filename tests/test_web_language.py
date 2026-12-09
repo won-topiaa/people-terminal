@@ -23,7 +23,7 @@ STOCK = {"code": "017670", "name": "SK텔레콤", "name_en": "SK Telecom", "tick
          "price": 66900, "price_usd": 50.43, "change_pct": -0.74, "as_of": NOW, "spark": [1, 2, 3], "cap": 143695, "cap_usd_bn": 10.8,
          "per": 10.9, "cns_per": 10.09, "pbr": 0.92, "div": None, "dps": None, "high52": 140300, "low52": 52200,
          "hold": 35.0, "hold_chg20": -0.31, "limit_rate": 71.4, "net": 151.0, "net5": -147.0,
-         "flows": [{"date": "20261127", "net": -50.0}, {"date": "20261130", "net": 151.0}], "adr": {"ticker": "SKM", "code": "SKM"},
+         "flows": [{"date": "20261127", "net": -50.0, "hold": 34.8}, {"date": "20261130", "net": 151.0, "hold": 35.0}], "adr": {"ticker": "SKM", "code": "SKM"},
          "overnight": {"price": 27.49, "change_pct": 1.59}, "earnings": None, "naver": "https://m.stock.naver.com/x",
          "filings": [{"rcept_no": "1", "date": "20261029", "title": "현금ㆍ현물배당결정", "kind": "dividend", "kind_ko": "배당", "kind_en": "Dividend",
                       "summary_ko": None, "summary_en": None, "by": "rules", "url": "https://dart.fss.or.kr/x"}]}
@@ -83,6 +83,12 @@ ONCHAIN = {"at": NOW, "usdkrw": 1319.4, "errors": [], "source": "Hyperliquid",
            "korea": [onchain_row("SMSN", "삼성전자", "Samsung Electronics", code="005930", krx_close=186200,
                                  krx_status="CLOSE", krw=186235, gap_pct=0.02)],
            "us": [onchain_row("NVDA", "엔비디아", "NVIDIA", bias="long", funding_apr=18.1)],
+           "trends": {"prices": [
+               {"at": "2026-11-24T05:00:00+00:00", "values": {"BTC": 0, "ETH": 0, "xyz:SKHX": 0, "xyz:SMSN": 0}},
+               {"at": "2026-11-24T06:00:00+00:00", "values": {"BTC": 1, "ETH": 2, "xyz:SKHX": -1, "xyz:SMSN": 0.5}}],
+               "market_history": [
+                   {"at": "2026-11-24T05:00:00+00:00", "markets": {"SKHX": {"oi_usd": 100000, "funding_apr": 1}}},
+                   {"at": "2026-11-24T06:00:00+00:00", "markets": {"SKHX": {"oi_usd": 110000, "funding_apr": 2}}}]},
            "spillover": {"status": "ready", "sampled_at": NOW, "interval_minutes": 5,
                          "events": [{"at": NOW, "drivers": ["BTC"], "moves_pct": {"BTC": -3.2},
                                      "status": "complete", "results": [
@@ -171,6 +177,38 @@ class WebLanguageTest(unittest.TestCase):
                     self.assertGreaterEqual(sizes["available"], sizes["text"])
                     self.assertLessEqual(sizes["right"], sizes["controls"]["left"])
                     self.assertLessEqual(sizes["controls"]["right"], width)
+
+    def test_calendar_source_failure_is_visible_on_desktop_and_mobile(self):
+        self.data = {**DATA, "bea_calendar_status": {"state": "unavailable", "at": None}}
+        page = self.page
+        page.goto(SITE)
+        self.assertIn("일정 확인 불가", page.locator("#calStatus").inner_text())
+        self.assertEqual(page.locator("#calStatus a").get_attribute("href"), "https://www.bea.gov/news/schedule")
+        page.locator("#languageBtn").click()
+        self.assertIn("calendar unavailable", page.locator("#calStatus").inner_text())
+        page.set_viewport_size({"width": 390, "height": 800})
+        page.evaluate("mChip.news = 'cal'; mGo('news')")
+        self.assertTrue(page.locator("#m").get_by_text("BEA GDP/PCE calendar unavailable. Check the source.").is_visible())
+
+    def test_economic_calendar_and_email_are_visible_on_desktop_and_mobile(self):
+        release = {"country": "US", "title": "Inflation Rate YoY", "date": "2026-12-10",
+                   "time_kst": "22:30", "reference": "Nov", "unit": "%",
+                   "forecast": "3.2%", "forecast_at": NOW, "actual": "3.3%", "actual_at": NOW,
+                   "source_name": "BLS"}
+        self.data = {**DATA, "economic_calendar": {"state": "ok", "at": NOW, "upcoming": [],
+                                                    "recent": [release]}}
+        page = self.page
+        page.goto(SITE)
+        calendar = page.locator("#economicCalendar")
+        self.assertIn("예상: 3.2% · 실제: 3.3%", calendar.inner_text())
+        self.assertIn("대상: Nov", calendar.inner_text())
+        self.assertTrue(page.locator(".foot a[href='mailto:wontopiaaa@gmail.com']").is_visible())
+        page.locator("#languageBtn").click()
+        self.assertIn("Consensus: 3.2% · Actual: 3.3%", calendar.inner_text())
+        page.set_viewport_size({"width": 390, "height": 800})
+        page.evaluate("mChip.news = 'cal'; mGo('news')")
+        self.assertIn("Consensus: 3.2% · Actual: 3.3%", page.locator("#m .econ-calendar").inner_text())
+        self.assertTrue(page.locator("#m a[href='mailto:wontopiaaa@gmail.com']").is_visible())
 
     def test_watchlist_world_and_etf_share_the_preference(self):
         page = self.page
@@ -294,6 +332,8 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("SKM $27.49 +1.59%", page.locator("#stKey").inner_text())
         self.assertIn("71.4%", page.locator("#stFor").inner_text())
         self.assertEqual(page.locator("#stBars .bar.up").count(), 1)
+        self.assertIn("Foreign ownership trend", page.locator("#stHoldHistory").inner_text())
+        self.assertIn("35.00%", page.locator("#stHoldHistory").inner_text())
         self.assertEqual([x for x in page.locator("main").evaluate(hangul) if x != "017670.KS · KOSPI · SK텔레콤"], [])  # 원래 이름 한 번만
         self.data = {**DATA,
             "valuation": {"date": NOW, "n": 2, "per": 6.5, "cns_per": 4.86, "pbr": 1.55, "div": 2.49, "below_book": 1, "rows": [
@@ -636,6 +676,20 @@ class WebLanguageTest(unittest.TestCase):
         self.assertTrue(output.locator(".bt-strategy-line").is_visible())
         self.assertEqual(page.locator("body").evaluate("e => e.scrollWidth"), 360)
 
+        page.route("**/api/backtest?*", lambda route: route.fulfill(json={
+            "sessions": 40, "matched": 38, "trades": 25, "return_pct": 6.5, "benchmark_pct": 1.2,
+            "win_pct": 50, "avg_pct": 0.5, "drawdown_pct": -3,
+            "curve": [{"date": "2026-11-24", "strategy_pct": 6.5, "benchmark_pct": 1.2}], "recent": [],
+            "annual": [{"from": "2026-01-01", "to": "2026-11-24", "return_pct": 6.5, "benchmark_pct": 1.2, "trades": 25}],
+            "training": {"from": "2026-01-01", "to": "2026-08-01", "return_pct": 4, "benchmark_pct": 1, "trades": 17},
+            "holdout": {"from": "2026-08-02", "to": "2026-11-24", "return_pct": 2, "benchmark_pct": 0.2, "trades": 8}}))
+        page.get_by_role("button", name="Run backtest").click()
+        page.get_by_text("Backtest complete.", exact=True).wait_for()
+        self.assertNotIn("null", output.inner_text())
+        self.assertIn("Annual performance", output.inner_text())
+        self.assertIn("not independent out-of-sample validation", output.inner_text())
+        page.unroute("**/api/backtest?*")
+        page.route("**/api/backtest?*", run)
         page.get_by_role("button", name="Run backtest").click()
         page.get_by_text("Not enough matching sessions", exact=False).wait_for()
         self.assertFalse(page.locator("#btResults").is_visible())
@@ -648,6 +702,11 @@ class WebLanguageTest(unittest.TestCase):
         korea = page.locator("#onchainKoreaRows tbody tr")
         korea.first.wait_for()
         self.assertIn("186,235원", korea.inner_text())
+        trend = page.locator("#onchainTrends")
+        self.assertTrue(trend.is_visible())
+        self.assertEqual(trend.locator("svg").first.locator("polyline").count(), 4)
+        self.assertEqual(trend.locator("svg").count(), 3)
+        self.assertIn("미결제약정 $100.0K → $110.0K", trend.inner_text())
         spillover = page.locator("#onchainSpillover")
         self.assertTrue(spillover.is_visible())
         self.assertIn("코인 충격 → 주식 DEX 포지션", spillover.inner_text())

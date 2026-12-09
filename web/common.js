@@ -343,7 +343,8 @@ function contactBox() {
     }
     send.disabled = false;
   });
-  const box = h("div", { class: "ct" }, open, form);
+  const box = h("div", { class: "ct" }, open, " · ",
+    h("a", { href: "mailto:wontopiaaa@gmail.com", text: "wontopiaaa@gmail.com" }), form);
   bindStaticCopy(box);
   document.addEventListener("pt:language", () => { status.textContent = t(status.dataset.message || ""); });
   return box;

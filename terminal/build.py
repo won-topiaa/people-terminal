@@ -26,6 +26,8 @@ from . import names as N
 from . import research as RS
 from . import retail as R
 from . import world as W
+from . import bea_calendar as BC
+from . import economic_calendar as ECON
 
 
 def kr_last_trade_day(market: dict) -> str | None:
@@ -34,10 +36,11 @@ def kr_last_trade_day(market: dict) -> str | None:
 
 
 def usd_kospi_return(market: dict, usd_view: dict | None) -> dict | None:
-    """기존 달러 기준 지수 계산을 인사이트 카드 형태로 전달한다."""
+    """같은 거래일의 지수·환율 기록으로 달러 기준 수익률을 계산한다."""
     kospi = B.find(market["indices"], "KOSPI") or {}
     row = B.find((usd_view or {}).get("rows", []), "KOSPI") or {}
-    month = row.get("month")
+    usd = B.find(market.get("macro", []), "usdkrw") or {}
+    month = row.get("month") or F._window(kospi, usd)
     days = kospi.get("days") or []
     if not month or not days:
         return None
@@ -172,6 +175,8 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         "etf": _etf_en(etf) or {"up": [], "down": []},
         "checkpoints": checkpoints[:4],  # 예전 화면(검토 중인 토스 묶음)용. 새 화면은 schedule을 쓴다
         "schedule": schedule(now.date(), checkpoints),
+        "bea_calendar_status": BC.status(),
+        "economic_calendar": ECON.view(now),
         # 외국인 눈으로 본 한국: 달러 기준 등락 · 밤사이 EWY·ADR · 종목별 외국인 수급 · 주요 공시(영어 요약)
         "usd_view": usd_view,
         "overnight": overnight,

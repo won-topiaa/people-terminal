@@ -399,6 +399,17 @@ def checkpoints(today: date, days: int = 30, limit: int = 4) -> list[dict]:
         left = (d - today).days
         if 0 <= left <= days and e.get("stars", 0) >= 3:
             out.append({**e, "d_day": left, "calendar_as_of": data.get("updated")})
+    from . import fomc_calendar, bea_calendar
+    for event in fomc_calendar.events(today, days):
+        meeting = date.fromisoformat(event["date"])
+        if not any("FOMC" in e.get("title", "") and abs((date.fromisoformat(e["date"]) - meeting).days) <= 1
+                   for e in out):
+            out.append(event)
+    for event in bea_calendar.events(today, days):
+        aliases = ("PCE", "개인소득") if event["calendar_type"] == "pce" else ("GDP",)
+        out = [e for e in out if not (not e.get("calendar_type") and e.get("country") == "US" and e["date"] == event["date"]
+               and any(alias in (e.get("title", "") + e.get("title_en", "")) for alias in aliases))]
+        out.append(event)
     out.sort(key=lambda e: (e["date"], e.get("time_kst", "")))
     return out[:limit]
 

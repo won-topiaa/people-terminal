@@ -719,6 +719,20 @@ class KoreaInsightTest(unittest.TestCase):
         m["macro"][0]["days"] = days[:-1] + ["2026-11-11"]
         self.assertIsNone(build.usd_kospi_return(m, foreign.usd_view(m)))
 
+    def test_dollar_return_uses_matching_history_after_midnight(self):
+        from terminal import build, foreign
+        days = [f"2026-11-{n:02}" for n in range(1, 13)]
+        m = {"indices": [{"key": "KOSPI", "name": "KOSPI", "days": days, "spark": [100] * 11 + [120],
+                          "as_of": "2026-11-12", "change_pct": 1}],
+             "macro": [{"key": "usdkrw", "days": days[1:] + ["2026-11-13"], "spark": [1000] * 12,
+                        "as_of": "2026-11-13", "change_pct": 1}]}
+        self.assertIsNone(foreign.usd_view(m))
+        result = build.usd_kospi_return(m, None)
+        self.assertEqual((result["from"], result["to"]), ("2026-11-02", "2026-11-12"))
+        self.assertEqual(result["usd_pct"], 20.0)
+        m["macro"][0]["days"] = days[1:-1] + ["2026-11-13", "2026-11-14"]
+        self.assertIsNone(build.usd_kospi_return(m, None))
+
     def test_english_lines_are_only_used_when_complete(self):
         from unittest.mock import patch
         b = B.CommuterBriefing(three_line_summary=["하나", "둘", "셋"], three_line_summary_en=["One", "Two", "Three"],
@@ -972,6 +986,10 @@ class BacktestTest(unittest.TestCase):
         self.assertAlmostEqual(r["benchmark_pct"], (1.09 * 0.95 * 1.00 * 1.04 - 1) * 100)
         self.assertAlmostEqual(r["drawdown_pct"], -5)
         self.assertEqual(r["win_pct"], 50)
+        self.assertEqual(r["annual"][0]["trades"], 2)
+        self.assertEqual((r["holdout"]["from"], r["holdout"]["trades"]), ("2026-11-25", 0))
+        self.assertAlmostEqual(r["holdout"]["return_pct"], 0)
+        self.assertAlmostEqual(r["holdout"]["benchmark_pct"], 4)
         r = BT.run(kr, us, start, end, "down", 100, 100)
         self.assertEqual([(x["date"], x["us_date"]) for x in r["recent"]], [("2026-11-30", "2026-11-27")])
         self.assertAlmostEqual(r["return_pct"], 4)  # 미국 하락 신호여도 한국 종목은 매수
@@ -984,6 +1002,181 @@ class BacktestTest(unittest.TestCase):
         r = BT.run(kr, us, day, day, "up", 200, 20)
         self.assertEqual((r["return_pct"], r["trades"], r["win_pct"], r["avg_pct"]), (0, 0, None, None))
         self.assertAlmostEqual(r["benchmark_pct"], 9.8)
+
+    def test_annual_returns_rebase_and_include_year_end(self):
+        from terminal import backtest as BT
+        kr = self.bars([("2025-12-30", 100, 110), ("2026-01-02", 100, 90)])
+        us = self.bars([("2025-12-26", 100, 100), ("2025-12-29", 100, 105),
+                        ("2025-12-31", 100, 110)])
+        r = BT.run(kr, us, date(2025, 12, 30), date(2026, 1, 2), "up", 100, 0)
+        self.assertEqual(len(r["annual"]), 2)
+        self.assertAlmostEqual(r["annual"][0]["return_pct"], 10)
+        self.assertAlmostEqual(r["annual"][1]["return_pct"], -10)
+        self.assertAlmostEqual(r["training"]["return_pct"], 10)
+        self.assertAlmostEqual(r["holdout"]["return_pct"], -10)
+
+
+class FomcCalendarTest(unittest.TestCase):
+    def test_official_dates_parse_and_fallback_avoids_duplicate(self):
+        from unittest import mock
+        from terminal import fomc_calendar as FC, sources as S
+        html = """<h4><a>2027 FOMC Meetings</a></h4>
+            <div class="fomc-meeting__month"><strong>January</strong></div>
+            <div class="fomc-meeting__date">26-27*</div>
+            <div class="fomc-meeting__month"><strong>April/May</strong></div>
+            <div class="fomc-meeting__date">30-1</div>"""
+        self.assertEqual(FC.parse(html), ["2027-01-27", "2027-05-01"])
+        automatic = {"date": "2026-12-09", "title": "FOMC 회의", "d_day": 9}
+        with mock.patch.object(FC, "events", return_value=[automatic]):
+            events = S.checkpoints(date(2026, 12, 1), days=30, limit=100)
+        self.assertEqual(sum("FOMC" in x.get("title", "") for x in events), 1)
+
+
+class BeaCalendarTest(unittest.TestCase):
+    def test_release_parsing_timezone_and_duplicate(self):
+        from unittest import mock
+        from terminal import bea_calendar as BC, sources as S
+        text = """BEGIN:VCALENDAR
+BEGIN:VEVENT
+SUMMARY:GDP (Third Estimate)\\, Industries\\, 3rd Quarter 2026
+DTSTART:20261223T133000Z
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:Personal Income and Outlays\\, Novem
+ ber 2026
+DTSTART;VALUE=DATE-TIME:20261223T133000Z
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:GDP by County and Personal Income by County\\, 2025
+DTSTART:20261202T133000Z
+END:VEVENT
+END:VCALENDAR"""
+        rows = BC.parse(text)
+        self.assertEqual([x["kind"] for x in rows], ["gdp", "pce"])
+        self.assertIn("November 2026", rows[1]["summary"])
+        value = {"at": "2026-12-22T12:00:00+09:00", "events": rows}
+        with mock.patch.object(BC, "_loaded", True), mock.patch.object(BC, "_data", value), \
+             mock.patch.object(BC, "_failed", False), \
+             mock.patch.object(S, "now_kst", return_value=datetime.fromisoformat("2026-12-22T13:00:00+09:00")):
+            events = BC.events(date(2026, 12, 22), 30)
+        self.assertEqual([(x["date"], x["time_kst"]) for x in events], [("2026-12-23", "22:30")] * 2)
+        self.assertIn("3rd Quarter 2026", events[0]["why"])
+
+    def test_invalid_calendar_and_refresh_failure_are_explicit(self):
+        from unittest import mock
+        from terminal import bea_calendar as BC, sources as S
+        with self.assertRaises(ValueError):
+            BC.parse("BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:GDP (Advance Estimate)\nDTSTART:20270101\nEND:VEVENT\nEND:VCALENDAR")
+        value = {"at": "2026-12-22T12:00:00+09:00", "events": [
+            {"kind": "pce", "release_at": "2026-12-23T13:30:00+00:00",
+             "summary": "Personal Income and Outlays, November 2026"}]}
+        with mock.patch.object(BC, "_loaded", True), mock.patch.object(BC, "_data", value), \
+             mock.patch.object(BC, "_failed", True), \
+             mock.patch.object(S, "now_kst", return_value=datetime.fromisoformat("2026-12-22T13:00:00+09:00")):
+            event = BC.events(date(2026, 12, 22), 30)[0]
+        self.assertIn("갱신이 지연", event["why"])
+
+    def test_official_event_replaces_matching_manual_only(self):
+        import json
+        from unittest import mock
+        from terminal import bea_calendar as BC, fomc_calendar as FC, sources as S
+        manual = {"updated": "2026-11-01", "events": [
+            {"date": "2026-12-23", "title": "미 PCE 물가", "country": "US", "stars": 3},
+            {"date": "2026-12-23", "title": "한국 GDP", "country": "KR", "stars": 3},
+        ]}
+        automatic = {"date": "2026-12-23", "title": "BEA PCE", "country": "US",
+                     "calendar_type": "pce", "d_day": 22}
+        with mock.patch("pathlib.Path.read_text", return_value=json.dumps(manual)), \
+             mock.patch.object(BC, "events", return_value=[automatic]), \
+             mock.patch.object(FC, "events", return_value=[]):
+            events = S.checkpoints(date(2026, 12, 1), limit=100)
+        self.assertEqual({e["title"] for e in events}, {"BEA PCE", "한국 GDP"})
+
+
+class EconomicCalendarTest(unittest.TestCase):
+    def test_forecast_snapshot_and_actual_require_release_boundaries(self):
+        from terminal import economic_calendar as EC
+        parse = datetime.fromisoformat
+        before = parse("2026-12-10T13:20:00+00:00")
+        release = parse("2026-12-10T13:30:00+00:00")
+        after = parse("2026-12-10T13:35:00+00:00")
+        row = {"CalendarId": "123", "Country": "United States", "Importance": 3,
+               "DateSpan": 0, "Date": "2026-12-10T13:30:00", "Event": "Inflation Rate YoY",
+               "Reference": "Nov", "ReferenceDate": "2026-11-30T00:00:00",
+               "Forecast": "3.2%", "TEForecast": "9%", "Actual": "3.3%", "Unit": "%"}
+        first = EC.merge({}, [([row], before, before)])
+        self.assertEqual(first["events"]["123"]["forecast"], "3.2%")
+        self.assertIsNone(first["events"]["123"]["actual"])
+        crossing = EC.merge(first, [([{**row, "Forecast": "4%"}], before, after)])
+        self.assertEqual(crossing["events"]["123"]["forecast"], "3.2%")
+        self.assertIsNone(crossing["events"]["123"]["actual"])
+        published = EC.merge(crossing, [([{**row, "Forecast": "4%"}], release, after)])
+        self.assertEqual((published["events"]["123"]["forecast"], published["events"]["123"]["actual"]), ("3.2%", "3.3%"))
+        changed = EC.merge(published, [([{**row, "Date": "2026-12-11T13:30:00"}], after, after)])
+        self.assertIsNone(changed["events"]["123"]["actual"])
+        self.assertEqual(changed["events"]["123"]["forecast"], "3.2%")
+        late_only = EC.merge({}, [([row], release, after)])
+        self.assertIsNone(late_only["events"]["123"]["forecast"])
+        self.assertEqual(late_only["events"]["123"]["actual"], "3.3%")
+        estimated = EC.merge({}, [([{**row, "DateSpan": 1}], before, before)])
+        self.assertEqual(estimated["events"], {})
+        pce = EC.merge({}, [([{**row, "Importance": 1, "Event": "Core PCE Price Index MoM"}], before, before)])
+        self.assertIn("123", pce["events"])
+
+    def test_display_is_gated_and_never_leaks_future_values(self):
+        import os
+        from unittest import mock
+        from terminal import economic_calendar as EC
+        now = datetime.fromisoformat("2026-12-10T13:20:00+00:00")
+        row = {"release_at": "2026-12-10T13:30:00+00:00", "title": "CPI",
+               "forecast": "3%", "forecast_at": "2026-12-10T13:25:00+00:00",
+               "actual": "4%", "actual_at": "2026-12-10T13:35:00+00:00"}
+        data = {"at": "2026-12-10T13:19:00+00:00", "events": {"1": row}}
+        with mock.patch.dict(os.environ, {"TE_CALENDAR_PUBLIC_DISPLAY": "0", "TE_API_KEY": "test-key"}):
+            self.assertEqual(EC.view(now)["state"], "disabled")
+        with mock.patch.dict(os.environ, {"TE_CALENDAR_PUBLIC_DISPLAY": "1", "TE_API_KEY": ""}):
+            self.assertEqual(EC.view(now)["state"], "missing_key")
+        with mock.patch.dict(os.environ, {"TE_CALENDAR_PUBLIC_DISPLAY": "1", "TE_API_KEY": "test-key"}), \
+             mock.patch.object(EC, "_loaded", True), mock.patch.object(EC, "_data", data), \
+             mock.patch.object(EC, "_failed", False):
+            result = EC.view(now)
+        self.assertEqual(result["state"], "ok")
+        self.assertIsNone(result["upcoming"][0]["forecast"])
+        self.assertIsNone(result["upcoming"][0]["actual"])
+        self.assertEqual(result["upcoming"][0]["time_kst"], "22:30")
+
+    def test_refresh_persists_and_retains_previous_data_on_failure(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from terminal import economic_calendar as EC, sources as S
+        now = datetime.fromisoformat("2026-12-10T13:20:00+00:00")
+        row = {"CalendarId": "123", "Country": "United States", "Importance": 3,
+               "DateSpan": 0, "Date": "2026-12-10T13:30:00", "Event": "CPI",
+               "Reference": "Nov", "Forecast": "3.2%"}
+        response = mock.Mock()
+        response.json.return_value = [row]
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.dict(os.environ, {"TE_CALENDAR_PUBLIC_DISPLAY": "1", "TE_API_KEY": "test-key"}), \
+             mock.patch.object(EC, "PATH", Path(tmp) / "calendar.json"), \
+             mock.patch.object(EC, "_loaded", True), mock.patch.object(EC, "_data", {}), \
+             mock.patch.object(EC, "_tried", None), mock.patch.object(EC, "_running", False), \
+             mock.patch.object(EC, "_failed", False), mock.patch.object(S, "now_kst", return_value=now), \
+             mock.patch.object(S._S, "get", return_value=response) as get, \
+             mock.patch.object(EC.threading, "Thread") as thread:
+            thread.return_value.start.side_effect = lambda: thread.call_args.kwargs["target"]()
+            EC.refresh_soon(now)
+            self.assertEqual(get.call_count, 2)
+            self.assertEqual(get.call_args.kwargs["headers"]["Authorization"], "test-key")
+            self.assertNotIn("test-key", get.call_args.args[0])
+            self.assertTrue(EC.PATH.exists())
+            self.assertEqual(EC.view(now)["upcoming"][0]["forecast"], "3.2%")
+            get.side_effect = RuntimeError("unavailable")
+            EC.refresh_soon(now + EC.INTERVAL)
+            result = EC.view(now + EC.INTERVAL)
+            self.assertEqual(result["state"], "stale")
+            self.assertEqual(result["recent"][0]["forecast"], "3.2%")
 
 
 class FearGreedTest(unittest.TestCase):
@@ -2012,11 +2205,40 @@ class OnchainTest(unittest.TestCase):
         with mock.patch.object(server, "state", {"market": None, "snap": {"macro": [{"key": "usdkrw", "value": 1319.4}]}}), \
                 mock.patch.object(server.OC, "view", side_effect=lambda fx: {"usdkrw": fx}), \
                 mock.patch.object(server.SP, "refresh_soon") as refresh, \
+                mock.patch.object(server.OT, "view", return_value={}), \
                 mock.patch.object(server.SP, "view", return_value={"status": "collecting", "events": []}):
             response = server.onchain_stocks()
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(json.loads(response.body), {"usdkrw": 1319.4, "spillover": {"status": "collecting", "events": []}})
+        self.assertEqual(json.loads(response.body), {"usdkrw": 1319.4, "spillover": {"status": "collecting", "events": []}, "trends": {}})
         refresh.assert_called_once_with()
+
+    def test_onchain_trends_align_and_normalize_shared_hours(self):
+        from terminal.onchain_trends import aligned_prices
+        rows = aligned_prices({"BTC": [{"t": 0, "c": "100"}, {"t": 3600000, "c": "110"}, {"t": 7200000, "c": "120"}],
+                               "xyz:SKHX": [{"t": 3600000, "c": "200"}, {"t": 7200000, "c": "180"}]})
+        self.assertEqual(len(rows), 2)
+        self.assertAlmostEqual(rows[1]["values"]["BTC"], (120 / 110 - 1) * 100)
+        self.assertAlmostEqual(rows[1]["values"]["xyz:SKHX"], -10)
+        self.assertEqual(aligned_prices({"BTC": [], "xyz:SKHX": [{"t": 0, "c": "100"}]}), [])
+
+    def test_onchain_market_history_retains_only_recent_aggregate_samples(self):
+        import tempfile
+        from pathlib import Path
+        from datetime import datetime, timedelta, timezone
+        from unittest import mock
+        from terminal import onchain_trends as OT
+        now = datetime.now(timezone.utc)
+        book = {"SKHX": {"markPx": "100", "openInterest": "20", "funding": "0.00001"}}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(OT, "PATH", Path(tmp) / "history.json"), \
+                mock.patch.object(OT.OC, "_contexts", return_value=book), \
+                mock.patch.object(OT, "_prices", return_value=[]), \
+                mock.patch.object(OT, "_cache", OT.S.TTLCache(1)):
+            OT.record(now - timedelta(hours=49))
+            OT.record(now)
+            rows = OT.view()["market_history"]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["markets"]["SKHX"]["oi_usd"], 2000)
+            self.assertNotIn("wallet", repr(rows))
 
     def test_spillover_shock_threshold_and_freshness(self):
         from terminal import spillover as SP

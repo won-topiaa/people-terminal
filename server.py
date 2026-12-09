@@ -54,6 +54,10 @@ from terminal import retail as R
 from terminal import life as L
 from terminal import names as N
 from terminal import onchain as OC
+from terminal import onchain_trends as OT
+from terminal import fomc_calendar as FC
+from terminal import bea_calendar as BC
+from terminal import economic_calendar as ECON
 from terminal import spillover as SP
 from terminal import visits as VS
 from terminal import watch as WL
@@ -181,6 +185,9 @@ def tick(now: datetime) -> None:
     K.refresh_soon(now)     # 영어로 읽는 한국 뉴스(한국 언론 영문판 RSS): 30분마다
     G.refresh_soon(now)     # 그룹 지도(DART 최대주주 현황): 1주일마다
     SP.refresh_soon(now)    # 코인 충격 → 주식 DEX 포지션 관측: 5분 표본, 주소는 메모리에만
+    FC.refresh_soon(now)
+    BC.refresh_soon(now)
+    ECON.refresh_soon(now)
     try:
         state["overnight"] = F.overnight() or state["overnight"]  # EWY·ADR(5분 캐시)
     except Exception as e:
@@ -383,6 +390,7 @@ def onchain_stocks() -> JSONResponse:
         data = OC.view(fx)
         SP.refresh_soon()
         data["spillover"] = SP.view()
+        data["trends"] = OT.view()
     except Exception as e:
         log.warning("Onchain view failed: %s", e)
         return JSONResponse({"error": "온체인 시세를 불러오지 못했습니다."}, status_code=503)

@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 from . import sources as S
 
-MAX_DAYS = 365
+MAX_DAYS = 1095
 _CACHE = S.TTLCache(96)
 Bars = dict[date, tuple[float, float]]
 
@@ -71,11 +71,31 @@ def run(kr: Bars, us: Bars, start: date, end: date, direction: str, threshold_bp
                       "benchmark_pct": (benchmark - 1) * 100})
     if not curve or not matched:
         raise LookupError("no paired sessions")
+    def period(rows: list[dict], initial: dict | None) -> dict:
+        base = initial or {"strategy_pct": 0.0, "benchmark_pct": 0.0}
+        last = rows[-1]
+        start_day, end_day = rows[0]["date"], last["date"]
+        return {"from": start_day, "to": end_day,
+                "return_pct": ((100 + last["strategy_pct"]) / (100 + base["strategy_pct"]) - 1) * 100
+                    if base["strategy_pct"] != -100 else None,
+                "benchmark_pct": ((100 + last["benchmark_pct"]) / (100 + base["benchmark_pct"]) - 1) * 100
+                    if base["benchmark_pct"] != -100 else None,
+                "trades": sum(start_day <= trade["date"] <= end_day for trade in trades)}
+
+    annual = []
+    for year in sorted({point["date"][:4] for point in curve}):
+        indexes = [i for i, point in enumerate(curve) if point["date"].startswith(year)]
+        start_index, end_index = indexes[0], indexes[-1]
+        annual.append(period(curve[start_index:end_index + 1], curve[start_index - 1] if start_index else None))
+    split = max(1, int(len(curve) * 0.7))
+    training = period(curve[:split], None)
+    holdout = period(curve[split:], curve[split - 1]) if split < len(curve) else None
     return {"curve": curve, "sessions": len(curve), "matched": matched, "trades": len(trades),
             "recent": list(reversed(trades[-10:])), "return_pct": curve[-1]["strategy_pct"],
             "benchmark_pct": curve[-1]["benchmark_pct"], "drawdown_pct": drawdown * 100,
             "avg_pct": total / len(trades) * 100 if trades else None,
-            "win_pct": wins / len(trades) * 100 if trades else None}
+            "win_pct": wins / len(trades) * 100 if trades else None,
+            "annual": annual, "training": training, "holdout": holdout}
 
 
 def view(kr: str, us: str, today: date, days: int, direction: str, threshold_bps: int, cost_bps: int) -> dict:
@@ -87,5 +107,6 @@ def view(kr: str, us: str, today: date, days: int, direction: str, threshold_bps
         kr_history = pool.submit(_history, "domestic", kr, end)
         us_history = pool.submit(_history, "foreign", us, end)
         kr_bars, us_bars = kr_history.result(), us_history.result()
-    return run(kr_bars, us_bars,
-               end - timedelta(days=days - 1), end, direction, threshold_bps, cost_bps)
+    start = end - timedelta(days=days - 1)
+    return {**run(kr_bars, us_bars, start, end, direction, threshold_bps, cost_bps),
+            "requested_from": start.isoformat()}
