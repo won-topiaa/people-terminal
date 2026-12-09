@@ -1097,7 +1097,7 @@ async function load() {
   retryTimer = setTimeout(load, DATA ? 15000 : retryIn(loadFails++));
 }
 
-// ---------- 메뉴: 누른 칸으로 가고 그 칸 테두리만 강조. 위쪽 메뉴는 그 칸이 든 묶음이 켜진 채로 남는다.
+// ---------- 메뉴: 누른 칸으로 가고 그 칸 테두리와 왼쪽 메뉴의 해당 묶음을 강조한다.
 // (3열 화면에선 칸 대부분이 첫 화면 안이라, 스크롤 위치로 메뉴를 켜면 누른 것과 다른 메뉴가 켜졌다)
 function pickPanel(id, scroll = true) {
   const panel = document.getElementById(id);
@@ -1115,17 +1115,18 @@ function pickPanel(id, scroll = true) {
   history.replaceState(null, "", `#${id}`);
   return true;
 }
-// 위쪽 메뉴 하나가 여러 칸을 맡는다(메뉴 = 묶음의 첫 칸). 지수 칩·관심 검색으로 고른 칸도 그 묶음 메뉴가 켜진다
+// 메뉴 하나가 여러 칸을 맡는다(메뉴 = 묶음의 첫 칸). 지수 칩·관심 검색으로 고른 칸도 그 묶음 메뉴가 켜진다
 const NAV_GROUP = { brief: ["brief", "korea", "koreaMore"], watch: ["watch"], market: ["market", "etf", "flows"], foreign: ["foreign", "overnight", "valueup"],
   fg: ["fg", "semi", "apt"], rates: ["rates", "prices", "signals"], heat: ["heat", "themes"], news: ["news", "world", "filings", "krnews"], cal: ["cal"] };
+const homeSectionLinks = document.querySelectorAll('.home-nav a[href^="#"]');
 function navOn(id) {
-  document.querySelectorAll('.tb-nav a[href^="#"]').forEach((a) => {
+  homeSectionLinks.forEach((a) => {
     const on = (NAV_GROUP[a.getAttribute("href").slice(1)] || []).includes(id);
     a.classList.toggle("on", on);
-    if (on) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
+    if (on) a.setAttribute("aria-current", "location"); else a.removeAttribute("aria-current");
   });
 }
-document.querySelectorAll('.tb-nav a[href^="#"]').forEach((a) => a.addEventListener("click", (e) => {
+homeSectionLinks.forEach((a) => a.addEventListener("click", (e) => {
   e.preventDefault();  // 묶음의 첫 칸이 자료가 없어 숨었으면 다음 칸으로
   (NAV_GROUP[a.getAttribute("href").slice(1)] || []).some((id) => pickPanel(id));
 }));

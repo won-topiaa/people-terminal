@@ -197,8 +197,6 @@ button { font: inherit; color: inherit; }
 /* 다른 페이지로 가는 메뉴(리서치)는 로고 바로 뒤에 두고 폭과 상관없이 늘 보인다(좁으면 섹션 메뉴만 옆으로 밀린다) */
 .tb-nav .brand { order: -2; }
 .tb-nav a.tb-page { display: flex; order: -1; }
-/* 좁은 PC: 덜 자주 누르는 메뉴는 빼고(칸은 그대로 판에 있다), 이름은 로고만 */
-@media (max-width: 1199px) { .tb-nav a[href="#heat"], .tb-nav a[href="#cal"] { display: none !important; } }
 @media (max-width: 819px) { .tb-nav .brand-t { display: inline; } }
 .tb-right { margin-left: auto; }
 .market-colors { min-height: 36px; padding: 0 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--band); color: var(--muted); font: 600 11px var(--font); white-space: nowrap; cursor: pointer; }
@@ -347,6 +345,29 @@ html.disguise-on .ask-widget { display: none; }
 .clock { margin: 0; font: 500 12px var(--mono); letter-spacing: -0.02em; word-spacing: -0.22em; color: var(--muted); white-space: nowrap; }
 .clock .live { display: inline-block; width: 7px; height: 7px; margin-left: 7px; border-radius: 50%; background: var(--live); vertical-align: 1px; animation: pulse 2.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.35; } }
+
+/* ---------- 홈 탐색 */
+.home-nav { display: none; }
+@media (min-width: 820px) {
+  .home-main { display: grid; grid-template-columns: 148px minmax(0, 1fr);
+    grid-template-areas: "top top" "nav heading" "nav summary" "nav board"; }
+  .home-main > .topbar { grid-area: top; }
+  .home-main > .board-head { grid-area: heading; }
+  .home-main > .value-prop { grid-area: summary; }
+  .home-main > .board { grid-area: board; }
+  .home-main .tb-nav .brand-t { display: inline; }
+  .home-main .tb-nav .tb-page { display: none; }
+  .home-nav { grid-area: nav; align-self: start; position: sticky; top: calc(var(--top-h) + 8px);
+    display: grid; gap: 2px; margin: 8px 0 0 8px; padding: 5px; max-height: calc(100dvh - var(--top-h) - 16px);
+    overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); }
+  .home-nav p { margin: 0; padding: 6px 10px; color: var(--muted); font-size: 11px; font-weight: 650; }
+  .home-nav a { display: flex; align-items: center; gap: 7px; min-height: 34px; padding: 4px 10px; border-radius: 9px;
+    color: var(--muted); font-size: 12px; font-weight: 550; text-decoration: none; }
+  .home-nav a:hover { background: var(--hover); color: var(--ink); }
+  .home-nav a.on { background: var(--accent-soft); color: var(--ink); font-weight: 650; box-shadow: inset 3px 0 var(--accent); }
+  .home-nav .ic { width: 15px; height: 15px; }
+  .home-nav-pages { display: grid; gap: 2px; margin-top: 3px; padding-top: 5px; border-top: 1px solid var(--line); }
+}
 
 /* ---------- 블록 판: 휴대폰은 한 줄(order로 순서), 820px부터 2열, 1280px부터 3열 */
 .board { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
@@ -668,8 +689,20 @@ html[lang="en"] .fl-row { grid-template-columns: 72px minmax(0, 1fr) 88px; }
 /* 토스 미니앱의 ETF 섹터 쪽: 이름·뒤로가기는 토스 내비게이션 바가 맡는다(우리 것과 겹치면 안 됨) */
 html.toss .topbar.solo, html.toss .page > .back { display: none !important; }
 .page.research { max-width: 760px; }
-.research-tabs { display: flex; flex-wrap: wrap; margin: 14px 0 12px; }
+.research-layout { display: grid; gap: 12px; margin-top: 14px; }
+.research-content { min-width: 0; }
+#researchStatus { margin: 0 0 8px; }
+.research-tabs { display: flex; flex-wrap: wrap; }
 .research-tabs button { height: 42px; }
+@media (min-width: 820px) {
+  .page.research { max-width: 960px; }
+  .research-layout { grid-template-columns: 168px minmax(0, 1fr); gap: 18px; align-items: start; }
+  .research-tabs { position: sticky; top: calc(var(--top-h) + 12px); flex-direction: column; flex-wrap: nowrap;
+    padding: 5px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+  .research-tabs button { border-radius: 9px; text-align: left; font-size: 13px; }
+  .research-tabs button:hover { background: var(--hover); }
+  .research-tabs button[aria-selected="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent); }
+}
 .research-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 14px 0; }
 .research-head label { font-size: 13px; font-weight: 600; }
 .research-head select, .trade-picker select { max-width: 100%; min-height: 36px; padding: 0 8px; border: 1px solid var(--line);

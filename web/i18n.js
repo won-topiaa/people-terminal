@@ -3,7 +3,7 @@
 // names go through this catalog; articles and user-entered text stay untouched.
 const EN_COPY = {
   "기준": "As of", "수집": "Fetched", "작성": "Written", "마감": "Close:", "기준금리 기준": "Policy rate as of", "일정표 기준": "Calendar as of",
-  "메뉴": "Menu", "브리핑": "Briefing", "관심": "Watchlist", "시장": "Market", "뉴스": "News", "일정": "Calendar",
+  "메뉴": "Menu", "카테고리": "Categories", "브리핑": "Briefing", "관심": "Watchlist", "시장": "Market", "뉴스": "News", "일정": "Calendar",
   "공포탐욕": "Fear & Greed", "금리·물가": "Rates & CPI", "대장주": "Market leaders", "주요 지수": "Key indices",
   "종목·지표 검색 → 관심에 추가": "Find stocks or indicators", "종목 검색": "Search stocks and indicators",
   "회사용 화면": "Office view", "엑셀": "Sheet", "메일": "Mail",

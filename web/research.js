@@ -1,6 +1,14 @@
 "use strict";
 
-const tabs = [...$("#researchTabs").querySelectorAll('[role="tab"]')];
+const tablist = $("#researchTabs");
+const tabs = [...tablist.querySelectorAll('[role="tab"]')];
+const sidebar = matchMedia("(min-width: 820px)");
+function syncTabOrientation() {
+  tablist.setAttribute("aria-orientation", sidebar.matches ? "vertical" : "horizontal");
+}
+sidebar.addEventListener("change", syncTabOrientation);
+syncTabOrientation();
+
 function selectTab(tab) {
   for (const item of tabs) {
     const active = item === tab;
@@ -13,7 +21,8 @@ for (const tab of tabs) {
   tab.addEventListener("click", () => selectTab(tab));
   tab.addEventListener("keydown", (event) => {
     const i = tabs.indexOf(tab);
-    const next = { ArrowRight: (i + 1) % tabs.length, ArrowLeft: (i + tabs.length - 1) % tabs.length,
+    const next = { [sidebar.matches ? "ArrowDown" : "ArrowRight"]: (i + 1) % tabs.length,
+      [sidebar.matches ? "ArrowUp" : "ArrowLeft"]: (i + tabs.length - 1) % tabs.length,
       Home: 0, End: tabs.length - 1 }[event.key];
     if (typeof next !== "number") return;
     event.preventDefault();

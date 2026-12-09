@@ -440,15 +440,38 @@ class WebLanguageTest(unittest.TestCase):
         page.wait_for_url(SITE + "stock.html?code=017670")
         self.assertEqual(page.locator("#stName").inner_text(), "SK Telecom")
 
+    def test_research_tabs_move_left_on_desktop_and_keep_keyboard_navigation(self):
+        page = self.page
+        page.goto(SITE + "research.html?tab=industry&lang=en")
+        tablist = page.get_by_role("tablist", name="Korea Research")
+        industry = tablist.get_by_role("tab", name="Industry", selected=True)
+        panel = page.get_by_role("tabpanel", name="Industry")
+        self.assertEqual(tablist.get_attribute("aria-orientation"), "vertical")
+        tabs_box, panel_box = tablist.bounding_box(), panel.bounding_box()
+        self.assertLess(tabs_box["x"] + tabs_box["width"], panel_box["x"])
+
+        industry.press("ArrowDown")
+        companies = tablist.get_by_role("tab", name="Companies", selected=True)
+        self.assertTrue(companies.evaluate("(el) => el === document.activeElement"))
+        self.assertFalse(panel.is_visible())
+        companies.press("ArrowUp")
+        self.assertTrue(panel.is_visible())
+
+        page.set_viewport_size({"width": 390, "height": 800})
+        page.wait_for_function("document.getElementById('researchTabs').getAttribute('aria-orientation') === 'horizontal'")
+        tabs_box, panel_box = tablist.bounding_box(), panel.bounding_box()
+        self.assertLessEqual(tabs_box["y"] + tabs_box["height"], panel_box["y"])
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        industry.press("ArrowLeft")
+        self.assertTrue(page.get_by_role("tabpanel", name="Filings & returns").is_visible())
+
     def test_home_trade_map_and_research_tab_open_research(self):
         trade = json.loads((WEB.parent / "data" / "research" / "trade.json").read_text(encoding="utf-8"))
         self.research = {**RESEARCH, "trade": trade}
         page = self.page
         page.set_viewport_size({"width": 900, "height": 900})
         page.goto(SITE + "?lang=en")
-        self.assertTrue(page.locator(".tb-nav").get_by_role("link", name="Research").is_visible())
-        self.assertTrue(page.evaluate("""(() => { const n = document.querySelector('.tb-nav').getBoundingClientRect(),
-            a = document.querySelector('.tb-nav .tb-page').getBoundingClientRect(); return a.width > 0 && a.right <= n.right; })()"""))
+        self.assertTrue(page.locator(".home-nav").get_by_role("link", name="Research").is_visible())
         card = page.locator("#tradeHome")
         card.locator(".trade-map").wait_for()
         export_zoom = card.locator(".trade-map image").evaluate("(image) => image.transform.baseVal.consolidate().matrix.a")
@@ -484,6 +507,28 @@ class WebLanguageTest(unittest.TestCase):
         industry.get_by_role("button", name="Reset map").click()
         self.assertEqual(image.get_attribute("transform"), "translate(0 0) scale(1)")
         self.assertEqual(page.locator(".tb-nav a[aria-current=page]").inner_text(), "Research")
+
+    def test_home_category_sidebar_keeps_section_navigation_and_mobile_menu(self):
+        page = self.page
+        page.emulate_media(reduced_motion="reduce")
+        page.goto(SITE + "?lang=en#korea")
+        nav = page.get_by_role("navigation", name="Categories")
+        active = nav.locator('[aria-current="location"]')
+        active.filter(has_text="Briefing").wait_for()
+        rail, board = nav.bounding_box(), page.locator("#board").bounding_box()
+        self.assertLessEqual(rail["x"] + rail["width"], board["x"])
+        self.assertFalse(page.locator(".tb-nav a[href='research.html']").is_visible())
+        self.assertEqual(nav.get_by_role("link", name="On-chain").get_attribute("href"), "onchain.html")
+
+        nav.get_by_role("link", name="Calendar").click()
+        page.wait_for_url(SITE + "?lang=en#cal")
+        self.assertEqual(active.inner_text(), "Calendar")
+        self.assertTrue(page.locator("#cal.picked").is_visible())
+        self.assertLess(nav.bounding_box()["y"], 100)
+
+        page.set_viewport_size({"width": 390, "height": 800})
+        self.assertFalse(page.locator(".home-nav").is_visible())
+        self.assertTrue(page.locator("#m").get_by_role("link", name="On-chain").is_visible())
 
     def test_onchain_page_in_both_languages_and_failure(self):
         page = self.page
