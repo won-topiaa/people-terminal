@@ -55,6 +55,8 @@ def research_view(today: date, life: dict | None) -> dict:
     return {"filings": FL.research(today), "semiconductor_exports": (life or {}).get("semiconductor_exports"),
             "companies": companies, "trade": RS.snapshot("trade"), "logistics": RS.snapshot("logistics"),
             "investor_profiles": profiles, "ownership": G.research_ownership(profiles or {}),
+            "industry_exports": X.industry_releases(),
+            "industry_cycle": RS.snapshot("industry"),
             "refresh": RS.status()}
 
 

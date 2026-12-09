@@ -7,6 +7,7 @@ const pairs = [
 ];
 const form = $("#btForm"), controls = $("#btControls"), statusLine = $("#btStatus");
 const resultBox = $("#btResults"), output = $("#btOutput");
+const explainer = $("#btExplainer"), explainerOpen = $("#btExplainerOpen");
 let [us, kr] = pairs[0];
 let result = null, message = "";
 
@@ -157,4 +158,21 @@ form.addEventListener("submit", async (event) => {
   }
 });
 document.addEventListener("pt:language", () => { renderSetup(); renderResult(); });
+const openExplainer = () => { if (!explainer.open) explainer.showModal(); };
+const closeExplainer = () => { if (explainer.open) explainer.close(); };
+explainerOpen.addEventListener("click", openExplainer);
+$("#btExplainerClose").addEventListener("click", closeExplainer);
+$("#btExplainerDone").addEventListener("click", closeExplainer);
+explainer.addEventListener("click", (event) => {
+  if (event.target === explainer) closeExplainer();
+});
+explainer.addEventListener("close", () => {
+  try { localStorage.setItem("pt.backtest.explainer.seen", "1"); } catch (_) {}
+  explainerOpen.focus({ preventScroll: true });
+});
 renderSetup();
+try {
+  if (localStorage.getItem("pt.backtest.explainer.seen") !== "1") openExplainer();
+} catch (_) {
+  openExplainer();
+}

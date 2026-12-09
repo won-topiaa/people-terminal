@@ -38,6 +38,49 @@ function tradeStats(row, title, year, comparison) {
     row.estimated || old?.estimated ? h("p", { class: "muted small", text: t("출처의 추정 중량을 포함합니다.", "Includes source-estimated weights.") }) : null);
 }
 
+function concentrationBar(label, value, tone) {
+  const width = Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
+  return h("div", { class: "trade-concentration-measure" },
+    h("span", { class: "muted small", text: label }),
+    h("div", { class: "trade-concentration-track", "aria-hidden": "true" },
+      h("span", { class: `trade-concentration-fill ${tone}`, style: `width:${width}%` })),
+    h("b", { text: `${fmt(value, 1)}%` }));
+}
+
+function renderConcentration(data, productCode) {
+  const body = $("#tradeConcentration");
+  const series = data?.products?.[productCode]?.flows?.X?.concentration;
+  if (!Array.isArray(series) || series.length !== 2 ||
+      series.some((row) => !Number.isFinite(row.top1_share_pct) || !Number.isFinite(row.top3_share_pct))) {
+    body.replaceChildren(note(t("교역 상대국 집중도 자료를 갱신 중입니다.", "Destination concentration is waiting for a refreshed Comtrade snapshot.")));
+    return;
+  }
+  const [previous, latest] = [...series].sort((a, b) => a.year - b.year);
+  const delta = (key) => latest[key] - previous[key];
+  const changeText = (value) => `${value > 0 ? "+" : ""}${fmt(value, 1)}${t("%p", " pp")}`;
+  const leaderRow = data.countries?.[latest.top1_code];
+  const leader = leaderRow ? tradeLabel(leaderRow) : latest.top1_code;
+  body.replaceChildren(
+    h("p", { class: "muted small", text: t("수출 기준 · 선택한 HS 품목의 전 세계 교역 상대국 비중", "Exports · shares of worldwide trade partners for the selected HS product") }),
+    h("div", { class: "trade-concentration-summary" },
+      ...[["상위 1개국", latest.top1_share_pct, delta("top1_share_pct"), leader],
+        ["상위 3개국", latest.top3_share_pct, delta("top3_share_pct"), ""]].map(([label, value, changeValue, detail]) =>
+        h("div", { class: "trade-concentration-card" },
+          h("span", { class: "muted small", text: t(label, label === "상위 1개국" ? "Top destination" : "Top 3 destinations") }),
+          h("b", { text: `${fmt(value, 1)}%` }),
+          h("small", { class: tone(changeValue), text: `${changeText(changeValue)} ${t("전년 대비", "vs prior year")}` }),
+          detail ? h("small", { class: "muted", text: detail }) : null))),
+    h("div", { class: "trade-concentration-years", role: "group",
+      "aria-label": t("연도별 수출 상대국 점유율", "Export partner shares by year") },
+      ...[previous, latest].map((row) => h("div", { class: "trade-concentration-year" },
+        h("b", { class: "trade-concentration-year-label", text: row.year }),
+        concentrationBar(t("상위 1개국", "Top destination"), row.top1_share_pct, "top-one"),
+        concentrationBar(t("상위 3개국", "Top 3 destinations"), row.top3_share_pct, "top-three")))),
+    note(t("상위 3개국 비중에는 상위 1개국이 포함됩니다. 점유율 변화는 %p이며, UN Comtrade 연간 자료입니다.",
+      "Top 3 includes the top destination. Changes are percentage points (pp); UN Comtrade annual data.")),
+    link(data.source, { class: "ki-source" }, t("출처: UN Comtrade", "Source: UN Comtrade")));
+}
+
 function renderTrade(data) {
   tradeState.data = data;
   $("#tradeControls").hidden = $("#tradePeriod").hidden = !data;
@@ -45,6 +88,7 @@ function renderTrade(data) {
   const body = $("#tradeBody");
   if (!data) {
     body.replaceChildren(note(t("품목·국가별 수출입 자료를 사용할 수 없습니다.", "Product-by-partner trade data is unavailable.")));
+    renderConcentration(null, null);
     return;
   }
   const productCode = Object.hasOwn(data.products, tradeProduct.value) ? tradeProduct.value : Object.keys(data.products)[0];
@@ -52,6 +96,7 @@ function renderTrade(data) {
     h("option", { value: code, text: `${tradeLabel(product)} · HS ${code}` })));
   tradeProduct.value = productCode;
   const flow = data.products[productCode].flows[tradeState.flow];
+  renderConcentration(data, productCode);
   $("#tradePeriod").textContent = t(`${data.year}년 연간 통계`, `${data.year} annual data`);
   for (const button of tradeDirection.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.value === tradeState.flow));
   const rows = flow.partners;

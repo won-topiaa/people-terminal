@@ -16,7 +16,8 @@ from . import sources as S
 
 log = logging.getLogger(__name__)
 PATH = S.CACHE / "research"
-EVERY = {"trade": timedelta(days=7), "ports": timedelta(days=1), "freight": timedelta(days=1)}
+EVERY = {"trade": timedelta(days=7), "ports": timedelta(days=1), "freight": timedelta(days=1),
+         "industry": timedelta(days=1)}
 RETRY = timedelta(minutes=30)
 MAX_RETRIES = 2
 _records: dict[str, dict] = {}
@@ -48,11 +49,13 @@ def snapshot(name: str) -> dict | None:
         return _current(name, records.get(name, {}))
     if name == "logistics":
         return {key: _current(key, records.get(key, {})) for key in ("ports", "freight")}
+    if name == "industry":
+        return _current(name, records.get(name, {}))
     return _seed(name)
 
 
 def _period(name: str, data: dict) -> str:
-    return str(data[{"trade": "year", "ports": "through", "freight": "month"}[name]])
+    return str(data[{"trade": "year", "ports": "through", "freight": "month", "industry": "through"}[name]])
 
 
 def load() -> None:
@@ -81,10 +84,17 @@ def load() -> None:
                     if (not data["countries"] or data["previous_year"] != data["year"] - 1
                             or data["products"].keys() != (seed or data)["products"].keys()
                             or not all(len(product["flows"][flow]["partners"]) == 6 and product["flows"][flow]["world"]["usd"] > 0
+                                       and len(product["flows"][flow].get("concentration", [])) == 2
                                        for product in data["products"].values() for flow in ("X", "M"))):
                         raise ValueError("Incomplete trade cache")
-                elif len(data["rows"]) != (4 if name == "ports" else len(feeds.ROUTES)):
-                    raise ValueError("Incomplete logistics cache")
+                elif name in ("ports", "freight"):
+                    if len(data["rows"]) != (4 if name == "ports" else len(feeds.ROUTES)):
+                        raise ValueError("Incomplete logistics cache")
+                elif name == "industry":
+                    if (not isinstance(data.get("series"), dict)
+                            or data["series"].keys() != feeds.INDUSTRY_CYCLE.keys()
+                            or any(not item.get("rows") for item in data["series"].values())):
+                        raise ValueError("Incomplete industry-cycle cache")
             loaded[name] = record
         except FileNotFoundError:
             continue
@@ -118,15 +128,17 @@ def _refresh(name: str, now: datetime) -> None:
     data, failures, wait = record.get("data"), 0, EVERY[name]
     updated = record.get("updated_at")
     try:
-        if current is None:
+        if current is None and name != "industry":
             raise feeds.SourceError("No bundled or cached snapshot")
         with requests.Session() as session:
             session.headers["User-Agent"] = S._S.headers["User-Agent"]
             if name == "trade":
                 fresh = feeds.trade(session, now.date(), current, staging=PATH / "trade-staging.json")
+            elif name == "industry":
+                fresh = feeds.industry_cycle(session, now.date())
             else:
                 fresh = getattr(feeds, name)(session, now.date(), current)
-        if _period(name, fresh) < _period(name, current):
+        if current is not None and _period(name, fresh) < _period(name, current):
             raise feeds.SourceError("Refusing an older release")
         data = fresh
         if fresh != current:

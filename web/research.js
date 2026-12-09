@@ -36,6 +36,8 @@ if (tabs.includes(initialTab)) selectTab(initialTab);
 const PAGE_SIZE = 8;
 const feed = $("#researchFeed");
 let snapshot = null, isStatic = false, failed = false, shown = PAGE_SIZE;
+let preliminaryData = null, selectedPreliminaryRelease = "";
+let selectedIndustryCycle = "semiconductors";
 const note = (text) => h("p", { class: "muted small", text });
 const companyLink = (item, name, englishName, fallback) => link(isStatic ? fallback : stockUrl(item.code),
   { lang: language === "en" && !englishName ? "ko" : language }, h("b", { text: enOr(name, englishName) }));
@@ -80,7 +82,8 @@ function renderFilings() {
 
 function renderIndustry() {
   const status = $("#researchIndustryStatus");
-  const names = { trade: t("교역", "Trade"), ports: t("항만", "Ports"), freight: t("운임", "Freight") };
+  const names = { trade: t("교역", "Trade"), ports: t("항만", "Ports"), freight: t("운임", "Freight"),
+    industry: t("생산·재고", "Production/inventory") };
   const delayed = Object.keys(names).filter((key) => snapshot?.refresh?.[key]?.error).map((key) => names[key]);
   status.hidden = isStatic || !delayed.length;
   status.textContent = delayed.length ? t(
@@ -95,6 +98,210 @@ function renderIndustry() {
       "Monthly Bank of Korea ECOS series. It is not an export amount or shipment volume, and does not isolate HBM.")),
     link(data.url, { class: "ki-source" }, t("출처: 한국은행 ECOS", "Source: Bank of Korea ECOS"))
   ] : snapshot ? [note(t("반도체 수출 지수 자료를 사용할 수 없습니다.", "The semiconductor export index is unavailable."))] : []));
+}
+
+const INDUSTRY_EN = {
+  "반도체": "Semiconductors", "석유제품": "Petroleum products", "승용차": "Passenger cars",
+  "철강제품": "Steel products", "선박": "Ships", "컴퓨터주변기기": "Computer peripherals",
+  "무선통신기기": "Wireless communication devices", "자동차부품": "Automotive parts",
+  "정밀기기": "Precision instruments", "가전제품": "Home appliances",
+  "반도체제조장비": "Semiconductor equipment", "기계류": "Machinery"
+};
+const preliminaryKey = (row) => `${row.kind}:${row.start}:${row.end}`;
+function preliminaryLabel(row) {
+  if (!row?.start || !row?.end) return t("기간 미상", "Unknown period");
+  if (language === "en") return `${row.start}–${row.end} · preliminary`;
+  const [year, month, day] = row.start.split("-").map(Number);
+  return `${year}년 ${month}월 ${day}~${Number(row.end.slice(-2))}일 · 잠정치`;
+}
+function preliminaryAmount(value) {
+  if (!Number.isFinite(value)) return noValue;
+  return language === "en" ? `$${fmt(value / 1000, 2)}B` : `${fmt(value / 100, 1)}억 달러`;
+}
+function preliminaryBar(value, series, max) {
+  if (!Number.isFinite(value)) return null;
+  const width = Math.min(48, Math.abs(value) / max * 48);
+  const left = value < 0 ? 50 - width : 50;
+  return h("span", { class: `preliminary-bar ${series} ${tone(value)}`, style: `left:${left}%;width:${width}%`, "aria-hidden": "true" });
+}
+function renderPreliminaryExports(data) {
+  preliminaryData = data;
+  const select = $("#preliminaryRelease"), controls = $("#preliminaryReleaseControls");
+  const period = $("#preliminaryPeriod");
+  const workdays = $("#preliminaryWorkdays"), chart = $("#preliminaryExportsChart");
+  const source = $("#preliminaryExportSource");
+  const releases = data?.releases || [];
+  select.replaceChildren(...releases.map((row) => h("option", { value: preliminaryKey(row), text: preliminaryLabel(row) })));
+  if (!releases.length) {
+    controls.hidden = true;
+    period.textContent = isStatic ? t("저장본 미포함", "Not in snapshot") : t("갱신 대기", "Refresh pending");
+    workdays.textContent = "";
+    chart.replaceChildren(note(isStatic
+      ? t("저장된 스냅샷에는 관세청의 품목별 잠정 수출 상세가 없습니다. 공개 서버의 실시간 자료에서 확인할 수 있습니다.",
+        "The saved snapshot does not include Customs product-level export estimates. They are available from the live service.")
+      : t("관세청의 최신 10일·20일 품목별 잠정 자료를 기다리고 있습니다. 월간 발표에는 같은 품목표가 없어 표시하지 않습니다.",
+        "Waiting for the latest Customs 10-day/20-day product estimates. Monthly releases do not include the same product table.")));
+    source.replaceChildren(link("https://www.customs.go.kr", { class: "ki-source" },
+      t("출처: 관세청", "Source: Korea Customs Service")));
+    return;
+  }
+  controls.hidden = false;
+  const release = releases.find((row) => preliminaryKey(row) === selectedPreliminaryRelease) || releases[0];
+  selectedPreliminaryRelease = preliminaryKey(release);
+  select.value = selectedPreliminaryRelease;
+  period.textContent = preliminaryLabel(release);
+  const currentDays = release.workdays, previousDays = release.workdays_prev;
+  workdays.textContent = Number.isFinite(currentDays) && Number.isFinite(previousDays)
+    ? t(`전체 조업일수 ${fmt(previousDays, 1)}일 → ${fmt(currentDays, 1)}일을 적용한 일평균 보정 추정치입니다. 업종별 조업일수는 별도로 제공되지 않습니다.`,
+      `The adjusted estimate applies total working days (${fmt(previousDays, 1)} → ${fmt(currentDays, 1)}). Industry-specific working days are not published.`)
+    : t("조업일수 자료가 없어 일평균 보정치를 계산할 수 없습니다.", "Working-day counts are missing, so an adjusted estimate cannot be calculated.");
+  const items = release.industries;
+  if (!Array.isArray(items) || !items.length) {
+    chart.replaceChildren(note(t("산업별 품목 자료를 가져오지 못했습니다. 잠정 총수출 자료와 구분해 표시합니다.", "Product-level figures are unavailable; they are kept separate from the preliminary total exports.")));
+  } else {
+    const max = Math.max(1, ...items.flatMap((item) => [Math.abs(item.yoy_pct), Math.abs(item.daily_avg_yoy || 0)]).filter(Number.isFinite));
+    chart.replaceChildren(
+      h("div", { class: "preliminary-legend" },
+        h("span", { class: "preliminary-legend-raw", text: t("원자료 전년 대비", "Published YoY") }),
+        h("span", { class: "preliminary-legend-adjusted", text: t("일평균 보정 추정", "Daily-average estimate") })),
+      h("div", { class: "preliminary-industry-chart" }, ...items.map((item) => {
+        const label = t(item.name, INDUSTRY_EN[item.name] || item.name);
+        const raw = Number.isFinite(item.yoy_pct) ? `${item.yoy_pct > 0 ? "+" : ""}${fmt(item.yoy_pct, 1)}%` : noValue;
+        const adjusted = Number.isFinite(item.daily_avg_yoy) ? `${item.daily_avg_yoy > 0 ? "+" : ""}${fmt(item.daily_avg_yoy, 1)}%` : noValue;
+        const description = `${label}, ${t("원자료", "published")}: ${raw}, ${t("보정 추정", "adjusted estimate")}: ${adjusted}`;
+        return h("div", { class: "preliminary-industry-row" },
+          h("div", { class: "preliminary-industry-name" }, h("b", { text: label }), h("small", { class: "muted", text: preliminaryAmount(item.exports_usd_m) })),
+          h("div", { class: "preliminary-track", role: "img", "aria-label": description },
+            h("span", { class: "preliminary-zero", "aria-hidden": "true" }),
+            preliminaryBar(item.yoy_pct, "raw", max),
+            preliminaryBar(item.daily_avg_yoy, "adjusted", max)),
+          h("div", { class: "preliminary-values" },
+            h("span", { class: tone(item.yoy_pct), text: raw }),
+            h("span", { class: tone(item.daily_avg_yoy), text: adjusted })));
+      })),
+      note(t("관세청 첨부표의 주요 수출 품목만 표시합니다. 표에 없는 품목은 0이 아니라 미수록이며, 일평균 보정치는 전체 조업일수를 적용한 추정치입니다.",
+        "Only major export products listed in the customs attachment are shown. Omitted products are not zero; the adjusted daily average is an estimate using total working days.")),
+      note(t("막대는 0%를 가운데 두며, 길이는 선택한 발표 기간 내 최대 절댓값을 기준으로 합니다.",
+        "Bars are centered at 0%; lengths are scaled to the largest absolute change in the selected release.")));
+  }
+  source.replaceChildren(
+    release.industry_error ? h("span", { class: "chip" }, t("업종별 자료 갱신 지연", "Industry detail refresh delayed")) : null,
+    link(release.url, { class: "ki-source" }, t("출처: 관세청 원문", "Source: Korea Customs Service")));
+}
+
+const INDUSTRY_CYCLE_LABELS = {
+    semiconductors: { ko: "반도체", en: "Semiconductors" },
+    passenger_cars: { ko: "승용차", en: "Passenger cars" },
+    ships: { ko: "선박", en: "Ships" }
+};
+function industryCycleSvg(rows, label) {
+    const width = 720, height = 220, left = 44, right = 704, top = 14, bottom = 184;
+    const values = rows.flatMap((row) => [row.production_yoy_pct, row.inventory_yoy_pct]).filter(Number.isFinite);
+    if (!values.length) return null;
+    const limit = Math.max(5, Math.ceil(Math.max(...values.map(Math.abs)) / 5) * 5);
+    const x = (index) => left + index / Math.max(1, rows.length - 1) * (right - left);
+    const y = (value) => top + (limit - value) / (limit * 2) * (bottom - top);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "industry-cycle-svg");
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", label);
+    for (const tick of [limit, 0, -limit]) {
+      const line = document.createElementNS(svg.namespaceURI, "line");
+      line.setAttribute("x1", String(left));
+      line.setAttribute("x2", String(right));
+      line.setAttribute("y1", String(y(tick)));
+      line.setAttribute("y2", String(y(tick)));
+      line.setAttribute("class", tick === 0 ? "industry-cycle-zero" : "industry-cycle-grid");
+      svg.append(line);
+      const text = document.createElementNS(svg.namespaceURI, "text");
+      text.setAttribute("x", String(left - 7));
+      text.setAttribute("y", String(y(tick) + 4));
+      text.setAttribute("text-anchor", "end");
+      text.textContent = `${tick}%`;
+      svg.append(text);
+    }
+    for (const [key, css] of [["production_yoy_pct", "production"], ["inventory_yoy_pct", "inventory"]]) {
+      let pathData = "", connected = false;
+      rows.forEach((row, index) => {
+        const value = row[key];
+        if (!Number.isFinite(value)) {
+          connected = false;
+          return;
+        }
+        pathData += `${connected ? "L" : "M"}${x(index).toFixed(1)},${y(value).toFixed(1)}`;
+        connected = true;
+      });
+      if (pathData) {
+        const path = document.createElementNS(svg.namespaceURI, "path");
+        path.setAttribute("d", pathData);
+        path.setAttribute("class", `industry-cycle-line ${css}`);
+        svg.append(path);
+      }
+    }
+    for (const index of [...new Set([0, Math.floor((rows.length - 1) / 2), rows.length - 1])]) {
+      const text = document.createElementNS(svg.namespaceURI, "text");
+      text.setAttribute("x", String(x(index)));
+      text.setAttribute("y", "210");
+      text.setAttribute("text-anchor", index === 0 ? "start" : index === rows.length - 1 ? "end" : "middle");
+      text.textContent = rows[index].month;
+      svg.append(text);
+    }
+    return svg;
+}
+function renderIndustryCycle(data) {
+    const select = $("#industryCycleSector"), controls = $("#industryCycleControls");
+    const period = $("#industryCyclePeriod");
+    const metrics = $("#industryCycleMetrics"), chart = $("#industryCycleChart");
+    const mapping = $("#industryCycleMapping"), caveat = $("#industryCycleCaveat"), source = $("#industryCycleSource");
+    const series = data?.series || {};
+    const available = Object.keys(INDUSTRY_CYCLE_LABELS).filter((key) =>
+      Array.isArray(series[key]?.rows) && series[key].rows.length > 0);
+    select.replaceChildren(...available.map((key) =>
+      h("option", { value: key, text: t(INDUSTRY_CYCLE_LABELS[key].ko, INDUSTRY_CYCLE_LABELS[key].en) })));
+    if (!available.length) {
+      controls.hidden = true;
+      period.textContent = isStatic ? t("저장본 미포함", "Not in snapshot") : t("갱신 대기", "Refresh pending");
+      metrics.replaceChildren();
+      chart.replaceChildren(note(isStatic
+        ? t("저장된 스냅샷에는 ECOS 월별 산업 지수가 포함되지 않습니다. 공개 서버의 실시간 자료에서 확인할 수 있습니다.",
+          "The saved snapshot does not include monthly ECOS indices. They are available from the live service.")
+        : t("ECOS 월별 산업 지수를 기다리고 있습니다. 자료 연결이 복구되면 자동으로 표시됩니다.",
+          "Waiting for monthly ECOS indices. They will appear automatically when the source refresh succeeds.")));
+      mapping.textContent = "";
+      caveat.textContent = "";
+      source.replaceChildren(link("https://ecos.bok.or.kr/", { class: "ki-source" },
+        t("출처: 한국은행 ECOS", "Source: Bank of Korea ECOS")));
+      return;
+    }
+    controls.hidden = false;
+    if (!available.includes(selectedIndustryCycle)) selectedIndustryCycle = available[0];
+    select.value = selectedIndustryCycle;
+    const item = series[selectedIndustryCycle], rows = item.rows;
+    const lastValue = (key) => [...rows].reverse().find((row) => Number.isFinite(row[key]))?.[key];
+    const production = lastValue("production_yoy_pct"), inventory = lastValue("inventory_yoy_pct");
+    const inventoryAvailable = rows.some((row) => Number.isFinite(row.inventory_yoy_pct));
+    period.textContent = `${t("기준", "Through")} ${item.rows.at(-1)?.month || data.through || "—"}`;
+    metrics.replaceChildren(...[
+      ["생산지수", "Production index", production, "production"],
+      ["재고지수", "Inventory index", inventory, "inventory"]
+    ].map(([ko, en, value, css]) => h("div", { class: `industry-cycle-metric ${css}` },
+      h("span", { class: "muted small", text: t(ko, en) }),
+      h("b", { class: Number.isFinite(value) ? tone(value) : "", text: Number.isFinite(value) ? `${value > 0 ? "+" : ""}${fmt(value, 1)}%` : noValue }),
+      h("small", { class: "muted", text: t("전년 동월 대비", "year over year") }))));
+    const label = `${t(INDUSTRY_CYCLE_LABELS[selectedIndustryCycle].ko, INDUSTRY_CYCLE_LABELS[selectedIndustryCycle].en)} · ${t("월별 생산·재고 지수 전년 대비", "monthly production and inventory index year over year")}`;
+    const svg = industryCycleSvg(rows, label);
+    const chartItems = [svg || note(t("비교 가능한 전년 동월 지수가 없습니다.", "No year-over-year index values are available yet."))];
+    if (!inventoryAvailable) chartItems.push(note(t("현재 조회 범위에는 이 산업 분류의 재고지수 자료가 없습니다.",
+      "ECOS returned no inventory-index values for this industry classification in the queried period.")));
+    chart.replaceChildren(...chartItems);
+    const industryName = language === "en" ? item.industry_en : item.industry_ko;
+    mapping.textContent = `${industryName} · ${language === "en" ? item.mapping_en : item.mapping_ko}`;
+    caveat.textContent = t("월별 원지수의 전년 동월 대비입니다. 위 관세청 품목별 수출 잠정치와 주기·산업 분류가 달라 직접 비교나 인과 해석에 주의하세요.",
+      "Monthly unadjusted indices, year over year. The Customs product export estimates above use a different frequency and classification; compare cautiously and do not infer causation.");
+    source.replaceChildren(link(data.source_url, { class: "ki-source" },
+      t("출처: 한국은행 ECOS · 국가데이터처 산업별 지수(901Y032)",
+        "Source: Bank of Korea ECOS · National Data Office industry indices (901Y032)")));
 }
 
 function renderCompanies() {
@@ -162,6 +369,8 @@ function renderResearch() {
     renderTrade(snapshot.trade);
     renderLogistics(snapshot.logistics);
   }
+  renderPreliminaryExports(snapshot?.industry_exports);
+  renderIndustryCycle(snapshot?.industry_cycle);
   renderIndustry();
   renderCompanies();
 }
@@ -193,5 +402,13 @@ $("#researchMore").addEventListener("click", () => {
   $("#researchList").children[index]?.querySelector("a")?.focus();
 });
 $("#researchRetry").addEventListener("click", loadResearch);
+$("#preliminaryRelease").addEventListener("change", (event) => {
+  selectedPreliminaryRelease = event.target.value;
+  renderPreliminaryExports(preliminaryData);
+});
+$("#industryCycleSector").addEventListener("change", (event) => {
+  selectedIndustryCycle = event.target.value;
+  renderIndustryCycle(snapshot?.industry_cycle);
+});
 document.addEventListener("pt:language", renderResearch);
 loadResearch();

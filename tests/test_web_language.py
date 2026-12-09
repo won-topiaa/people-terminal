@@ -45,6 +45,29 @@ RESEARCH = {
                     "kind": "buyback", "kind_ko": "자사주", "title": "주식소각결정", "corrected": True,
                     "url": "https://dart.fss.or.kr/cancellation"}]},
     "semiconductor_exports": {"as_of": "2026-10", "change_pct": 12.3, "url": "https://ecos.bok.or.kr/"},
+    "industry_exports": {"at": NOW, "releases": [{
+        "kind": "10d", "start": "2026-11-01", "end": "2026-11-10", "workdays": 7.5, "workdays_prev": 7.0,
+        "industry_error": False, "url": "https://www.customs.go.kr/release",
+        "industries": [{"name": "반도체", "exports_usd_m": 16632, "yoy_pct": 331.2, "daily_avg_yoy": 302.5},
+                       {"name": "승용차", "exports_usd_m": 1474, "yoy_pct": -4.3, "daily_avg_yoy": -10.7}]}]},
+    "industry_cycle": {"through": "2026-10", "source": "Bank of Korea ECOS / Statistics Korea",
+        "source_url": "https://ecos.bok.or.kr/", "series": {
+            "semiconductors": {"industry_ko": "전자부품, 컴퓨터, 영상 음향 및 통신장비 제조업",
+                "industry_en": "Electronics, computers, video, audio and communications equipment manufacturing",
+                "mapping_ko": "반도체를 포함하지만 컴퓨터·영상·통신장비도 포함하는 넓은 대리지표입니다.",
+                "mapping_en": "Broad proxy that includes semiconductors as well as computers, video and communications equipment.",
+                "rows": [{"month": "2025-01", "production_yoy_pct": 10.0, "inventory_yoy_pct": 3.0},
+                         {"month": "2026-10", "production_yoy_pct": 12.5, "inventory_yoy_pct": 22.3}]},
+            "passenger_cars": {"industry_ko": "자동차 및 트레일러 제조업",
+                "industry_en": "Motor vehicles and trailers manufacturing",
+                "mapping_ko": "승용차 외 자동차·트레일러를 포함하는 산업 분류입니다.",
+                "mapping_en": "Industry classification includes vehicles and trailers beyond passenger cars.",
+                "rows": [{"month": "2025-01", "production_yoy_pct": 1.0, "inventory_yoy_pct": -2.0}]},
+            "ships": {"industry_ko": "기타 운송장비 제조업",
+                "industry_en": "Other transportation equipment manufacturing",
+                "mapping_ko": "선박 외 운송장비도 포함합니다. 이 분류에는 재고지수가 제공되지 않습니다.",
+                "mapping_en": "Includes transportation equipment beyond ships. No inventory index is published for this category.",
+                "rows": [{"month": "2025-01", "production_yoy_pct": 3.0, "inventory_yoy_pct": None}]}}},
     "companies": {"date": NOW, "rows": [{"code": "017670", "name": "SK텔레콤", "name_en": "SK Telecom",
                   "pbr": 0.92, "div": None, "url": STOCK["naver"]}]}}
 
@@ -439,6 +462,16 @@ class WebLanguageTest(unittest.TestCase):
         industry = page.get_by_role("tabpanel", name="Industry")
         self.assertIn("+12.30%", industry.inner_text())
         self.assertIn("does not isolate HBM", industry.inner_text())
+        self.assertIn("Semiconductors", industry.inner_text())
+        self.assertIn("+302.5%", industry.inner_text())
+        self.assertIn("Industry-specific working days are not published.", industry.inner_text())
+        self.assertIn("+12.5%", industry.locator("#industryCycleMetrics").inner_text())
+        self.assertIn("+22.3%", industry.locator("#industryCycleMetrics").inner_text())
+        self.assertEqual(industry.locator("#industryCycleChart svg").count(), 1)
+        self.assertIn("Electronics, computers", industry.locator("#industryCycleMapping").inner_text())
+        industry.get_by_role("combobox", name="Industry").select_option("ships")
+        self.assertIn("ECOS returned no inventory-index values", industry.locator("#industryCycleChart").inner_text())
+        self.assertEqual(industry.locator("#industryCycleChart .industry-cycle-line.inventory").count(), 0)
         page.get_by_role("tab", name="Companies").click()
         companies = page.get_by_role("tabpanel", name="Companies")
         self.assertIn("0.92x", companies.inner_text())
@@ -561,6 +594,19 @@ class WebLanguageTest(unittest.TestCase):
         page.route("**/api/backtest?*", run)
         page.goto(SITE + "?lang=en")
         page.locator("#m").get_by_role("link", name="Backtest").click()
+        explainer = page.locator("#btExplainer")
+        self.assertTrue(explainer.is_visible())
+        self.assertTrue(explainer.evaluate("(dialog) => dialog.open"))
+        self.assertIn("Turn a US move into a next-session Korea strategy", explainer.inner_text())
+        self.assertEqual(explainer.locator("svg").count(), 3)
+        self.assertEqual(page.locator("body").evaluate("e => e.scrollWidth"), 360)
+        page.get_by_role("button", name="Start setting up").click()
+        self.assertFalse(explainer.evaluate("(dialog) => dialog.open"))
+        page.wait_for_function("localStorage.getItem('pt.backtest.explainer.seen') === '1'")
+        self.assertEqual(page.evaluate("localStorage.getItem('pt.backtest.explainer.seen')"), "1")
+        page.get_by_role("button", name="How this backtest works").click()
+        self.assertTrue(explainer.evaluate("(dialog) => dialog.open"))
+        page.get_by_role("button", name="Close").click()
         page.get_by_role("button", name="Tesla → Hyundai Motor").click()
         page.get_by_label("US stock · signal").fill("AAPL")
         page.get_by_role("button", name="Apple").click()
@@ -583,6 +629,8 @@ class WebLanguageTest(unittest.TestCase):
         page.get_by_role("button", name="Run backtest").click()
         page.get_by_text("Not enough matching sessions", exact=False).wait_for()
         self.assertFalse(page.locator("#btResults").is_visible())
+        page.reload()
+        self.assertFalse(page.locator("#btExplainer").evaluate("(dialog) => dialog.open"))
 
     def test_onchain_page_in_both_languages_and_failure(self):
         page = self.page
@@ -621,11 +669,19 @@ class WebLanguageTest(unittest.TestCase):
         retry = page.get_by_role("button", name="Retry")
         retry.wait_for()
         self.assertIn("Could not load research data.", page.locator("#researchStatus").inner_text())
+        self.assertFalse(page.locator("#preliminaryReleaseControls").is_visible())
+        self.assertFalse(page.locator("#industryCycleControls").is_visible())
 
-        self.research_snapshot = {**RESEARCH, "filings": {**RESEARCH["filings"], "at": None, "major": [], "returns": []}}
+        self.research_snapshot = {**RESEARCH, "industry_exports": None, "industry_cycle": None,
+            "filings": {**RESEARCH["filings"], "at": None, "major": [], "returns": []}}
         retry.click()
         page.get_by_text("Filings data is not yet available.").wait_for()
         self.assertIn("saved snapshot", page.locator("#researchStatus").inner_text())
+        self.assertIn("The saved snapshot does not include Customs", page.locator("#preliminaryExportsChart").inner_text())
+        self.assertIn("The saved snapshot does not include monthly ECOS", page.locator("#industryCycleChart").inner_text())
+        page.get_by_role("tab", name="Industry").click()
+        self.assertTrue(page.locator("#preliminaryExportSource a").is_visible())
+        self.assertTrue(page.locator("#industryCycleSource a").is_visible())
         page.get_by_role("tab", name="Companies").click()
         self.assertEqual(page.get_by_role("link", name="SK Telecom").get_attribute("href"), STOCK["naver"])
         self.assertFalse(page.locator("#researchGroups").is_visible())
@@ -649,6 +705,11 @@ class WebLanguageTest(unittest.TestCase):
         page.get_by_role("combobox", name="Product").select_option("8703")
         self.assertIn("Buses and goods vehicles", page.locator("#tradeProductDescription").inner_text())
         industry = page.get_by_role("tabpanel", name="Industry")
+        concentration = industry.locator("#tradeConcentration")
+        self.assertIn("44.5%", concentration.inner_text())
+        self.assertIn("57.1%", concentration.inner_text())
+        self.assertIn("-7.1 pp", concentration.inner_text())
+        self.assertIn("United States", concentration.inner_text())
         usa = trade_map.locator('.trade-route[data-partner="842"]')
         country_path = usa.get_attribute("d")
         self.assertGreater(float(usa.get_attribute("stroke-width")),
@@ -660,7 +721,7 @@ class WebLanguageTest(unittest.TestCase):
         industry.get_by_role("button", name="United States").click()
         self.assertEqual(industry.locator("#tradeDetails h3").inner_text(), "United States")
         self.assertIn("/kg", industry.locator("#tradeDetails").inner_text())
-        self.assertTrue(industry.get_by_role("link", name="Korea Customs Service").is_visible())
+        self.assertTrue(industry.get_by_role("link", name="Korea Customs Service", exact=True).is_visible())
         self.assertTrue(industry.get_by_role("columnheader", name="Transshipment").is_visible())
         self.assertIn("Freight: refresh delayed.", industry.locator("#researchIndustryStatus").inner_text())
         self.assertNotIn("Trade", industry.locator("#researchIndustryStatus").inner_text())

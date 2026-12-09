@@ -1,9 +1,10 @@
-"""Collectors for the public trade and logistics releases used by Korea Research."""
+"""Collectors for public trade, logistics, and industry data used by Korea Research."""
 
 import io
 import json
 import logging
 import math
+import os
 import re
 import time
 import xml.etree.ElementTree as ET
@@ -30,6 +31,31 @@ ROUTES = {"미국서부": ("미국 서부", "US West Coast"), "미국동부": ("
           "유럽연합": ("유럽연합", "European Union"), "중동": ("중동", "Middle East"),
           "중국": ("중국", "China"), "일본": ("일본", "Japan"), "베트남": ("베트남", "Vietnam")}
 MAX_BYTES = 8 * 1024 * 1024
+MAX_ECOS_BYTES = 2 * 1024 * 1024
+ECOS = "https://ecos.bok.or.kr/api/StatisticSearch"
+INDUSTRY_CYCLE = {
+    "semiconductors": {
+        "code": "I11ACQ",
+        "industry_ko": "전자부품, 컴퓨터, 영상 음향 및 통신장비 제조업",
+        "industry_en": "Electronics, computers, video, audio and communications equipment manufacturing",
+        "mapping_ko": "반도체를 포함하지만 컴퓨터·영상·통신장비도 포함하는 넓은 대리지표입니다.",
+        "mapping_en": "Broad proxy that includes semiconductors as well as computers, video and communications equipment.",
+    },
+    "passenger_cars": {
+        "code": "I11ACU",
+        "industry_ko": "자동차 및 트레일러 제조업",
+        "industry_en": "Motor vehicles and trailers manufacturing",
+        "mapping_ko": "승용차 외 자동차·트레일러를 포함하는 산업 분류입니다.",
+        "mapping_en": "Industry classification includes vehicles and trailers beyond passenger cars.",
+    },
+    "ships": {
+        "code": "I11ACV",
+        "industry_ko": "기타 운송장비 제조업",
+        "industry_en": "Other transportation equipment manufacturing",
+        "mapping_ko": "선박 외 운송장비도 포함합니다. 현재 조회 범위에는 재고지수 자료가 없습니다.",
+        "mapping_en": "Includes transportation equipment beyond ships. No inventory index data is available in the queried period.",
+    },
+}
 
 
 class SourceError(ValueError):
@@ -40,6 +66,86 @@ class RetryLater(SourceError):
     def __init__(self, status: int, retry_after: str | None):
         super().__init__(f"HTTP {status}")
         self.retry_after = retry_after
+
+
+def _ecos_json(session: requests.Session, key: str, path: str) -> dict:
+    url = f"{ECOS}/{key}/json/kr/1/2000/{path}"
+    try:
+        with session.get(url, timeout=(5, 15), stream=True) as response:
+            if response.status_code != 200:
+                raise SourceError(f"ECOS request failed (HTTP {response.status_code})")
+            body = bytearray()
+            for chunk in response.iter_content(64 * 1024):
+                body.extend(chunk)
+                if len(body) > MAX_ECOS_BYTES:
+                    raise SourceError("ECOS response exceeds size limit")
+    except requests.RequestException as error:
+        raise SourceError(f"ECOS request failed ({type(error).__name__})") from None
+    try:
+        payload = json.loads(body)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise SourceError("ECOS returned invalid JSON") from None
+    if not isinstance(payload, dict):
+        raise SourceError("ECOS returned an invalid response")
+    return payload
+
+
+def _industry_cycle_series(rows: list[dict], code: str, metadata: dict, start: str, end: str) -> dict:
+    values: dict[str, dict[str, float]] = {}
+    for row in rows:
+        month, industry_code, measure = row.get("TIME"), row.get("ITEM_CODE1"), row.get("ITEM_CODE2")
+        if (not isinstance(month, str) or not re.fullmatch(r"\d{6}", month)
+                or not start <= month <= end or industry_code != code or measure not in {"1", "2", "3", "4", "5", "6"}
+                or row.get("ITEM_NAME1") != metadata["industry_ko"]):
+            raise SourceError(f"Unexpected ECOS industry series for {code}")
+        raw_value = row.get("DATA_VALUE")
+        if raw_value in (None, ""):
+            continue
+        try:
+            value = float(raw_value)
+        except (TypeError, ValueError):
+            raise SourceError(f"Invalid ECOS index value for {code}") from None
+        if not math.isfinite(value) or value < 0:
+            raise SourceError(f"Invalid ECOS index value for {code}")
+        period = values.setdefault(month, {})
+        if measure in period:
+            raise SourceError(f"Duplicate ECOS index value for {code}/{month}")
+        period[measure] = value
+    production = {month: measures["1"] for month, measures in values.items() if "1" in measures}
+    inventory = {month: measures["5"] for month, measures in values.items() if "5" in measures}
+    points = []
+    for month in sorted(production):
+        prior = f"{int(month[:4]) - 1}{month[4:]}"
+        if prior not in production or production[prior] <= 0:
+            continue
+        inventory_yoy = None
+        if month in inventory and prior in inventory and inventory[prior] > 0:
+            inventory_yoy = round((inventory[month] / inventory[prior] - 1) * 100, 1)
+        points.append({"month": f"{month[:4]}-{month[4:]}",
+                       "production_yoy_pct": round((production[month] / production[prior] - 1) * 100, 1),
+                       "inventory_yoy_pct": inventory_yoy})
+    if not production or len(points) < 12:
+        raise SourceError(f"ECOS industry series is incomplete for {code}")
+    return {**metadata, "rows": points[-24:]}
+
+
+def industry_cycle(session: requests.Session, today: date) -> dict:
+    key = os.environ.get("ECOS_KEY")
+    if not key:
+        raise SourceError("ECOS_KEY is not configured")
+    start, end = f"{today.year - 2}01", today.strftime("%Y%m")
+    series = {}
+    for name, metadata in INDUSTRY_CYCLE.items():
+        payload = _ecos_json(session, key, f"901Y032/M/{start}/{end}/{metadata['code']}")
+        root = payload.get("StatisticSearch") or {}
+        rows = root.get("row") or []
+        if not rows:
+            result = payload.get("RESULT") or {}
+            raise SourceError(f"ECOS series unavailable ({result.get('CODE', 'empty response')})")
+        series[name] = _industry_cycle_series(rows, metadata["code"], metadata, start, end)
+    through = max(row["month"] for item in series.values() for row in item["rows"])
+    return {"through": through, "source": "Bank of Korea ECOS / National Data Office",
+            "source_url": "https://ecos.bok.or.kr/", "series": series}
 
 
 def save_json(path: Path, data: dict) -> None:
@@ -109,6 +215,17 @@ def _trade_flows(payload: dict, product: str, year: int) -> dict:
     return flows
 
 
+def _concentration(partners: dict, year: int) -> dict:
+    world = partners["0"]["usd"]
+    top = sorted(((code, row) for code, row in partners.items() if code != "0" and row["usd"] > 0),
+                 key=lambda item: (-item[1]["usd"], int(item[0])))
+    if world <= 0 or len(top) < 3:
+        raise SourceError(f"Insufficient Comtrade partners for concentration ({year})")
+    return {"year": year, "top1_code": top[0][0],
+            "top1_share_pct": round(top[0][1]["usd"] / world * 100, 1),
+            "top3_share_pct": round(math.fsum(row["usd"] for _, row in top[:3]) / world * 100, 1)}
+
+
 def trade(session: requests.Session, today: date, current: dict, *, staging: Path) -> dict:
     known = current["year"]
     years = ",".join(map(str, range(known - 1, max(known, today.year - 1) + 1)))
@@ -121,7 +238,10 @@ def trade(session: requests.Session, today: date, current: dict, *, staging: Pat
     if not known <= year <= max(known, today.year - 1) or year - 1 not in releases:
         raise SourceError("Comtrade availability omitted a required annual release")
     revision = {str(y): list(releases[y]) for y in (year - 1, year)}
-    if revision == current.get("revision"):
+    has_concentration = all(
+        len(product.get("flows", {}).get(flow, {}).get("concentration", [])) == 2
+        for product in current.get("products", {}).values() for flow in ("X", "M"))
+    if revision == current.get("revision") and has_concentration:
         return current
     try:
         progress = json.loads(staging.read_text(encoding="utf-8"))
@@ -172,7 +292,16 @@ def trade(session: requests.Session, today: date, current: dict, *, staging: Pat
                     if not isinstance(label, str) or not label.strip():
                         raise SourceError(f"No Comtrade label for partner {code}")
                     countries[code] = {"ko": label, "en": label, "at": None}
-            flows[flow] = {"world": entry("0"), "partners": [entry(code) for code in top]}
+            concentration = [_concentration(prev[flow], y - 1), _concentration(rows, y)]
+            for source_rows, summary in ((prev[flow], concentration[0]), (rows, concentration[1])):
+                code = summary["top1_code"]
+                if code not in countries:
+                    label = source_rows[code]["name"]
+                    if not isinstance(label, str) or not label.strip():
+                        raise SourceError(f"No Comtrade label for leading partner {code}")
+                    countries[code] = {"ko": label, "en": label, "at": None}
+            flows[flow] = {"world": entry("0"), "partners": [entry(code) for code in top],
+                           "concentration": concentration}
         products[product] = {**info, "flows": flows}
     return {**current, "year": year, "previous_year": year - 1, "revision": revision,
             "countries": countries, "products": products}

@@ -31,6 +31,62 @@
   <a class="text-btn back" href="./">← 터미널</a>
   <div class="page-head"><h1><span data-l="ko">한미 주식 백테스트</span><span data-l="en">Korea–US stock backtest</span></h1></div>
   <p class="muted"><span data-l="ko">간밤 미국 주식이 움직인 날, 관련 한국 주식은 장중에 어떻게 움직였을까요?</span><span data-l="en">When a US stock moved overnight, how did a related Korean stock trade the next session?</span></p>
+  <button class="text-btn bt-explainer-open" id="btExplainerOpen" type="button">
+    <span aria-hidden="true">ⓘ</span>
+    <span data-l="ko">백테스트 방식 다시 보기</span><span data-l="en">How this backtest works</span>
+  </button>
+  <dialog class="bt-explainer-dialog" id="btExplainer" aria-labelledby="btExplainerTitle">
+    <div class="bt-explainer-head">
+      <div class="bt-explainer-intro">
+        <p class="research-kicker"><span data-l="ko">3단계로 보는 백테스트</span><span data-l="en">The backtest in 3 steps</span></p>
+        <h2 id="btExplainerTitle"><span data-l="ko">미국의 움직임을 다음 한국장 전략으로 바꿔봅니다</span><span data-l="en">Turn a US move into a next-session Korea strategy</span></h2>
+        <p class="muted small"><span data-l="ko">종목을 고른 뒤 방향·최소 등락 폭을 정하면, 과거 데이터에서 조건이 맞았던 날만 계산합니다.</span><span data-l="en">Choose the pair, direction, and minimum move. The backtest calculates only past sessions that met your rule.</span></p>
+      </div>
+      <button class="text-btn bt-explainer-close" id="btExplainerClose" type="button">
+        <span data-l="ko">닫기</span><span data-l="en">Close</span><span aria-hidden="true">×</span>
+      </button>
+    </div>
+    <div class="bt-flow">
+      <article class="bt-flow-step">
+        <svg viewBox="0 0 180 64" aria-hidden="true" focusable="false">
+          <path class="bt-chart-axis" d="M8 54H172M8 8V54"/>
+          <path class="bt-chart-muted" d="M18 45L50 40L80 43"/>
+          <path class="bt-chart-accent" d="M80 43L112 30L148 18L166 12"/>
+          <circle class="bt-chart-dot" cx="166" cy="12" r="3.5"/>
+        </svg>
+        <span class="bt-step-label"><span data-l="ko">01 · 미국 종목</span><span data-l="en">01 · US stock</span></span>
+        <h3><span data-l="ko">종가 변화가 신호</span><span data-l="en">US close sets the signal</span></h3>
+        <p class="muted small"><span data-l="ko">직전 미국 종가와 비교해 상승 또는 하락 조건을 확인합니다.</span><span data-l="en">Compare consecutive US closes against your up or down threshold.</span></p>
+      </article>
+      <span class="bt-flow-arrow" aria-hidden="true">→</span>
+      <article class="bt-flow-step">
+        <svg viewBox="0 0 180 64" aria-hidden="true" focusable="false">
+          <path class="bt-chart-axis" d="M8 54H172M8 8V54"/>
+          <path class="bt-candle-up" d="M35 14V47M27 27H43V39H27ZM83 10V42M75 18H91V34H75ZM131 16V51M123 23H139V43H123Z"/>
+          <path class="bt-entry" d="M50 50H116"/>
+          <path class="bt-entry-arrow" d="M110 44L116 50L110 56"/>
+        </svg>
+        <span class="bt-step-label"><span data-l="ko">02 · 다음 한국장</span><span data-l="en">02 · Next Korean session</span></span>
+        <h3><span data-l="ko">시가에 사고 종가에 팝니다</span><span data-l="en">Buy at open, sell at close</span></h3>
+        <p class="muted small"><span data-l="ko">조건이 맞으면 한국 종목을 하루 보유한 것으로 가정합니다. 신호는 재사용하지 않습니다.</span><span data-l="en">When the rule matches, assume one open-to-close trade in the Korean stock. Each signal is used once.</span></p>
+      </article>
+      <span class="bt-flow-arrow" aria-hidden="true">→</span>
+      <article class="bt-flow-step">
+        <svg viewBox="0 0 180 64" aria-hidden="true" focusable="false">
+          <path class="bt-chart-axis" d="M8 54H172M8 8V54"/>
+          <path class="bt-chart-muted bt-compare-line" d="M15 46L55 38L95 42L135 28L166 32"/>
+          <path class="bt-chart-accent" d="M15 48L55 40L95 24L135 33L166 15"/>
+        </svg>
+        <span class="bt-step-label"><span data-l="ko">03 · 결과 비교</span><span data-l="en">03 · Compare results</span></span>
+        <h3><span data-l="ko">매일 거래한 기준과 비교</span><span data-l="en">Compare with every-session trades</span></h3>
+        <p class="muted small"><span data-l="ko">거래비용을 반영한 누적 수익률과 최대 낙폭을 나란히 봅니다.</span><span data-l="en">Compare net cumulative returns and maximum drawdown after trading costs.</span></p>
+      </article>
+    </div>
+    <p class="bt-explainer-note"><span data-l="ko">신호가 없던 날은 현금 보유로 계산합니다. 결과는 과거 데이터의 가정이며 미래 수익을 보장하지 않습니다.</span><span data-l="en">The strategy stays in cash when there is no signal. This is a historical simulation, not a guarantee of future returns.</span></p>
+    <div class="bt-explainer-actions">
+      <button class="text-btn bt-run" id="btExplainerDone" type="button"><span data-l="ko">전략 설정하러 가기</span><span data-l="en">Start setting up</span></button>
+    </div>
+  </dialog>
   <section class="panel" aria-labelledby="btSetup">
     <div class="ph"><h2 id="btSetup"><span data-l="ko">전략 설정</span><span data-l="en">Set up a strategy</span></h2></div>
     <form class="pb" id="btForm">

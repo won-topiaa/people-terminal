@@ -35,7 +35,8 @@
             {"code": "344", "usd": 19904693878, "kg": 2401773.301, "estimated": false, "previous": {"usd": 23316351912, "kg": 2371622.68, "estimated": false}},
             {"code": "702", "usd": 5159205943, "kg": 1441236.642, "estimated": false, "previous": {"usd": 3785462632, "kg": 1361763.973, "estimated": false}},
             {"code": "458", "usd": 4793013644, "kg": 1684986.639, "estimated": false, "previous": {"usd": 2122918278, "kg": 1591636.832, "estimated": false}}
-          ]
+          ],
+          "concentration": [{"year":2024,"top1_code":"156","top1_share_pct":35.2,"top3_share_pct":71.7},{"year":2025,"top1_code":"156","top1_share_pct":30.3,"top3_share_pct":70.2}]
         },
         "M": {
           "world": {"code": "0", "usd": 61695870748, "kg": 7681687.665, "estimated": true, "previous": {"usd": 60492106953, "kg": 7866404.633, "estimated": true}},
@@ -46,7 +47,8 @@
             {"code": "702", "usd": 3509295648, "kg": 232683.078, "estimated": false, "previous": {"usd": 2928769824, "kg": 262813.904, "estimated": false}},
             {"code": "842", "usd": 2238831194, "kg": 202295.12, "estimated": false, "previous": {"usd": 2843667710, "kg": 173787.825, "estimated": true}},
             {"code": "458", "usd": 2075412427, "kg": 476187.084, "estimated": false, "previous": {"usd": 1847725230, "kg": 512049.793, "estimated": false}}
-          ]
+          ],
+          "concentration": [{"year":2024,"top1_code":"490","top1_share_pct":37.6,"top3_share_pct":79.3},{"year":2025,"top1_code":"490","top1_share_pct":39.4,"top3_share_pct":81.0}]
         }
       }
     },
@@ -63,7 +65,8 @@
             {"code": "36", "usd": 2946553182, "kg": 224560907.21, "estimated": false, "previous": {"usd": 3204393784, "kg": 249056378.0, "estimated": false}},
             {"code": "826", "usd": 2551270483, "kg": 140295023.0, "estimated": false, "previous": {"usd": 2334183244, "kg": 130549471.1, "estimated": false}},
             {"code": "276", "usd": 1964821718, "kg": 114252054.3, "estimated": false, "previous": {"usd": 1274770253, "kg": 74188332.9, "estimated": false}}
-          ]
+          ],
+          "concentration": [{"year":2024,"top1_code":"842","top1_share_pct":51.6,"top3_share_pct":64.0},{"year":2025,"top1_code":"842","top1_share_pct":44.5,"top3_share_pct":57.1}]
         },
         "M": {
           "world": {"code": "0", "usd": 13343430332, "kg": 654032237.273, "estimated": true, "previous": {"usd": 12100600053, "kg": 557652185.457, "estimated": true}},
@@ -74,7 +77,8 @@
             {"code": "392", "usd": 768065512, "kg": 47597089.29, "estimated": false, "previous": {"usd": 677176544, "kg": 41624113.8, "estimated": false}},
             {"code": "826", "usd": 541180254, "kg": 16488816.0, "estimated": false, "previous": {"usd": 608947853, "kg": 17358748.0, "estimated": false}},
             {"code": "703", "usd": 480652528, "kg": 16258362.832, "estimated": false, "previous": {"usd": 427852129, "kg": 14004861.0, "estimated": false}}
-          ]
+          ],
+          "concentration": [{"year":2024,"top1_code":"276","top1_share_pct":44.3,"top3_share_pct":74.4},{"year":2025,"top1_code":"276","top1_share_pct":40.9,"top3_share_pct":77.7}]
         }
       }
     },
@@ -91,7 +95,8 @@
             {"code": "344", "usd": 595332547, "kg": 13532912.43, "estimated": false, "previous": {"usd": 511134539, "kg": 11273812.151, "estimated": false}},
             {"code": "704", "usd": 407973581, "kg": 12418762.138, "estimated": false, "previous": {"usd": 466055312, "kg": 14029281.067, "estimated": false}},
             {"code": "643", "usd": 361229119, "kg": 13011328.572, "estimated": false, "previous": {"usd": 322347336, "kg": 12915247.302, "estimated": false}}
-          ]
+          ],
+          "concentration": [{"year":2024,"top1_code":"156","top1_share_pct":25.2,"top3_share_pct":53.0},{"year":2025,"top1_code":"842","top1_share_pct":18.6,"top3_share_pct":45.4}]
         },
         "M": {
           "world": {"code": "0", "usd": 974587320, "kg": 26988285.736, "estimated": true, "previous": {"usd": 922480339, "kg": 25081429.643, "estimated": true}},
@@ -102,7 +107,8 @@
             {"code": "156", "usd": 71764649, "kg": 2252886.869, "estimated": false, "previous": {"usd": 38961227, "kg": 2078174.321, "estimated": false}},
             {"code": "380", "usd": 54554114, "kg": 872525.026, "estimated": false, "previous": {"usd": 55618739, "kg": 817704.89, "estimated": false}},
             {"code": "124", "usd": 41881219, "kg": 3598944.19, "estimated": false, "previous": {"usd": 39391631, "kg": 2701548.303, "estimated": false}}
-          ]
+          ],
+          "concentration": [{"year":2024,"top1_code":"251","top1_share_pct":33.9,"top3_share_pct":60.4},{"year":2025,"top1_code":"251","top1_share_pct":33.2,"top3_share_pct":59.7}]
         }
       }
     }

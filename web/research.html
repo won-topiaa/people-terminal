@@ -63,6 +63,44 @@
       </section>
 
       <section class="research-panels" role="tabpanel" id="researchIndustry" aria-labelledby="researchIndustryTab" tabindex="0" hidden>
+        <section class="panel" id="preliminaryExportsPanel">
+          <div class="ph">
+            <div>
+              <p class="research-kicker"><span data-l="ko">관세청 수출 잠정치</span><span data-l="en">Korea Customs preliminary data</span></p>
+              <h2><span data-l="ko">업종별 수출 모멘텀</span><span data-l="en">Export momentum by industry</span></h2>
+            </div>
+            <span class="chip" id="preliminaryPeriod"></span>
+          </div>
+          <div class="pb">
+            <div class="export-prelim-controls" id="preliminaryReleaseControls">
+              <label for="preliminaryRelease"><span data-l="ko">발표 기간</span><span data-l="en">Release period</span></label>
+              <select id="preliminaryRelease"></select>
+            </div>
+            <p class="muted small" id="preliminaryWorkdays"></p>
+            <div id="preliminaryExportsChart"></div>
+            <div class="research-sources" id="preliminaryExportSource"></div>
+          </div>
+        </section>
+        <section class="panel" id="industryCyclePanel">
+          <div class="ph">
+            <div>
+              <p class="research-kicker"><span data-l="ko">월별 생산·재고 순환</span><span data-l="en">Monthly production and inventory cycle</span></p>
+              <h2><span data-l="ko">생산과 재고의 방향</span><span data-l="en">Production and inventory trends</span></h2>
+            </div>
+            <span class="chip" id="industryCyclePeriod"></span>
+          </div>
+          <div class="pb">
+            <div class="export-prelim-controls" id="industryCycleControls">
+              <label for="industryCycleSector"><span data-l="ko">산업 분류</span><span data-l="en">Industry</span></label>
+              <select id="industryCycleSector"></select>
+            </div>
+            <div id="industryCycleMetrics" class="industry-cycle-metrics"></div>
+            <div id="industryCycleChart"></div>
+            <p class="muted small" id="industryCycleMapping"></p>
+            <p class="muted small" id="industryCycleCaveat"></p>
+            <div class="research-sources" id="industryCycleSource"></div>
+          </div>
+        </section>
         <section class="panel">
           <div class="ph">
             <div>
@@ -82,6 +120,15 @@
             </div>
             <div id="tradeBody"></div>
           </div>
+        </section>
+        <section class="panel">
+          <div class="ph">
+            <div>
+              <p class="research-kicker"><span data-l="ko">연간 시장 구조</span><span data-l="en">Annual market structure</span></p>
+              <h2><span data-l="ko">수출 상대국 집중도</span><span data-l="en">Export destination concentration</span></h2>
+            </div>
+          </div>
+          <div class="pb" id="tradeConcentration"></div>
         </section>
         <section class="panel" id="researchLogistics">
           <div class="ph"><h2><span data-l="ko">항만·운임</span><span data-l="en">Ports &amp; freight</span></h2></div>
