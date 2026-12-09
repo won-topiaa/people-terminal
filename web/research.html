@@ -63,6 +63,26 @@
       </section>
 
       <section class="research-panels" role="tabpanel" id="researchIndustry" aria-labelledby="researchIndustryTab" tabindex="0" hidden>
+        <section class="panel">
+          <div class="ph">
+            <div>
+              <p class="research-kicker"><span data-l="ko">한국 교역 지도</span><span data-l="en">Korea trade map</span></p>
+              <h2><span data-l="ko">수출·물류</span><span data-l="en">Trade &amp; logistics</span></h2>
+            </div>
+            <span class="chip" id="tradePeriod" hidden></span>
+          </div>
+          <div class="pb">
+            <p class="muted small" id="researchIndustryStatus" role="status" hidden></p>
+            <div class="trade-controls" id="tradeControls" hidden>
+              <div class="seg" role="group" id="tradeDirection">
+                <button type="button" value="X" aria-pressed="true"><span data-l="ko">수출</span><span data-l="en">Exports</span></button>
+                <button type="button" value="M" aria-pressed="false"><span data-l="ko">수입</span><span data-l="en">Imports</span></button>
+              </div>
+              <label class="trade-picker"><span data-l="ko">품목</span><span data-l="en">Product</span><select id="tradeProduct"></select></label>
+            </div>
+            <div id="tradeBody"></div>
+          </div>
+        </section>
         <section class="panel" id="preliminaryExportsPanel">
           <div class="ph">
             <div>
@@ -99,26 +119,6 @@
             <p class="muted small" id="industryCycleMapping"></p>
             <p class="muted small" id="industryCycleCaveat"></p>
             <div class="research-sources" id="industryCycleSource"></div>
-          </div>
-        </section>
-        <section class="panel">
-          <div class="ph">
-            <div>
-              <p class="research-kicker"><span data-l="ko">한국 교역 지도</span><span data-l="en">Korea trade map</span></p>
-              <h2><span data-l="ko">수출·물류</span><span data-l="en">Trade &amp; logistics</span></h2>
-            </div>
-            <span class="chip" id="tradePeriod" hidden></span>
-          </div>
-          <div class="pb">
-            <p class="muted small" id="researchIndustryStatus" role="status" hidden></p>
-            <div class="trade-controls" id="tradeControls" hidden>
-              <div class="seg" role="group" id="tradeDirection">
-                <button type="button" value="X" aria-pressed="true"><span data-l="ko">수출</span><span data-l="en">Exports</span></button>
-                <button type="button" value="M" aria-pressed="false"><span data-l="ko">수입</span><span data-l="en">Imports</span></button>
-              </div>
-              <label class="trade-picker"><span data-l="ko">품목</span><span data-l="en">Product</span><select id="tradeProduct"></select></label>
-            </div>
-            <div id="tradeBody"></div>
           </div>
         </section>
         <section class="panel">

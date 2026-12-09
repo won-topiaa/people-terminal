@@ -540,6 +540,11 @@ class WebLanguageTest(unittest.TestCase):
         card.get_by_role("link", name="Open the full trade map in Research").click()
         page.wait_for_url(SITE + "research.html?tab=industry&flow=M")
         industry = page.get_by_role("tabpanel", name="Industry")
+        for width in (900, 390):
+            page.set_viewport_size({"width": width, "height": 900})
+            self.assertEqual(industry.locator(":scope > section").first.locator("#tradeBody .trade-map").count(), 1)
+            self.assertLess(industry.locator("#tradeBody").bounding_box()["y"],
+                            industry.locator("#preliminaryExportsPanel").bounding_box()["y"])
         self.assertEqual(industry.get_by_role("button", name="Imports").get_attribute("aria-pressed"), "true")
         industry.get_by_role("button", name="Zoom in").click()
         image = industry.locator(".trade-map image")
