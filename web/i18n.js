@@ -3,7 +3,7 @@
 // names go through this catalog; articles and user-entered text stay untouched.
 const EN_COPY = {
   "기준": "As of", "수집": "Fetched", "작성": "Written", "마감": "Close:", "기준금리 기준": "Policy rate as of", "일정표 기준": "Calendar as of",
-  "메뉴": "Menu", "브리핑": "Briefing", "관심": "Watchlist", "시장": "Market", "뉴스": "News", "일정": "Calendar",
+  "메뉴": "Menu", "카테고리": "Categories", "브리핑": "Briefing", "관심": "Watchlist", "시장": "Market", "뉴스": "News", "일정": "Calendar",
   "공포탐욕": "Fear & Greed", "금리·물가": "Rates & CPI", "대장주": "Market leaders", "주요 지수": "Key indices",
   "종목·지표 검색 → 관심에 추가": "Find stocks or indicators", "종목 검색": "Search stocks and indicators",
   "회사용 화면": "Office view", "엑셀": "Sheet", "메일": "Mail",
@@ -23,7 +23,9 @@ const EN_COPY = {
   "자료: 원토피아": "Source: Wontopia", "ETF 섹터": "ETF sectors", "전체 보기 →": "View all →",
   "주요 일정": "Upcoming events", "일정 종류": "Event type", "전체": "All", "경제": "Economic", "실적": "Earnings",
   "투자 권유가 아닙니다.": "Not investment advice.", "생활": "Economy", "탭": "Tabs",
-  "터미널": "Terminal", "← 터미널": "← Terminal", "기간": "Period", "오늘": "Today", "1개월": "1 month", "3개월": "3 months",
+  "터미널": "Terminal", "← 터미널": "← Terminal", "한국 리서치": "Korea Research", "리서치": "Research", "온체인": "On-chain", "온체인 주식": "Stocks on-chain", "백테스트": "Backtest", "기간": "Period", "오늘": "Today", "1개월": "1 month", "3개월": "3 months",
+  "미국 신호": "US signal", "최소 등락 폭 (%)": "Minimum move (%)", "왕복 거래비용 (%)": "Round-trip cost (%)",
+  "이름 또는 티커 검색": "Search by name or ticker",
   "섹터 값은 ETF 등락률의 중앙값 · 변동성은 최근 20거래일 하루 평균 움직임 · 레버리지·인버스 제외": "Sector returns are median ETF returns. Volatility is the standard deviation of daily returns over 20 trading days. Leveraged and inverse ETFs are excluded.",
   "정보 제공용이며 투자 권유가 아닙니다. 시세는 늦을 수 있습니다.": "For information only, not investment advice. Quotes may be delayed.",
   "출처": "Sources", "네이버 증권": "Naver Finance", "ETF 섹터 · worker's terminal": "ETF sectors · worker's terminal",

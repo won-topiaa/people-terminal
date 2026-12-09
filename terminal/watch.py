@@ -29,15 +29,17 @@ def nation(code: str) -> str | None:
     return None
 
 
-def search(q: str, limit: int = 8) -> list[dict]:
+def search(q: str, limit: int = 8, *, country: str | None = None) -> list[dict]:
     q = q.strip()[:30]
     if not q:
         return []
-    d = S._json("https://ac.stock.naver.com/ac?q=" + urllib.parse.quote(q) + "&target=stock,etf")
+    d = S._json("https://ac.stock.naver.com/ac?q=" + urllib.parse.quote(q) + "&target=stock,etf"
+                + (f"&nationCode={country}" if country else ""))
     out = []
     for it in d.get("items", []):
         code = it.get("code") if it.get("nationCode") == "KOR" else it.get("reutersCode")
-        if it.get("nationCode") not in ("KOR", "USA") or not code or not nation(code):
+        if (it.get("nationCode") not in ("KOR", "USA") or (country and it.get("nationCode") != country)
+                or not code or not nation(code)):
             continue
         out.append({"code": code, "name": it.get("name"), "name_en": N.en(it.get("name")), "market": (it.get("typeName") if it["nationCode"] == "KOR" else it.get("typeCode")) or "",
                     "nation": it["nationCode"]})

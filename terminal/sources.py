@@ -22,6 +22,8 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parent.parent
@@ -40,6 +42,10 @@ _S.headers["User-Agent"] = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 )
+_S.mount(COINBASE + "/", HTTPAdapter(max_retries=Retry(
+    total=2, connect=2, read=2, status=0, other=0,
+    allowed_methods=frozenset({"GET"}), backoff_factor=0.3,
+)))
 
 
 

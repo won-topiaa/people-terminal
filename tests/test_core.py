@@ -1,6 +1,6 @@
 """네트워크 없이 도는 순수 로직 시험.  .venv/bin/python -m unittest -v"""
 import unittest
-from datetime import datetime
+from datetime import date, datetime
 
 from terminal import briefing as B
 from terminal import news as N
@@ -149,6 +149,36 @@ class CloseWordTest(unittest.TestCase):
 
 
 class BitcoinUsdTest(unittest.TestCase):
+    def test_recovers_from_connection_reset(self):
+        from io import BytesIO
+        from unittest import mock
+        from urllib3.connectionpool import HTTPSConnectionPool
+        from urllib3.exceptions import ProtocolError
+        from urllib3.response import HTTPResponse
+        from terminal import sources as S
+
+        reset = ProtocolError("Connection aborted.", ConnectionResetError(104, "Connection reset by peer"))
+        response = HTTPResponse(body=BytesIO(b'{"price": "90000"}'), status=200, preload_content=False)
+        with mock.patch.object(HTTPSConnectionPool, "_make_request", side_effect=[reset, response]) as request:
+            self.assertEqual(S._json(f"{S.COINBASE}/ticker"), {"price": "90000"})
+        self.assertEqual(request.call_count, 2)
+
+    def test_persistent_connection_reset_remains_an_error(self):
+        from unittest import mock
+        from urllib3.connectionpool import HTTPSConnectionPool
+        from urllib3.exceptions import ProtocolError
+        from terminal import sources as S
+
+        reset = ProtocolError("Connection aborted.", ConnectionResetError(104, "Connection reset by peer"))
+        errors = []
+        with mock.patch.object(HTTPSConnectionPool, "_make_request", side_effect=reset) as request, \
+                mock.patch("urllib3.util.retry.time.sleep"):
+            result = S._safe(S.bitcoin_usd, errors=errors, label="비트코인(달러)")
+        self.assertIsNone(result)
+        self.assertEqual(request.call_count, 3)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("ConnectionError", errors[0])
+
     def test_coinbase_quote_compares_with_todays_utc_open(self):
         from datetime import timezone
         from unittest import mock
@@ -918,6 +948,44 @@ class WatchTest(unittest.TestCase):
             self.assertIsNone(WL.nation(bad), bad)
 
 
+class BacktestTest(unittest.TestCase):
+    @staticmethod
+    def bars(rows):
+        return {date.fromisoformat(day): (opened, closed) for day, opened, closed in rows}
+
+    def test_uses_new_prior_us_close_once_and_compounds_net_of_costs(self):
+        from terminal import backtest as BT
+        kr = self.bars([
+            ("2026-11-20", 100, 90), ("2026-11-23", 100, 110), ("2026-11-24", 100, 96),
+            ("2026-11-25", 100, 101), ("2026-11-30", 100, 105),
+        ])
+        us = self.bars([
+            ("2026-11-19", 100, 100), ("2026-11-20", 100, 101), ("2026-11-23", 101, 105),
+            ("2026-11-25", 105, 120), ("2026-11-27", 120, 114), ("2026-11-30", 114, 200),
+        ])
+        start, end = date(2026, 11, 23), date(2026, 11, 30)
+        r = BT.run(kr, us, start, end, "up", 100, 100)
+        self.assertEqual((r["sessions"], r["matched"], r["trades"]), (4, 3, 2))
+        self.assertEqual([(x["date"], x["us_date"]) for x in r["recent"]],
+                         [("2026-11-24", "2026-11-23"), ("2026-11-23", "2026-11-20")])
+        self.assertAlmostEqual(r["return_pct"], (1.09 * 0.95 - 1) * 100)
+        self.assertAlmostEqual(r["benchmark_pct"], (1.09 * 0.95 * 1.00 * 1.04 - 1) * 100)
+        self.assertAlmostEqual(r["drawdown_pct"], -5)
+        self.assertEqual(r["win_pct"], 50)
+        r = BT.run(kr, us, start, end, "down", 100, 100)
+        self.assertEqual([(x["date"], x["us_date"]) for x in r["recent"]], [("2026-11-30", "2026-11-27")])
+        self.assertAlmostEqual(r["return_pct"], 4)  # 미국 하락 신호여도 한국 종목은 매수
+
+    def test_no_signals_at_threshold_stays_in_cash(self):
+        from terminal import backtest as BT
+        kr = self.bars([("2026-11-23", 100, 110)])
+        us = self.bars([("2026-11-19", 100, 100), ("2026-11-20", 100, 101)])
+        day = date(2026, 11, 23)
+        r = BT.run(kr, us, day, day, "up", 200, 20)
+        self.assertEqual((r["return_pct"], r["trades"], r["win_pct"], r["avg_pct"]), (0, 0, None, None))
+        self.assertAlmostEqual(r["benchmark_pct"], 9.8)
+
+
 class FearGreedTest(unittest.TestCase):
     def test_band_uses_rounded_score(self):
         self.assertEqual(L.fg_band(24.58), "공포")        # 화면엔 25로 보이니 공포
@@ -1453,7 +1521,315 @@ class ForeignViewTest(unittest.TestCase):
         self.assertIsNone(FL.kind_of("자기주식처분결과보고서"))
 
 
+class ResearchRefreshTest(unittest.TestCase):
+    def test_ecos_industry_cycle_computes_yoy_and_preserves_missing_inventory(self):
+        from datetime import date
+        from unittest.mock import patch
+        from terminal import research_sources as feeds
+
+        payloads = {}
+        for name, metadata in feeds.INDUSTRY_CYCLE.items():
+            rows = []
+            for year in (2024, 2025):
+                for month in range(1, 13):
+                    period = f"{year}{month:02d}"
+                    baseline = month - 1
+                    production = 100 + baseline + (0 if year == 2024 else 15)
+                    inventory = 80 + baseline + (0 if year == 2024 else 16)
+                    rows.append({"TIME": period, "ITEM_CODE1": metadata["code"], "ITEM_NAME1": metadata["industry_ko"],
+                                 "ITEM_CODE2": "1", "DATA_VALUE": str(production)})
+                    if name != "ships":
+                        rows.append({"TIME": period, "ITEM_CODE1": metadata["code"], "ITEM_NAME1": metadata["industry_ko"],
+                                     "ITEM_CODE2": "5", "DATA_VALUE": str(inventory)})
+            payloads[metadata["code"]] = {"StatisticSearch": {"row": rows}}
+
+        def response(_session, _key, path):
+            return payloads[path.rsplit("/", 1)[-1]]
+
+        with patch.dict("os.environ", {"ECOS_KEY": "test-key"}), patch.object(feeds, "_ecos_json", side_effect=response):
+            data = feeds.industry_cycle(None, date(2026, 2, 1))
+
+        self.assertEqual(data["through"], "2025-12")
+        self.assertEqual(data["series"]["semiconductors"]["rows"][0], {
+            "month": "2025-01", "production_yoy_pct": 15.0, "inventory_yoy_pct": 20.0})
+        self.assertEqual(len(data["series"]["semiconductors"]["rows"]), 12)
+        self.assertIsNone(data["series"]["ships"]["rows"][0]["inventory_yoy_pct"])
+
+    def test_ecos_transport_error_does_not_expose_api_key(self):
+        import requests
+        from unittest.mock import Mock
+        from terminal import research_sources as feeds
+
+        key = "do-not-leak-this-key"
+        session = Mock()
+        session.get.side_effect = requests.Timeout(f"request URL includes {key}")
+        with self.assertRaises(feeds.SourceError) as error:
+            feeds._ecos_json(session, key, "901Y032/M/202401/202612/I11ACQ")
+        self.assertNotIn(key, str(error.exception))
+        self.assertIn("Timeout", str(error.exception))
+
+    def test_trade_resumes_without_publishing_partial_or_mismatched_flows(self):
+        import json
+        from datetime import date
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from terminal import research as RS
+        from terminal import research_sources as feeds
+
+        seed = RS._seed("trade")
+        requested = []
+
+        def encoded(rows):
+            return json.dumps({"data": rows, "count": len(rows), "error": ""}).encode()
+
+        def official(session, url, params):
+            if "getDA" in url:
+                return encoded([{"period": y, "datasetChecksum": y, "lastReleased": f"{y + 1}-04-01",
+                                 "isOriginalClassification": True, "reporterCode": 410,
+                                 "freqCode": "A", "classificationSearchCode": "HS"} for y in (2025, 2026)])
+            product, year = params["cmdCode"], params["period"]
+            requested.append((product, year))
+            if len(requested) == 2 and not resume:
+                raise feeds.RetryLater(429, "3600")
+            partners = (156, 490, 704, 344, 702, 999)
+            rows = [{"freqCode": "A", "refYear": year, "reporterCode": 410, "cmdCode": product,
+                     "partner2Code": 0, "customsCode": "C00", "motCode": 0, "partnerCode": partner,
+                     "flowCode": flow, "primaryValue": 210 if partner == 0 else (i * 10 if year == 2026 else (7-i)*10),
+                     "netWgt": 0 if partner == 0 else year, "isNetWgtEstimated": True, "partnerDesc": "Official partner label"}
+                    for flow in ("X", "M") for i, partner in enumerate((0, *partners))]
+            if incomplete and product == "3304" and year == 2026:
+                rows.pop()
+            return encoded(rows)
+
+        with TemporaryDirectory() as directory, patch.object(feeds, "get", side_effect=official), \
+                patch.object(feeds.time, "sleep"):
+            path = Path(directory) / "staging.json"
+            resume, incomplete = False, True
+            with self.assertRaises(feeds.RetryLater):
+                feeds.trade(None, date(2027, 5, 1), seed, staging=path)
+            self.assertEqual(len(json.loads(path.read_text())["series"]), 1)
+            resume = True
+            with self.assertRaisesRegex(feeds.SourceError, "do not reconcile"):
+                feeds.trade(None, date(2027, 5, 1), seed, staging=path)
+            self.assertEqual(requested.count(("8542", 2025)), 1)
+            incomplete = False
+            data = feeds.trade(None, date(2027, 5, 1), seed, staging=path)
+        flow = data["products"]["8542"]["flows"]["X"]
+        self.assertEqual((data["year"], data["previous_year"]), (2026, 2025))
+        self.assertEqual([r["usd"] for r in flow["partners"]], [60, 50, 40, 30, 20, 10])
+        self.assertEqual(flow["partners"][0]["previous"]["usd"], 10)
+        self.assertEqual(flow["concentration"], [
+            {"year": 2025, "top1_code": "156", "top1_share_pct": 28.6, "top3_share_pct": 71.4},
+            {"year": 2026, "top1_code": "999", "top1_share_pct": 28.6, "top3_share_pct": 71.4}])
+        self.assertIsNone(flow["world"]["kg"])
+        self.assertIsNone(data["countries"]["999"]["at"])
+        self.assertIsNone(data["countries"]["490"]["at"])
+
+    def test_schedule_retries_independently_and_survives_reload(self):
+        from datetime import timedelta
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from terminal import research as RS
+
+        now = at("2026-12-08T09:00:00")
+        freight = {**RS._seed("logistics")["freight"], "month": "2026-11"}
+
+        with TemporaryDirectory() as directory, patch.object(RS, "PATH", Path(directory)), \
+                patch.object(RS, "_records", {}), patch.object(RS, "_running", set()), \
+                patch.object(RS.S, "now_kst", return_value=now), patch.object(RS.threading, "Thread") as thread, \
+                patch.object(RS.feeds, "trade", side_effect=RS.feeds.RetryLater(429, "7200")), \
+                patch.object(RS.feeds, "freight", return_value=freight), \
+                patch.object(RS.feeds, "ports", side_effect=lambda session, today, current: current), \
+                patch.object(RS.feeds, "industry_cycle", return_value={
+                    "through": "2026-10", "source": "ECOS", "source_url": "https://ecos.bok.or.kr/",
+                    "series": {key: {"rows": [{"month": "2026-10", "production_yoy_pct": 1.0,
+                                               "inventory_yoy_pct": None}]}
+                               for key in RS.feeds.INDUSTRY_CYCLE}}):
+            RS.refresh_soon(now)
+            RS.refresh_soon(now)
+            self.assertEqual(thread.call_count, 4)
+            trade, ports, freight_worker, industry_worker = [c.kwargs for c in thread.call_args_list]
+            with self.assertLogs(RS.log, level="WARNING"):
+                trade["target"](*trade["args"])
+            for worker in (ports, freight_worker, industry_worker):
+                worker["target"](*worker["args"])
+            self.assertEqual(RS.snapshot("trade")["year"], 2025)
+            self.assertEqual(RS.snapshot("logistics")["freight"]["month"], "2026-11")
+            self.assertFalse(RS.status()["trade"]["error"])                   # 재시도가 남아 있으면 알림 없음
+            self.assertFalse(RS.status()["freight"]["error"])
+            self.assertEqual(RS.status()["industry"]["period"], "2026-10")
+
+            RS._records.clear()
+            RS.load()
+            self.assertEqual(RS.snapshot("logistics")["freight"], freight)
+            self.assertEqual(RS.snapshot("industry")["through"], "2026-10")
+            self.assertEqual(RS.status()["trade"]["next_check_at"], (now + timedelta(hours=2)).isoformat())
+            thread.reset_mock()
+            RS.refresh_soon(now + timedelta(hours=1))
+            thread.assert_not_called()
+            RS.refresh_soon(now + timedelta(hours=2))
+            self.assertEqual(thread.call_args.kwargs["args"], ("trade",))
+
+    def test_two_retries_then_notice_until_next_cycle(self):
+        from datetime import timedelta
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from terminal import research as RS
+
+        now = at("2026-12-08T09:00:00")
+        good = {**RS._seed("logistics")["freight"], "month": "2026-11"}
+        with TemporaryDirectory() as directory, patch.object(RS, "PATH", Path(directory)), \
+                patch.object(RS, "_records", {}), patch.object(RS.S, "now_kst", return_value=now), \
+                patch.object(RS.feeds, "freight", side_effect=RS.feeds.SourceError("down")) as fetch:
+            waits = []
+            for _ in range(3):
+                with self.assertLogs(RS.log, level="WARNING"):
+                    RS._refresh("freight", now)
+                waits.append(RS.status()["freight"]["next_check_at"])
+            self.assertEqual(waits, [(now + d).isoformat() for d in
+                                     (timedelta(minutes=30), timedelta(hours=1), timedelta(days=1))])
+            self.assertTrue(RS.status()["freight"]["error"])                  # 세 번 모두 실패하면 알림
+            with self.assertLogs(RS.log, level="WARNING"):
+                RS._refresh("freight", now)                                   # 다음 정기 주기: 다시 세 번
+            self.assertEqual(RS.status()["freight"]["next_check_at"], (now + timedelta(minutes=30)).isoformat())
+            self.assertTrue(RS.status()["freight"]["error"])                  # 성공 전까지 알림 유지
+            fetch.side_effect, fetch.return_value = None, good
+            RS._refresh("freight", now)
+            self.assertFalse(RS.status()["freight"]["error"])
+            self.assertEqual(RS.snapshot("logistics")["freight"], good)
+
+    def test_older_release_and_failed_commit_keep_last_good_freight(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from terminal import research as RS
+
+        now = at("2026-12-08T09:00:00")
+        last = {**RS._seed("logistics")["freight"], "month": "2026-11"}
+
+        with TemporaryDirectory() as directory, patch.object(RS, "PATH", Path(directory)), \
+                patch.object(RS, "_records", {}), patch.object(RS.S, "now_kst", return_value=now), \
+                patch.object(RS.feeds, "freight", return_value=last) as fetch:
+            RS._refresh("freight", now)
+            fetch.return_value = {**last, "month": "2026-10"}
+            with self.assertLogs(RS.log, level="WARNING"):
+                RS._refresh("freight", now)
+            fetch.return_value = {**last, "month": "2026-12"}
+            with patch.object(Path, "replace", side_effect=OSError("disk error")), self.assertLogs(RS.log, level="ERROR"):
+                RS._refresh("freight", now)
+            self.assertEqual(RS._records["freight"]["failures"], 2)
+            self.assertEqual(RS.snapshot("logistics")["freight"], last)
+            self.assertFalse((Path(directory) / "freight.tmp").exists())
+            RS.load()
+            self.assertEqual(RS.snapshot("logistics")["freight"], last)
+
+    def test_freight_reads_only_complete_export_table_in_published_units(self):
+        from terminal import research_sources as feeds
+
+        header = "<tr><th>구분</th><th>평균 운송비용</th><th>증감률(전월대비)</th></tr>"
+        rows = [f"<tr><td>{route}</td><td>9,377천원</td><td>−0.01%</td></tr>" for route in feeds.ROUTES]
+        lead = "2026년 11월 수출입 운송비용 · 2TEU = 40피트 <p>〔<b>해상수출</b>〕</p>"
+        imports = "<p>〔해상수입〕</p><table>" + header + "".join(rows).replace("9,377천원", "1천원") + "</table>"
+        release = lambda r: lead + "<table>" + header + "".join(r) + "</table>" + imports
+        self.assertEqual(feeds.freight_rows(release(rows), "2026-11")[0]["krw"], 9377000)
+        self.assertEqual(feeds.freight_rows(release(rows), "2026-11")[0]["mom"], -0.01)
+        with self.assertRaisesRegex(feeds.SourceError, "incomplete"):
+            feeds.freight_rows(release(rows[:-1]), "2026-11")
+        with self.assertRaisesRegex(feeds.SourceError, "period"):
+            feeds.freight_rows(release(rows), "2026-10")
+
+    def test_ports_use_annual_column_and_never_mix_monthly_or_prior_values(self):
+        from io import BytesIO
+        from zipfile import ZipFile
+        from terminal import research_sources as feeds
+
+        rows = [("구분", "2024년", "’25년"), ("12월", "4분기", "1~4분기"),
+                ("총물동량", "31,735", "2,725", "7,966", "32,109"),
+                ("수출입", "17,685", "1,523", "4,302", "17,532(△0.9)"),
+                ("환적", "13,889", "1,184", "3,616", "14,414(3.8)"),
+                ("연안", "162", "18", "48", "163(1.1)")]
+        xml = "<doc><tbl>" + "".join("<tr>" + "".join(f"<tc>{v}</tc>" for v in cells) + "</tr>" for cells in rows) + "</tbl></doc>"
+        doc = BytesIO()
+        with ZipFile(doc, "w") as archive:
+            archive.writestr("Contents/section0.xml", xml)
+        html = ("컨테이너 물동량(2025년) · 단위: 천 TEU · 주요 항만별 물동량을 살펴보면, "
+                "부산항은 전년(2,440만 TEU) 대비 2,488만 TEU, 수출입 1,078만 TEU, 환적 1,410만 TEU. "
+                "인천항은 344만 TEU, 수출입 340만 TEU, 환적 3.9만 TEU. "
+                "광양항은 206만 TEU, 수출입 180만 TEU, 환적 25만 TEU. 《 비컨테이너 화물 》")
+        data = feeds.port_rows(html, doc.getvalue(), 2025, None)
+        self.assertEqual((data[0]["total"], data[0]["trade"], data[0]["transshipment"]), (32109, 17532, 14414))
+        self.assertEqual((data[1]["total"], data[2]["transshipment"]), (24880, 39))
+        self.assertTrue(data[1]["rounded"])
+        with self.assertRaisesRegex(feeds.SourceError, "광양항"):
+            feeds.port_rows(html.replace("환적 25만 TEU", ""), doc.getvalue(), 2025, None)
+
+
 class SecondTierTest(unittest.TestCase):
+    def test_research_endpoint_keeps_major_and_return_feeds_independent(self):
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        import server
+        from terminal import filings as FL
+
+        now = at("2026-12-01T11:00:00")
+        def filing(day, kind, **extra):
+            return {"rcept_no": f"{day}000001", "date": day, "code": "005930", "corp": "삼성전자",
+                    "kind": kind, **extra}
+
+        latest = filing("20261201", "earnings", summary_en="Preliminary earnings")
+        buyback = filing("20261001", "buyback", corrected=True)
+        fixtures = [latest, buyback, filing("20261002", "contract"), filing("20260831", "dividend")]
+        cache = {"at": now.isoformat(), "through": "2026-12-01", "items": {r["rcept_no"]: r for r in fixtures}}
+        with patch.object(FL, "_DATA", cache), patch.object(server.S, "now_kst", return_value=now), \
+                patch.dict(server.state, market=None, life=None, payload=None, snap=None):
+            response = TestClient(server.app).get("/api/research")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        data = response.json()["filings"]
+        self.assertEqual([r["rcept_no"] for r in data["major"]], [latest["rcept_no"]])
+        self.assertEqual(data["major"][0]["summary_en"], "Preliminary earnings")
+        self.assertEqual([r["rcept_no"] for r in data["returns"]], [buyback["rcept_no"]])
+        self.assertTrue(data["returns"][0]["corrected"])
+        self.assertEqual(data["returns"][0]["url"], "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261001000001")
+        self.assertFalse(data["partial"])
+        self.assertTrue(data["return_partial"])
+
+    def test_research_supplements_exist_without_market_cache(self):
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        import server
+
+        with patch.dict(server.state, life=None), patch.object(server.F, "valuation", return_value=None):
+            data = TestClient(server.app).get("/api/research").json()
+        self.assertIsNone(data["companies"])
+        self.assertIsNone(data["semiconductor_exports"])
+        self.assertTrue(data["logistics"]["ports"]["rows"])
+        self.assertTrue(data["logistics"]["freight"]["rows"])
+        self.assertIn("005930", data["investor_profiles"])
+        self.assertIn("industry_exports", data)
+        self.assertIn("industry_cycle", data)
+        for product in data["trade"]["products"].values():
+            for flow in product["flows"].values():
+                values = [r["usd"] for r in flow["partners"]]
+                self.assertEqual(values, sorted(values, reverse=True))
+                self.assertGreater(flow["world"]["usd"], sum(values))
+                self.assertEqual(len(flow["concentration"]), 2)
+
+    def test_research_ownership_uses_only_a_linked_dart_report(self):
+        from unittest.mock import patch
+        import server
+
+        holdings = {"005930": {"report": "2026-11014", "related": 19.69, "receipt": "20261113000001"},
+                    "000660": {"report": "2026-11014", "related": 20.05},  # Old cache has no report link.
+                    "123456": {"report": "2026-11014", "related": 25, "receipt": "20261113000002"}}
+        with patch.dict(server.G._DATA, holders=holdings):
+            data = server.build.research_view(at("2026-12-08T09:00:00").date(), None)
+        self.assertEqual(data["ownership"], {"005930": {"period": "2026-09", "pct": 19.69,
+                                                        "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261113000001"}})
+
     """밸류업 판 · 수출 잠정치 · 개인 투자자 온도 · 종목 한 장."""
 
     def test_valuation_cap_weighted(self):
@@ -1486,6 +1862,55 @@ class SecondTierTest(unittest.TestCase):
                 "일평균수출액 [(’25.11.) 24.8, (’26.11.) 48.4 억 달러 ] 95.2% 증가")
         self.assertEqual(X.parse(text), {"exports": 774.0, "exports_yoy": 101.5, "imports": 503.0, "imports_yoy": -39.4,
                                          "balance": 271.0, "daily_avg": 48.4, "daily_avg_yoy": 95.2, "workdays": 16.0, "workdays_prev": 15.5})
+
+    def test_export_cache_missing_product_detail_schema_refreshes_immediately(self):
+        from unittest.mock import patch
+        from terminal import exports as X
+
+        now = at("2026-12-09T12:00:00")
+        previous = {"at": now.isoformat(), "releases": [{"kind": "20d", "start": "2026-11-01",
+                    "end": "2026-11-20", "exports": 774.0}]}
+        with patch.object(X, "_DATA", previous), patch.object(X, "_tried", None):
+            self.assertTrue(X.stale(now))
+            self.assertTrue(X.industry_releases()["releases"][0]["industry_error"])
+
+    def test_preliminary_export_attachment_extracts_industries_and_workday_estimates(self):
+        import io
+        from zipfile import ZipFile
+        from terminal import exports as X
+
+        xml = """<hp:root xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph">
+          <hp:tbl><hp:tr>
+            <hp:tc><hp:p><hp:run><hp:t>주요품목</hp:t></hp:run></hp:p></hp:tc>
+            <hp:tc><hp:p><hp:run><hp:t>금액</hp:t></hp:run></hp:p></hp:tc>
+            <hp:tc><hp:p><hp:run><hp:t>증감률</hp:t></hp:run></hp:p></hp:tc>
+            <hp:tc><hp:p><hp:run><hp:t>주요품목</hp:t></hp:run></hp:p></hp:tc>
+            <hp:tc><hp:p><hp:run><hp:t>금액</hp:t></hp:run></hp:p></hp:tc>
+            <hp:tc><hp:p><hp:run><hp:t>증감률</hp:t></hp:run></hp:p></hp:tc>
+          </hp:tr><hp:tr>
+            <hp:tc><hp:p><hp:run><hp:t>반도체</hp:t></hp:run></hp:p></hp:tc>
+            <hp:tc><hp:p><hp:run><hp:t>16,632</hp:t></hp:run></hp:p></hp:tc>
+            <hp:tc><hp:p><hp:run><hp:t>331.2</hp:t></hp:run></hp:p></hp:tc>
+            <hp:tc><hp:p><hp:run><hp:t>원유</hp:t></hp:run></hp:p></hp:tc>
+            <hp:tc><hp:p><hp:run><hp:t>3,253</hp:t></hp:run></hp:p></hp:tc>
+            <hp:tc><hp:p><hp:run><hp:t>75.8</hp:t></hp:run></hp:p></hp:tc>
+          </hp:tr><hp:tr>
+            <hp:tc><hp:p><hp:run><hp:t>승용차</hp:t></hp:run></hp:p></hp:tc>
+            <hp:tc><hp:p><hp:run><hp:t>1,474</hp:t></hp:run></hp:p></hp:tc>
+            <hp:tc><hp:p><hp:run><hp:t>△4.3</hp:t></hp:run></hp:p></hp:tc>
+            <hp:tc><hp:p><hp:run><hp:t>가스</hp:t></hp:run></hp:p></hp:tc>
+            <hp:tc><hp:p><hp:run><hp:t>1,404</hp:t></hp:run></hp:p></hp:tc>
+            <hp:tc><hp:p><hp:run><hp:t>192.1</hp:t></hp:run></hp:p></hp:tc>
+          </hp:tr></hp:tbl></hp:root>"""
+        archive = io.BytesIO()
+        with ZipFile(archive, "w") as zipped:
+            zipped.writestr("Contents/section0.xml", xml)
+
+        rows = X._industry_rows(archive.getvalue(), 7.5, 7.0)
+        self.assertEqual(rows[0], {"name": "반도체", "exports_usd_m": 16632.0, "yoy_pct": 331.2, "daily_avg_yoy": 302.5})
+        self.assertEqual(rows[1]["yoy_pct"], -4.3)
+        self.assertEqual(rows[1]["daily_avg_yoy"], -10.7)
+        self.assertIsNone(X._industry_rows(archive.getvalue(), None, None)[0]["daily_avg_yoy"])
 
     def test_retail_series_and_changes(self):
         from terminal import retail as R
@@ -1571,6 +1996,110 @@ class ThirdTierTest(unittest.TestCase):
         self.assertIn('hreflang="en"', html)
         self.assertIn('<html lang="ko">', server.page_html("index.html"))
         self.assertIn("Korea market 101", server.page_html("guide.html", "en"))
+        research = server.page_html("research.html", "en")
+        self.assertIn('<html lang="en">', research)
+        self.assertIn("<title>Korea Research", research)
+        self.assertIn('src="research.js?v=', research)
+        self.assertIn("<title>Stocks on-chain", server.page_html("onchain.html", "en"))
+
+
+class OnchainTest(unittest.TestCase):
+    def test_api_uses_saved_market_fx_while_live_quotes_load(self):
+        import json
+        from unittest import mock
+        import server
+
+        with mock.patch.object(server, "state", {"market": None, "snap": {"macro": [{"key": "usdkrw", "value": 1319.4}]}}), \
+                mock.patch.object(server.OC, "view", side_effect=lambda fx: {"usdkrw": fx}), \
+                mock.patch.object(server.SP, "refresh_soon") as refresh, \
+                mock.patch.object(server.SP, "view", return_value={"status": "collecting", "events": []}):
+            response = server.onchain_stocks()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(json.loads(response.body), {"usdkrw": 1319.4, "spillover": {"status": "collecting", "events": []}})
+        refresh.assert_called_once_with()
+
+    def test_spillover_shock_threshold_and_freshness(self):
+        from terminal import spillover as SP
+        start, minute = 1_800_000_000_000, 60_000
+        prices = [(start + i * minute, 100.0 if i < 16 else 96.9) for i in range(18)]
+        shock = SP.detect_shocks(prices, start + 18 * minute)
+        self.assertEqual(shock, [{"at": start + 16 * minute, "change_pct": -3.1}])
+        self.assertEqual(SP.detect_shocks([(t, 100 if i < 16 else 97.1)
+                                          for i, (t, _) in enumerate(prices)], start + 16 * minute), [])
+        self.assertEqual(SP.detect_shocks(prices, start + 31 * minute), [])
+
+    def test_spillover_deduplicates_one_crossing_but_keeps_later_shocks(self):
+        from datetime import datetime, timezone
+        from terminal import spillover as SP
+        original = SP._events
+        SP._events = []
+        at = 1_800_000_000_000
+        try:
+            SP._add_shocks({"BTC": {"at": at, "change_pct": -3.2}},
+                           datetime.fromtimestamp(at / 1000, timezone.utc))
+            SP._add_shocks({"BTC": {"at": at, "change_pct": -3.2}},
+                           datetime.fromtimestamp(at / 1000, timezone.utc))
+            self.assertEqual(len(SP._events), 1)
+            later = at + 30 * 60 * 1000
+            SP._add_shocks({"BTC": {"at": later, "change_pct": -3.5}},
+                           datetime.fromtimestamp(later / 1000, timezone.utc))
+            self.assertEqual(len(SP._events), 2)
+        finally:
+            SP._events = original
+
+    def test_spillover_suppresses_small_cohorts_and_returns_only_aggregates(self):
+        from terminal import spillover as SP
+        before, after = {"positions": {}}, {"positions": {}}
+        for i in range(10):
+            address = f"0x{i:040x}"
+            before["positions"][address] = {"xyz:SKHX": 10.0, **({"BTC": 1.0} if i < 5 else {})}
+            after["positions"][address] = {"xyz:SKHX": 8.0}
+        result = SP._cohorts(before, after)
+        skhx = result[0]
+        self.assertEqual(skhx["crypto_long"], {"ready": True, "accounts": 5, "median_change_pct": -20.0})
+        self.assertEqual(skhx["no_crypto_long"], {"ready": True, "accounts": 5, "median_change_pct": -20.0})
+        selected = list(before["positions"].items())
+        keep = dict(selected[:4] + selected[5:9])
+        before["positions"] = keep
+        after["positions"] = {address: after["positions"][address] for address in keep}
+        suppressed = SP._cohorts(before, after)[0]
+        self.assertEqual(suppressed["crypto_long"], {"ready": False})
+        self.assertEqual(suppressed["no_crypto_long"], {"ready": False})
+        self.assertNotIn("0x", repr(result))
+
+    def test_view_sums_venues_and_compares_with_krx_close(self):
+        from unittest import mock
+        from terminal import onchain as OC
+
+        def ctx(mark, oi, funding, prev):
+            return {"markPx": str(mark), "openInterest": str(oi), "funding": str(funding), "dayNtlVlm": "1000", "prevDayPx": str(prev)}
+
+        books = {
+            "xyz": {"SMSN": ctx(141.15, 1000, -0.00003, 140), "SKHX": ctx(955.75, 100, 0.00003, 950),
+                    "NVDA": ctx(130, 10, 0.000007, 131)},
+            "io": {"SKHX": ctx(956, 50, 0.0, 950)},
+        }
+
+        def post(body):
+            if body["type"] == "candleSnapshot":
+                return [{"c": "1"}, {"c": "2"}]
+            names = books[body["dex"]]
+            return [{"universe": [{"name": f"{body['dex']}:{n}"} for n in names]}, list(names.values())]
+
+        quotes = {"005930": {"price": 186200, "status": "CLOSE", "as_of": "x"}, "000660": {"price": 1261000, "status": "CLOSE", "as_of": "x"}}
+        with mock.patch.object(OC, "_post", post), mock.patch.object(OC.WL, "quote", lambda code: quotes.get(code)), \
+                mock.patch.object(OC, "_C", OC.S.TTLCache(64)):
+            got = OC.view(1319.4)
+        kr = {r["symbol"]: r for r in got["korea"]}
+        self.assertEqual(list(kr), ["SKHX", "SMSN"])  # 상장 안 된 종목은 뺀다
+        self.assertAlmostEqual(kr["SKHX"]["oi_usd"], 955.75 * 100 + 956 * 50)
+        self.assertEqual(kr["SKHX"]["venues"], ["xyz", "io"])
+        self.assertEqual(kr["SKHX"]["bias"], "long")
+        self.assertEqual(kr["SMSN"]["bias"], "short")
+        self.assertAlmostEqual(kr["SMSN"]["gap_pct"], (141.15 * 1319.4 / 186200 - 1) * 100)
+        self.assertEqual([r["symbol"] for r in got["us"]], ["NVDA"])
+        self.assertEqual(got["us"][0]["bias"], "neutral")
+        self.assertEqual(got["us"][0]["spark"], [1.0, 2.0])
 
 
 class ReviewFixTest(unittest.TestCase):
@@ -1632,3 +2161,34 @@ class ReviewFixTest(unittest.TestCase):
         self.assertEqual(build._us_rates_keys({"policy": None, "items": [1]}), {"us_rates": None, "us_rates_partial": {"policy": None, "items": [1]}})
         self.assertEqual(build._us_rates_keys({"policy": {"low": 3.75}}), {"us_rates": {"policy": {"low": 3.75}}})
         self.assertEqual(build._us_rates_keys(None), {"us_rates": None})
+
+
+class PredictionMarketTest(unittest.TestCase):
+    NOW = datetime.fromisoformat("2026-12-09T03:00:00+00:00")
+
+    @staticmethod
+    def mk(ticker, bid, ask, close="2026-12-09T18:59:00Z", status="active", **kw):
+        return {"ticker": ticker, "yes_bid_dollars": bid, "yes_ask_dollars": ask, "close_time": close, "status": status, **kw}
+
+    def test_fomc_picks_next_live_meeting_and_flags_thin_quotes(self):
+        from terminal import predict as P
+        past = {"event_ticker": "KXFEDDECISION-26OCT", "markets": [self.mk("KXFEDDECISION-26OCT-H0", "0.5", "0.6", close="2026-10-28T17:59:00Z")]}
+        later = {"event_ticker": "KXFEDDECISION-27JAN", "markets": [self.mk("KXFEDDECISION-27JAN-H0", "0.4", "0.5", close="2027-01-27T18:59:00Z")]}
+        nxt = {"event_ticker": "KXFEDDECISION-26DEC", "strike_date": "2026-12-09T19:00:00Z", "markets": [
+            self.mk("KXFEDDECISION-26DEC-H25", "0.98", "0.99", previous_yes_bid_dollars="0.96", previous_yes_ask_dollars="0.97"),
+            self.mk("KXFEDDECISION-26DEC-H0", "0.01", "0.02"),
+            self.mk("KXFEDDECISION-26DEC-C25", "0.00", "0.30")]}
+        r = P.fomc_from([later, past, nxt], self.NOW)
+        self.assertEqual(r["event"], "KXFEDDECISION-26DEC")
+        self.assertEqual([o["key"] for o in r["outcomes"]], ["H25", "H0", "C25"])  # 인상 → 동결 → 인하 순
+        self.assertEqual((r["outcomes"][0]["prob"], r["outcomes"][0]["change"], r["top"]), (0.985, 2.0, "H25"))
+        self.assertIsNone(r["outcomes"][2]["prob"])  # 호가 차 30센트 → 거래 부족
+
+    def test_cpi_turns_overlapping_thresholds_into_buckets(self):
+        from terminal import predict as P
+        ev = {"event_ticker": "KXCPIYOY-26NOV", "markets": [
+            self.mk(f"KXCPIYOY-26NOV-T{s}", b, a, close="2026-12-10T13:29:00Z", floor_strike=s)
+            for s, b, a in [(3.5, "0.90", "0.91"), (3.6, "0.66", "0.67"), (3.7, "0.20", "0.21"), (3.8, "0.02", "0.03"), (3.9, "0.00", "0.50")]]}
+        r = P.cpi_from([ev], self.NOW)
+        self.assertEqual((r["month"], r["median"]), ("2026-11", 3.7))
+        self.assertEqual(r["buckets"], [{"value": 3.6, "prob": 0.24}, {"value": 3.7, "prob": 0.46}, {"value": 3.8, "prob": 0.18}])

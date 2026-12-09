@@ -1,0 +1,26 @@
+{
+  "ports": {
+    "through": "2026-09",
+    "period": {"ko": "2026년 3분기", "en": "Q3 2026"},
+    "source": "https://www.mof.go.kr/doc/ko/selectDoc.do?docSeq=69154&menuSeq=971&bbsSeq=10",
+    "rows": [
+      {"ko": "전국 무역항", "en": "All trade ports", "total": 8582, "trade": 4342, "transshipment": 4191},
+      {"ko": "부산항", "en": "Busan", "total": 6770, "trade": 2680, "transshipment": 4090, "rounded": true},
+      {"ko": "인천항", "en": "Incheon", "total": 860, "trade": 860, "transshipment": 12, "rounded": true},
+      {"ko": "광양항", "en": "Gwangyang", "total": 499, "trade": 419, "transshipment": 80, "rounded": true}
+    ]
+  },
+  "freight": {
+    "month": "2026-10",
+    "source": "https://www.customs.go.kr/kcs/na/ntt/selectNttInfo.do?mi=2891&bbsId=1362&nttSn=10183384&nttSnUrl=76991cfebcef4794d12db61b0037d195",
+    "rows": [
+      {"ko": "미국 서부", "en": "US West Coast", "krw": 9377000, "mom": 0.01},
+      {"ko": "미국 동부", "en": "US East Coast", "krw": 9455000, "mom": 1.2},
+      {"ko": "유럽연합", "en": "European Union", "krw": 4549000, "mom": -9.2},
+      {"ko": "중동", "en": "Middle East", "krw": 8634000, "mom": -4.2},
+      {"ko": "중국", "en": "China", "krw": 478000, "mom": -5.2},
+      {"ko": "일본", "en": "Japan", "krw": 565000, "mom": -9.9},
+      {"ko": "베트남", "en": "Vietnam", "krw": 1504000, "mom": 6.4}
+    ]
+  }
+}

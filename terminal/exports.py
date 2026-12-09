@@ -9,14 +9,19 @@
 from __future__ import annotations
 
 import html
+import io
 import json
 import logging
+import math
 import os
 import re
 import threading
+import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta
+from zipfile import BadZipFile, ZipFile
 
 from pydantic import BaseModel, Field
+import requests
 
 from . import ai
 from . import sources as S
@@ -31,9 +36,11 @@ EVERY = timedelta(hours=6)
 SOON = timedelta(hours=1)   # 발표일(1·11·21일 앞뒤) 오전 9시~오후 6시
 RETRY = timedelta(minutes=30)
 RELEASES = 6
+MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
 
 _ITEM = re.compile(r'data-id="(\d+)"\s+data-url="(\w+)"\s+class="nttInfoBtn"\s+title="([^"]+)"')
 _TITLE = re.compile(r"(\d{4})년\s*(\d{1,2})월\s*(?:(\d{1,2})일\s*~\s*(\d{1,2})월\s*(\d{1,2})일\s*)?수출입\s*현황\s*\[잠정치\]")
+_HWPX = re.compile(r'<a\s+href="(/common/nttFileDownload\.do\?fileKey=[A-Za-z0-9_-]+)"[^>]*title="[^"]+\.hwpx\s+다운로드"', re.I)
 
 _DATA: dict = {"at": None, "releases": [], "errors": []}
 _lock = threading.Lock()
@@ -125,12 +132,81 @@ def _list(pages: int = 3) -> list[dict]:
     return out
 
 
-def _body(item: dict) -> str:
+def _article(item: dict) -> tuple[str, str | None]:
     r = S._S.post(INFO, data={**BOARD, "nttSn": item["id"], "nttSnUrl": item["key"]}, timeout=20)
     r.raise_for_status()
+    match = _HWPX.search(r.text)
     t = _text(r.text)
     i, j = t.find("요 약"), t.find("첨부파일")
-    return t[i if i >= 0 else 0: j if j > i else None]
+    return t[i if i >= 0 else 0: j if j > i else None], match.group(1) if match else None
+
+
+def _body(item: dict) -> str:
+    return _article(item)[0]
+
+
+def _industry_rows(blob: bytes, workdays: float | None, workdays_prev: float | None) -> list[dict]:
+    if not blob or len(blob) > MAX_ATTACHMENT_BYTES:
+        raise ValueError("Invalid customs attachment size")
+    try:
+        with ZipFile(io.BytesIO(blob)) as archive:
+            sections = [name for name in archive.namelist()
+                        if re.fullmatch(r"Contents/section\d+\.xml", name)]
+            if not sections or sum(archive.getinfo(name).file_size for name in sections) > MAX_ATTACHMENT_BYTES:
+                raise ValueError("Invalid customs HWPX sections")
+            roots = [ET.fromstring(archive.read(name)) for name in sections]
+    except BadZipFile as error:
+        raise ValueError("Invalid customs HWPX attachment") from error
+
+    def cell_text(cell: ET.Element) -> str:
+        return re.sub(r"\s+", " ", "".join(node.text or "" for node in cell.iter() if node.tag.endswith("}t"))).strip()
+
+    rows = []
+    for root in roots:
+        for table in (node for node in root.iter() if node.tag.endswith("}tbl")):
+            table_rows = []
+            for row in (node for node in table.iter() if node.tag.endswith("}tr")):
+                cells = [cell_text(cell) for cell in row if cell.tag.endswith("}tc")]
+                if cells:
+                    table_rows.append(cells)
+            header = next((i for i, cells in enumerate(table_rows)
+                           if len(cells) >= 6 and cells[:3] == ["주요품목", "금액", "증감률"]), None)
+            if header is None:
+                continue
+            for cells in table_rows[header + 1:]:
+                if len(cells) < 3 or not cells[0] or not re.fullmatch(r"[\d,]+(?:\.\d+)?", cells[1]):
+                    continue
+                try:
+                    amount = _amount(cells[1])
+                    rate_text = cells[2].replace("%", "").replace(",", "").strip()
+                    rate = float(rate_text.replace("△", "-").replace("▲", "-").replace("−", "-"))
+                except ValueError:
+                    continue
+                if not math.isfinite(amount) or not math.isfinite(rate):
+                    continue
+                adjusted = None
+                if workdays and workdays_prev and workdays > 0 and workdays_prev > 0 and rate >= -100:
+                    adjusted = round(((1 + rate / 100) * workdays_prev / workdays - 1) * 100, 1)
+                rows.append({"name": cells[0], "exports_usd_m": amount, "yoy_pct": rate,
+                             "daily_avg_yoy": adjusted})
+            if rows:
+                return rows
+    raise ValueError("Customs attachment has no product export table")
+
+
+def _industry_attachment(path: str | None, workdays: float | None, workdays_prev: float | None) -> list[dict]:
+    if not path:
+        raise ValueError("Customs release has no HWPX attachment")
+    with S._S.get(f"https://www.customs.go.kr{path}", timeout=30, stream=True, allow_redirects=False) as response:
+        if response.status_code != 200:
+            response.raise_for_status()
+            raise ValueError("Customs attachment download failed")
+        blob = bytearray()
+        for chunk in response.iter_content(64 * 1024):
+            blob.extend(chunk)
+            if len(blob) > MAX_ATTACHMENT_BYTES:
+                raise ValueError("Customs attachment exceeds size limit")
+    return _industry_rows(bytes(blob), workdays, workdays_prev)
 
 
 def refresh(now: datetime) -> dict:
@@ -138,13 +214,23 @@ def refresh(now: datetime) -> dict:
     rel, errs = [], []
     for it in _list():
         old = known.get(it["id"])
-        if old and old.get("exports") is not None and (old.get("by") == "ai" or not ai.enabled()):
+        has_expected_details = it["kind"] == "month" or bool(old and old.get("industries"))
+        if (old and old.get("exports") is not None and has_expected_details
+                and (old.get("by") == "ai" or not ai.enabled())):
             rel.append(old)
             continue
         try:
-            text = _body(it)
+            text, attachment = _article(it)
             row = {**it, **parse(text), "by": "rules",
                    "url": f"{INFO}?mi={BOARD['mi']}&bbsId={BOARD['bbsId']}&nttSn={it['id']}"}
+            row["industries"], row["industry_error"] = None, False
+            if it["kind"] in ("10d", "20d"):
+                try:
+                    row["industries"] = _industry_attachment(attachment, row.get("workdays"), row.get("workdays_prev"))
+                except (OSError, ValueError, BadZipFile, ET.ParseError, requests.RequestException) as e:
+                    errs.append(f"품목별 수출 {type(e).__name__}")
+                    row["industries"] = old.get("industries") if old else None
+                    row["industry_error"] = True
             if ai.enabled():
                 try:
                     row.update(_notes(text), by="ai")
@@ -187,6 +273,10 @@ def _release_day(now: datetime) -> bool:
 def stale(now: datetime) -> bool:
     if _tried and now - _tried < RETRY:
         return False
+    if any(row.get("kind") in ("10d", "20d")
+           and not {"industries", "industry_error"}.issubset(row)
+           for row in _DATA.get("releases") or []):
+        return True
     try:
         return now - datetime.fromisoformat(_DATA["at"]) >= (SOON if _release_day(now) else EVERY)
     except (TypeError, KeyError, ValueError):
@@ -225,6 +315,18 @@ def latest() -> dict | None:
     keep = ("kind", "start", "end", "title", "exports", "exports_yoy", "imports", "imports_yoy", "balance", "daily_avg",
             "daily_avg_yoy", "workdays", "semis", "semis_yoy", "summary_ko", "summary_en", "by", "url")
     return {"at": _DATA.get("at"), "releases": [{k: x.get(k) for k in keep} for x in rel]}
+
+
+def industry_releases() -> dict | None:
+    rel = [x for x in _DATA.get("releases") or []
+           if x.get("kind") in ("10d", "20d") and x.get("exports") is not None]
+    if not rel:
+        return None
+    keep = ("kind", "start", "end", "title", "workdays", "workdays_prev", "industries", "url")
+    return {"at": _DATA.get("at"), "releases": [
+        {**{k: x.get(k) for k in keep},
+         "industry_error": bool(x.get("industry_error")) or not bool(x.get("industries"))}
+        for x in rel]}
 
 
 def errors() -> list[str]:

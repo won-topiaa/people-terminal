@@ -147,8 +147,12 @@ function mToday(d) {
   const insights = koreaInsights(d);
 
   out.push(h("div", { class: "value-prop" }, ...valueHighlights()));
-  out.push(h("article", { class: "m-card m-korea-primary" }, mHead(t("한국 시장 핵심", "Korea market essentials")),
+  out.push(h("article", { class: "m-card m-korea-primary" }, mHead(t("한국 시장 핵심", "Korea market essentials"),
+    link("research.html", { class: "m-more" }, t("한국 리서치"), icon("chevR"))),
     h("div", { class: "korea-insights" }, ...insights.slice(0, 2))));
+  const trade = typeof tradeHomeView === "function" ? tradeHomeView(() => renderMobile(DATA)) : null;
+  if (trade) out.push(h("article", { class: "m-card m-trade" }, mHead(t("한국 교역 지도", "Korea trade map"),
+    link(`research.html?tab=industry&flow=${TRADE_HOME.flow}`, { class: "m-more" }, t("리서치"), icon("chevR"))), trade));
   out.push(h("article", { class: "m-card m-hero" },
     h("div", { class: "m-temp" }, h("span", { class: "m-num", text: temp.score ?? "--" }),
       h("div", null, mBand(b.label), briefAi(b) ? mAi("AI 요약") : null, h("small", { text: t("시장 온도 · 100점 만점") }), dataTime(b.at, "작성"))),
@@ -412,6 +416,8 @@ function renderMobile(d, auto = false) {
   const theme = h("button", { type: "button", class: "m-icon" });
   const head = h("header", { class: "m-top" },
     h("a", { class: "m-brand", href: "./" }, $(".logo") ? $(".logo").cloneNode(true) : null, h("span", { text: "worker's terminal" })),
+    h("a", { class: "m-page", href: "research.html", text: t("리서치") }),
+    h("a", { class: "m-page", href: "onchain.html", text: t("온체인") }),
     h("span", { class: "m-clock" }, d ? hm(d.now) : "", LIVE && !(d && d.stale) ? h("i", { class: "m-live", title: t("1분마다 갱신", "Updates every minute") }) : null),
     mLanguage, theme);
   const newsTitle = mChip.news === "cal" ? t("주요 일정") : mChip.news === "filings" ? t("주요 공시") : mChip.news === "kren" ? "Korea news in English"
@@ -423,6 +429,7 @@ function renderMobile(d, auto = false) {
   const body = !d ? [h("p", { class: "m-empty", text: t(LOAD_MSG || "데이터를 모으는 중입니다.") })]
     : mTab === "watch" ? mWatch() : mTab === "market" ? mMarket(d) : mTab === "news" ? mNews(d) : mToday(d);
   root.replaceChildren(head, title, h("div", { class: "m-settings" },
+      TOSS ? null : h("a", { class: "m-page m-backtest", href: "backtest.html", text: t("백테스트") }),
       h("button", { type: "button", class: "market-colors", "data-market-color-toggle": "" })),
     h("main", { class: "m-body" }, ...body, h("p", { class: "m-note", text: aiUsed(d) ? `${t(M_NOTE)} ${t(AI_NOTE)}` : t(M_NOTE) }),
       h("div", { class: "m-foot" }, h("p", { "data-visits": true, hidden: !visitsText(VISITS), text: visitsText(VISITS) }),

@@ -232,39 +232,47 @@ document.addEventListener("pt:language", paintMarketColors);
 paintMarketColors();
 
 // ---------- 검색 칸 하나를 살린다(위쪽 검색창, 관심 칸). local(q)가 주는 지표를 먼저, 그 아래 서버 종목 검색. 고르면 onPick(항목)
-function bindSearch(input, list, onPick, local) {
+function bindSearch(input, list, onPick, local, nation = "") {
   let timer = null, seq = 0, items = [];
-  const clear = () => { items = []; list.replaceChildren(); list.hidden = true; };
+  const clear = () => { ++seq; clearTimeout(timer); items = []; list.replaceChildren(); list.hidden = true; };
   const pick = (it) => { onPick(it); input.value = ""; clear(); };
-  const show = (arr) => {
+  const show = (arr, empty = t("결과 없음", "No results")) => {
     items = arr;
     list.hidden = false;
     list.replaceChildren(...(arr.length
       ? arr.map((it) => h("li", null, h("button", { type: "button", onmousedown: (e) => e.preventDefault(), onclick: () => pick(it) },
           h("b", { text: nameOf(it) }), h("small", { text: it.kind === "ind" ? indicatorGroup(it) : t(it.market || "") }))))
-      : [h("li", { class: "empty", text: t("결과 없음", "No results") })]));
+      : [h("li", { class: "empty", text: empty })]));
   };
   input.addEventListener("input", () => {
-    clearTimeout(timer);
+    clear();
     const q = input.value.trim();
-    if (!q) { clear(); return; }
+    if (!q) return;
     const loc = local ? local(q) : [];
     if (loc.length) show(loc);
+    const my = seq;
     timer = setTimeout(async () => {
-      const my = ++seq;
-      let arr = [];
       try {
-        const r = await fetch(`${API}api/search?q=${encodeURIComponent(q)}`);
-        if (r.ok) arr = await r.json();
-      } catch (_) { /* 서버가 없으면 지표만 */ }
-      if (my === seq && input.value.trim()) show([...loc, ...arr].slice(0, 12));  // 늦게 온 옛 결과는 버린다
+        const params = new URLSearchParams({ q });
+        if (nation) params.set("nation", nation);
+        const r = await getJSON(`${API}api/search?${params}`);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        if (my === seq) show([...loc, ...r.data].slice(0, 12));
+      } catch (_) {
+        if (my === seq) show(loc, t("검색을 불러오지 못했습니다.", "Search unavailable."));
+      }
     }, 200);
   });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && items[0]) { e.preventDefault(); pick(items[0]); }
     if (e.key === "Escape") { input.value = ""; clear(); input.blur(); }
   });
-  input.addEventListener("blur", () => setTimeout(clear, 120));
+  const leave = (e) => {
+    const outside = (el) => el !== input && !list.contains(el);
+    if (outside(e.relatedTarget)) setTimeout(() => { if (outside(document.activeElement)) clear(); }, 120);
+  };
+  input.addEventListener("blur", leave);
+  list.addEventListener("focusout", leave);
   return { clear };
 }
 

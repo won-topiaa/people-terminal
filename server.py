@@ -27,6 +27,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -37,6 +38,7 @@ from pydantic import BaseModel, Field
 from terminal import briefing as B
 from terminal import ask as ASK
 from terminal import ask_limits as AL
+from terminal import backtest as BT
 from terminal import build
 from terminal import contact as CT
 from terminal import sources as S
@@ -46,10 +48,13 @@ from terminal import foreign as F
 from terminal import exports as X
 from terminal import groups as G
 from terminal import krnews as K
+from terminal import research as RS
 from terminal import themes as TH
 from terminal import retail as R
 from terminal import life as L
 from terminal import names as N
+from terminal import onchain as OC
+from terminal import spillover as SP
 from terminal import visits as VS
 from terminal import watch as WL
 from terminal import world as W
@@ -175,6 +180,7 @@ def tick(now: datetime) -> None:
     R.refresh_soon(now)     # 개인 투자자 온도(금융투자협회 예탁금·신용융자): 6시간마다
     K.refresh_soon(now)     # 영어로 읽는 한국 뉴스(한국 언론 영문판 RSS): 30분마다
     G.refresh_soon(now)     # 그룹 지도(DART 최대주주 현황): 1주일마다
+    SP.refresh_soon(now)    # 코인 충격 → 주식 DEX 포지션 관측: 5분 표본, 주소는 메모리에만
     try:
         state["overnight"] = F.overnight() or state["overnight"]  # EWY·ADR(5분 캐시)
     except Exception as e:
@@ -262,6 +268,7 @@ async def loop() -> None:
     pruned = None
     while True:
         now = S.now_kst()
+        RS.refresh_soon(now)
         try:
             await asyncio.to_thread(tick, now)
         except Exception:
@@ -285,6 +292,7 @@ async def lifespan(_: FastAPI):
     X.load()
     R.load()
     G.load()
+    RS.load()
     task = asyncio.create_task(loop())
     yield
     task.cancel()
@@ -361,13 +369,48 @@ def etf_detail() -> JSONResponse:
     return JSONResponse({"error": "ETF 시세를 모으는 중입니다."}, status_code=503)
 
 
-@app.get("/api/search")
-def stock_search(q: str = Query("", max_length=30)) -> JSONResponse:
+@app.get("/api/research")
+def korea_research() -> JSONResponse:
+    data = build.research_view(S.now_kst().date(), state["life"])
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/onchain")
+def onchain_stocks() -> JSONResponse:
+    market = state["market"] or state["snap"] or {}
+    fx = next((q.get("value") for q in market.get("macro", []) if q.get("key") == "usdkrw"), None)
     try:
-        return JSONResponse(WL.search(q))
+        data = OC.view(fx)
+        SP.refresh_soon()
+        data["spillover"] = SP.view()
+    except Exception as e:
+        log.warning("Onchain view failed: %s", e)
+        return JSONResponse({"error": "온체인 시세를 불러오지 못했습니다."}, status_code=503)
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/search")
+def stock_search(q: str = Query("", max_length=30), nation: Literal["KOR", "USA"] | None = None) -> JSONResponse:
+    try:
+        return JSONResponse(WL.search(q, country=nation))
     except Exception as e:
         log.warning("종목 검색 실패: %s", type(e).__name__)
         return JSONResponse([], status_code=502)
+
+
+@app.get("/api/backtest")
+def stock_backtest(kr: str = Query(max_length=6), us: str = Query(max_length=13),
+                   days: int = Query(180, ge=30, le=BT.MAX_DAYS), direction: Literal["up", "down"] = "up",
+                   threshold_bps: int = Query(100, ge=1, le=1000), cost_bps: int = Query(20, ge=0, le=200)) -> JSONResponse:
+    if not WL.KR_CODE.fullmatch(kr) or not WL.US_CODE.fullmatch(us):
+        return JSONResponse({"error": "invalid_symbols"}, status_code=400)
+    try:
+        return JSONResponse(BT.view(kr, us, S.now_kst().date(), days, direction, threshold_bps, cost_bps))
+    except LookupError:
+        return JSONResponse({"error": "not_enough_history"}, status_code=422)
+    except Exception as e:
+        log.warning("백테스트 시세 조회 실패: %s", type(e).__name__)
+        return JSONResponse({"error": "history_unavailable"}, status_code=502)
 
 
 @app.get("/api/stock")
@@ -598,7 +641,8 @@ def health() -> dict:
         x = {"enabled": XP.enabled()}
     return {"quotes": m.get("fetched_at"), "news": state["news_at"],
             "briefing": (state["brief"] or {}).get("at"), "world": (state["world"] or {}).get("at"),
-            "earnings": EARN.status(), "foreign": F.status(), "filings": FL.status(), "exports": X.status(), "retail": R.status(), "groups": G.status(), "errors": m.get("errors", []), "x": x,
+            "earnings": EARN.status(), "foreign": F.status(), "filings": FL.status(), "exports": X.status(), "retail": R.status(), "groups": G.status(),
+            "research": RS.status(), "errors": m.get("errors", []), "x": x,
             # 생활 경제 항목마다 마지막으로 새로 받은 시각(주기대로 갱신되는지 보려고) + 못 받은 것
             "life": {k: datetime.fromtimestamp(t, S.KST).isoformat(timespec="seconds") for k, t in sorted(L.stamps().items(), key=lambda x: x[1])},
             "life_errors": (state["life"] or {}).get("errors", [])}
@@ -685,6 +729,12 @@ EN_META = {
     "stock.html": ("Korean stock · worker's terminal", "A Korean stock on one page: price in won and dollars, valuation, foreign ownership and flows, recent filings."),
     "guide.html": ("Korea market 101 · worker's terminal", "Trading hours, price limits, settlement, taxes, accounts and short selling for foreign investors in Korean stocks."),
     "groups.html": ("Korean business groups · worker's terminal", "Samsung, SK, Hyundai Motor, LG, Hanwha and HD Hyundai: who owns what, and preferred-share discounts."),
+    "research.html": ("Korea Research · worker's terminal",
+                      "Key Korean filings, product-by-partner trade, port volumes and ocean freight, and company profiles for overseas investors."),
+    "onchain.html": ("Stocks on-chain · worker's terminal",
+                     "Korean and US stock perpetuals on Hyperliquid: on-chain price vs the KRX close, open interest and funding."),
+    "backtest.html": ("Korea–US stock backtest · worker's terminal",
+                      "Test whether a US stock's regular-session move carried over to a Korean stock the next session."),
 }
 
 

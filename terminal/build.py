@@ -10,7 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from datetime import datetime
+from datetime import date, datetime
 
 from . import briefing as B
 from . import earnings as EARN
@@ -20,8 +20,10 @@ from . import exports as X
 from . import krnews as K
 from . import filings as FL
 from . import foreign as F
+from . import groups as G
 from . import life as L
 from . import names as N
+from . import research as RS
 from . import retail as R
 from . import world as W
 
@@ -42,6 +44,22 @@ def usd_kospi_return(market: dict, usd_view: dict | None) -> dict | None:
     return {"from": month["from"], "to": days[-1], "krw_pct": month["krw"], "usd_pct": month["usd"]}
 
 
+def research_view(today: date, life: dict | None) -> dict:
+    profiles = RS.snapshot("investors")
+    valuation = F.valuation()
+    companies = None
+    if valuation:
+        rows = sorted(valuation["rows"], key=lambda r: r["cap"], reverse=True)[:10]
+        companies = {"date": valuation["date"], "rows": [
+            {k: r[k] for k in ("code", "name", "name_en", "pbr", "div", "url")} for r in rows]}
+    return {"filings": FL.research(today), "semiconductor_exports": (life or {}).get("semiconductor_exports"),
+            "companies": companies, "trade": RS.snapshot("trade"), "logistics": RS.snapshot("logistics"),
+            "investor_profiles": profiles, "ownership": G.research_ownership(profiles or {}),
+            "industry_exports": X.industry_releases(),
+            "industry_cycle": RS.snapshot("industry"),
+            "refresh": RS.status()}
+
+
 def _life(market: dict, life: dict | None, checkpoints: list[dict]) -> dict:
     """생활 경제 칸: 달러는 매크로 값을 같이 쓰고, 금리 칸엔 다음 금통위를 붙인다."""
     life = life or {}
@@ -54,7 +72,8 @@ def _life(market: dict, life: dict | None, checkpoints: list[dict]) -> dict:
     return {"rates": rates, "fx": [{k: q.get(k) for k in ("key", "name", "value", "change", "change_pct", "spark", "url", "status", "as_of")} for q in fx],
             "usd_broad": life.get("usd_broad"), "semiconductor_exports": life.get("semiconductor_exports"),
             "house": life.get("house"), "prices": life.get("prices"), "fear_greed": life.get("fg"),
-            "semi": life.get("semi"), **_us_rates_keys(_us_rates(market, life, rates, checkpoints)), "us_prices": life.get("us_prices")}
+            "semi": life.get("semi"), **_us_rates_keys(_us_rates(market, life, rates, checkpoints)), "us_prices": life.get("us_prices"),
+            "us_fomc_market": life.get("fomc_market"), "us_cpi_market": life.get("cpi_market")}
 
 
 def _us_rates_keys(u: dict | None) -> dict:
@@ -223,6 +242,12 @@ def main() -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     (out.parent / "etf.json").write_text(json.dumps(etf_detail, ensure_ascii=False), encoding="utf-8")
+    FL.load()
+    F.load()
+    G.load()
+    RS.load()
+    research = research_view(date.fromisoformat(data["now"][:10]), data["life"])
+    (out.parent / "research.json").write_text(json.dumps(research, ensure_ascii=False), encoding="utf-8")
     b = data["briefing"]
     print(f"{out} · {data['mode_label']} · 온도 {b['temperature']['score']} {b['label']} · {b['by']}")
     for line in b["lines"]:

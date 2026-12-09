@@ -162,6 +162,59 @@ function renderKorea(d) {
   $("#koreaMoreBody").replaceChildren(...blocks.slice(2));
 }
 
+// 홈 '한국 교역 지도': 대표 품목(집적회로)의 수출·수입 핵심만. 누르면 리서치 산업 탭으로 간다
+const TRADE_HOME = { flow: "X", data: null };
+const TRADE_HOME_HS = "8542";
+
+async function loadTradeHome() {
+  try {
+    let r = await getJSON(`${API}api/research`, { cache: "no-store" });
+    if (!API && r.status === 404) r = await getJSON("data/research.json", { cache: "no-store" });
+    const trade = r.ok ? r.data?.trade : null;
+    if (trade?.products?.[TRADE_HOME_HS]?.flows?.X && trade.products[TRADE_HOME_HS].flows.M) TRADE_HOME.data = trade;
+  } catch (error) {
+    console.warn("Could not load trade map:", error.message);
+  }
+  renderTradeHome();
+  if (typeof DATA !== "undefined" && typeof renderMobile === "function") renderMobile(DATA);
+}
+
+function tradeHomeView(onFlow) {
+  const data = TRADE_HOME.data;
+  if (!data || typeof flowMap !== "function") return null;
+  const product = data.products[TRADE_HOME_HS], flow = product.flows[TRADE_HOME.flow];
+  const href = `research.html?tab=industry&flow=${TRADE_HOME.flow}`;
+  const world = flow.world, yoy = change(world.usd, world.previous?.usd);
+  const seg = h("div", { class: "seg trade-home-flow", role: "group", "aria-label": t("교역 방향", "Trade direction") },
+    ...[["X", "수출", "Exports"], ["M", "수입", "Imports"]].map(([key, ko, en]) => h("button", {
+      type: "button", "aria-pressed": String(key === TRADE_HOME.flow),
+      onclick: () => { if (TRADE_HOME.flow !== key) { TRADE_HOME.flow = key; onFlow(); } }
+    }, t(ko, en))));
+  return h("div", { class: "trade-home" },
+    h("div", { class: "trade-home-top" },
+      h("span", { class: "muted small", text: t(`${tradeLabel(product)}(HS ${TRADE_HOME_HS}) · ${data.year}년`, `${tradeLabel(product)} (HS ${TRADE_HOME_HS}) · ${data.year}`) }), seg),
+    h("a", { class: "trade-home-map", href, "aria-label": t("리서치에서 교역 지도 자세히 보기", "Open the full trade map in Research") },
+      flowMap(flow.partners, data.countries, { flow: TRADE_HOME.flow, view: fitTradeMap(flow.partners, data.countries) })),
+    h("a", { class: "trade-home-stats", href },
+      h("div", { class: "trade-home-total" },
+        h("small", { text: TRADE_HOME.flow === "X" ? t("전 세계 수출", "Exports to world") : t("전 세계 수입", "Imports from world") }),
+        h("b", { text: money(world.usd) }),
+        h("small", { class: yoy == null ? "muted" : tone(yoy), text: yoy == null ? "" : `${t("전년 대비", "YoY")} ${pct(yoy)}` })),
+      h("ol", { class: "trade-home-top3" }, ...flow.partners.slice(0, 3).map((row) => h("li", null,
+        h("span", { text: tradeLabel(data.countries[row.code]) }),
+        h("b", { text: money(row.usd) }),
+        h("small", { class: "muted", text: world.usd > 0 ? `${fmt(row.usd / world.usd * 100, 0)}%` : "" }))))),
+    h("p", { class: "muted small", text: t("굵은 화살표일수록 교역금액이 큽니다. UN Comtrade 연간 자료.", "Thicker arrows mean higher trade value. UN Comtrade annual data.") }));
+}
+
+function renderTradeHome() {
+  const view = tradeHomeView(renderTradeHome);
+  $("#tradeHome").hidden = !view;
+  $("#tradeHomeT").textContent = t("한국 교역 지도", "Korea trade map");
+  $("#tradeHomeMore").href = `research.html?tab=industry&flow=${TRADE_HOME.flow}`;
+  $("#tradeHomeBody").replaceChildren(...(view ? [view] : []));
+}
+
 // 주말 브리핑 안 '이번 주' 줄: 지난주 마지막 종가 → 이번 주 마지막 종가
 function renderWeek(d) {
   const w = d.mode === "WEEKEND" && d.week, rows = (w && w.indices) || [];
@@ -556,7 +609,7 @@ document.querySelectorAll("#ratesSeg button, #pricesSeg button").forEach((b) => 
   lifeC[b.closest(".seg").id.replace("Seg", "")] = b.dataset.c;
   if (DATA) renderLife(DATA);
 }));
-function renderUsRates(u) {
+function renderUsRates(u, market) {
   const p = u.policy;
   $("#ratesBig").hidden = !p;
   if (p) {
@@ -569,7 +622,29 @@ function renderUsRates(u) {
     const dd = bondDd(x.key);
     const value = `${x.value.toFixed(dd)}${x.key === "us10y2y" ? "%p" : "%"}`;
     return kv(x.name, x.key === "us_mortgage" ? `${md(x.as_of)} ${t("주간", "weekly")}` : md(x.as_of), value, pp(x.change, dd), tone(x.change));
-  }), ...(u.gap != null ? [kv("한미 금리차", "한국 − 미국(상단)", `${u.gap > 0 ? "+" : ""}${u.gap.toFixed(2)}%p`, "", "")] : []));
+  }), ...(u.gap != null ? [kv("한미 금리차", "한국 − 미국(상단)", `${u.gap > 0 ? "+" : ""}${u.gap.toFixed(2)}%p`, "", "")] : []),
+  ...fomcMarket(market));
+}
+// 예측시장(Kalshi): 시장 가격이 매긴 확률. 연준·노동통계국 전망이 아니다
+const kstMd = (iso) => (iso ? md(new Date(Date.parse(iso) + 9 * 3600e3).toISOString()) : "");
+const probText = (p) => (p == null ? t("거래 부족", "Thin market") : p < 0.01 ? "<1%" : p > 0.99 ? ">99%" : `${Math.round(p * 100)}%`);
+const probChg = (c) => (c == null || Math.abs(c) < 1 ? "" : `${c > 0 ? "+" : ""}${Math.round(c)}%p`);
+const mktNote = (m, chg) => h("p", { class: "mkt-note" }, h("span", { text: `${t("시장 가격 기반 확률 · 공식 전망 아님", "Market-implied odds · not an official forecast")}${chg ? t(" · 등락은 24시간 변화", " · change over 24h") : ""} · ` }),
+  h("a", { href: m.url, target: "_blank", rel: "noopener noreferrer", text: m.source }));
+function fomcMarket(m) {
+  if (!m?.outcomes?.length) return [];
+  const rows = m.outcomes.filter((o) => o.prob == null || o.prob >= 0.02 || o.key === m.top || o.key === "H0");
+  return [band(`${t("FOMC 시장 예상", "FOMC market odds")} · ${kstMd(m.meeting)}`),
+    ...rows.map((o) => kv(t(o.name, o.name_en), "", probText(o.prob), probChg(o.change), tone(o.change))),
+    mktNote(m, true)];
+}
+function cpiMarket(m) {
+  if (!m?.buckets?.length) return [];
+  const head = `${t("다음 CPI 시장 예상", "Next CPI market odds")}${m.month ? ` · ${mon(m.month)}` : ""} · ${t("발표", "out")} ${kstMd(m.close)}`;
+  return [band(head),
+    ...(m.median != null ? [kv(t("시장 중앙값", "Market median"), t("전년 대비", "YoY"), `${m.median.toFixed(1)}%`, "", "")] : []),
+    ...m.buckets.map((b) => kv(`${b.value.toFixed(1)}%`, "", probText(b.prob), "", "")),
+    mktNote(m)];
 }
 const rateChange = (p) => p.changed_at ? `${md(p.changed_at)} ${Math.abs(p.delta).toFixed(2)}%p ${p.delta > 0 ? t("인상", "hike") : t("인하", "cut")}` : "";
 function renderLife(d) {
@@ -578,7 +653,7 @@ function renderLife(d) {
   $("#rates").hidden = !r && !L.us_rates;
   const usRates = lifeSeg("rates", r, L.us_rates) === "US";
   panelTime("#ratesDate", usRates ? L.us_rates.policy?.as_of : r?.base.as_of, "기준금리 기준");
-  if (usRates) renderUsRates(L.us_rates);
+  if (usRates) renderUsRates(L.us_rates, L.us_fomc_market);
   else if (r) {
     $("#ratesBig").hidden = false;
     const b = r.base;
@@ -600,7 +675,8 @@ function renderLife(d) {
     $("#pricesBig").replaceChildren(...big(`${c.value.toFixed(1)}%`, t(pus ? "미국 소비자물가" : "소비자물가"), pp(c.change, 1), tone(c.change)));
     const s = spark(c.spark);
     s.classList.add("wide");
-    $("#pricesTbl").replaceChildren(s, ...pr.items.map((x) => kv(x.name, mon(x.as_of), `${x.value.toFixed(1)}%`, pp(x.change, 1), tone(x.change))));
+    $("#pricesTbl").replaceChildren(s, ...pr.items.map((x) => kv(x.name, mon(x.as_of), `${x.value.toFixed(1)}%`, pp(x.change, 1), tone(x.change))),
+      ...(pus ? cpiMarket(L.us_cpi_market) : []));
   }
   const hs = L.house;
   panelTime("#aptDate", hs?.month);
@@ -1044,7 +1120,7 @@ async function load() {
   retryTimer = setTimeout(load, DATA ? 15000 : retryIn(loadFails++));
 }
 
-// ---------- 메뉴: 누른 칸으로 가고 그 칸 테두리만 강조. 위쪽 메뉴는 그 칸이 든 묶음이 켜진 채로 남는다.
+// ---------- 메뉴: 누른 칸으로 가고 그 칸 테두리와 왼쪽 메뉴의 해당 묶음을 강조한다.
 // (3열 화면에선 칸 대부분이 첫 화면 안이라, 스크롤 위치로 메뉴를 켜면 누른 것과 다른 메뉴가 켜졌다)
 function pickPanel(id, scroll = true) {
   const panel = document.getElementById(id);
@@ -1062,17 +1138,18 @@ function pickPanel(id, scroll = true) {
   history.replaceState(null, "", `#${id}`);
   return true;
 }
-// 위쪽 메뉴 하나가 여러 칸을 맡는다(메뉴 = 묶음의 첫 칸). 지수 칩·관심 검색으로 고른 칸도 그 묶음 메뉴가 켜진다
+// 메뉴 하나가 여러 칸을 맡는다(메뉴 = 묶음의 첫 칸). 지수 칩·관심 검색으로 고른 칸도 그 묶음 메뉴가 켜진다
 const NAV_GROUP = { brief: ["brief", "korea", "koreaMore"], watch: ["watch"], market: ["market", "etf", "flows"], foreign: ["foreign", "overnight", "valueup"],
   fg: ["fg", "semi", "apt"], rates: ["rates", "prices", "signals"], heat: ["heat", "themes"], news: ["news", "world", "filings", "krnews"], cal: ["cal"] };
+const homeSectionLinks = document.querySelectorAll('.home-nav a[href^="#"]');
 function navOn(id) {
-  document.querySelectorAll('.tb-nav a[href^="#"]').forEach((a) => {
+  homeSectionLinks.forEach((a) => {
     const on = (NAV_GROUP[a.getAttribute("href").slice(1)] || []).includes(id);
     a.classList.toggle("on", on);
-    if (on) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
+    if (on) a.setAttribute("aria-current", "location"); else a.removeAttribute("aria-current");
   });
 }
-document.querySelectorAll('.tb-nav a[href^="#"]').forEach((a) => a.addEventListener("click", (e) => {
+homeSectionLinks.forEach((a) => a.addEventListener("click", (e) => {
   e.preventDefault();  // 묶음의 첫 칸이 자료가 없어 숨었으면 다음 칸으로
   (NAV_GROUP[a.getAttribute("href").slice(1)] || []).some((id) => pickPanel(id));
 }));
@@ -1108,6 +1185,7 @@ document.querySelectorAll(".tabbar a").forEach((a) => a.addEventListener("click"
 
 mountIcons();
 document.addEventListener("pt:language", () => {
+  renderTradeHome();
   if (DATA) render(DATA, true);
   else showLoadState(loadStamp, LOAD_MSG);
 });
@@ -1133,5 +1211,6 @@ document.querySelectorAll("#themeSeg button").forEach((b) => b.addEventListener(
 syncTabs();
 $("#footContact").replaceWith(contactBox());
 load();
+loadTradeHome();
 countVisit();
 setInterval(() => { if (LIVE && document.visibilityState === "visible") load(); }, 60000);

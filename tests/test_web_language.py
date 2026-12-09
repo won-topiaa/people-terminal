@@ -2,6 +2,7 @@
 import json
 import unittest
 from datetime import datetime
+from urllib.parse import parse_qs, urlsplit
 from pathlib import Path
 
 try:
@@ -34,6 +35,59 @@ GROUPS = {"at": NOW, "groups": [{"id": "samsung", "name": "삼성", "name_en": "
                "common_price": 194600, "pref_price": 159200, "discount": 18.2}]}
 ETF = {"at": NOW, "sectors": [{"id": "semi", "name": "반도체", "today": 1, "m1": 2,
        "m3": 3, "count": 1, "etfs": [{"name": "ETF A", "vol": 1}]}]}
+EARNINGS_FILING = {"code": "017670", "corp": "SK텔레콤", "corp_en": "SK Telecom", "date": "20261124",
+                   "kind": "earnings", "kind_ko": "실적", "kind_en": "Earnings", "title": "영업실적",
+                   "summary_en": "Preliminary earnings", "by": "ai", "url": "https://dart.fss.or.kr/earnings"}
+RESEARCH = {
+    "filings": {"at": NOW, "days": 7, "return_days": 90, "partial": False, "return_partial": True,
+                "major": [EARNINGS_FILING] * 9, "returns": [{
+                    "code": "005930", "corp": "삼성전자", "corp_en": "Samsung Electronics", "date": "20261024",
+                    "kind": "buyback", "kind_ko": "자사주", "title": "주식소각결정", "corrected": True,
+                    "url": "https://dart.fss.or.kr/cancellation"}]},
+    "semiconductor_exports": {"as_of": "2026-10", "change_pct": 12.3, "url": "https://ecos.bok.or.kr/"},
+    "industry_exports": {"at": NOW, "releases": [
+        {"kind": "20d", "start": "2026-11-01", "end": "2026-11-20", "workdays": 16.0, "workdays_prev": 15.5,
+         "industry_error": True, "url": "https://www.customs.go.kr/latest", "industries": None},
+        {"kind": "10d", "start": "2026-11-01", "end": "2026-11-10", "workdays": 7.5, "workdays_prev": 7.0,
+         "industry_error": False, "url": "https://www.customs.go.kr/release",
+         "industries": [{"name": "반도체", "exports_usd_m": 16632, "yoy_pct": 331.2, "daily_avg_yoy": 302.5},
+                        {"name": "승용차", "exports_usd_m": 1474, "yoy_pct": -4.3, "daily_avg_yoy": -10.7}]}]},
+    "industry_cycle": {"through": "2026-10", "source": "Bank of Korea ECOS / Statistics Korea",
+        "source_url": "https://ecos.bok.or.kr/", "series": {
+            "semiconductors": {"industry_ko": "전자부품, 컴퓨터, 영상 음향 및 통신장비 제조업",
+                "industry_en": "Electronics, computers, video, audio and communications equipment manufacturing",
+                "mapping_ko": "반도체를 포함하지만 컴퓨터·영상·통신장비도 포함하는 넓은 대리지표입니다.",
+                "mapping_en": "Broad proxy that includes semiconductors as well as computers, video and communications equipment.",
+                "rows": [{"month": "2025-01", "production_yoy_pct": 10.0, "inventory_yoy_pct": 3.0},
+                         {"month": "2026-10", "production_yoy_pct": 12.5, "inventory_yoy_pct": 22.3}]},
+            "passenger_cars": {"industry_ko": "자동차 및 트레일러 제조업",
+                "industry_en": "Motor vehicles and trailers manufacturing",
+                "mapping_ko": "승용차 외 자동차·트레일러를 포함하는 산업 분류입니다.",
+                "mapping_en": "Industry classification includes vehicles and trailers beyond passenger cars.",
+                "rows": [{"month": "2025-01", "production_yoy_pct": 1.0, "inventory_yoy_pct": -2.0}]},
+            "ships": {"industry_ko": "기타 운송장비 제조업",
+                "industry_en": "Other transportation equipment manufacturing",
+                "mapping_ko": "선박 외 운송장비도 포함합니다. 이 분류에는 재고지수가 제공되지 않습니다.",
+                "mapping_en": "Includes transportation equipment beyond ships. No inventory index is published for this category.",
+                "rows": [{"month": "2025-01", "production_yoy_pct": 3.0, "inventory_yoy_pct": None}]}}},
+    "companies": {"date": NOW, "rows": [{"code": "017670", "name": "SK텔레콤", "name_en": "SK Telecom",
+                  "pbr": 0.92, "div": None, "url": STOCK["naver"]}]}}
+
+
+def onchain_row(symbol, name, name_en, **extra):
+    return {"symbol": symbol, "name": name, "name_en": name_en, "price": 141.15, "change_pct": 1.2, "oi_usd": 25_400_000,
+            "volume_usd": 1e6, "venues": ["xyz"], "funding_apr": -23.4, "bias": "short", "spark": [1, 2, 3], **extra}
+
+
+ONCHAIN = {"at": NOW, "usdkrw": 1319.4, "errors": [], "source": "Hyperliquid",
+           "korea": [onchain_row("SMSN", "삼성전자", "Samsung Electronics", code="005930", krx_close=186200,
+                                 krx_status="CLOSE", krw=186235, gap_pct=0.02)],
+           "us": [onchain_row("NVDA", "엔비디아", "NVIDIA", bias="long", funding_apr=18.1)],
+           "spillover": {"status": "ready", "sampled_at": NOW, "interval_minutes": 5,
+                         "events": [{"at": NOW, "drivers": ["BTC"], "moves_pct": {"BTC": -3.2},
+                                     "status": "complete", "results": [
+                                         {"symbol": "xyz:SKHX", "crypto_long": {"ready": True, "accounts": 5, "median_change_pct": -12.0},
+                                          "no_crypto_long": {"ready": True, "accounts": 6, "median_change_pct": -2.0}}]}]}}
 
 
 @unittest.skipUnless(sync_playwright, "optional: install playwright and its Chromium browser")
@@ -51,6 +105,9 @@ class WebLanguageTest(unittest.TestCase):
         self.addCleanup(context.close)
         self.offline = False
         self.data = DATA
+        self.research = RESEARCH
+        self.research_snapshot = None
+        self.onchain = ONCHAIN
         self.chat_status = None
         self.chat_requests = []
         context.route("**/*", self.serve)
@@ -80,7 +137,9 @@ class WebLanguageTest(unittest.TestCase):
                 "site_sources": [{"title": "Samsung", "url": "https://example.org/stock", "as_of": NOW}], **quota}]
             route.fulfill(content_type="application/x-ndjson", body="\n".join(map(json.dumps, events)) + "\n")
             return
-        payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": [], "api/stock": STOCK, "api/groups": GROUPS}.get(path)
+        payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": [], "api/stock": STOCK, "api/groups": GROUPS,
+                   "api/research": self.research, "data/research.json": self.research_snapshot,
+                   "api/onchain": self.onchain}.get(path)
         if payload is not None and not self.offline:
             route.fulfill(content_type="application/json", body=json.dumps(payload))
         elif path == "" or path in {p.name for p in WEB.iterdir() if p.is_file()}:
@@ -373,6 +432,319 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("KOSPI in US dollars", page.locator("#m .m-korea-primary").inner_text())
         self.assertIn("Bank of Korea rate decision", page.locator("#m .m-korea-more").inner_text())
 
+    def test_korea_research_navigation_and_source_labels(self):
+        page = self.page
+        page.goto(SITE)
+        self.assertTrue(page.locator("#korea").get_by_role("link", name="한국 리서치").is_visible())
+        page.locator("#languageBtn").click()
+        self.assertTrue(page.locator("#korea").get_by_role("link", name="Korea Research").is_visible())
+        page.set_viewport_size({"width": 320, "height": 800})
+        self.assertEqual(page.locator(".m-nav button").count(), 4)
+        page.locator(".m-korea-primary").get_by_role("link", name="Korea Research").click()
+        filings = page.get_by_role("tabpanel", name="Filings & returns")
+        filings.get_by_text("Preliminary earnings", exact=True).first.wait_for()
+        self.assertEqual(filings.locator("li").count(), 8)
+        self.assertEqual(filings.get_by_role("link", name="DART original (Korean)").first.get_attribute("href"),
+                         EARNINGS_FILING["url"])
+        self.assertTrue(filings.get_by_text("AI summary", exact=True).first.is_visible())
+        filings.get_by_role("button", name="Show more filings").click()
+        self.assertEqual(filings.locator("li").count(), 9)
+
+        filings.get_by_role("combobox", name="Filing feed").select_option("returns")
+        self.assertIn("They do not verify", filings.inner_text())
+        self.assertIn("Coverage may be incomplete", filings.inner_text())
+        self.assertIn("No English summary.", filings.inner_text())
+        self.assertIn("Amended", filings.inner_text())
+        self.assertNotIn("Preliminary earnings", filings.inner_text())
+        self.assertNotIn("AI summary", filings.inner_text())
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+        page.get_by_role("tab", name="Filings & returns").press("ArrowRight")
+        self.assertFalse(filings.is_visible())
+        industry = page.get_by_role("tabpanel", name="Industry")
+        self.assertIn("+12.30%", industry.inner_text())
+        self.assertIn("does not isolate HBM", industry.inner_text())
+        self.assertIn("Semiconductors", industry.inner_text())
+        self.assertIn("+302.5%", industry.inner_text())
+        self.assertIn("Industry-specific working days are not published.", industry.inner_text())
+        self.assertIn("The latest release has no product table", industry.locator("#preliminaryExportsChart").inner_text())
+        self.assertIn("2026-11-01–2026-11-10", industry.locator("#preliminaryPeriod").inner_text())
+        self.assertNotIn("null", industry.locator("#preliminaryExportSource").inner_text())
+        self.assertIn("+12.5%", industry.locator("#industryCycleMetrics").inner_text())
+        self.assertIn("+22.3%", industry.locator("#industryCycleMetrics").inner_text())
+        self.assertEqual(industry.locator("#industryCycleChart svg").count(), 1)
+        self.assertIn("Electronics, computers", industry.locator("#industryCycleMapping").inner_text())
+        industry.get_by_role("combobox", name="Industry").select_option("ships")
+        self.assertIn("ECOS returned no inventory-index values", industry.locator("#industryCycleChart").inner_text())
+        self.assertEqual(industry.locator("#industryCycleChart .industry-cycle-line.inventory").count(), 0)
+        page.get_by_role("tab", name="Companies").click()
+        companies = page.get_by_role("tabpanel", name="Companies")
+        self.assertIn("0.92x", companies.inner_text())
+        companies.get_by_role("link", name="SK Telecom").click()
+        page.wait_for_url(SITE + "stock.html?code=017670")
+        self.assertEqual(page.locator("#stName").inner_text(), "SK Telecom")
+
+    def test_research_tabs_move_left_on_desktop_and_keep_keyboard_navigation(self):
+        page = self.page
+        page.goto(SITE + "research.html?tab=industry&lang=en")
+        tablist = page.get_by_role("tablist", name="Korea Research")
+        industry = tablist.get_by_role("tab", name="Industry", selected=True)
+        panel = page.get_by_role("tabpanel", name="Industry")
+        self.assertEqual(tablist.get_attribute("aria-orientation"), "vertical")
+        tabs_box, panel_box = tablist.bounding_box(), panel.bounding_box()
+        self.assertLess(tabs_box["x"] + tabs_box["width"], panel_box["x"])
+
+        industry.press("ArrowDown")
+        companies = tablist.get_by_role("tab", name="Companies", selected=True)
+        self.assertTrue(companies.evaluate("(el) => el === document.activeElement"))
+        self.assertFalse(panel.is_visible())
+        companies.press("ArrowUp")
+        self.assertTrue(panel.is_visible())
+
+        page.set_viewport_size({"width": 390, "height": 800})
+        page.wait_for_function("document.getElementById('researchTabs').getAttribute('aria-orientation') === 'horizontal'")
+        tabs_box, panel_box = tablist.bounding_box(), panel.bounding_box()
+        self.assertLessEqual(tabs_box["y"] + tabs_box["height"], panel_box["y"])
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        industry.press("ArrowLeft")
+        self.assertTrue(page.get_by_role("tabpanel", name="Filings & returns").is_visible())
+
+    def test_home_trade_map_and_research_tab_open_research(self):
+        trade = json.loads((WEB.parent / "data" / "research" / "trade.json").read_text(encoding="utf-8"))
+        self.research = {**RESEARCH, "trade": trade}
+        page = self.page
+        page.set_viewport_size({"width": 900, "height": 900})
+        page.goto(SITE + "?lang=en")
+        self.assertTrue(page.locator(".home-nav").get_by_role("link", name="Research").is_visible())
+        card = page.locator("#tradeHome")
+        card.locator(".trade-map").wait_for()
+        export_zoom = card.locator(".trade-map image").evaluate("(image) => image.transform.baseVal.consolidate().matrix.a")
+        self.assertGreaterEqual(export_zoom, 2)
+        export_dots = card.locator(".trade-dot circle").evaluate_all(
+            "(dots) => dots.map((dot) => [+dot.getAttribute('cx'), +dot.getAttribute('cy')])")
+        self.assertEqual(len(export_dots), sum(bool(trade["countries"][row["code"]].get("at"))
+                                              for row in trade["products"]["8542"]["flows"]["X"]["partners"]))
+        self.assertTrue(all(10 <= x <= 790 and 10 <= y <= 340 for x, y in export_dots))
+        self.assertGreaterEqual(min(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** .5
+                                    for i, a in enumerate(export_dots) for b in export_dots[i + 1:]), 21)
+        card.get_by_role("button", name="Imports").click()
+        self.assertIn("Imports from world", card.inner_text())
+        self.assertEqual(card.locator(".trade-home-top3 li").count(), 3)
+        dots = page.evaluate("""[...document.querySelectorAll('#tradeHome .trade-dot circle')]
+            .map((c) => [+c.getAttribute('cx'), +c.getAttribute('cy')])""")
+        self.assertTrue(all(10 <= x <= 790 and 10 <= y <= 340 for x, y in dots))
+        self.assertLess(card.locator(".trade-map image").evaluate(
+            "(image) => image.transform.baseVal.consolidate().matrix.a"), export_zoom)
+        self.assertGreaterEqual(min(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** .5
+                                    for i, a in enumerate(dots) for b in dots[i + 1:]), 21)
+        card.get_by_role("link", name="Open the full trade map in Research").click()
+        page.wait_for_url(SITE + "research.html?tab=industry&flow=M")
+        industry = page.get_by_role("tabpanel", name="Industry")
+        self.assertEqual(industry.get_by_role("button", name="Imports").get_attribute("aria-pressed"), "true")
+        industry.get_by_role("button", name="Zoom in").click()
+        image = industry.locator(".trade-map image")
+        self.assertIn("scale(1.6)", image.get_attribute("transform"))
+        self.assertEqual(industry.locator(".trade-dot circle").first.get_attribute("r"), "8")
+        industry.locator('.trade-dot[data-partner="392"]').click()
+        self.assertEqual(industry.locator("#tradeDetails h3").inner_text(), "Japan")
+        self.assertIn("scale(1.6)", image.get_attribute("transform"))
+        industry.get_by_role("button", name="Reset map").click()
+        self.assertEqual(image.get_attribute("transform"), "translate(0 0) scale(1)")
+        self.assertEqual(page.locator(".tb-nav a[aria-current=page]").inner_text(), "Research")
+
+    def test_home_category_sidebar_keeps_section_navigation_and_mobile_menu(self):
+        page = self.page
+        page.emulate_media(reduced_motion="reduce")
+        page.goto(SITE + "?lang=en#korea")
+        nav = page.get_by_role("navigation", name="Categories")
+        active = nav.locator('[aria-current="location"]')
+        active.filter(has_text="Briefing").wait_for()
+        rail, board = nav.bounding_box(), page.locator("#board").bounding_box()
+        self.assertLessEqual(rail["x"] + rail["width"], board["x"])
+        self.assertFalse(page.locator(".tb-nav a[href='research.html']").is_visible())
+        self.assertEqual(nav.get_by_role("link", name="On-chain").get_attribute("href"), "onchain.html")
+        self.assertEqual(nav.get_by_role("link", name="Backtest").get_attribute("href"), "backtest.html")
+
+        nav.get_by_role("link", name="Calendar").click()
+        page.wait_for_url(SITE + "?lang=en#cal")
+        self.assertEqual(active.inner_text(), "Calendar")
+        self.assertTrue(page.locator("#cal.picked").is_visible())
+        self.assertLess(nav.bounding_box()["y"], 100)
+
+        page.set_viewport_size({"width": 390, "height": 800})
+        self.assertFalse(page.locator(".home-nav").is_visible())
+        self.assertTrue(page.locator("#m").get_by_role("link", name="On-chain").is_visible())
+        self.assertTrue(page.locator("#m").get_by_role("link", name="Backtest").is_visible())
+
+    def test_backtest_selects_stock_and_renders_comparison_on_mobile(self):
+        page = self.page
+        page.set_viewport_size({"width": 360, "height": 800})
+        searches, runs = [], []
+
+        def search(route):
+            searches.append(parse_qs(urlsplit(route.request.url).query))
+            route.fulfill(json=[{"name": "애플", "name_en": "Apple", "code": "AAPL.O", "nation": "USA"}])
+
+        def run(route):
+            runs.append(parse_qs(urlsplit(route.request.url).query))
+            if len(runs) == 2:
+                route.fulfill(status=422, json={"error": "not_enough_history"})
+                return
+            route.fulfill(json={"sessions": 40, "matched": 38, "trades": 12, "return_pct": 6.5, "benchmark_pct": 1.2,
+                                "win_pct": 50, "avg_pct": 0.5, "drawdown_pct": -3,
+                                "curve": [{"date": "2026-11-24", "strategy_pct": 6.5, "benchmark_pct": 1.2}],
+                                "recent": [{"date": "2026-11-24", "us_date": "2026-11-23", "signal_pct": -2, "return_pct": 0.5}]})
+
+        page.route("**/api/search?*", search)
+        page.route("**/api/backtest?*", run)
+        page.goto(SITE + "?lang=en")
+        page.locator("#m").get_by_role("link", name="Backtest").click()
+        explainer = page.locator("#btExplainer")
+        self.assertTrue(explainer.is_visible())
+        self.assertTrue(explainer.evaluate("(dialog) => dialog.open"))
+        self.assertIn("Turn a US move into a next-session Korea strategy", explainer.inner_text())
+        self.assertEqual(explainer.locator("svg").count(), 3)
+        self.assertEqual(page.locator("body").evaluate("e => e.scrollWidth"), 360)
+        page.get_by_role("button", name="Start setting up").click()
+        self.assertFalse(explainer.evaluate("(dialog) => dialog.open"))
+        page.wait_for_function("localStorage.getItem('pt.backtest.explainer.seen') === '1'")
+        self.assertEqual(page.evaluate("localStorage.getItem('pt.backtest.explainer.seen')"), "1")
+        page.get_by_role("button", name="How this backtest works").click()
+        self.assertTrue(explainer.evaluate("(dialog) => dialog.open"))
+        page.get_by_role("button", name="Close").click()
+        page.get_by_role("button", name="Tesla → Hyundai Motor").click()
+        page.get_by_label("US stock · signal").fill("AAPL")
+        page.get_by_role("button", name="Apple").click()
+        page.get_by_label("US signal", exact=True).select_option("down")
+        page.get_by_label("Minimum move (%)").fill("1.25")
+        page.get_by_label("Round-trip cost (%)").fill("0.35")
+        page.get_by_role("button", name="Run backtest").click()
+        output = page.locator("#btOutput")
+        output.get_by_role("heading", name="Apple → Hyundai Motor").wait_for()
+        self.assertEqual(searches, [{"q": ["AAPL"], "nation": ["USA"]}])
+        self.assertEqual(runs, [{"kr": ["005380"], "us": ["AAPL.O"], "days": ["180"], "direction": ["down"],
+                                 "threshold_bps": ["125"], "cost_bps": ["35"]}])
+        self.assertIn("Fewer than 20 trades", output.inner_text())
+        self.assertIn("+6.50%", output.inner_text())
+        self.assertIn("+1.20%", output.inner_text())
+        self.assertIn("2026-11-23", output.get_by_role("table").inner_text())
+        self.assertTrue(output.locator(".bt-strategy-line").is_visible())
+        self.assertEqual(page.locator("body").evaluate("e => e.scrollWidth"), 360)
+
+        page.get_by_role("button", name="Run backtest").click()
+        page.get_by_text("Not enough matching sessions", exact=False).wait_for()
+        self.assertFalse(page.locator("#btResults").is_visible())
+        page.reload()
+        self.assertFalse(page.locator("#btExplainer").evaluate("(dialog) => dialog.open"))
+
+    def test_onchain_page_in_both_languages_and_failure(self):
+        page = self.page
+        page.goto(SITE + "onchain.html")
+        korea = page.locator("#onchainKoreaRows tbody tr")
+        korea.first.wait_for()
+        self.assertIn("186,235원", korea.inner_text())
+        spillover = page.locator("#onchainSpillover")
+        self.assertTrue(spillover.is_visible())
+        self.assertIn("코인 충격 → 주식 DEX 포지션", spillover.inner_text())
+        self.assertIn("BTC·ETH 롱 보유", spillover.inner_text())
+        self.assertIn("-12.0%", spillover.inner_text())
+        self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+        page.set_viewport_size({"width": 390, "height": 800})
+        self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+        self.assertIn("+0.02%", korea.inner_text())
+        self.assertIn("숏 쏠림", korea.inner_text())
+        self.assertEqual(korea.get_by_role("link", name="삼성전자").get_attribute("href"), "stock.html?code=005930")
+        self.assertIn("롱 쏠림", page.locator("#onchainUsRows").inner_text())
+        self.assertEqual(page.locator(".tb-nav a[aria-current=page]").inner_text(), "온체인")
+        page.get_by_role("button", name="EN").click()
+        self.assertIn("Samsung Electronics", korea.inner_text())
+        self.assertIn("Crypto shocks → stock DEX positions", spillover.inner_text())
+        self.assertIn("Vs KRX close", page.locator("#onchainKoreaRows thead").inner_text())
+
+        self.onchain = None
+        page.goto(SITE + "onchain.html?lang=en")
+        page.get_by_role("button", name="Retry").wait_for()
+        self.assertIn("Could not load on-chain data.", page.locator("#onchainStatus").inner_text())
+        self.assertFalse(page.locator("#onchainKorea").is_visible())
+
+    def test_research_failure_and_saved_snapshot_fallback(self):
+        self.research = None
+        page = self.page
+        page.goto(SITE + "research.html?lang=en")
+        retry = page.get_by_role("button", name="Retry")
+        retry.wait_for()
+        self.assertIn("Could not load research data.", page.locator("#researchStatus").inner_text())
+        self.assertFalse(page.locator("#preliminaryReleaseControls").is_visible())
+        self.assertFalse(page.locator("#industryCycleControls").is_visible())
+
+        self.research_snapshot = {**RESEARCH, "industry_exports": None, "industry_cycle": None,
+            "filings": {**RESEARCH["filings"], "at": None, "major": [], "returns": []}}
+        retry.click()
+        page.get_by_text("Filings data is not yet available.").wait_for()
+        self.assertIn("saved snapshot", page.locator("#researchStatus").inner_text())
+        self.assertIn("The saved snapshot does not include Customs", page.locator("#preliminaryExportsChart").inner_text())
+        self.assertIn("The saved snapshot does not include monthly ECOS", page.locator("#industryCycleChart").inner_text())
+        page.get_by_role("tab", name="Industry").click()
+        self.assertTrue(page.locator("#preliminaryExportSource a").is_visible())
+        self.assertTrue(page.locator("#industryCycleSource a").is_visible())
+        page.get_by_role("tab", name="Companies").click()
+        self.assertEqual(page.get_by_role("link", name="SK Telecom").get_attribute("href"), STOCK["naver"])
+        self.assertFalse(page.locator("#researchGroups").is_visible())
+
+    def test_research_trade_direction_amounts_and_source_links(self):
+        dataset = WEB.parent / "data" / "research"
+        self.research = {**RESEARCH, **{
+            key: json.loads((dataset / f"{name}.json").read_text(encoding="utf-8"))
+            for key, name in (("trade", "trade"), ("logistics", "logistics"), ("investor_profiles", "investors"))
+        }, "refresh": {"freight": {"error": True}, "trade": {"error": False}},
+            "ownership": {"005930": {"period": "2026-09", "pct": 19.69, "url": EARNINGS_FILING["url"]}}}
+        page = self.page
+        page.goto(SITE + "research.html?tab=industry&lang=en")
+        trade_map = page.get_by_role("img", name="Arrows showing exports from Korea to trading partners")
+        trade_map.wait_for()
+        self.assertEqual(trade_map.locator("image").get_attribute("href"), "trade-map-light.svg")
+        page.locator("#themeBtn").click()
+        page.wait_for_function("document.querySelector('.trade-map image')?.getAttribute('href') === 'trade-map.svg'")
+        page.locator("#themeBtn").click()
+        page.wait_for_function("document.querySelector('.trade-map image')?.getAttribute('href') === 'trade-map-light.svg'")
+        page.get_by_role("combobox", name="Product").select_option("8703")
+        self.assertIn("Buses and goods vehicles", page.locator("#tradeProductDescription").inner_text())
+        industry = page.get_by_role("tabpanel", name="Industry")
+        concentration = industry.locator("#tradeConcentration")
+        self.assertIn("44.5%", concentration.inner_text())
+        self.assertIn("57.1%", concentration.inner_text())
+        self.assertIn("-7.1 pp", concentration.inner_text())
+        self.assertIn("United States", concentration.inner_text())
+        usa = trade_map.locator('.trade-route[data-partner="842"]')
+        country_path = usa.get_attribute("d")
+        self.assertGreater(float(usa.get_attribute("stroke-width")),
+                           float(trade_map.locator('.trade-route[data-partner="124"]').get_attribute("stroke-width")))
+        industry.get_by_role("button", name="Imports").click()
+        reversed_path = page.locator('.trade-route[data-partner="842"]').get_attribute("d")
+        self.assertEqual(country_path.split()[1], reversed_path.split()[-1])
+        self.assertEqual(country_path.split()[-1], reversed_path.split()[1])
+        industry.get_by_role("button", name="United States").click()
+        self.assertEqual(industry.locator("#tradeDetails h3").inner_text(), "United States")
+        self.assertIn("/kg", industry.locator("#tradeDetails").inner_text())
+        self.assertTrue(industry.get_by_role("link", name="Korea Customs Service", exact=True).is_visible())
+        self.assertTrue(industry.get_by_role("columnheader", name="Transshipment").is_visible())
+        self.assertIn("Freight: refresh delayed.", industry.locator("#researchIndustryStatus").inner_text())
+        self.assertNotIn("Trade", industry.locator("#researchIndustryStatus").inner_text())
+
+        page.set_viewport_size({"width": 320, "height": 800})
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        page.locator("#languageBtn").click()
+        self.assertIn("운임: 공식 자료 갱신이 지연", page.locator("#researchIndustryStatus").inner_text())
+        self.assertEqual(page.locator("#tradeDetails h3").inner_text(), "미국")
+        self.assertIn("버스·화물차", page.locator("#tradeProductDescription").inner_text())
+        page.get_by_role("tab", name="기업").click()
+        panel = page.get_by_role("tabpanel", name="기업")
+        self.assertIn("주주환원 이행", panel.inner_text())
+        self.assertIn("73,359,314주", panel.inner_text())
+        self.assertIn("19.69%", panel.inner_text())
+        self.assertEqual(panel.get_by_role("link", name="DART 원문").get_attribute("href"), EARNINGS_FILING["url"])
+        self.assertTrue(panel.locator('a[href$="/listing-Info/"]').first.is_visible())
+
     def test_market_colors_persist_across_views_themes_and_languages(self):
         page = self.page
         page.goto(SITE)
@@ -579,12 +951,17 @@ class WebLanguageTest(unittest.TestCase):
         page.locator("#languageBtn").click()
         self.assertEqual(page.locator(".ask-sub").inner_text(), "Claude Haiku · 오늘 0/5회 남음")
 
-    def test_primary_insights_precede_briefing_with_empty_data(self):
+    def test_primary_insights_and_briefing_share_desktop_top_row(self):
         page = self.page
         page.add_init_script('localStorage.setItem("pt.lang", "en")')
         page.goto(SITE)
-        self.assertLess(page.locator("#korea").bounding_box()["y"], page.locator("#brief").bounding_box()["y"])
-        self.assertLess(page.locator("#brief").bounding_box()["y"], page.locator("#koreaMore").bounding_box()["y"])
+        for width in (900, 1440):
+            page.set_viewport_size({"width": width, "height": 900})
+            korea = page.locator("#korea").bounding_box()
+            brief = page.locator("#brief").bounding_box()
+            self.assertAlmostEqual(korea["y"], brief["y"], delta=1)
+            self.assertGreater(brief["x"], korea["x"] + korea["width"])
+            self.assertLess(brief["y"], page.locator("#koreaMore").bounding_box()["y"])
         blocks = page.locator("#koreaBody .ki-block")
         self.assertIn("KOSPI in US dollars", blocks.nth(0).inner_text())
         self.assertIn("Not enough matching", blocks.nth(0).inner_text())
@@ -626,6 +1003,32 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("Foreign investor flows", page.locator("#m .value-prop").inner_text())
         self.assertIn("current quotes and flows may differ", page.locator("#m .brief-context").inner_text())
         self.assertIn("Input headline", page.locator("#m .brief-basis").inner_text())
+
+    def test_prediction_source_notes_clear_rounded_panel_edges(self):
+        source = {"source": "Kalshi", "url": "https://kalshi.com"}
+        self.data = {**DATA, "life": {
+            "us_rates": {"items": []},
+            "us_prices": {"cpi": {"value": 3, "as_of": "2026-09"}, "items": []},
+            "us_fomc_market": {**source, "meeting": NOW, "outcomes": [{"key": "H0", "name": "동결", "name_en": "Hold", "prob": 0.5}]},
+            "us_cpi_market": {**source, "close": NOW, "buckets": [{"value": 3.7, "prob": 0.5}]},
+        }}
+        page = self.page
+        page.set_viewport_size({"width": 960, "height": 800})
+        page.goto(SITE)
+        for panel_id in ("rates", "prices"):
+            with self.subTest(panel=panel_id):
+                panel = page.locator(f"#{panel_id}")
+                note = panel.locator(".mkt-note")
+                note.wait_for()
+                bounds = note.evaluate("""note => {
+                    const range = document.createRange();
+                    range.selectNodeContents(note);
+                    const text = range.getBoundingClientRect();
+                    const panel = note.closest(".panel").getBoundingClientRect();
+                    return [text.left - panel.left, panel.right - text.right, panel.bottom - text.bottom];
+                }""")
+                self.assertGreaterEqual(min(bounds), 10)
+                self.assertTrue(note.get_by_role("link", name="Kalshi").is_visible())
 
     def test_source_dates_and_temperature_comparison(self):
         self.data = {**DATA, "updated": {"quotes": "2026-11-24T15:59:00+09:00"},

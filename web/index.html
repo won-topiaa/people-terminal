@@ -28,20 +28,14 @@
 </head>
 <body>
 <div class="app">
-  <div class="main">
-    <!-- 위쪽 막대: 떠 있는 알약 셋(메뉴 · 검색 · 화면 바꾸기) -->
+  <div class="main home-main">
+    <!-- 위쪽 막대: 로고 · 검색 · 화면 바꾸기 -->
     <header class="topbar">
       <nav class="tb-pill tb-nav" aria-label="메뉴">
         <a class="brand" href="./" title="worker's terminal"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" width="28" height="28"><rect width="32" height="32" rx="8" fill="#0B1220"/><path d="M7 11 L12 16 L7 21" fill="none" stroke="#35C48F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="15" y="17" width="3" height="5" rx="1" fill="#E8EDF4" opacity="0.5"/><rect x="19.5" y="13" width="3" height="9" rx="1" fill="#E8EDF4" opacity="0.78"/><rect x="24" y="8.5" width="3" height="13.5" rx="1" fill="#35C48F"/></svg></span><span class="brand-t">worker's terminal</span></a>
-        <a href="#brief">브리핑</a>
-        <a href="#watch">관심</a>
-        <a href="#market">시장</a>
-        <a href="#foreign">외국인</a>
-        <a href="#fg">공포탐욕</a>
-        <a href="#rates">금리·물가</a>
-        <a href="#heat">대장주</a>
-        <a href="#news">뉴스</a>
-        <a href="#cal">일정</a>
+        <a class="tb-page" href="research.html">리서치</a>
+        <a class="tb-page" href="onchain.html">온체인</a>
+        <a class="tb-page" href="backtest.html">백테스트</a>
       </nav>
       <div class="search" id="topSearch" hidden>
         <span class="lead" data-icon="search"></span>
@@ -63,6 +57,24 @@
       </div>
     </header>
 
+    <nav class="home-nav" aria-labelledby="homeNavTitle">
+      <p id="homeNavTitle">카테고리</p>
+      <a href="#brief" data-icon="thermo">브리핑</a>
+      <a href="#watch" data-icon="star">관심</a>
+      <a href="#market" data-icon="chart">시장</a>
+      <a href="#foreign" data-icon="globe">외국인</a>
+      <a href="#fg" data-icon="gauge">공포탐욕</a>
+      <a href="#rates" data-icon="percent">금리·물가</a>
+      <a href="#heat" data-icon="grid">대장주</a>
+      <a href="#news" data-icon="news">뉴스</a>
+      <a href="#cal" data-icon="calendar">일정</a>
+      <div class="home-nav-pages">
+        <a href="research.html" data-icon="file">리서치</a>
+        <a href="onchain.html" data-icon="layers">온체인</a>
+        <a href="backtest.html" data-icon="chart">백테스트</a>
+      </div>
+    </nav>
+
     <!-- 보드 머리줄: 지금 브리핑 이름 · 주요 지수 칩 · 하루 노선과 시각 -->
     <div class="board-head">
       <p class="bh-title" id="boardTitle">브리핑</p>
@@ -83,52 +95,16 @@
       <h1 class="sr-only">출퇴근 3분 브리핑</h1>
       <p class="tab-empty" id="tabEmpty" hidden>아직 자료가 없습니다.</p>
 
-      <!-- 왼쪽 열: 브리핑 · 시장 현황 · 대장주 · 수급 -->
+      <!-- 왼쪽 열: 한국 시장 핵심 · 교역 지도 · 시장 현황 · 대장주 · 수급 -->
       <div class="col col-a">
         <section class="panel o1" id="korea" aria-labelledby="koreaT">
-          <div class="ph"><h2 id="koreaT">한국 시장 핵심</h2></div>
+          <div class="ph"><h2 id="koreaT">한국 시장 핵심</h2><div class="act"><a class="text-btn" href="research.html"><span>한국 리서치</span><span aria-hidden="true">&nbsp;→</span></a></div></div>
           <div class="pb korea-insights" id="koreaBody"></div>
         </section>
 
-        <section class="panel o1" id="brief" aria-labelledby="briefT">
-          <div class="ph">
-            <h2 id="briefT" data-icon="thermo">브리핑</h2>
-            <div class="act">
-              <span class="chip warn" id="urgent" hidden></span>
-              <span class="chip" id="aiChip" hidden>AI 요약</span>
-            </div>
-          </div>
-          <div class="card-date" id="briefDate"></div>
-          <div class="pb">
-            <div class="temp">
-              <div class="score"><span id="tempScore">--</span><small>/100</small></div>
-              <div class="temp-txt">
-                <span class="band-chip flat" id="tempBand">-</span>
-                <span class="muted small">시장 온도</span>
-              </div>
-            </div>
-            <div class="thermo" aria-hidden="true">
-              <div class="thermo-bar"><span class="thermo-mark" id="thermoMark"></span></div>
-              <div class="thermo-scale"><span>공포</span><span>50</span><span>탐욕</span></div>
-            </div>
-            <p class="brief-change" id="briefChange" hidden></p>
-            <p class="source-language muted small" id="briefLanguage" lang="en">Briefing in Korean</p>
-            <ol class="lines" id="lines" lang="ko"></ol>
-            <div id="briefBasis"></div>
-            <div class="us" id="usBox" hidden>
-              <div class="us-h"><b>미국장</b><span class="chip" id="usWhen"></span></div>
-              <div class="us-idx" id="usIdx"></div>
-              <p class="us-line" id="usLine"></p>
-            </div>
-            <div class="us" id="weekBox" hidden>
-              <div class="us-h"><b>이번 주</b><span class="chip" id="weekWhen"></span></div>
-              <div class="us-idx" id="weekIdx"></div>
-            </div>
-            <details class="why">
-              <summary>온도 계산법</summary>
-              <ul id="tempComps"></ul>
-            </details>
-          </div>
+        <section class="panel o1" id="tradeHome" aria-labelledby="tradeHomeT" hidden>
+          <div class="ph"><h2 id="tradeHomeT" data-icon="globe">한국 교역 지도</h2><div class="act"><a class="text-btn" id="tradeHomeMore" href="research.html?tab=industry"><span>리서치</span><span aria-hidden="true">&nbsp;→</span></a></div></div>
+          <div class="pb" id="tradeHomeBody"></div>
         </section>
 
         <section class="panel o1" id="koreaMore" aria-labelledby="koreaMoreT">
@@ -201,8 +177,49 @@
         </section>
       </div>
 
-      <!-- 가운데 열: 공포탐욕지수 · 반도체 · 관심 · 해외 핵심 기사 · 핵심 이슈 -->
+      <!-- 가운데 열: 브리핑 · 공포탐욕지수 · 반도체 · 관심 · 해외 핵심 기사 · 핵심 이슈 -->
       <div class="col col-b">
+        <section class="panel o1" id="brief" aria-labelledby="briefT">
+          <div class="ph">
+            <h2 id="briefT" data-icon="thermo">브리핑</h2>
+            <div class="act">
+              <span class="chip warn" id="urgent" hidden></span>
+              <span class="chip" id="aiChip" hidden>AI 요약</span>
+            </div>
+          </div>
+          <div class="card-date" id="briefDate"></div>
+          <div class="pb">
+            <div class="temp">
+              <div class="score"><span id="tempScore">--</span><small>/100</small></div>
+              <div class="temp-txt">
+                <span class="band-chip flat" id="tempBand">-</span>
+                <span class="muted small">시장 온도</span>
+              </div>
+            </div>
+            <div class="thermo" aria-hidden="true">
+              <div class="thermo-bar"><span class="thermo-mark" id="thermoMark"></span></div>
+              <div class="thermo-scale"><span>공포</span><span>50</span><span>탐욕</span></div>
+            </div>
+            <p class="brief-change" id="briefChange" hidden></p>
+            <p class="source-language muted small" id="briefLanguage" lang="en">Briefing in Korean</p>
+            <ol class="lines" id="lines" lang="ko"></ol>
+            <div id="briefBasis"></div>
+            <div class="us" id="usBox" hidden>
+              <div class="us-h"><b>미국장</b><span class="chip" id="usWhen"></span></div>
+              <div class="us-idx" id="usIdx"></div>
+              <p class="us-line" id="usLine"></p>
+            </div>
+            <div class="us" id="weekBox" hidden>
+              <div class="us-h"><b>이번 주</b><span class="chip" id="weekWhen"></span></div>
+              <div class="us-idx" id="weekIdx"></div>
+            </div>
+            <details class="why">
+              <summary>온도 계산법</summary>
+              <ul id="tempComps"></ul>
+            </details>
+          </div>
+        </section>
+
         <a class="panel panel-link o2" id="fg" href="https://won-topiaa.github.io/Real-Fear-Greed-Index/" target="_blank" rel="noopener noreferrer" aria-labelledby="fgT" hidden>
           <div class="ph"><h2 id="fgT" data-icon="gauge">공포탐욕지수</h2><div class="act"><span class="muted small" id="fgWhen"></span><span class="ext" data-icon="external"></span></div></div>
           <div class="fg-grid" id="fgGrid"></div>
@@ -387,6 +404,7 @@
 
 <script src="i18n.js"></script>
 <script src="common.js"></script>
+<script src="trade-map.js"></script>
 <script src="app.js"></script>
 <script src="disguise.js"></script>
 <script src="mobile.js"></script>
