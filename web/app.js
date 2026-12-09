@@ -609,7 +609,7 @@ document.querySelectorAll("#ratesSeg button, #pricesSeg button").forEach((b) => 
   lifeC[b.closest(".seg").id.replace("Seg", "")] = b.dataset.c;
   if (DATA) renderLife(DATA);
 }));
-function renderUsRates(u) {
+function renderUsRates(u, market) {
   const p = u.policy;
   $("#ratesBig").hidden = !p;
   if (p) {
@@ -622,7 +622,29 @@ function renderUsRates(u) {
     const dd = bondDd(x.key);
     const value = `${x.value.toFixed(dd)}${x.key === "us10y2y" ? "%p" : "%"}`;
     return kv(x.name, x.key === "us_mortgage" ? `${md(x.as_of)} ${t("주간", "weekly")}` : md(x.as_of), value, pp(x.change, dd), tone(x.change));
-  }), ...(u.gap != null ? [kv("한미 금리차", "한국 − 미국(상단)", `${u.gap > 0 ? "+" : ""}${u.gap.toFixed(2)}%p`, "", "")] : []));
+  }), ...(u.gap != null ? [kv("한미 금리차", "한국 − 미국(상단)", `${u.gap > 0 ? "+" : ""}${u.gap.toFixed(2)}%p`, "", "")] : []),
+  ...fomcMarket(market));
+}
+// 예측시장(Kalshi): 시장 가격이 매긴 확률. 연준·노동통계국 전망이 아니다
+const kstMd = (iso) => (iso ? md(new Date(Date.parse(iso) + 9 * 3600e3).toISOString()) : "");
+const probText = (p) => (p == null ? t("거래 부족", "Thin market") : p < 0.01 ? "<1%" : p > 0.99 ? ">99%" : `${Math.round(p * 100)}%`);
+const probChg = (c) => (c == null || Math.abs(c) < 1 ? "" : `${c > 0 ? "+" : ""}${Math.round(c)}%p`);
+const mktNote = (m, chg) => h("p", { class: "mkt-note" }, h("span", { text: `${t("시장 가격 기반 확률 · 공식 전망 아님", "Market-implied odds · not an official forecast")}${chg ? t(" · 등락은 24시간 변화", " · change over 24h") : ""} · ` }),
+  h("a", { href: m.url, target: "_blank", rel: "noopener noreferrer", text: m.source }));
+function fomcMarket(m) {
+  if (!m?.outcomes?.length) return [];
+  const rows = m.outcomes.filter((o) => o.prob == null || o.prob >= 0.02 || o.key === m.top || o.key === "H0");
+  return [band(`${t("FOMC 시장 예상", "FOMC market odds")} · ${kstMd(m.meeting)}`),
+    ...rows.map((o) => kv(t(o.name, o.name_en), "", probText(o.prob), probChg(o.change), tone(o.change))),
+    mktNote(m, true)];
+}
+function cpiMarket(m) {
+  if (!m?.buckets?.length) return [];
+  const head = `${t("다음 CPI 시장 예상", "Next CPI market odds")}${m.month ? ` · ${mon(m.month)}` : ""} · ${t("발표", "out")} ${kstMd(m.close)}`;
+  return [band(head),
+    ...(m.median != null ? [kv(t("시장 중앙값", "Market median"), t("전년 대비", "YoY"), `${m.median.toFixed(1)}%`, "", "")] : []),
+    ...m.buckets.map((b) => kv(`${b.value.toFixed(1)}%`, "", probText(b.prob), "", "")),
+    mktNote(m)];
 }
 const rateChange = (p) => p.changed_at ? `${md(p.changed_at)} ${Math.abs(p.delta).toFixed(2)}%p ${p.delta > 0 ? t("인상", "hike") : t("인하", "cut")}` : "";
 function renderLife(d) {
@@ -631,7 +653,7 @@ function renderLife(d) {
   $("#rates").hidden = !r && !L.us_rates;
   const usRates = lifeSeg("rates", r, L.us_rates) === "US";
   panelTime("#ratesDate", usRates ? L.us_rates.policy?.as_of : r?.base.as_of, "기준금리 기준");
-  if (usRates) renderUsRates(L.us_rates);
+  if (usRates) renderUsRates(L.us_rates, L.us_fomc_market);
   else if (r) {
     $("#ratesBig").hidden = false;
     const b = r.base;
@@ -653,7 +675,8 @@ function renderLife(d) {
     $("#pricesBig").replaceChildren(...big(`${c.value.toFixed(1)}%`, t(pus ? "미국 소비자물가" : "소비자물가"), pp(c.change, 1), tone(c.change)));
     const s = spark(c.spark);
     s.classList.add("wide");
-    $("#pricesTbl").replaceChildren(s, ...pr.items.map((x) => kv(x.name, mon(x.as_of), `${x.value.toFixed(1)}%`, pp(x.change, 1), tone(x.change))));
+    $("#pricesTbl").replaceChildren(s, ...pr.items.map((x) => kv(x.name, mon(x.as_of), `${x.value.toFixed(1)}%`, pp(x.change, 1), tone(x.change))),
+      ...(pus ? cpiMarket(L.us_cpi_market) : []));
   }
   const hs = L.house;
   panelTime("#aptDate", hs?.month);

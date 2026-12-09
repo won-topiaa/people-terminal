@@ -70,7 +70,8 @@ def _life(market: dict, life: dict | None, checkpoints: list[dict]) -> dict:
     return {"rates": rates, "fx": [{k: q.get(k) for k in ("key", "name", "value", "change", "change_pct", "spark", "url", "status", "as_of")} for q in fx],
             "usd_broad": life.get("usd_broad"), "semiconductor_exports": life.get("semiconductor_exports"),
             "house": life.get("house"), "prices": life.get("prices"), "fear_greed": life.get("fg"),
-            "semi": life.get("semi"), **_us_rates_keys(_us_rates(market, life, rates, checkpoints)), "us_prices": life.get("us_prices")}
+            "semi": life.get("semi"), **_us_rates_keys(_us_rates(market, life, rates, checkpoints)), "us_prices": life.get("us_prices"),
+            "us_fomc_market": life.get("fomc_market"), "us_cpi_market": life.get("cpi_market")}
 
 
 def _us_rates_keys(u: dict | None) -> dict:

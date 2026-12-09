@@ -8,6 +8,7 @@
 - 집: 원토피아 아파트 공포탐욕지수 공개 API(키 없음, 매달 갱신). 화면에 '자료: 원토피아 아파트 공포탐욕지수'를 적는다.
 - 공포탐욕지수: 실질 공포탐욕지수(RFG) 공개 snapshot.json 한 장에서 CNN 공포·탐욕 지수(기존)와
   실질 공포탐욕지수(S&P 500·나스닥 100)를 함께 받는다. 미국 장 마감 뒤 하루 한 번(07:20 KST쯤) 바뀐다.
+- 예측시장: 다음 FOMC 결정·다음 미국 CPI(전년 대비)의 Kalshi 시세(terminal/predict.py, 5분 캐시).
 
 오류 문구에는 예외 이름만 남긴다. requests 오류 문구엔 주소가 들어가고, ECOS 주소엔 키가 들어 있다.
 """
@@ -19,6 +20,7 @@ import os
 import time
 from datetime import date, timedelta
 
+from . import predict as PR
 from . import semi as SEMI
 from . import sources as S
 
@@ -325,4 +327,6 @@ def collect(today: date) -> dict:
             "usd_broad": safe("미 연준 광의 달러지수", 6 * 3600, lambda: broad_dollar(today)),
             "semiconductor_exports": safe("반도체 수출금액지수", 6 * 3600, lambda: semiconductor_exports(today)),
             "us_prices": safe("미국 물가", 6 * 3600, lambda: us_prices(today)),
+            "fomc_market": safe("FOMC 예측시장", 300, PR.fomc),
+            "cpi_market": safe("미국 CPI 예측시장", 300, PR.cpi),
             "errors": errors}

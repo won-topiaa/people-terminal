@@ -1963,3 +1963,34 @@ class ReviewFixTest(unittest.TestCase):
         self.assertEqual(build._us_rates_keys({"policy": None, "items": [1]}), {"us_rates": None, "us_rates_partial": {"policy": None, "items": [1]}})
         self.assertEqual(build._us_rates_keys({"policy": {"low": 3.75}}), {"us_rates": {"policy": {"low": 3.75}}})
         self.assertEqual(build._us_rates_keys(None), {"us_rates": None})
+
+
+class PredictionMarketTest(unittest.TestCase):
+    NOW = datetime.fromisoformat("2026-12-09T03:00:00+00:00")
+
+    @staticmethod
+    def mk(ticker, bid, ask, close="2026-12-09T18:59:00Z", status="active", **kw):
+        return {"ticker": ticker, "yes_bid_dollars": bid, "yes_ask_dollars": ask, "close_time": close, "status": status, **kw}
+
+    def test_fomc_picks_next_live_meeting_and_flags_thin_quotes(self):
+        from terminal import predict as P
+        past = {"event_ticker": "KXFEDDECISION-26OCT", "markets": [self.mk("KXFEDDECISION-26OCT-H0", "0.5", "0.6", close="2026-10-28T17:59:00Z")]}
+        later = {"event_ticker": "KXFEDDECISION-27JAN", "markets": [self.mk("KXFEDDECISION-27JAN-H0", "0.4", "0.5", close="2027-01-27T18:59:00Z")]}
+        nxt = {"event_ticker": "KXFEDDECISION-26DEC", "strike_date": "2026-12-09T19:00:00Z", "markets": [
+            self.mk("KXFEDDECISION-26DEC-H25", "0.98", "0.99", previous_yes_bid_dollars="0.96", previous_yes_ask_dollars="0.97"),
+            self.mk("KXFEDDECISION-26DEC-H0", "0.01", "0.02"),
+            self.mk("KXFEDDECISION-26DEC-C25", "0.00", "0.30")]}
+        r = P.fomc_from([later, past, nxt], self.NOW)
+        self.assertEqual(r["event"], "KXFEDDECISION-26DEC")
+        self.assertEqual([o["key"] for o in r["outcomes"]], ["H25", "H0", "C25"])  # 인상 → 동결 → 인하 순
+        self.assertEqual((r["outcomes"][0]["prob"], r["outcomes"][0]["change"], r["top"]), (0.985, 2.0, "H25"))
+        self.assertIsNone(r["outcomes"][2]["prob"])  # 호가 차 30센트 → 거래 부족
+
+    def test_cpi_turns_overlapping_thresholds_into_buckets(self):
+        from terminal import predict as P
+        ev = {"event_ticker": "KXCPIYOY-26NOV", "markets": [
+            self.mk(f"KXCPIYOY-26NOV-T{s}", b, a, close="2026-12-10T13:29:00Z", floor_strike=s)
+            for s, b, a in [(3.5, "0.90", "0.91"), (3.6, "0.66", "0.67"), (3.7, "0.20", "0.21"), (3.8, "0.02", "0.03"), (3.9, "0.00", "0.50")]]}
+        r = P.cpi_from([ev], self.NOW)
+        self.assertEqual((r["month"], r["median"]), ("2026-11", 3.7))
+        self.assertEqual(r["buckets"], [{"value": 3.6, "prob": 0.24}, {"value": 3.7, "prob": 0.46}, {"value": 3.8, "prob": 0.18}])
