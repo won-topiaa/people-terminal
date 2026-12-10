@@ -26,12 +26,23 @@
 
 /* 머리 */
 .m-top { display: flex; align-items: center; gap: 10px; height: 56px; }
-.m-brand { display: flex; align-items: center; gap: 9px; font-weight: 800; font-size: 15px; letter-spacing: -0.01em; }
+.m-brand { display: flex; flex: none; align-items: center; gap: 9px; font-weight: 800; font-size: 15px; letter-spacing: -0.01em; white-space: nowrap; }
 .m-brand .logo { width: 28px; height: 28px; }
-.m-page { display: inline-flex; align-items: center; height: 34px; padding: 0 13px; border: 1px solid var(--glass-edge); border-radius: 17px; background: var(--glass); color: inherit; font-size: 13px; font-weight: 650; text-decoration: none; white-space: nowrap; }
+.m-page { display: inline-flex; flex: none; align-items: center; height: 34px; padding: 0 13px; border: 1px solid var(--glass-edge); border-radius: 17px; background: var(--glass); color: inherit; font-size: 13px; font-weight: 650; text-decoration: none; white-space: nowrap; }
 .m-clock { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--m-sub); font: 500 12.5px var(--mono); letter-spacing: -0.02em; }
 .m-live { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--live); }
-.m-icon { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 1px solid var(--glass-edge); border-radius: 50%; background: var(--glass); backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6); cursor: pointer; }
+.m-icon { display: grid; flex: none; place-items: center; width: 38px; height: 38px; padding: 0; border: 1px solid var(--glass-edge); border-radius: 50%; background: var(--glass); backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6); cursor: pointer; }
+@media (max-width: 640px) {
+  .m-top { gap: 6px; }
+  .m-page { padding-inline: 9px; }
+  .m-icon { width: 36px; height: 36px; }
+}
+@media (max-width: 500px) {
+  .m-top .m-clock { display: none; }
+}
+@media (max-width: 450px) {
+  .m-top .m-brand > span:last-child { display: none; }
+}
 .m-hello { padding: 10px 2px 14px; }
 .m-hello h1 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.15; }
 .m-hello p { margin: 4px 0 0; color: var(--m-sub); font-size: 14px; }
