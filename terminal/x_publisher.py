@@ -1,6 +1,6 @@
 """@workersterminal X 자동 게시 — 후보 고르기부터 게시까지.
 
-피클의 check.sh가 1시간마다 GET /api/x/candidates를 보고, 올릴 만한 것이 있고 오늘 한도가 남았으면
+피클의 check.sh가 2시간마다(하루 12번) GET /api/x/candidates를 보고, 올릴 만한 것이 있고 오늘 한도가 남았으면
 피클이 기사 본문 발췌를 읽어 280자 영문 요약(끝에 `Sources: 언론사명`)을 써서
 POST /api/x/publish로 보낸다. 이 모듈은 그 두 API 뒤의 일을 맡는다.
 
@@ -20,7 +20,7 @@ POST /api/x/publish로 보낸다. 이 모듈은 그 두 API 뒤의 일을 맡는
   2시간짜리 액세스 토큰을 받아 쓰고, X가 갱신할 때마다 새로 주는 갱신 토큰은 S.CACHE/x/oauth2.json(0600)에 남긴다.
   예전 앱의 OAuth 1.0a 키 네 개(X_API_KEY…)도 그대로 받는다(둘 다 있으면 OAuth 2.0).
 - 게시 이력과 오늘 올린 수는 캐시(S.CACHE/x/publish.json)에 남긴다. 서버를 다시 켜도 한도가 되살아나지 않는다.
-  한도는 KST 날짜 기준(X_DAILY_LIMIT, 기본 8, 6~10만 받는다). 글 사이 최소 간격 30분.
+  한도는 KST 날짜 기준(X_DAILY_LIMIT, 기본 12, 6~24만 받는다). 글 사이 최소 간격 30분.
 """
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ REFRESH_EARLY = 120      # 액세스 토큰이 이 초 안에 끝나면 미리 �
 
 MAX_CHARS = 280          # X 글자 수(URL은 길이와 상관없이 23자로 센다)
 URL_LEN = 23
-DAILY_DEFAULT, DAILY_MIN, DAILY_MAX = 8, 6, 10
+DAILY_DEFAULT, DAILY_MIN, DAILY_MAX = 12, 6, 24
 MIN_GAP = timedelta(minutes=30)
 HOURS = 12               # 이보다 오래된 기사는 후보에서 뺀다
 LIMIT = 12               # 한 번에 보여 줄 후보 수(해외 먼저)
@@ -65,7 +65,7 @@ EXCERPT_TIMEOUT = 8
 MIN_SCORE = 4.5          # 한 곳만 다룬 기사는 증시 낱말이 무겁거나 티커가 있어야 넘는다
 DEDUPE_DAYS = 2          # 이 안에 올린 이야기와 겹치면 다시 올리지 않는다
 KEEP_DAYS = 14           # 이력은 2주만(중복 판단·한도 집계에 충분)
-TTL = timedelta(minutes=10)  # 후보 모음은 10분 재사용(check.sh가 1시간마다 불러도 바깥 출처는 한 번씩만)
+TTL = timedelta(minutes=10)  # 후보 모음은 10분 재사용(check.sh가 2시간마다 불러도 바깥 출처는 한 번씩만)
 
 # 한국 증시를 영어로 전하는 계정이라 한국 관련 구글 뉴스 검색을 더한다(무료).
 QUERIES = (
@@ -135,7 +135,7 @@ def configured() -> bool:
 
 
 def daily_limit() -> int:
-    """X_DAILY_LIMIT. 합의한 6~10건 밖의 값은 경계로 맞춘다(초기 계정 스팸 필터·팔로워 피로)."""
+    """X_DAILY_LIMIT. 기본 12건, 합의한 6~24건 밖의 값은 경계로 맞춘다(계정 스팸 필터·팔로워 피로)."""
     try:
         n = int(os.environ.get("X_DAILY_LIMIT", "").strip())
     except ValueError:

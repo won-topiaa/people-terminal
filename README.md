@@ -263,8 +263,8 @@ tests/                네트워크 없이 도는 로직 시험
   키는 `.env`에서 ECOS_KEY·DART_KEY·GEMINI_*·ANTHROPIC_API_KEY·TERMINAL_ORIGINS·X_*만 골라 서버에 넣는다(`scripts/cloud.sh env`, 서버 `.env`를 통째로 바꿈).
   AI 질문 키만 넣거나 바꿀 땐 `scripts/cloud.sh ai-key`(서버 `.env`의 다른 줄은 그대로). 오늘 AI 예상 비용은 `scripts/cloud.sh status`.
 - **앱인토스 미니앱**: `toss/` (웹뷰, SDK 3.x). 화면은 web/의 휴대폰 화면 그대로이고 묶을 때 토스 모드만 켠다 → `toss/README.md`
-- **X 자동 게시(@workersterminal)**: 피클이 1시간마다 `/api/x/candidates`를 보고 고른 기사를 280자 영문 요약으로
-  `/api/x/publish`에 보내면 서버가 X API v2(OAuth 2.0 사용자 토큰, 갱신 토큰은 서버 cache에 0600)로 올린다. 하루 8건(KST, `X_DAILY_LIMIT` 6~10), 글 사이 30분,
+- **X 자동 게시(@workersterminal)**: 피클이 2시간마다(하루 12번) `/api/x/candidates`를 보고 고른 기사를 280자 영문 요약으로
+  `/api/x/publish`에 보내면 서버가 X API v2(OAuth 2.0 사용자 토큰, 갱신 토큰은 서버 cache에 0600)로 올린다. 하루 12건(KST, `X_DAILY_LIMIT` 6~24), 글 사이 30분,
   최근 올린 이야기·12시간 지난 기사는 빼고, 같은 사건을 여러 곳이 다룬 기사를 먼저 고른다. 설정·API·피클 쪽은 `docs/x-auto-publish.md`,
   키는 `.env`에 넣고 `scripts/cloud.sh env`로 올린다.
 - 개인정보처리방침: `web/privacy.html` (문의로 받는 내용·이메일의 항목·목적·보관 1년을 적어 둠. 받는 것을 늘리면 같이 고친다)

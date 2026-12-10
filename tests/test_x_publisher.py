@@ -177,12 +177,15 @@ class StatusTest(TempStore):
 
     def test_daily_limit_counts_today_only_and_clamps_setting(self):
         now = at("2026-12-05T09:00")
-        self.save_posts([self.post(now - timedelta(hours=i), i) for i in range(1, 9)])
+        self.save_posts([self.post(now - timedelta(minutes=40 * i), i) for i in range(1, 9)])
         st = XP.status(now)
-        self.assertEqual((st["limit"], st["posted"], st["remaining"]), (8, 8, 0))
+        self.assertEqual((st["limit"], st["posted"], st["remaining"]), (12, 8, 4))  # 기본 12건
         tomorrow = at("2026-12-06T00:10")
-        self.assertEqual((XP.status(tomorrow)["posted"], XP.status(tomorrow)["remaining"]), (0, 8))  # KST 자정에 새로 센다
-        for raw, want in (("", 8), ("7", 7), ("3", 6), ("99", 10), ("x", 8)):
+        self.assertEqual((XP.status(tomorrow)["posted"], XP.status(tomorrow)["remaining"]), (0, 12))  # KST 자정에 새로 센다
+        self.save_posts([self.post(now - timedelta(minutes=40 * i), i) for i in range(1, 13)])
+        st = XP.status(now)
+        self.assertEqual((st["limit"], st["posted"], st["remaining"]), (12, 12, 0))  # 12건을 채우면 0
+        for raw, want in (("", 12), ("7", 7), ("3", 6), ("12", 12), ("99", 24), ("x", 12)):
             os.environ["X_DAILY_LIMIT"] = raw
             self.assertEqual(XP.daily_limit(), want, raw)
 
@@ -247,9 +250,24 @@ class PublishTest(TempStore):
         rows = json.loads(XP.STORE.read_text(encoding="utf-8"))["posts"]
         self.assertEqual([(r["id"], r["story_id"], r["date"]) for r in rows], [("1900000000000000001", "s1", "2026-12-05")])
 
+    def test_accepts_twelve_posts_a_day(self):
+        """X_DAILY_LIMIT=12가 예전 상한(10)으로 깎이지 않고, 12건까지 올린 뒤에 막힌다."""
+        os.environ.update({k: "v" for k in XP.KEYS})
+        os.environ["X_DAILY_LIMIT"] = "12"
+        self.assertEqual(XP.daily_limit(), 12)
+        self.save_posts([self.post(self.NOW - timedelta(minutes=40 * i), i) for i in range(1, 12)])
+        self.assertEqual(XP.status(self.NOW)["remaining"], 1)   # 11건을 올렸어도 1건 남뜄다
+        with mock.patch.object(XP, "post_tweet", return_value="1900000000000000012"):
+            out = XP.publish(self.TEXT, story_id="s12", now=self.NOW)
+        self.assertEqual((out["ok"], out["status"]["posted"]), (True, 12))
+        with self.assertRaises(XP.XError) as e:
+            XP.publish(self.TEXT, story_id="s13", now=self.NOW + timedelta(minutes=31))
+        self.assertEqual(e.exception.status, 429)
+
     def test_daily_limit_stops_posting(self):
         os.environ.update({k: "v" for k in XP.KEYS})
-        self.save_posts([self.post(self.NOW - timedelta(minutes=40 * i), i) for i in range(1, 9)])
+        os.environ["X_DAILY_LIMIT"] = str(XP.DAILY_DEFAULT)  # 기본 12건을 다 채운 상태
+        self.save_posts([self.post(self.NOW - timedelta(minutes=40 * i), i) for i in range(1, XP.DAILY_DEFAULT + 1)])
         with mock.patch.object(XP, "post_tweet") as post:
             with self.assertRaises(XP.XError) as e:
                 XP.publish(self.TEXT, now=self.NOW)
@@ -440,7 +458,7 @@ class CollectTest(TempStore):
             data = XP.candidates(now, limit=3, force=True)
         self.assertTrue(data["wake"])
         self.assertEqual(data["errors"], ["CNBC: Timeout"])
-        self.assertEqual(data["status"]["remaining"], 8)
+        self.assertEqual(data["status"]["remaining"], XP.DAILY_DEFAULT)  # 기본 12건
         cand = data["candidates"][0]
         self.assertEqual((cand["title"], cand["outlets"], cand["cross"]), ("KOSPI jumps 2% as Samsung Electronics rallies", 2, True))
         self.assertEqual([e["source"] for e in cand["excerpts"]], ["Reuters", "Yonhap"])  # 교차 보도 두 곳을 읽어 준다
@@ -478,7 +496,7 @@ class ServerApiTest(TempStore):
             r = self.client.get("/api/x/candidates", headers={"Authorization": "Bearer s3cret"})
         self.assertEqual(r.status_code, 200)
         self.assertTrue(r.json()["ok"])
-        self.assertEqual(r.json()["status"]["limit"], 8)
+        self.assertEqual(r.json()["status"]["limit"], XP.DAILY_DEFAULT)  # 기본 12건
         self.assertEqual(r.headers["cache-control"], "no-store")
 
     def test_candidates_limit_is_accepted_up_to_fifteen(self):
