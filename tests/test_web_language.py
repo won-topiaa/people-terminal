@@ -424,11 +424,38 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.locator("#valueTbl .rtag").inner_text(), "Buyback")
         self.assertIn("Nov 1–20", page.locator("#exportsTbl").inner_text())
         self.assertIn("$77.4bn", page.locator("#exportsTbl").inner_text())
-        self.assertIn("₩87.7tn", page.locator("#retailTbl").inner_text())
+        self.assertIn("₩87.7tn", page.locator("#marketCredit").inner_text())
         page.locator('#calSeg [data-cal="index"]').click()
         self.assertIn("Market closed", page.locator("#calList").inner_text())
-        for sel in ("#valueup", "#signals", "#cal"):
+        for sel in ("#valueup", "#signals", "#marketCredit", "#cal"):
             self.assertEqual(page.locator(sel).evaluate(hangul), [], sel)
+
+    def test_market_credit_has_separate_settlement_stats_on_desktop_and_mobile(self):
+        page = self.page
+        segment = {"date": "2026-12-09", "value": 59966, "d1": 113, "w1": 2.5, "m1": -2.0, "spark": [59853, 59966]}
+        self.data = {**DATA, "retail": {
+            "credit": {**segment, "value": 249072, "d1": 611, "w1": 1.6, "m1": -3.9,
+                       "segments": {"kospi": {**segment, "value": 189106, "d1": 498}, "kosdaq": segment}},
+            "settlement": {"date": "2026-12-08", "receivables": 9705, "forced_sales": 36, "forced_sales_pct": 0.4}}}
+        page.goto(SITE + "?lang=ko")
+        page.locator(".home-nav").get_by_role("link", name="주식시장 신용").click()
+        self.assertTrue(page.locator("#marketCredit.picked").is_visible())
+        body = page.locator("#marketCredit")
+        self.assertIn("24.91조 원", body.inner_text())
+        self.assertIn("+611억", body.inner_text())
+        self.assertIn("-3.9%", body.inner_text())
+        self.assertIn("36억 원", body.inner_text())
+        self.assertEqual(body.locator(".credit-balance svg").count(), 3)
+        self.assertEqual(body.locator("time").evaluate_all("nodes => nodes.map(n => n.dateTime)"), ["2026-12-09", "2026-12-08"])
+
+        page.set_viewport_size({"width": 320, "height": 800})
+        page.goto(SITE + "?lang=en")
+        page.locator(".m-nav").get_by_role("button", name="Market", exact=True).click()
+        page.locator("#m").get_by_role("tab", name="Market credit").click()
+        market = page.locator("#m .market-credit")
+        self.assertIn("Actual forced sales", market.inner_text())
+        self.assertIn("₩3.6bn", market.inner_text())
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
     def test_english_browser_opens_in_english_and_lang_param_wins(self):
         context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="en-US")
@@ -594,6 +621,30 @@ class WebLanguageTest(unittest.TestCase):
         companies.get_by_role("link", name="SK Telecom").click()
         page.wait_for_url(SITE + "stock.html?code=017670")
         self.assertEqual(page.locator("#stName").inner_text(), "SK Telecom")
+
+    def test_research_company_filters_and_pages_cover_rows_beyond_first_page(self):
+        rows = [{"code": f"{i:06}", "name": f"종목{i:02}", "name_en": f"Stock {i:02}", "cap": 100 - i,
+                 "market": "KOSPI" if i < 32 else "KOSDAQ", "pbr": None, "div": None} for i in range(1, 35)]
+        self.research = {**RESEARCH, "companies": {"directory": True, "date": "2026-12-10", "rows": rows}}
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 800})
+        page.goto(SITE + "research.html?tab=companies&lang=en")
+        panel = page.get_by_role("tabpanel", name="Companies")
+        page.get_by_text("Showing 1–30 of 34 stocks").wait_for()
+        panel.get_by_role("button", name="Next").click()
+        self.assertEqual(panel.locator("tbody tr").count(), 4)
+        self.assertTrue(panel.get_by_role("link", name="Stock 34").is_visible())
+        panel.get_by_role("button", name="Previous").click()
+        panel.get_by_role("combobox", name="Market").select_option("KOSDAQ")
+        self.assertEqual(panel.locator("tbody tr").count(), 3)
+        search = panel.get_by_role("searchbox", name="Stock name or code")
+        for query in ("000034", "stock 34", "종목34"):
+            search.fill(query)
+            self.assertEqual(panel.locator("tbody tr").count(), 1)
+            self.assertEqual(panel.get_by_role("link", name="Stock 34").get_attribute("href"), "stock.html?code=000034")
+        search.fill("not listed")
+        self.assertIn("No stocks match these filters.", panel.inner_text())
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
     def test_research_tabs_move_left_on_desktop_and_keep_keyboard_navigation(self):
         page = self.page

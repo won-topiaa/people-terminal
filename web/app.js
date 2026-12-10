@@ -866,7 +866,7 @@ function renderValueup(d) {
     "Top 50 KOSPI stocks · PBR below 1 = trades under book value · tags = buyback, dividend or value-up filings in the last 90 days · Naver Finance, DART");
 }
 
-// ---------- 한국 경제 신호: 수출 잠정치(관세청) · 개인 투자자 온도(예탁금·신용융자, 금융투자협회)
+// ---------- 한국 경제 신호: 수출 잠정치(관세청)
 function exportPeriod(x) {
   const s = new Date(`${x.start}T00:00:00Z`), e = new Date(`${x.end}T00:00:00Z`);
   if (x.kind === "month") return language === "en" ? s.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }) : `${s.getUTCFullYear()}년 ${s.getUTCMonth() + 1}월`;
@@ -874,9 +874,9 @@ function exportPeriod(x) {
 }
 const usdBn = (v) => (v == null ? "-" : language === "en" ? `$${fmt(v / 10, 1)}bn` : `${fmt(v, 0)}억$`);
 function renderSignals(d) {
-  const x = d.exports, r = d.retail;
-  $("#signals").hidden = !x && !r;
-  if (!x && !r) return;
+  const x = d.exports;
+  $("#signals").hidden = !x;
+  if (!x) return;
   const rel = (x && x.releases) || [];
   $("#exportsTbl").replaceChildren(...(rel.length ? [h("div", { class: "tr band" }, h("span", { text: t("수출(관세청 잠정치)", "Exports (customs, preliminary)") }),
     h("span", { text: t("수출", "Exports") }), h("span", { text: t("전년 대비", "YoY") }), h("span", { text: t("일평균", "Per day") })),
@@ -887,22 +887,59 @@ function renderSignals(d) {
   $("#exportsNote").hidden = !note;
   $("#exportsNote").textContent = note || "";
   $("#exportsAi").hidden = !note || top.by !== "ai";
-  const rows = [];
-  if (r) {
-    rows.push(h("div", { class: "tr band" }, h("span", { text: t("개인 투자자 온도", "Retail investor gauges") }), h("span"),
-      h("span", { text: t("1주", "1W") }), h("span", { text: t("1개월", "1M") }), h("span", { text: t("60일", "60D") })));
-    const line = (name, sub, x) => h("div", { class: "tr" }, h("span", { class: "nm col" }, h("b", { text: name }), sub ? h("small", { text: sub }) : null),
-      cell("v", trillion(x.value)), cell(`c ${tone(x.w1)}`, x.w1 == null ? "-" : `${x.w1 > 0 ? "+" : ""}${x.w1}%`),
-      cell(`c ${tone(x.m1)}`, x.m1 == null ? "-" : `${x.m1 > 0 ? "+" : ""}${x.m1}%`), spark(x.spark));
-    if (r.deposit) rows.push(line(t("투자자예탁금", "Investor deposits"), t("주식 살 대기 자금", "cash in brokerage accounts"), r.deposit));
-    if (r.credit) rows.push(line(t("신용거래융자", "Margin loans"), t(`코스피 ${trillion(r.credit.kospi)} · 코스닥 ${trillion(r.credit.kosdaq)}`,
-      `KOSPI ${trillion(r.credit.kospi)} · KOSDAQ ${trillion(r.credit.kosdaq)}`), r.credit));
-    if (r.credit_to_deposit != null) rows.push(h("p", { class: "fx-note", text: t(`예탁금 대비 신용융자 ${r.credit_to_deposit}% · ${md((r.deposit || r.credit).date)} 기준(하루 늦게 나옵니다)`,
-      `Margin loans are ${r.credit_to_deposit}% of deposits · as of ${md((r.deposit || r.credit).date)} (published a day later)`) }));
-  }
-  $("#retailTbl").replaceChildren(...rows);
-  $("#signalsFoot").textContent = t("수출: 관세청 수출입 현황(잠정치, 매달 1~10일·1~20일·한 달) · 개인 투자자 온도: 금융투자협회 · 매수·매도 신호가 아닙니다",
-    "Exports: Korea Customs Service preliminary data (days 1–10, 1–20 and full month) · Retail gauges: KOFIA · Not trading signals");
+  $("#signalsFoot").textContent = t("출처: 관세청 수출입 현황(잠정치, 매달 1~10일·1~20일·한 달)",
+    "Source: Korea Customs Service preliminary data (days 1–10, 1–20 and full month)");
+}
+
+const CREDIT_SOURCE = "https://freesis.kofia.or.kr/stat/FreeSIS.do?parentDivId=MSIS10000000000000&serviceId=";
+function marketCreditContent(r) {
+  if (!r) return [h("p", { class: "muted", text: t("신용 자료를 아직 불러오지 못했습니다.", "Market credit data is not available yet.") })];
+  const { credit: c, deposit: d, settlement: s } = r;
+  const rate = (v, signed = false) => v == null ? "—" : `${signed && v > 0 ? "+" : ""}${fmt(v, 1)}%`;
+  const amount = (v) => v == null ? "—" : t(`${fmt(v, 0)}억 원`, `₩${fmt(v / 10, 1)}bn`);
+  const field = (label, text, cls) => h("div", null, h("dt", { text: label }), h("dd", { class: cls, text }));
+  const balance = (label, b) => h("div", { class: "credit-balance" },
+    h("div", { class: "credit-line" }, h("b", { text: label }),
+      h("span", { class: "num", text: b.value == null ? "—" : t(`${fmt(b.value / 10000, 2)}조 원`, `₩${fmt(b.value / 10000, 2)}tn`) })),
+    h("dl", { class: "credit-stats" },
+      field(t("전 거래일 대비", "Vs. prior session"), b.d1 == null ? "—" : eok(b.d1), tone(b.d1)),
+      field(t("5거래일", "5 sessions"), rate(b.w1, true), tone(b.w1)),
+      field(t("20거래일", "20 sessions"), rate(b.m1, true), tone(b.m1))),
+    b.spark?.length > 1 ? spark(b.spark) : null);
+  const source = (id, name) => link(`${CREDIT_SOURCE}${id}`, null, name);
+  return [
+    c ? h("div", null, h("div", { class: "credit-line" }, h("b", { text: t("신용거래융자 잔고", "Margin loan balance") }), dataTime(c.date)),
+      balance(t("전체", "Total"), c),
+      balance("KOSPI", c.segments?.kospi || { value: c.kospi }),
+      balance("KOSDAQ", c.segments?.kosdaq || { value: c.kosdaq }),
+      h("small", { class: "muted", text: t("추세선: 최근 최대 60거래일 · 시장별 세로축은 서로 다름",
+        "Trends: up to 60 sessions · charts use separate scales") })) : null,
+    d ? h("div", { class: "credit-side" },
+      h("div", { class: "credit-line" }, h("b", { text: t("투자자예탁금", "Investor deposits") }), dataTime(d.date)),
+      h("dl", { class: "credit-stats" }, field(t("잔액", "Balance"), trillion(d.value)),
+        field(t("5거래일", "5 sessions"), rate(d.w1, true), tone(d.w1)),
+        field(t("20거래일", "20 sessions"), rate(d.m1, true), tone(d.m1))),
+      d.spark?.length > 1 ? spark(d.spark) : null,
+      r.credit_to_deposit != null ? h("small", { class: "muted", text: t(`예탁금 대비 신용융자 ${rate(r.credit_to_deposit)}`,
+        `Margin loans as a share of deposits: ${rate(r.credit_to_deposit)}`) }) : null) : null,
+    h("div", { class: "credit-side" },
+      h("div", { class: "credit-line" }, h("b", { text: t("위탁매매 미수금·반대매매", "Unsettled balances & forced sales") }), dataTime(s?.date)),
+      s ? h("dl", { class: "credit-stats" },
+        field(t("미수금", "Unsettled balance"), amount(s.receivables)),
+        field(t("실제 반대매매", "Actual forced sales"), amount(s.forced_sales)),
+        field(t("미수금 대비", "Share of unsettled"), rate(s.forced_sales_pct))) :
+        h("small", { class: "muted", text: t("아직 확인된 미수금 자료가 없습니다.", "Unsettled-balance data is not available yet.") }),
+      h("small", { class: "muted", text: t("위탁매매 미수금에 대한 반대매매만 집계하며, 전체 강제매도를 뜻하지 않습니다.",
+        "Covers forced sales for unsettled brokerage balances only, not all forced liquidations.") })),
+    h("p", { class: "credit-sources muted" }, t("출처: 금융투자협회", "Source: KOFIA"), " · ",
+      source("STATSCU0100000070", t("신용공여 잔고", "Credit balances")), " · ",
+      source("STATSCU0100000060", t("증시자금추이", "Market funding")))
+  ];
+}
+
+function renderMarketCredit(d) {
+  $("#marketCredit").hidden = false;
+  $("#marketCreditBody").replaceChildren(...marketCreditContent(d.retail).filter(Boolean));
 }
 
 // ---------- 테마 지도: 테마별 대표 종목(평균 등락) · 오늘/1주/1개월
@@ -1110,7 +1147,7 @@ function render(d, languageChange = false) {
   renderBrief(d); renderKorea(d); renderTickers(d); renderFG(d); renderSemi(d); renderMarket(d);
   if (languageChange) renderWatch(); else refreshWatch(true);
   renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
-  renderForeign(d); renderOvernight(d); renderFilings(d); renderValueup(d); renderSignals(d); renderThemes(d); renderKrNews(d);
+  renderForeign(d); renderOvernight(d); renderFilings(d); renderValueup(d); renderSignals(d); renderMarketCredit(d); renderThemes(d); renderKrNews(d);
   renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
   if (typeof renderDisguise === "function") renderDisguise(d);  // 회사용 위장 화면(disguise.js)
   if (typeof renderMobile === "function") renderMobile(d, !languageChange);
@@ -1180,7 +1217,7 @@ function pickPanel(id, scroll = true) {
   return true;
 }
 // 메뉴 하나가 여러 칸을 맡는다(메뉴 = 묶음의 첫 칸). 지수 칩·관심 검색으로 고른 칸도 그 묶음 메뉴가 켜진다
-const NAV_GROUP = { brief: ["brief", "korea", "koreaMore"], watch: ["watch"], market: ["market", "etf", "flows"], foreign: ["foreign", "overnight", "valueup"],
+const NAV_GROUP = { brief: ["brief", "korea", "koreaMore"], watch: ["watch"], market: ["market", "etf", "flows"], marketCredit: ["marketCredit"], foreign: ["foreign", "overnight", "valueup"],
   fg: ["fg", "semi", "apt"], rates: ["rates", "prices", "signals"], heat: ["heat", "themes"], news: ["news", "world", "filings", "krnews"], cal: ["cal"] };
 const homeSectionLinks = document.querySelectorAll('.home-nav a[href^="#"]');
 function navOn(id) {

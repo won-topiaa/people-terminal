@@ -1719,6 +1719,33 @@ class ForeignViewTest(unittest.TestCase):
 
 
 class ResearchRefreshTest(unittest.TestCase):
+    def test_listed_companies_reads_both_markets_and_rejects_incomplete_pages(self):
+        import json
+        from datetime import date
+        from unittest.mock import patch
+        from terminal import research_sources as feeds
+
+        def stock(code, name, exchange, cap, kind="stock"):
+            return {"itemCode": code, "stockName": name, "stockExchangeType": {"code": exchange},
+                    "stockEndType": kind, "marketValue": cap, "localTradedAt": "2026-12-10T16:00:00+09:00"}
+
+        def page(number, total, stocks):
+            return json.dumps({"page": number, "pageSize": 100, "totalCount": total, "stocks": stocks}).encode()
+
+        first = page(1, 101, [stock("005930", "삼성전자", "KS", "10,000")] +
+                     [stock(f"{i:06}", "ETF", "KS", 100, "etf") for i in range(99)])
+        second = page(2, 101, [stock("005935", "삼성전자우", "KS", 500)])
+        kosdaq = page(1, 1, [stock("196170", "알테오젠", "KQ", 1000)])
+        with patch.object(feeds, "get", side_effect=[first, second, kosdaq]) as get:
+            data = feeds.listed_companies(None, date(2026, 12, 11))
+        self.assertEqual([call.args[2]["page"] for call in get.call_args_list], [1, 2, 1])
+        self.assertEqual(data["through"], "2026-12-10")
+        self.assertEqual([(r["code"], r["market"], r["cap"]) for r in data["rows"]],
+                         [("005930", "KOSPI", 10000), ("196170", "KOSDAQ", 1000), ("005935", "KOSPI", 500)])
+        with patch.object(feeds, "get", side_effect=[first, page(2, 101, [])]):
+            with self.assertRaisesRegex(feeds.SourceError, "Incomplete listing page"):
+                feeds.listed_companies(None, date(2026, 12, 11))
+
     def test_ecos_industry_cycle_computes_yoy_and_preserves_missing_inventory(self):
         from datetime import date
         from unittest.mock import patch
@@ -1843,14 +1870,17 @@ class ResearchRefreshTest(unittest.TestCase):
                     "through": "2026-10", "source": "ECOS", "source_url": "https://ecos.bok.or.kr/",
                     "series": {key: {"rows": [{"month": "2026-10", "production_yoy_pct": 1.0,
                                                "inventory_yoy_pct": None}]}
-                               for key in RS.feeds.INDUSTRY_CYCLE}}):
+                               for key in RS.feeds.INDUSTRY_CYCLE}}), \
+                patch.object(RS.feeds, "listed_companies", return_value={"through": "2026-12-07", "source": "Naver Finance",
+                    "rows": [{"code": "005930", "name": "삼성전자", "market": "KOSPI", "cap": 1000},
+                             {"code": "196170", "name": "알테오젠", "market": "KOSDAQ", "cap": 500}]}):
             RS.refresh_soon(now)
             RS.refresh_soon(now)
-            self.assertEqual(thread.call_count, 4)
-            trade, ports, freight_worker, industry_worker = [c.kwargs for c in thread.call_args_list]
+            self.assertEqual(thread.call_count, 5)
+            trade, ports, freight_worker, industry_worker, companies_worker = [c.kwargs for c in thread.call_args_list]
             with self.assertLogs(RS.log, level="WARNING"):
                 trade["target"](*trade["args"])
-            for worker in (ports, freight_worker, industry_worker):
+            for worker in (ports, freight_worker, industry_worker, companies_worker):
                 worker["target"](*worker["args"])
             self.assertEqual(RS.snapshot("trade")["year"], 2025)
             self.assertEqual(RS.snapshot("logistics")["freight"]["month"], "2026-11")
@@ -1861,6 +1891,7 @@ class ResearchRefreshTest(unittest.TestCase):
             RS._records.clear()
             RS.load()
             self.assertEqual(RS.snapshot("logistics")["freight"], freight)
+            self.assertEqual(len(RS.snapshot("companies")["rows"]), 2)
             self.assertEqual(RS.snapshot("industry")["through"], "2026-10")
             self.assertEqual(RS.status()["trade"]["next_check_at"], (now + timedelta(hours=2)).isoformat())
             thread.reset_mock()
@@ -2015,6 +2046,22 @@ class SecondTierTest(unittest.TestCase):
                 self.assertGreater(flow["world"]["usd"], sum(values))
                 self.assertEqual(len(flow["concentration"]), 2)
 
+    def test_research_joins_valuation_without_limiting_directory_coverage(self):
+        from unittest.mock import patch
+        from terminal import build
+
+        rows = [{"code": f"{i:06}", "name": f"Company {i}", "market": "KOSPI" if i < 10 else "KOSDAQ",
+                 "cap": 1000 - i} for i in range(1, 21)]
+        valuation = {"date": "2026-12-09", "rows": [{"code": "000001", "name_en": "First company", "pbr": 1.2, "div": 0.0}]}
+        with patch.object(build.RS, "snapshot", return_value={"through": "2026-12-10", "rows": rows}), \
+                patch.object(build.F, "valuation", return_value=valuation):
+            companies = build._research_companies()
+        self.assertEqual(len(companies["rows"]), 20)
+        self.assertEqual(companies["valuation_date"], "2026-12-09")
+        self.assertEqual(companies["rows"][0]["div"], 0.0)
+        self.assertEqual(companies["rows"][-1]["market"], "KOSDAQ")
+        self.assertIsNone(companies["rows"][-1]["pbr"])
+
     def test_research_ownership_uses_only_a_linked_dart_report(self):
         from unittest.mock import patch
         import server
@@ -2120,9 +2167,40 @@ class SecondTierTest(unittest.TestCase):
             v = R.view()
             self.assertEqual(v["deposit"]["w1"], round((s[-1]["TMPV2"] / s[-6]["TMPV2"] - 1) * 100, 1))
             self.assertIsNone(v["credit"]["w1"])                              # 하루치뿐이면 변화 없음
+            self.assertIsNone(v["credit"]["d1"])
             self.assertEqual(v["credit_to_deposit"], round(247624 / s[-1]["TMPV2"] * 100, 1))
         finally:
             R._DATA = saved
+
+    def test_retail_separates_credit_changes_and_unsettled_forced_sales(self):
+        from unittest.mock import patch
+        from terminal import retail as R
+
+        deposit = [{"TMPV1": "20261208", "TMPV2": 91325878, "TMPV5": 970518, "TMPV6": 3590, "TMPV7": 0.4}]
+        credit = [{"TMPV1": "20261209", "TMPV2": 24907200, "TMPV3": 18910645, "TMPV4": 5996555},
+                  {"TMPV1": "20261208", "TMPV2": 24846105, "TMPV3": 18860839, "TMPV4": 5985266}]
+        with patch.object(R, "_query", side_effect=[deposit, credit]):
+            fresh = R.refresh(at("2026-12-10T09:00:00"))
+        with patch.object(R, "_DATA", fresh):
+            view = R.view()
+        self.assertEqual(view["credit"]["d1"], 611)
+        self.assertEqual(view["credit"]["segments"]["kosdaq"]["spark"], [59853, 59966])
+        self.assertEqual(view["credit"]["segments"]["kospi"]["d1"], 498)
+        self.assertNotIn("credit_to_deposit", view)
+        self.assertEqual(view["settlement"], {"date": "2026-12-08", "receivables": 9705,
+                                             "forced_sales": 36, "forced_sales_pct": 0.4})
+
+    def test_retail_refreshes_legacy_cache_without_waiting_six_hours(self):
+        from unittest.mock import patch
+        from terminal import retail as R
+
+        now = at("2026-12-10T09:00:00")
+        previous = {"at": "2026-12-10T08:55:00+09:00", "credit": [], "deposit": []}
+        with patch.object(R, "_DATA", previous), patch.object(R, "_tried", None), patch.object(R, "_query", return_value=[]):
+            self.assertTrue(R.stale(now))
+            refreshed = R.refresh(now)
+        with patch.object(R, "_DATA", refreshed), patch.object(R, "_tried", None):
+            self.assertFalse(R.stale(now))
 
     def test_shareholder_returns_by_code(self):
         from datetime import date

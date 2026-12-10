@@ -311,21 +311,65 @@ function renderIndustryCycle(data) {
         "Source: Bank of Korea ECOS · National Data Office industry indices (901Y032)")));
 }
 
-function renderCompanies() {
-  const data = snapshot?.companies;
-  $("#researchGroups").hidden = isStatic || !snapshot;
-  renderInvestorProfiles(snapshot?.investor_profiles, snapshot?.ownership);
-  $("#researchCompanyRows").replaceChildren(...(data ? [
-    h("p", { class: "muted small" }, t("시가총액 기준 최대 10개 종목", "Up to 10 stocks by market cap"), " · ",
-      link("https://m.stock.naver.com/", null, t("출처: 네이버 증권", "Source: Naver Finance"))),
-    dataTime(data.date),
+const COMPANY_PAGE_SIZE = 30;
+let companyPage = 0;
+const companySearch = $("#researchCompanySearch"), companyMarket = $("#researchCompanyMarket");
+const normalizeCompanyQuery = (text) => (text || "").normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+
+function renderCompanyRows() {
+  const rows = snapshot?.companies?.rows || [], market = companyMarket.value;
+  const query = normalizeCompanyQuery(companySearch.value);
+  const matching = rows.filter((row) => (!market || (row.market || "KOSPI") === market)
+    && (!query || [row.code, row.name, row.name_en].some((value) => normalizeCompanyQuery(value).includes(query))));
+  const total = matching.length;
+  companyPage = Math.min(companyPage, Math.max(0, Math.ceil(total / COMPANY_PAGE_SIZE) - 1));
+  const start = companyPage * COMPANY_PAGE_SIZE, end = Math.min(start + COMPANY_PAGE_SIZE, total);
+  $("#researchCompanyCount").textContent = total ? t(
+    `${fmt(total, 0)}종목 중 ${fmt(start + 1, 0)}–${fmt(end, 0)} 표시`,
+    `Showing ${fmt(start + 1, 0)}–${fmt(end, 0)} of ${fmt(total, 0)} stocks`) : "";
+  $("#researchCompanyPages").hidden = total <= COMPANY_PAGE_SIZE;
+  $("#researchCompanyPrev").disabled = start === 0;
+  $("#researchCompanyNext").disabled = end === total;
+  const capText = (cap) => {
+    if (cap == null) return "—";
+    if (cap >= 10000) return t(`${fmt(cap / 10000)}조`, `₩${fmt(cap / 10000)}tn`);
+    return t(`${fmt(cap, 0)}억`, `₩${fmt(cap / 10)}bn`);
+  };
+  $("#researchCompanyRows").replaceChildren(...(total ? [
     h("table", { class: "etf-t research-companies" },
-      h("thead", null, h("tr", null, ...[t("기업", "Company"), "PBR", t("배당수익률", "Dividend yield")].map((text) => h("th", { scope: "col", text })))),
-      h("tbody", null, ...data.rows.map((row) => h("tr", null,
-        h("td", null, companyLink(row, row.name, row.name_en, row.url), h("small", { class: "muted", text: row.code })),
+      h("thead", null, h("tr", null, ...[t("기업", "Company"), t("시총", "Market cap"), "PBR", t("배당률", "Yield")].map((text) => h("th", { scope: "col", text })))),
+      h("tbody", null, ...matching.slice(start, end).map((row) => h("tr", null,
+        h("td", null, companyLink(row, row.name, row.name_en, row.url),
+          h("small", { class: "muted", text: `${row.market || "KOSPI"} · ${row.code}` })),
+        h("td", { text: capText(row.cap) }),
         h("td", { text: row.pbr == null ? "—" : `${fmt(row.pbr)}${t("배", "x")}` }),
         h("td", { text: row.div == null ? "—" : `${fmt(row.div)}%` })))))
-  ] : snapshot ? [note(t("기업 자료를 사용할 수 없습니다.", "Company data is unavailable."))] : []));
+  ] : rows.length ? [note(t("조건에 맞는 종목이 없습니다.", "No stocks match these filters."))]
+    : snapshot ? [note(t("기업 자료를 사용할 수 없습니다.", "Company data is unavailable."))] : []));
+}
+
+function renderCompanies() {
+  const data = snapshot?.companies;
+  const delayed = snapshot?.refresh?.companies?.error;
+  $("#researchGroups").hidden = isStatic || !snapshot;
+  $("#researchCompanyControls").hidden = !data?.rows.length;
+  companyMarket.options[0].textContent = t("전체", "All markets");
+  const coverage = $("#researchCompanyCoverage");
+  coverage.replaceChildren();
+  if (data?.rows.length) {
+    coverage.append(data.directory ?
+      t("코스피·코스닥 상장 종목, 시가총액 순 · ETF·ETN 제외", "KOSPI & KOSDAQ listings by market cap · excludes ETFs and ETNs") :
+      t("전체 목록이 없어 현재 확인 가능한 코스피 대형주만 표시합니다.", "Full directory unavailable; showing available KOSPI large caps."),
+      " · ", link("https://m.stock.naver.com/", null, t("출처: 네이버 증권", "Source: Naver Finance")));
+    const stamp = dataTime(data.date);
+    if (stamp) coverage.append(" · ", stamp);
+    if (data.valuation_date && data.directory) coverage.append(h("span", { class: "research-company-note" },
+      t("PBR·배당수익률은 확인된 종목만 표시", "PBR and dividend yield shown where available"), " · ", dataTime(data.valuation_date)));
+    if (delayed && data.directory) coverage.append(h("span", { class: "research-company-note" },
+      t("목록 갱신이 지연되어 마지막 확인 자료를 표시합니다.", "Refresh delayed; showing the last verified directory.")));
+  }
+  renderCompanyRows();
+  renderInvestorProfiles(snapshot?.investor_profiles, snapshot?.ownership);
 }
 
 function renderInvestorProfiles(profiles, ownership) {
@@ -409,6 +453,16 @@ $("#researchMore").addEventListener("click", () => {
   $("#researchList").children[index]?.querySelector("a")?.focus();
 });
 $("#researchRetry").addEventListener("click", loadResearch);
+const filterCompanies = () => { companyPage = 0; renderCompanyRows(); };
+companySearch.addEventListener("input", filterCompanies);
+companyMarket.addEventListener("change", filterCompanies);
+for (const [id, step] of [["researchCompanyPrev", -1], ["researchCompanyNext", 1]]) {
+  $(`#${id}`).addEventListener("click", () => {
+    companyPage += step;
+    renderCompanyRows();
+    $("#researchCompanyCount").focus();
+  });
+}
 $("#preliminaryRelease").addEventListener("change", (event) => {
   selectedPreliminaryRelease = event.target.value;
   renderPreliminaryExports(preliminaryData);

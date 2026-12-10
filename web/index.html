@@ -89,6 +89,7 @@
       <a href="#brief" data-icon="thermo">브리핑</a>
       <a href="#watch" data-icon="star">관심</a>
       <a href="#market" data-icon="chart">시장</a>
+      <a href="#marketCredit" data-icon="percent">주식시장 신용</a>
       <a href="#foreign" data-icon="globe">외국인</a>
       <a href="#fg" data-icon="gauge">공포탐욕</a>
       <a href="#rates" data-icon="percent">금리·물가</a>
@@ -184,6 +185,11 @@
         <section class="panel o13" id="flows" aria-labelledby="flowsT">
           <div class="ph"><h2 id="flowsT" data-icon="users">수급</h2></div>
           <div class="pb flows" id="flowsBody"></div>
+        </section>
+
+        <section class="panel o13" id="marketCredit" aria-labelledby="marketCreditT" hidden>
+          <div class="ph"><h2 id="marketCreditT" data-icon="percent">주식시장 신용</h2></div>
+          <div class="pb market-credit" id="marketCreditBody"></div>
         </section>
 
         <!-- 외국인 투자자: 달러로 본 지수 · 종목별 외국인 순매수·순매도 · 외국인 한도 -->
@@ -395,13 +401,12 @@
           <p class="pfoot" id="krHours"></p>
         </section>
 
-        <!-- 한국 경제 신호: 수출 잠정치(관세청 10일·20일·월) · 개인 투자자 온도(예탁금·신용융자) -->
+        <!-- 한국 경제 신호: 수출 잠정치(관세청 10일·20일·월) -->
         <section class="panel o19" id="signals" aria-labelledby="signalsT" hidden>
           <div class="ph"><h2 id="signalsT" data-icon="chart">한국 경제 신호</h2><div class="act"><span class="chip" id="exportsAi" hidden>AI 요약</span></div></div>
           <div class="tbl ex" id="exportsTbl"></div>
           <p class="fx-note" id="exportsNote" hidden></p>
-          <div class="tbl rt" id="retailTbl"></div>
-          <p class="pfoot" id="signalsFoot">관세청 수출입 현황(잠정치) · 금융투자협회</p>
+          <p class="pfoot" id="signalsFoot">관세청 수출입 현황(잠정치)</p>
         </section>
       </div>
 
@@ -428,7 +433,7 @@
 <nav class="tabbar" aria-label="탭">
   <a href="#brief" data-icon="thermo" data-for="brief korea koreaMore fg semi">브리핑</a>
   <a href="#watch" data-icon="star" data-for="watch">관심</a>
-  <a href="#market" data-icon="chart" data-for="market heat flows etf foreign overnight valueup themes">시장</a>
+  <a href="#market" data-icon="chart" data-for="market heat flows marketCredit etf foreign overnight valueup themes">시장</a>
   <a href="#rates" data-icon="percent" data-for="rates prices apt signals">생활</a>
   <a href="#world" data-icon="news" data-for="world news cal filings krnews">뉴스</a>
 </nav>

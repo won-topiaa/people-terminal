@@ -1,4 +1,4 @@
-"""Collectors for public trade, logistics, and industry data used by Korea Research."""
+"""Collectors for public data used by Korea Research."""
 
 import io
 import json
@@ -16,6 +16,7 @@ from zipfile import ZipFile
 import requests
 
 from . import exports as X
+from . import sources as S
 
 log = logging.getLogger(__name__)
 
@@ -146,6 +147,44 @@ def industry_cycle(session: requests.Session, today: date) -> dict:
     through = max(row["month"] for item in series.values() for row in item["rows"])
     return {"through": through, "source": "Bank of Korea ECOS / National Data Office",
             "source_url": "https://ecos.bok.or.kr/", "series": series}
+
+
+def listed_companies(session: requests.Session, today: date) -> dict:
+    """Fetch both boards in bulk without querying individual stock pages."""
+    page_size = 100
+    rows = {}
+    through = ""
+    for market, exchange in (("KOSPI", "KS"), ("KOSDAQ", "KQ")):
+        page, first_total = 1, None
+        url = f"{S.NAVER_M}/api/stocks/marketValue/{market}"
+        while True:
+            data = json.loads(get(session, url, {"page": page, "pageSize": page_size}))
+            total, stocks = data["totalCount"], data["stocks"]
+            if (data["page"] != page or data["pageSize"] != page_size or not 1 <= total <= 10000
+                    or len(stocks) != min(page_size, total - (page - 1) * page_size)
+                    or (first_total is not None and total != first_total)):
+                raise SourceError(f"Incomplete listing page: {market} {page}")
+            first_total = total
+            for stock in stocks:
+                if stock.get("stockEndType") != "stock":
+                    continue
+                code, name = stock["itemCode"], stock["stockName"]
+                if (not re.fullmatch(r"[0-9][0-9A-Z]{5}", code) or not name or code in rows
+                        or stock["stockExchangeType"]["code"] != exchange):
+                    raise SourceError(f"Inconsistent stock listing: {market} {page}")
+                traded = (stock.get("localTradedAt") or "")[:10]
+                if traded and date.fromisoformat(traded) <= today:
+                    through = max(through, traded)
+                cap = S.num(stock.get("marketValue"))
+                rows[code] = {"code": code, "name": name, "market": market,
+                              "cap": int(cap) if cap and math.isfinite(cap) and cap > 0 else None}
+            if page * page_size >= total:
+                break
+            page += 1
+    if not through or {r["market"] for r in rows.values()} != {"KOSPI", "KOSDAQ"}:
+        raise SourceError("Incomplete KOSPI/KOSDAQ stock directory")
+    return {"through": through, "source": "Naver Finance",
+            "rows": sorted(rows.values(), key=lambda r: (-(r["cap"] or 0), r["code"]))}
 
 
 def save_json(path: Path, data: dict) -> None:

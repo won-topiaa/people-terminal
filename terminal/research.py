@@ -17,7 +17,7 @@ from . import sources as S
 log = logging.getLogger(__name__)
 PATH = S.CACHE / "research"
 EVERY = {"trade": timedelta(days=7), "ports": timedelta(days=1), "freight": timedelta(days=1),
-         "industry": timedelta(days=1)}
+         "industry": timedelta(days=1), "companies": timedelta(days=1)}
 RETRY = timedelta(minutes=30)
 MAX_RETRIES = 2
 _records: dict[str, dict] = {}
@@ -39,7 +39,11 @@ def _seed(name: str) -> dict | None:
 
 
 def _current(name: str, record: dict) -> dict | None:
-    seed = _seed("trade") if name == "trade" else (_seed("logistics") or {}).get(name)
+    seed = None
+    if name == "trade":
+        seed = _seed("trade")
+    elif name in ("ports", "freight"):
+        seed = (_seed("logistics") or {}).get(name)
     return record.get("data") or seed
 
 
@@ -49,13 +53,13 @@ def snapshot(name: str) -> dict | None:
         return _current(name, records.get(name, {}))
     if name == "logistics":
         return {key: _current(key, records.get(key, {})) for key in ("ports", "freight")}
-    if name == "industry":
+    if name in ("industry", "companies"):
         return _current(name, records.get(name, {}))
     return _seed(name)
 
 
 def _period(name: str, data: dict) -> str:
-    return str(data[{"trade": "year", "ports": "through", "freight": "month", "industry": "through"}[name]])
+    return str(data[{"trade": "year", "ports": "through", "freight": "month", "industry": "through", "companies": "through"}[name]])
 
 
 def load() -> None:
@@ -95,6 +99,11 @@ def load() -> None:
                             or data["series"].keys() != feeds.INDUSTRY_CYCLE.keys()
                             or any(not item.get("rows") for item in data["series"].values())):
                         raise ValueError("Incomplete industry-cycle cache")
+                elif name == "companies":
+                    if ({r["market"] for r in data["rows"]} != {"KOSPI", "KOSDAQ"}
+                            or len({r["code"] for r in data["rows"]}) != len(data["rows"])
+                            or any(not r["name"] or "cap" not in r for r in data["rows"])):
+                        raise ValueError("Incomplete stock directory cache")
             loaded[name] = record
         except FileNotFoundError:
             continue
@@ -128,7 +137,7 @@ def _refresh(name: str, now: datetime) -> None:
     data, failures, wait = record.get("data"), 0, EVERY[name]
     updated = record.get("updated_at")
     try:
-        if current is None and name != "industry":
+        if current is None and name not in ("industry", "companies"):
             raise feeds.SourceError("No bundled or cached snapshot")
         with requests.Session() as session:
             session.headers["User-Agent"] = S._S.headers["User-Agent"]
@@ -136,6 +145,8 @@ def _refresh(name: str, now: datetime) -> None:
                 fresh = feeds.trade(session, now.date(), current, staging=PATH / "trade-staging.json")
             elif name == "industry":
                 fresh = feeds.industry_cycle(session, now.date())
+            elif name == "companies":
+                fresh = feeds.listed_companies(session, now.date())
             else:
                 fresh = getattr(feeds, name)(session, now.date(), current)
         if current is not None and _period(name, fresh) < _period(name, current):

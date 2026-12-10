@@ -47,16 +47,26 @@ def usd_kospi_return(market: dict, usd_view: dict | None) -> dict | None:
     return {"from": month["from"], "to": days[-1], "krw_pct": month["krw"], "usd_pct": month["usd"]}
 
 
+def _research_companies() -> dict | None:
+    directory = RS.snapshot("companies")
+    valuation = F.valuation() or {}
+    metrics = {row["code"]: row for row in valuation.get("rows", [])}
+    if not directory and not metrics:
+        return None
+    rows = directory["rows"] if directory else [
+        {**r, "market": "KOSPI"} for r in sorted(metrics.values(), key=lambda r: r["cap"], reverse=True)]
+    return {"date": directory["through"] if directory else valuation["date"],
+            "valuation_date": valuation.get("date"), "directory": directory is not None,
+            "rows": [{**{k: row[k] for k in ("code", "name", "market", "cap")},
+                      "name_en": metrics.get(row["code"], {}).get("name_en") or N.en(row["name"]),
+                      "pbr": metrics.get(row["code"], {}).get("pbr"), "div": metrics.get(row["code"], {}).get("div"),
+                      "url": f"{S.NAVER_M}/domestic/stock/{row['code']}/total"} for row in rows]}
+
+
 def research_view(today: date, life: dict | None) -> dict:
     profiles = RS.snapshot("investors")
-    valuation = F.valuation()
-    companies = None
-    if valuation:
-        rows = sorted(valuation["rows"], key=lambda r: r["cap"], reverse=True)[:10]
-        companies = {"date": valuation["date"], "rows": [
-            {k: r[k] for k in ("code", "name", "name_en", "pbr", "div", "url")} for r in rows]}
     return {"filings": FL.research(today), "semiconductor_exports": (life or {}).get("semiconductor_exports"),
-            "companies": companies, "trade": RS.snapshot("trade"), "logistics": RS.snapshot("logistics"),
+            "companies": _research_companies(), "trade": RS.snapshot("trade"), "logistics": RS.snapshot("logistics"),
             "investor_profiles": profiles, "ownership": G.research_ownership(profiles or {}),
             "industry_exports": X.industry_releases(),
             "industry_cycle": RS.snapshot("industry"),

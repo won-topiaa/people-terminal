@@ -148,9 +148,29 @@
           <div class="pb" id="investorProfiles"></div>
         </section>
         <section class="panel">
-          <div class="ph"><h2><span data-l="ko">코스피 대형주</span><span data-l="en">KOSPI large caps</span></h2></div>
+          <div class="ph"><h2><span data-l="ko">코스피·코스닥 종목</span><span data-l="en">KOSPI &amp; KOSDAQ stocks</span></h2></div>
           <div class="pb">
+            <p class="muted small" id="researchCompanyCoverage"></p>
+            <div class="research-company-controls" id="researchCompanyControls" hidden>
+              <label>
+                <span data-l="ko">종목명·코드</span><span data-l="en">Stock name or code</span>
+                <input type="search" id="researchCompanySearch" autocomplete="off">
+              </label>
+              <label>
+                <span data-l="ko">시장</span><span data-l="en">Market</span>
+                <select id="researchCompanyMarket">
+                  <option value="">전체</option>
+                  <option value="KOSPI">KOSPI</option>
+                  <option value="KOSDAQ">KOSDAQ</option>
+                </select>
+              </label>
+            </div>
+            <p class="muted small" id="researchCompanyCount" role="status" tabindex="-1"></p>
             <div id="researchCompanyRows"></div>
+            <div class="research-company-pages" id="researchCompanyPages" hidden>
+              <button type="button" class="text-btn" id="researchCompanyPrev"><span data-l="ko">이전</span><span data-l="en">Previous</span></button>
+              <button type="button" class="text-btn" id="researchCompanyNext"><span data-l="ko">다음</span><span data-l="en">Next</span></button>
+            </div>
             <a href="groups.html" class="ki-source" id="researchGroups"><span data-l="ko">한국 기업 그룹 지도</span><span data-l="en">Korean business group map</span></a>
           </div>
         </section>
