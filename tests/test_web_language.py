@@ -680,6 +680,8 @@ class WebLanguageTest(unittest.TestCase):
         self.assertFalse(page.locator(".tb-nav a[href='research.html']").is_visible())
         self.assertEqual(nav.get_by_role("link", name="On-chain").get_attribute("href"), "onchain.html")
         self.assertEqual(nav.get_by_role("link", name="Backtest").get_attribute("href"), "backtest.html")
+        self.assertEqual(nav.get_by_role("link", name="Groups").get_attribute("href"), "groups.html")
+        self.assertEqual(nav.get_by_role("link", name="ETF sectors").get_attribute("href"), "etf.html")
 
         nav.get_by_role("link", name="Calendar").click()
         page.wait_for_url(SITE + "?lang=en#cal")
@@ -691,6 +693,19 @@ class WebLanguageTest(unittest.TestCase):
         self.assertFalse(page.locator(".home-nav").is_visible())
         self.assertTrue(page.locator("#m").get_by_role("link", name="On-chain").is_visible())
         self.assertTrue(page.locator("#m").get_by_role("link", name="Backtest").is_visible())
+        for name in ("Groups", "ETF sectors"):
+            self.assertTrue(page.locator("#m .m-pages").get_by_role("link", name=name).is_visible())
+        page.set_viewport_size({"width": 320, "height": 700})
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 320)
+        self.assertLessEqual(page.locator("#m .m-backtest").bounding_box()["x"] + page.locator("#m .m-backtest").bounding_box()["width"], 320)
+
+        for path in ("stock.html?code=017670", "guide.html", "research.html", "onchain.html", "backtest.html"):
+            with self.subTest(path=path):
+                page.set_viewport_size({"width": 1280, "height": 800})
+                page.goto(SITE + path)
+                top = page.locator(".tb-nav")
+                for href in ("groups.html", "etf.html"):
+                    self.assertTrue(top.locator(f"a.tb-page[href='{href}']").is_visible())
 
     def test_backtest_selects_stock_and_renders_comparison_on_mobile(self):
         page = self.page
