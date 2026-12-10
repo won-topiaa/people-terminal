@@ -15,6 +15,7 @@
 <script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
 <script>try{if(localStorage.getItem("pt.marketColors")==="global")document.documentElement.dataset.marketColors="global";}catch(e){}</script>
 <script>try{var m=localStorage.getItem("pt.disguise");var q=new URLSearchParams(location.search).get("lang"),s=localStorage.getItem("pt.lang"),l=(q==="en"||q==="ko")?q:(s==="en"||s==="ko")?s:(/^ko\b/i.test((navigator.languages&&navigator.languages[0])||navigator.language||"ko")?"ko":"en");var n=(l==="en"?{sheet:"Status_Report.xlsx",slides:"Work Report.pptx",mail:"Inbox - Mail"}:{sheet:"업무현황.xlsx",slides:"업무보고.pptx",mail:"받은편지함 - 메일"})[m];if(n){document.documentElement.classList.add("disguise-on");document.title=n;}}catch(e){}</script>
+<script>try{var lu=new URLSearchParams(location.search),ld=localStorage.getItem("pt.disguise");if(!location.hash&&!lu.has("tab")&&lu.get("view")!=="terminal"&&["sheet","slides","mail"].indexOf(ld)<0&&!sessionStorage.getItem("pt.terminal"))document.documentElement.classList.add("landing-on");}catch(e){}</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#ECEDF2" media="(prefers-color-scheme: light)">
@@ -27,6 +28,30 @@
 <link rel="stylesheet" href="mobile.css">
 </head>
 <body>
+<!-- 첫 화면: 브라우저 세션에서 처음 들어올 때만. '터미널 열기'를 누르면 아래 터미널로 -->
+<section class="landing" id="landing" aria-labelledby="lpTitle">
+  <header class="lp-top">
+    <a class="lp-brand" href="./?view=terminal" data-lp-open><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" width="28" height="28"><rect width="32" height="32" rx="8" fill="#0B1220"/><path d="M7 11 L12 16 L7 21" fill="none" stroke="#35C48F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="15" y="17" width="3" height="5" rx="1" fill="#E8EDF4" opacity="0.5"/><rect x="19.5" y="13" width="3" height="9" rx="1" fill="#E8EDF4" opacity="0.78"/><rect x="24" y="8.5" width="3" height="13.5" rx="1" fill="#35C48F"/></svg></span><span>worker's terminal</span></a>
+    <nav class="lp-nav" aria-label="메뉴">
+      <a href="stock.html?code=005930" id="lpStocks">종목</a>
+      <a href="research.html" id="lpResearch">리서치</a>
+      <a href="onchain.html" id="lpOnchain">온체인</a>
+      <button type="button" class="lp-lang" id="lpLang">EN</button>
+      <button type="button" class="lp-open" data-lp-open id="lpOpenTop">터미널 열기</button>
+    </nav>
+  </header>
+  <div class="lp-hero">
+    <h1 id="lpTitle">한국 주식, 한눈에.</h1>
+    <p class="lp-sub" id="lpSub"></p>
+    <button type="button" class="lp-cta" data-lp-open id="lpOpen">터미널 열기</button>
+  </div>
+  <div class="lp-ticker" id="lpTicker"><div class="lp-track" id="lpTrack"></div></div>
+  <div class="lp-board">
+    <div class="lp-grid" id="lpGrid" aria-hidden="true"></div>
+    <div class="lp-cap" id="lpCap"></div>
+  </div>
+  <div class="lp-foot" id="lpFoot"></div>
+</section>
 <div class="app">
   <div class="main home-main">
     <!-- 위쪽 막대: 로고 · 검색 · 화면 바꾸기 -->
@@ -411,5 +436,6 @@
 <script src="disguise.js"></script>
 <script src="mobile.js"></script>
 <script src="ask.js"></script>
+<script src="landing.js"></script>
 </body>
 </html>

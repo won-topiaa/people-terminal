@@ -45,7 +45,11 @@ BACKFILL = 90
 # (종류, 공시 이름 정규식, 한국어 이름표, 영어 이름표). 위에서부터 먼저 맞는 것
 KINDS = [
     ("earnings", r"잠정\)?실적|영업실적", "실적", "Earnings"),
-    ("buyback", r"자기주식취득결정|자기주식취득신탁계약체결결정|주식소각결정", "자사주", "Buyback"),
+    # 자사주는 결정·계약·결과를 나눠 적는다(결정 공시만으로 매입·소각이 끝났다고 읽히지 않게)
+    ("buyback", r"자기주식취득결과보고서", "자사주 취득 결과", "Buyback completed (result report)"),
+    ("buyback", r"주식소각결정", "자사주 소각 결정", "Share cancellation decision"),
+    ("buyback", r"자기주식취득신탁계약체결결정", "자사주 신탁계약 결정", "Buyback trust contract decision"),
+    ("buyback", r"자기주식취득결정", "자사주 취득 결정", "Buyback decision"),
     ("dividend", r"배당결정", "배당", "Dividend"),
     ("valueup", r"기업가치제고계획", "밸류업", "Value-up plan"),
     ("raise", r"유상증자결정|전환사채권발행결정|신주인수권부사채권발행결정|교환사채권발행결정", "자금 조달", "Capital raise"),
@@ -57,7 +61,8 @@ KINDS = [
     ("rumor", r"풍문또는보도에대한해명", "보도 해명", "Clarification"),
 ]
 _KINDS = [(k, re.compile(rx), ko, en) for k, rx, ko, en in KINDS]
-_SKIP = re.compile(r"결과보고서|자율공시\)?\s*\(.*?결과")  # 취득 '결과' 보고는 결정 공시와 겹친다
+_SKIP = re.compile(r"결과보고서|자율공시\)?\s*\(.*?결과")  # 결과 보고는 결정 공시와 겹친다(자사주 취득 결과만 따로 싣는다)
+_KEEP_RESULT = re.compile(r"자기주식취득결과보고서")
 _BRACKET = re.compile(r"^\s*\[[^\]]*\]\s*")
 
 _DATA: dict = {"at": None, "through": None, "items": {}, "errors": []}
@@ -68,7 +73,7 @@ _tried: datetime | None = None
 
 def kind_of(report_nm: str) -> tuple[str, str, str] | None:
     name = re.sub(r"\s", "", report_nm)
-    if _SKIP.search(name):
+    if _SKIP.search(name) and not _KEEP_RESULT.search(name):
         return None
     for k, rx, ko, en in _KINDS:
         if rx.search(name):
@@ -303,11 +308,18 @@ def refresh_soon(now: datetime) -> None:
     threading.Thread(target=run, name="filings", daemon=True).start()
 
 
+def _labeled(v: dict) -> dict:
+    """저장본의 이름표를 지금 규칙으로 다시 붙인다(예전 '자사주' 한 이름표 → 결정·결과를 가른 이름표)."""
+    k = kind_of(v.get("title") or "")
+    return {**v, "kind_ko": k[1], "kind_en": k[2]} if k and k[0] == v.get("kind") else v
+
+
 def _published(data: dict, today: date, days: int, limit: int, *, returns_only: bool = False) -> list[dict]:
     cut = (today - timedelta(days=days)).strftime("%Y%m%d")
     items = sorted((v for v in (data.get("items") or {}).values() if (v.get("date") or "") >= cut
                     and (not returns_only or v.get("kind") in RETURN_KINDS)),
                    key=lambda v: v["rcept_no"], reverse=True)[:limit]
+    items = [_labeled(v) for v in items]
     keep = ("rcept_no", "date", "code", "corp", "title", "kind", "kind_ko", "kind_en", "summary_ko", "summary_en", "by", "corrected")
     return [{**{k: v.get(k) for k in keep}, "corp_en": N.en(v.get("corp")),
              "url": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={v['rcept_no']}"} for v in items]
@@ -336,7 +348,7 @@ def returns_by_code(today: date, days: int = BACKFILL) -> dict[str, list[dict]]:
     out: dict[str, list[dict]] = {}
     for v in sorted((_DATA.get("items") or {}).values(), key=lambda v: v["rcept_no"], reverse=True):
         if v.get("kind") in RETURN_KINDS and (v.get("date") or "") >= cut:
-            out.setdefault(v["code"], []).append({k: v.get(k) for k in ("kind", "kind_ko", "kind_en", "date", "title", "rcept_no")})
+            out.setdefault(v["code"], []).append({k: _labeled(v).get(k) for k in ("kind", "kind_ko", "kind_en", "date", "title", "rcept_no")})
     return out
 
 
@@ -344,7 +356,7 @@ def for_code(code: str, today: date, days: int = KEEP_RETURN) -> list[dict]:
     """종목 페이지: 그 회사의 공시(남아 있는 것), 새것부터."""
     cut = (today - timedelta(days=days)).strftime("%Y%m%d")
     keep = ("rcept_no", "date", "title", "kind", "kind_ko", "kind_en", "summary_ko", "summary_en", "by")
-    return [{**{k: v.get(k) for k in keep}, "url": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={v['rcept_no']}"}
+    return [{**{k: _labeled(v).get(k) for k in keep}, "url": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={v['rcept_no']}"}
             for v in sorted((_DATA.get("items") or {}).values(), key=lambda v: v["rcept_no"], reverse=True)
             if v.get("code") == code and (v.get("date") or "") >= cut]
 

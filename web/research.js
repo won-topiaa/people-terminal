@@ -45,7 +45,8 @@ const companyLink = (item, name, englishName, fallback) => link(isStatic ? fallb
 function filingRow(item) {
   const summary = language === "en" ? item.summary_en : item.summary_ko;
   const text = summary || t(item.title, "No English summary. See the original filing for details.");
-  const kind = item.kind === "buyback" ? t("자사주", "Treasury shares") : t(item.kind_ko, item.kind_en);
+  // 서버가 결정·신탁·소각·결과를 가른 이름표를 준다. 예전 저장본처럼 영어 이름표가 없을 때만 넓은 이름으로
+  const kind = t(item.kind_ko, item.kind_en || (item.kind === "buyback" ? "Treasury shares" : englishCopy(item.kind_ko)));
   const date = stampText(item.date);
   return h("li", { class: "fi" },
     h("div", { class: "research-filing-top" }, companyLink(item, item.corp, item.corp_en),

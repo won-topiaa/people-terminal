@@ -1114,6 +1114,7 @@ function render(d, languageChange = false) {
   renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
   if (typeof renderDisguise === "function") renderDisguise(d);  // 회사용 위장 화면(disguise.js)
   if (typeof renderMobile === "function") renderMobile(d, !languageChange);
+  if (typeof renderLanding === "function") renderLanding(d);  // 첫 화면 시세 띠·대장주 칸(landing.js)
   tabEmpty();
   if (!render.done) {  // 첫 화면: 주소의 #칸 이름이 있으면 그 칸, 없으면 브리핑을 고른 상태로
     render.done = true;

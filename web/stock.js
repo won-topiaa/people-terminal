@@ -66,6 +66,8 @@ function render() {
       `${holdings.length} observations in the last 20 sessions · missing dates are omitted.`) })
   ] : [h("p", { class: "muted small", text: t("보유 비율 추이를 표시할 자료가 부족합니다.", "Not enough ownership observations for a trend.") })]));
 
+  renderRecent(s);
+
   const fil = s.filings || [];
   $("#stFil").replaceChildren(...(fil.length ? fil.slice(0, 10).map((x) => {
     const line = filingLine(x);
@@ -75,6 +77,43 @@ function render() {
     "No recent key filings, or the company is outside the top 50 we track. See DART for all filings.") })]));
   $("#stSrc").replaceChildren(`${t("출처")} `, link(s.naver, null, t("네이버 증권")), " · ",
     link(`https://dart.fss.or.kr/dsab007/main.do?textCrpNm=${encodeURIComponent(s.name)}`, null, t("DART 공시", "DART filings (Korean)")));
+}
+
+// 최근 변화: 이미 받은 자료(외국인 수급·보유, 최근 공시, 실적일)에서 가장 최근 관측치만 모아 한 줄 카드로.
+// '지난 방문 이후'가 아니라 자료별 최신 값과 그 기준일이다. 공시는 결정·결과를 서버 이름표 그대로 적고 완료로 넘겨짚지 않는다.
+const RECENT_DAYS = 14;
+function recentFilings(s) {
+  const ref = (s.as_of || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ref)) return [];
+  const d = new Date(`${ref}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - RECENT_DAYS);
+  const cut = d.toISOString().slice(0, 10).replace(/-/g, "");
+  return (s.filings || []).filter((x) => (x.date || "") >= cut).slice(0, 3);
+}
+function renderRecent(s) {
+  const flows = s.flows || [], last = flows.at(-1);
+  const card = (label, value, sub, cls = "") => h("div", { class: "rc" }, h("span", { class: "rc-l", text: label }),
+    h("b", { class: `rc-v num ${cls}`, text: value }), sub ? h("small", { class: "muted", text: sub }) : null);
+  const cards = [
+    card(t("외국인 순매수(하루)", "Foreign net buy (1D)"), eok(s.net),
+      last ? t(`${ymd8(last.date)} 기준 · 5거래일 ${eok(s.net5)}`, `${ymd8(last.date)} · 5 sessions ${eok(s.net5)}`) : t("기준일 없음", "No reference date"), tone(s.net)),
+    card(t("외국인 보유 비율", "Foreign ownership"), s.hold == null ? "-" : `${fmt(s.hold, 2)}%`,
+      s.hold_chg20 == null ? t("20거래일 변화 자료 없음", "No 20-session change") : t(`20거래일 ${pp2(s.hold_chg20)}`, `${pp2(s.hold_chg20)} over 20 sessions`), tone(s.hold_chg20)),
+    card(t("다음 실적 발표", "Next earnings"), s.earnings ? when(s.earnings) : t("확정 일정 없음", "Not scheduled"),
+      s.earnings ? t("회사가 알린 일정", "Company-announced date") : t("확정된 날짜가 나오면 표시합니다", "Shown once a date is confirmed")),
+  ];
+  const fil = recentFilings(s);
+  const filBox = h("div", { class: "rc rc-fil" }, h("span", { class: "rc-l", text: t(`최근 ${RECENT_DAYS}일 주요 공시`, `Key filings, last ${RECENT_DAYS} days`) }),
+    fil.length ? h("ul", null, ...fil.map((x) => {
+      const line = filingLine(x);
+      return h("li", null, h("span", { class: "ci-tag", text: language === "en" ? x.kind_en : x.kind_ko }), h("span", { class: "fi-d", text: ymd8(x.date) }),
+        link(x.url, { class: "rc-fl", lang: line.lang }, line.text));
+    })) : h("small", { class: "muted", text: t("추적하는 주요 공시가 없습니다. 전체 공시는 DART에서 볼 수 있습니다.",
+      "No tracked key filings. All filings are on DART (Korean).") }));
+  $("#stRecent").replaceChildren(...cards, filBox);
+  $("#stRecentT").textContent = t("최근 변화", "Recent changes");
+  $("#stRecentNote").textContent = t("자료마다 가장 최근 관측치와 그 기준일입니다. 공시는 결정과 결과를 구분해 적습니다.",
+    "Latest observation for each item, with its reference date. Filings distinguish decisions from completed results.");
 }
 
 // app.js에 있는 작은 도우미(이 쪽엔 app.js를 싣지 않는다)

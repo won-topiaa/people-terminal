@@ -1707,9 +1707,13 @@ class ForeignViewTest(unittest.TestCase):
         got = FL.pick(rows, codes)
         # 접수 번호 순(새것부터). 시각이 없어 같은 날 안에선 거래소 공시(…80…)가 먼저 온다. 회사 이름은 화면 이름(현대차)
         self.assertEqual([(x["corp"], x["kind"]) for x in got],
-                         [("현대차", "earnings"), ("삼성중공업", "contract"), ("POSCO홀딩스", "buyback")])
+                         [("현대차", "earnings"), ("삼성중공업", "contract"), ("POSCO홀딩스", "buyback"), ("POSCO홀딩스", "buyback")])
         self.assertEqual(got[1]["rcept_no"], "20261201000300")  # 같은 날 같은 공시의 정정본만
         self.assertTrue(got[1]["corrected"])
+        # 자사주는 결정과 결과를 다른 이름표로: 결정 공시만으로 매입이 끝났다고 읽히지 않게
+        self.assertEqual([(x["kind_ko"], x["kind_en"]) for x in got[2:]],
+                         [("자사주 취득 결과", "Buyback completed (result report)"), ("자사주 취득 결정", "Buyback decision")])
+        self.assertEqual(FL.kind_of("주식소각결정")[1:], ("자사주 소각 결정", "Share cancellation decision"))
         self.assertEqual(FL.kind_of("기업가치제고계획(자율공시)")[0], "valueup")
         self.assertIsNone(FL.kind_of("자기주식처분결과보고서"))
 
@@ -2131,6 +2135,7 @@ class SecondTierTest(unittest.TestCase):
                 "3": {"rcept_no": "20261130000002", "date": "20261130", "code": "005490", "kind": "contract", "kind_ko": "수주", "kind_en": "Contract", "title": "계약"}}}
             got = FL.returns_by_code(date(2026, 12, 1))
             self.assertEqual([x["kind"] for x in got["005490"]], ["buyback"])  # 90일 밖·주주환원 아닌 공시는 빼고
+            self.assertEqual(got["005490"][0]["kind_en"], "Buyback decision")  # 예전 저장본의 '자사주' 이름표도 지금 규칙으로
             self.assertEqual(len(FL.for_code("005490", date(2026, 12, 1))), 2)    # 종목 한 장: 120일 안 공시 모두
         finally:
             FL._DATA = saved

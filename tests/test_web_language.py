@@ -42,7 +42,7 @@ RESEARCH = {
     "filings": {"at": NOW, "days": 7, "return_days": 90, "partial": False, "return_partial": True,
                 "major": [EARNINGS_FILING] * 9, "returns": [{
                     "code": "005930", "corp": "삼성전자", "corp_en": "Samsung Electronics", "date": "20261024",
-                    "kind": "buyback", "kind_ko": "자사주", "title": "주식소각결정", "corrected": True,
+                    "kind": "buyback", "kind_ko": "자사주 소각 결정", "kind_en": "Share cancellation decision", "title": "주식소각결정", "corrected": True,
                     "url": "https://dart.fss.or.kr/cancellation"}]},
     "semiconductor_exports": {"as_of": "2026-10", "change_pct": 12.3, "url": "https://ecos.bok.or.kr/"},
     "industry_exports": {"at": NOW, "releases": [
@@ -96,6 +96,10 @@ ONCHAIN = {"at": NOW, "usdkrw": 1319.4, "errors": [], "source": "Hyperliquid",
                                           "no_crypto_long": {"ready": True, "accounts": 6, "median_change_pct": -2.0}}]}]}}
 
 
+# 첫 화면(랜딩)은 따로 시험하고, 나머지 시험은 터미널부터 연다
+SKIP_LANDING = 'sessionStorage.setItem("pt.terminal", "1")'
+
+
 @unittest.skipUnless(sync_playwright, "optional: install playwright and its Chromium browser")
 class WebLanguageTest(unittest.TestCase):
     @classmethod
@@ -108,6 +112,7 @@ class WebLanguageTest(unittest.TestCase):
     def setUp(self):
         # 한국어 브라우저로(언어를 고른 적이 없으면 브라우저 언어를 따른다 — 영어 브라우저 시험은 따로)
         context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
+        context.add_init_script(SKIP_LANDING)
         self.addCleanup(context.close)
         self.offline = False
         self.data = DATA
@@ -152,6 +157,65 @@ class WebLanguageTest(unittest.TestCase):
             route.fulfill(path=WEB / (path or "index.html"))
         else:
             route.fulfill(status=404, body="")
+
+    def test_landing_shows_real_quotes_once_and_opens_the_terminal(self):
+        context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
+        self.addCleanup(context.close)
+        context.route("**/*", self.serve)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        self.addCleanup(self.assertEqual, errors, [])
+        page.set_default_timeout(5000)
+        self.data = {**DATA, "leaders": {"KR": [
+            {"name": "삼성전자", "name_en": "Samsung Electronics", "code": "005930", "price": 186700, "change_pct": 2.36},
+            {"name": "SK하이닉스", "name_en": "SK hynix", "code": "000660", "price": 1253000, "change_pct": -1.2}], "US": []},
+            "flows": [{"market": "KOSPI", "date": "2026-11-24", "foreign": -5429, "rise": 432, "fall": 426}]}
+
+        page.goto(SITE)
+        landing = page.locator("#landing")
+        landing.wait_for(state="visible")
+        self.assertEqual(page.locator("#lpTitle").inner_text(), "한국 주식, 한눈에.")
+        page.locator("#lpGrid .lp-cell").first.wait_for()
+        self.assertEqual(page.locator("#lpGrid .lp-cell").count(), 2)
+        self.assertIn("+2.36%", page.locator("#lpGrid").inner_text())
+        self.assertIn("코스피", page.locator("#lpTrack .lp-run").first.inner_text())
+        self.assertIn("상승 1 · 하락 1", page.locator("#lpCap").inner_text())
+        self.assertIn("코스피 외국인", page.locator("#lpFoot").inner_text())
+        self.assertTrue(page.locator(".app").evaluate("el => el.inert"))
+
+        page.locator("#lpLang").click()
+        self.assertEqual(page.locator("#lpTitle").inner_text(), "Korean stocks, decoded.")
+        self.assertIn("Samsung Electronics", page.locator("#lpGrid").inner_text())
+        self.assertIn("1 up · 1 down", page.locator("#lpCap").inner_text())
+        page.locator("#lpLang").click()
+
+        for width in (320, 390):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 800})
+                self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+                self.assertLessEqual(page.locator("#lpOpen").bounding_box()["x"] + page.locator("#lpOpen").bounding_box()["width"], width)
+        page.set_viewport_size({"width": 1440, "height": 900})
+
+        page.locator("#lpOpen").click()
+        landing.wait_for(state="hidden")
+        self.assertFalse(page.locator(".app").evaluate("el => el.inert"))
+        self.assertEqual(page.evaluate("sessionStorage.getItem('pt.terminal')"), "1")
+        page.reload()
+        page.locator("#q").wait_for(state="visible")
+        self.assertFalse(landing.is_visible())
+
+        page.evaluate("sessionStorage.clear()")
+        for url in (f"{SITE}?view=terminal", f"{SITE}#research"):
+            with self.subTest(url=url):
+                page.goto(url)
+                page.locator("#q").wait_for(state="visible")
+                self.assertFalse(landing.is_visible())
+                page.evaluate("sessionStorage.clear()")
+        page.goto(SITE)
+        landing.wait_for(state="visible")
+        page.keyboard.press("Escape")
+        landing.wait_for(state="hidden")
 
     def test_top_search_placeholder_fits_in_both_languages(self):
         page = self.page
@@ -291,6 +355,7 @@ class WebLanguageTest(unittest.TestCase):
             "schedule": [{"date": "2026-12-10", "time_kst": "04:00", "title": "FOMC 금리 결정", "title_en": "FOMC rate decision",
                           "why": "설명", "why_en": "Why", "kind": "macro", "d_day": 9, "source": "https://example.org"}]}
         context = self.browser.new_context(viewport={"width": 1440, "height": 900}, timezone_id="America/New_York")
+        context.add_init_script(SKIP_LANDING)
         self.addCleanup(context.close)
         context.route("**/*", self.serve)
         page = context.new_page()
@@ -334,6 +399,10 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.locator("#stBars .bar.up").count(), 1)
         self.assertIn("Foreign ownership trend", page.locator("#stHoldHistory").inner_text())
         self.assertIn("35.00%", page.locator("#stHoldHistory").inner_text())
+        recent = page.locator("#stRecent").inner_text()
+        self.assertEqual(page.locator("#stRecentT").inner_text(), "Recent changes")
+        self.assertIn("Not scheduled", recent)
+        self.assertIn("No tracked key filings", recent)  # 시험 공시(10/29)는 기준일 11/24의 14일 밖
         self.assertEqual([x for x in page.locator("main").evaluate(hangul) if x != "017670.KS · KOSPI · SK텔레콤"], [])  # 원래 이름 한 번만
         self.data = {**DATA,
             "valuation": {"date": NOW, "n": 2, "per": 6.5, "cns_per": 4.86, "pbr": 1.55, "div": 2.49, "below_book": 1, "rows": [
@@ -363,6 +432,7 @@ class WebLanguageTest(unittest.TestCase):
 
     def test_english_browser_opens_in_english_and_lang_param_wins(self):
         context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="en-US")
+        context.add_init_script(SKIP_LANDING)
         self.addCleanup(context.close)
         context.route("**/*", self.serve)
         page = context.new_page()
@@ -495,6 +565,7 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("Coverage may be incomplete", filings.inner_text())
         self.assertIn("No English summary.", filings.inner_text())
         self.assertIn("Amended", filings.inner_text())
+        self.assertIn("Share cancellation decision", filings.inner_text())
         self.assertNotIn("Preliminary earnings", filings.inner_text())
         self.assertNotIn("AI summary", filings.inner_text())
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
@@ -907,6 +978,7 @@ class WebLanguageTest(unittest.TestCase):
     def test_ai_chat_on_touch_phone_avoids_keyboard_jump_and_zoom(self):
         self.chat_status = {"enabled": True, "configured": True}
         context = self.browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, locale="ko-KR")
+        context.add_init_script(SKIP_LANDING)
         self.addCleanup(context.close)
         context.route("**/*", self.serve)
         page = context.new_page()
