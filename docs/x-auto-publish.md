@@ -11,7 +11,7 @@ korea 후보는 해외 후보가 하나도 없을 때만 쓰는 예비다. 한 �
 ```
 [RSS · 구글 뉴스(무료)]  →  후보·점수·중복 제거·본문 발췌   ← terminal/x_publisher.py
         ↓  GET /api/x/candidates (Bearer X_RELAY_SECRET)
-[피클 check.sh 1시간마다]  →  올릴 것이 있고 한도가 남으면 피클을 깨움
+[피클 check.sh 2시간마다(하루 12번)]  →  올릴 것이 있고 한도가 남으면 피클을 깨움
         ↓  피클이 기사 발췌를 읽고 280자 영문 요약 작성(끝에 Sources: 언론사명)
         ↓  POST /api/x/publish
 [X API v2 POST /2/tweets, OAuth 2.0 사용자 토큰]  →  이력·오늘 수는 /opt/workers-terminal/cache/x/publish.json
@@ -42,7 +42,7 @@ korea 후보는 해외 후보가 하나도 없을 때만 쓰는 예비다. 한 �
    X_CLIENT_ID=...
    X_CLIENT_SECRET=...
    X_OAUTH2_REFRESH_TOKEN=...
-   X_DAILY_LIMIT=8        # 하루 상한. KST 날짜 기준, 6~10만 받는다(기본 8)
+   X_DAILY_LIMIT=12       # 하루 상한. KST 날짜 기준, 6~24만 받는다(기본 12)
    ```
    ```bash
    scripts/cloud.sh env      # 허용 키(ECOS·DART·ANTHROPIC·X_* 등)만 골라 서버 .env를 통째로 바꾸고 다시 켬(640 root:terminal)
@@ -51,7 +51,7 @@ korea 후보는 해외 후보가 하나도 없을 때만 쓰는 예비다. 한 �
 4. **확인**
    ```bash
    curl -s https://workersterminal.com/api/health | python3 -c "import json,sys;print(json.load(sys.stdin)['x'])"
-   # {'enabled': True, 'configured': True, 'auth': 'oauth2', 'date': '2026-12-05', 'posted': 0, 'limit': 8, 'remaining': 8, 'last_at': None}
+   # {'enabled': True, 'configured': True, 'auth': 'oauth2', 'date': '2026-12-05', 'posted': 0, 'limit': 12, 'remaining': 12, 'last_at': None}
 
    curl -s https://workersterminal.com/api/x/candidates \
         -H "Authorization: Bearer $X_RELAY_SECRET" | python3 -m json.tool | head -40
@@ -105,7 +105,7 @@ korea 후보는 해외 후보가 하나도 없을 때만 쓰는 예비다. 한 �
   구글 뉴스 주소는 자바스크립트로 넘겨 서버가 본문을 못 읽으므로, 그런 기사만 있는 이야기는 `excerpts: []`로 온다.
   상위 후보부터 최대 8건(이야기마다 2건까지)의 본문을 병렬로 읽는다(한 건 8초 제한).
   그때는 피클이 기사 제목으로 원문을 찾아 읽는다.
-- 후보 모음은 10분 재사용한다(피클이 한 시간에 한 번 불러도 바깥 출처는 한 번씩만 부른다).
+- 후보 모음은 10분 재사용한다(피클이 두 시간에 한 번 불러도 바깥 출처는 한 번씩만 부른다).
 
 ### `POST /api/x/publish`
 
@@ -130,17 +130,17 @@ korea 후보는 해외 후보가 하나도 없을 때만 쓰는 예비다. 한 �
 | 400 | 글 검사 실패(280자 초과·이모지·URL·`Sources:` 줄 없음) — 고쳐서 다시 보낸다 |
 | 401 | Bearer 토큰이 틀림 |
 | 409 | 이미 올린 이야기(`story_id` 또는 기사 주소가 이력에 있음) |
-| 429 | 오늘 한도(기본 8건)를 다 썼거나 마지막 게시에서 30분이 안 지남 — 다음 시간에 |
+| 429 | 오늘 한도(기본 12건)를 다 썼거나 마지막 게시에서 30분이 안 지남 — 다음 시간에 |
 | 502 | X가 거절(권한·중복 글·지출 한도) 또는 응답 없음 — `error`에 X가 준 이유가 들어 있다 |
 | 503 | `X_RELAY_SECRET`(꺼짐) 또는 X 키 네 개 중 빠진 것 |
 
-## 3. 피클 쪽 (1시간마다)
+## 3. 피클 쪽 (2시간마다 · 하루 12번)
 
 `scheduled-action`의 `check.sh`는 아래처럼 **후보가 있고 한도가 남았을 때만 0으로 끝나** 피클을 깨운다.
 
 ```bash
 #!/bin/bash
-# 1시간마다: 올릴 만한 후보가 있으면 0, 없으면 1
+# 2시간마다(하루 12번): 올릴 만한 후보가 있으면 0, 없으면 1
 out=$(curl -sf --max-time 30 https://workersterminal.com/api/x/candidates \
       -H "Authorization: Bearer $X_RELAY_SECRET") || exit 1
 python3 - "$out" <<'PY'
@@ -170,8 +170,8 @@ PY
 - **점수** = `3 × (함께 다룬 언론사 수 − 1)` + 증시 낱말 무게(`terminal/world.py`의 `TERMS`) + 최신성(3시간 안 +2, 6시간 안 +1)
   + 티커(`$NVDA`·제목의 큰 종목 이름, 개당 2점·최대 4점) + 대표가 통신사·주요 언론사면 1점. 한 곳만 다룬 기사는 −1점.
   이 점수가 4.5 미만이면 후보에서 뺀다. 같은 이야기에서 대표 기사는 통신사·주요 언론사(Reuters·AP·CNBC·연합 영문 등)를 우선한다.
-- **한도**: `X_DAILY_LIMIT`(기본 8, 6~10). KST 날짜로 센다. 글 사이 최소 30분. `check.sh`가 한 시간에 한 번이라 실제로는
-  시간당 최대 1건, 하루 8건 안쪽이다.
+- **한도**: `X_DAILY_LIMIT`(기본 12, 6~24). KST 날짜로 센다. 글 사이 최소 30분. `check.sh`가 두 시간에 한 번이라 실제로는
+  두 시간에 최대 1건, 하루 12건(2시간 간격) 안쪽이다.
 - **이력**: `TERMINAL_CACHE/x/publish.json`(`/opt/workers-terminal/cache/x/publish.json`, 2주 보관). 배포해도 남는다.
   지우면 한도와 중복 기억이 같이 사라지니 지우지 않는다. `cat`으로 오늘 올린 글을 볼 수 있다(글 전문이 들어 있다).
 

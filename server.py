@@ -648,7 +648,7 @@ def health() -> dict:
             "life_errors": (state["life"] or {}).get("errors", [])}
 
 
-# ---------- X 자동 게시(@workersterminal): 피클의 check.sh가 1시간마다 부르는 두 API.
+# ---------- X 자동 게시(@workersterminal): 피클의 check.sh가 2시간마다(하루 12번) 부르는 두 API.
 # X_RELAY_SECRET이 없으면 둘 다 503 — 공개 화면·나머지 API 동작은 그대로다.
 # 후보 모으기·점수·중복·한도·OAuth 서명·게시는 terminal/x_publisher.py가 맡는다.
 def _x_relay(request: Request) -> None:
