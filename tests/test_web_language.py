@@ -707,6 +707,8 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(trend.locator("svg").first.locator("polyline").count(), 4)
         self.assertEqual(trend.locator("svg").count(), 3)
         self.assertIn("미결제약정 $100.0K → $110.0K", trend.inner_text())
+        self.assertIn("+10.0%", trend.inner_text())
+        self.assertIn("+1.0 퍼센트포인트", trend.inner_text())
         spillover = page.locator("#onchainSpillover")
         self.assertTrue(spillover.is_visible())
         self.assertIn("코인 충격 → 주식 DEX 포지션", spillover.inner_text())
@@ -723,6 +725,8 @@ class WebLanguageTest(unittest.TestCase):
         page.get_by_role("button", name="EN").click()
         self.assertIn("Samsung Electronics", korea.inner_text())
         self.assertIn("Crypto shocks → stock DEX positions", spillover.inner_text())
+        self.assertIn("+10.0%", trend.inner_text())
+        self.assertIn("+1.0 percentage points", trend.inner_text())
         self.assertIn("Vs KRX close", page.locator("#onchainKoreaRows thead").inner_text())
 
         self.onchain = None

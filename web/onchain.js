@@ -148,7 +148,19 @@ function renderTrends(data) {
       ["funding_apr", t("연환산 펀딩", "Annualized funding"), signed]]) {
       const values = entries.map((row) => ({ at: row.at, value: row.markets[key][field] })).filter((row) => Number.isFinite(row.value));
       const chart = observationChart(values, `${labels[`xyz:${key}`]} · ${title}`);
-      if (chart) children.push(h("div", null, h("p", { class: "muted small", text: `${title} · ${format(Math.min(...values.map((row) => row.value)))} – ${format(Math.max(...values.map((row) => row.value)))}` }), chart));
+      if (chart) {
+        const first = values[0].value, last = values.at(-1).value;
+        const change = field === "oi_usd"
+          ? (first ? signed((last - first) / Math.abs(first) * 100) : t("계산 불가", "N/A"))
+          : `${last - first > 0 ? "+" : ""}${fmt(last - first, 1)} ${t("퍼센트포인트", "percentage points")}`;
+        children.push(h("div", { class: "oc-trend-chart" },
+          h("p", { class: "muted small", text: `${title} · ${format(Math.min(...values.map((row) => row.value)))} – ${format(Math.max(...values.map((row) => row.value)))}` }),
+          h("div", { class: "oc-trend-move" },
+            h("span", { class: "muted small", text: t("첫 관측 → 최근 관측", "First → latest") }),
+            h("b", { text: `${format(first)} → ${format(last)}` }),
+            h("strong", { text: change })),
+          chart));
+      }
     }
   }
   children.push(h("p", { class: "muted small", text: history.length >= 2

@@ -975,6 +975,11 @@ a.th-s:hover span:first-child { text-decoration: underline; }
 .oc-card b.up { color: var(--up); } .oc-card b.down { color: var(--down); }
 .oc-spark { width: 110px; }
 .oc-spark .spark { height: 26px; margin: 0; }
+.oc-trend-chart > p { margin: 14px 0 6px; }
+.oc-trend-move { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 8px 10px; border-radius: 9px; background: var(--band); font-variant-numeric: tabular-nums; }
+.oc-trend-move > span { flex-basis: 100%; }
+.oc-trend-move > b { font-size: 14px; }
+.oc-trend-move > strong { margin-left: auto; font-size: 15px; }
 .oc-bias { font-weight: 650; }
 .oc-bias.up { color: var(--up); } .oc-bias.down { color: var(--down); } .oc-bias.flat { color: var(--flat); }
 .oc-guide { margin: 0 0 10px; padding-left: 18px; line-height: 1.6; font-size: 13px; }
