@@ -2,7 +2,7 @@
  "version": 2,
  "score": 23,
  "band": "극단적 공포",
- "change": -0.5,
+ "change": -1.0,
  "spark": [
   31.1,
   35.1,
@@ -63,7 +63,7 @@
   24.7,
   25.7,
   23.8,
-  23.3
+  22.8
  ],
  "as_of": "20261211",
  "markets": [
@@ -231,9 +231,9 @@
    "name": "국내 · KODEX 반도체",
    "url": "https://m.stock.naver.com/domestic/stock/091160/total",
    "date": "20261211",
-   "score": 35,
+   "score": 34,
    "band": "공포",
-   "change": -1.0,
+   "change": -1.9,
    "groups": [
     {
      "key": "trend",
@@ -244,13 +244,13 @@
       {
        "key": "mom",
        "name": "125일 평균 대비",
-       "value": "-30.0%",
+       "value": "-31.0%",
        "score": 2
       },
       {
        "key": "dd",
        "name": "1년 고점 대비",
-       "value": "-54.0%",
+       "value": "-54.7%",
        "score": 1
       },
       {
@@ -270,7 +270,7 @@
       {
        "key": "rv",
        "name": "20일 변동성(낮을수록 탐욕)",
-       "value": "86%",
+       "value": "87%",
        "score": 12
       }
      ]
@@ -278,7 +278,7 @@
     {
      "key": "breadth",
      "name": "종목 폭",
-     "score": 23,
+     "score": 22,
      "weight": 1.0,
      "items": [
       {
@@ -290,28 +290,28 @@
       {
        "key": "strength",
        "name": "52주 신고가 근처 − 신저가 근처",
-       "value": "47점",
-       "score": 47
+       "value": "44점",
+       "score": 44
       }
      ]
     },
     {
      "key": "flow",
      "name": "자금 흐름",
-     "score": 57,
+     "score": 55,
      "weight": 1.0,
      "items": [
       {
        "key": "rs",
        "name": "상대 강도(60일)",
-       "value": "-8.1%",
-       "score": 18
+       "value": "-7.8%",
+       "score": 19
       },
       {
        "key": "upratio",
        "name": "오른 날 거래대금 비중(20일)",
-       "value": "56%",
-       "score": 59
+       "value": "54%",
+       "score": 51
       },
       {
        "key": "foreign",
@@ -396,9 +396,9 @@
     34.9,
     33.3,
     35.7,
-    34.7
+    33.8
    ]
   }
  ],
- "generated_at": "2026-12-11T09:44:00+09:00"
+ "generated_at": "2026-12-11T20:45:48+09:00"
 }
