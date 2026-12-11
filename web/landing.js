@@ -1,5 +1,5 @@
 "use strict";
-// 명시적인 소개 화면. 시세 띠와 대장주 칸은 대시보드의 데이터를 재사용한다.
+// 사이트 소개. 세션의 첫 방문과 ?view=about에서 열리며, 시세 띠와 대장주 칸은 대시보드의 데이터를 재사용한다.
 
 const LANDING = $("#landing");
 const landingOn = () => document.documentElement.classList.contains("landing-on");
@@ -7,7 +7,9 @@ const landingOn = () => document.documentElement.classList.contains("landing-on"
 function openTerminal(e) {
   if (e) e.preventDefault();
   document.documentElement.classList.remove("landing-on");
-  if (new URLSearchParams(location.search).get("view") === "about") {
+  try { sessionStorage.setItem("pt.terminal", "1"); } catch (_) { /* 저장 불가 */ }
+  const view = new URLSearchParams(location.search).get("view");
+  if (!view || view === "about") {
     const url = new URL(location.href);
     url.searchParams.set("view", "terminal");
     history.replaceState(null, "", url);

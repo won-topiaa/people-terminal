@@ -12,6 +12,8 @@ except ModuleNotFoundError:
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 SITE = "http://terminal.test/"
+# 세션의 첫 방문은 사이트 소개부터 열린다. 소개를 이미 본 세션으로 두고 대시보드부터 시험한다.
+INTRO_SEEN = 'try { sessionStorage.setItem("pt.terminal", "1"); } catch (_) {}'
 STORY = {"title": "Original headline", "title_ko": "번역 제목", "summary": "Original summary",
          "summary_ko": "번역 요약", "source": "Example", "link": "https://example.org/story"}
 NOW = "2026-11-24T16:00:00+09:00"
@@ -96,7 +98,7 @@ ONCHAIN = {"at": NOW, "usdkrw": 1319.4, "errors": [], "source": "Hyperliquid",
                                           "no_crypto_long": {"ready": True, "accounts": 6, "median_change_pct": -2.0}}]}]}}
 
 
-# 첫 화면(랜딩)은 따로 시험하고, 나머지 시험은 터미널부터 연다
+# 첫 화면(사이트 소개)은 따로 시험하고, 나머지 시험은 소개를 본 세션으로 대시보드부터 연다
 @unittest.skipUnless(sync_playwright, "optional: install playwright and its Chromium browser")
 class WebLanguageTest(unittest.TestCase):
     @classmethod
@@ -109,6 +111,7 @@ class WebLanguageTest(unittest.TestCase):
     def setUp(self):
         # 한국어 브라우저로(언어를 고른 적이 없으면 브라우저 언어를 따른다 — 영어 브라우저 시험은 따로)
         context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
+        context.add_init_script(INTRO_SEEN)
         self.addCleanup(context.close)
         self.offline = False
         self.data = DATA
@@ -169,7 +172,7 @@ class WebLanguageTest(unittest.TestCase):
         else:
             route.fulfill(status=404, body="")
 
-    def test_dashboard_opens_first_and_about_shows_real_quotes(self):
+    def test_first_visit_opens_about_then_dashboard_with_real_quotes(self):
         context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
         self.addCleanup(context.close)
         context.route("**/*", self.serve)
@@ -185,10 +188,8 @@ class WebLanguageTest(unittest.TestCase):
 
         page.goto(SITE)
         landing = page.locator("#landing")
-        page.locator("#deskTitle").wait_for()
-        self.assertFalse(landing.is_visible())
-        page.locator(".ws-brand").click()
         landing.wait_for(state="visible")
+        self.assertEqual(page.locator(".ws-brand").get_attribute("aria-current"), "page")
         self.assertEqual(page.locator("#lpTitle").inner_text(), "한국 주식, 한눈에.")
         page.locator("#lpGrid .lp-cell").first.wait_for()
         self.assertEqual(page.locator("#lpGrid .lp-cell").count(), 2)
@@ -204,11 +205,14 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("1 up · 1 down", page.locator("#lpCap").inner_text())
         page.locator("#languageBtn").click()
 
-        for width in (320, 390):
-            with self.subTest(width=width):
-                page.set_viewport_size({"width": width, "height": 800})
+        for width, height in ((1440, 480), (390, 844), (320, 640)):
+            with self.subTest(width=width, height=height):
+                page.set_viewport_size({"width": width, "height": height})
                 self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
                 self.assertLessEqual(page.locator("#lpOpen").bounding_box()["x"] + page.locator("#lpOpen").bounding_box()["width"], width)
+                # 화면이 낮아도 흐르는 시세 띠가 줄어들어 글자 아래가 잘리지 않는다
+                scroll, client = page.locator("#lpTicker").evaluate("el => [el.scrollHeight, el.clientHeight]")
+                self.assertLessEqual(scroll, client)
         page.set_viewport_size({"width": 1440, "height": 900})
 
         page.locator("#lpOpen").click()
@@ -219,16 +223,29 @@ class WebLanguageTest(unittest.TestCase):
         page.reload()
         page.locator("#q").wait_for(state="visible")
         self.assertFalse(landing.is_visible())
-
-        for url in (f"{SITE}?view=terminal", f"{SITE}#research"):
-            with self.subTest(url=url):
-                page.goto(url)
-                page.locator("#q").wait_for(state="visible")
-                self.assertFalse(landing.is_visible())
-        page.goto(SITE + "?view=about")
+        page.goto(SITE)  # 같은 세션에서는 소개를 다시 띄우지 않는다
+        page.locator("#deskTitle").wait_for()
+        self.assertFalse(landing.is_visible())
+        page.locator(".ws-brand").click()
         landing.wait_for(state="visible")
         page.keyboard.press("Escape")
         landing.wait_for(state="hidden")
+
+        # 새 세션이라도 화면을 직접 연 주소와 위장 모드는 소개 없이 연다
+        fresh = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
+        self.addCleanup(fresh.close)
+        fresh.route("**/*", self.serve)
+        other = fresh.new_page()
+        other.on("pageerror", lambda error: errors.append(str(error)))
+        landing_on = "document.documentElement.classList.contains('landing-on')"
+        for url, shown in ((f"{SITE}?view=terminal", False), (f"{SITE}#research", False),
+                           (f"{SITE}?view=watchlist", False), (f"{SITE}?lang=en", True), (f"{SITE}?view=about", True)):
+            with self.subTest(url=url):
+                other.goto(url)
+                self.assertEqual(other.evaluate(landing_on), shown)
+        other.add_init_script('localStorage.setItem("pt.disguise", "sheet")')
+        other.goto(SITE)
+        self.assertFalse(other.evaluate(landing_on))
 
     def test_top_search_placeholder_fits_in_both_languages(self):
         page = self.page
@@ -368,6 +385,7 @@ class WebLanguageTest(unittest.TestCase):
             "schedule": [{"date": "2026-12-10", "time_kst": "04:00", "title": "FOMC 금리 결정", "title_en": "FOMC rate decision",
                           "why": "설명", "why_en": "Why", "kind": "macro", "d_day": 9, "source": "https://example.org"}]}
         context = self.browser.new_context(viewport={"width": 1440, "height": 900}, timezone_id="America/New_York")
+        context.add_init_script(INTRO_SEEN)
         self.addCleanup(context.close)
         context.route("**/*", self.serve)
         page = context.new_page()
@@ -471,6 +489,7 @@ class WebLanguageTest(unittest.TestCase):
 
     def test_english_browser_opens_in_english_and_lang_param_wins(self):
         context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="en-US")
+        context.add_init_script(INTRO_SEEN)
         self.addCleanup(context.close)
         context.route("**/*", self.serve)
         page = context.new_page()
@@ -1277,6 +1296,7 @@ class WebLanguageTest(unittest.TestCase):
     def test_ai_chat_on_touch_phone_avoids_keyboard_jump_and_zoom(self):
         self.chat_status = {"enabled": True, "configured": True}
         context = self.browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, locale="ko-KR")
+        context.add_init_script(INTRO_SEEN)
         self.addCleanup(context.close)
         context.route("**/*", self.serve)
         page = context.new_page()
