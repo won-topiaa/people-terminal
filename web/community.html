@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>커뮤니티 · worker's terminal</title>
+<meta name="description" content="한국 시장을 함께 읽는 워커스 터미널 투자자 게시판입니다. 누구나 읽고 Google 로그인 후 글이나 댓글을 쓸 수 있습니다.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
+</head>
+<body>
+<header class="topbar ws-tools"><div class="tb-pill tb-right"><button class="icon-btn language-btn" id="languageBtn" type="button">EN</button><button class="icon-btn" id="themeBtn" type="button"></button></div></header>
+<main class="ws-page forum">
+  <header class="ws-hero"><small class="ws-eyebrow">Workers Terminal / Community</small>
+    <h1><span data-l="ko">커뮤니티</span><span data-l="en">Community</span></h1>
+    <p><span data-l="ko">한국 시장을 함께 읽는 게시판입니다. 궁금한 지표를 물어보거나 투자 아이디어의 근거를 나눠 보세요.</span><span data-l="en">A place to discuss Korean markets. Ask about an indicator, compare research, or share the evidence behind an idea.</span></p>
+  </header>
+  <div class="forum-layout">
+    <aside class="ws-card forum-account">
+      <small class="ws-eyebrow"><span data-l="ko">참여 안내</span><span data-l="en">Participation</span></small>
+      <h2 id="memberTitle"></h2>
+      <p class="muted" id="memberNote"></p>
+      <button type="button" class="ws-action" id="signIn" hidden><span data-l="ko">로그인</span><span data-l="en">Sign in</span></button>
+      <div id="googleButton"></div>
+      <button type="button" class="text-btn" id="retrySession" hidden><span data-l="ko">다시 시도</span><span data-l="en">Retry</span></button>
+      <button type="button" class="text-btn" id="signOut" hidden><span data-l="ko">로그아웃</span><span data-l="en">Sign out</span></button>
+      <button type="button" class="text-btn" id="withdraw" hidden><span data-l="ko">회원 탈퇴</span><span data-l="en">Delete membership</span></button>
+      <p role="status" id="accountStatus"></p>
+      <p class="muted small"><span data-l="ko">실명·연락처·계좌 정보는 올리지 마세요. 홍보·사칭을 금지합니다.</span><span data-l="en">Keep personal details and account numbers private. No promotions or impersonation.</span></p>
+      <a href="privacy.html#community" class="small"><span data-l="ko">커뮤니티 개인정보 안내</span><span data-l="en">Community privacy notice</span></a>
+    </aside>
+    <div class="forum-main">
+      <a id="allTopics" href="community.html" class="text-btn" hidden><span data-l="ko">← 전체 토론</span><span data-l="en">← All discussions</span></a>
+      <div class="ws-card">
+        <div class="ws-card-top"><h2 id="boardHeading"><span data-l="ko">최근 토론</span><span data-l="en">Latest discussions</span></h2>
+          <button type="button" class="ws-action" id="newTopic" aria-controls="topicForm" aria-expanded="false" hidden><span data-l="ko">글쓰기</span><span data-l="en">New discussion</span></button></div>
+        <form id="topicForm" class="forum-form" hidden><fieldset>
+          <label><span data-l="ko">제목</span><span data-l="en">Title</span><input id="topicTitle" required maxlength="140"></label>
+          <label><span data-l="ko">내용</span><span data-l="en">Message</span><textarea id="topicBody" required maxlength="3000" rows="4"></textarea></label>
+          <button class="ws-action" type="submit"><span data-l="ko">글 게시</span><span data-l="en">Publish discussion</span></button>
+        </fieldset></form>
+        <div id="thread"></div>
+        <form id="replyForm" class="forum-form" hidden><fieldset>
+          <label><span data-l="ko">댓글</span><span data-l="en">Your reply</span><textarea id="replyBody" required maxlength="3000" rows="3"></textarea></label>
+          <button class="ws-action" type="submit"><span data-l="ko">댓글 게시</span><span data-l="en">Post reply</span></button>
+        </fieldset></form>
+        <p id="writeStatus" role="status"></p>
+        <div id="discussionList"></div>
+        <p class="muted" id="boardStatus" role="status"></p>
+        <button type="button" class="text-btn" id="boardRetry" hidden><span data-l="ko">다시 불러오기</span><span data-l="en">Retry loading</span></button>
+        <button type="button" class="text-btn" id="older" hidden><span data-l="ko">이전 항목 더 보기</span><span data-l="en">Load older</span></button>
+      </div>
+    </div>
+  </div>
+</main>
+<script src="i18n.js"></script>
+<script src="common.js"></script>
+<script src="workspace-nav.js"></script>
+<script src="community.js"></script>
+</body>
+</html>

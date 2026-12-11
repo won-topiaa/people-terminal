@@ -225,6 +225,17 @@ html.toss #m { display: block !important; max-width: 560px; margin: 0 auto; padd
   padding-bottom: calc(104px + max(env(safe-area-inset-bottom), var(--toss-bottom, 0px))); }
 html.toss .m-nav { bottom: calc(14px + max(env(safe-area-inset-bottom), var(--toss-bottom, 0px))); }
 
+.workspace #m { background: var(--bg); padding-bottom: 24px; }
+.workspace #m .m-pages { flex-wrap: wrap; gap: 4px; }
+.workspace #m .m-page { height: 28px; padding-inline: 7px; font-size: 11px; border-radius: 5px; }
+.workspace .m-nav { position: static; transform: none; width: 100%; margin: 10px 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--surface); box-shadow: none; border-radius: 9px; backdrop-filter: none; padding: 3px; }
+.workspace #m .m-nav button { flex-direction: row; gap: 4px; height: 40px; padding: 0 2px; border-radius: 6px; font-size: 13px; }
+.workspace .m-nav button.on { background: var(--band); color: var(--ws-key) !important; }
+.workspace #m .m-nav .ic { width: 14px; height: 14px; }
+@media (max-width: 374px) { .workspace #m .m-nav .ic { display: none; } }
+html.disguise-on #m, html.disguise-on .m-back, html.landing-on .m-back { display: none !important; }
+
 /* 외국인 눈으로: 카드 안 작은 소제목 · 코스피 칸의 달러 기준 등락(영어 화면) */
 #m .m-sub { display: block; margin: 8px 0 2px; color: var(--m-sub); font-size: 12px; font-weight: 600; }
 #m .m-usd { color: var(--m-sub); font-size: 11.5px; }

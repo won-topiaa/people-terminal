@@ -97,9 +97,6 @@ ONCHAIN = {"at": NOW, "usdkrw": 1319.4, "errors": [], "source": "Hyperliquid",
 
 
 # 첫 화면(랜딩)은 따로 시험하고, 나머지 시험은 터미널부터 연다
-SKIP_LANDING = 'sessionStorage.setItem("pt.terminal", "1")'
-
-
 @unittest.skipUnless(sync_playwright, "optional: install playwright and its Chromium browser")
 class WebLanguageTest(unittest.TestCase):
     @classmethod
@@ -112,7 +109,6 @@ class WebLanguageTest(unittest.TestCase):
     def setUp(self):
         # 한국어 브라우저로(언어를 고른 적이 없으면 브라우저 언어를 따른다 — 영어 브라우저 시험은 따로)
         context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
-        context.add_init_script(SKIP_LANDING)
         self.addCleanup(context.close)
         self.offline = False
         self.data = DATA
@@ -130,6 +126,21 @@ class WebLanguageTest(unittest.TestCase):
 
     def serve(self, route):
         path = route.request.url.removeprefix(SITE).partition("?")[0]
+        if path == "api/community/session":
+            route.fulfill(content_type="application/json", body=json.dumps({"member": None, "google_client_id": None}))
+            return
+        if path == "api/community/topics":
+            route.fulfill(content_type="application/json", body=json.dumps({
+                "items": [{"id": 42, "title": "<img src=x onerror=alert(1)>", "author": "Investor-a1b2c3d4",
+                           "created": 1797000000, "replies": 1}], "next": None}))
+            return
+        if path == "api/community/topics/42":
+            route.fulfill(content_type="application/json", body=json.dumps({
+                "topic": {"id": 42, "title": "<img src=x onerror=alert(1)>", "body": "Public body",
+                          "author": "Investor-a1b2c3d4", "created": 1797000000},
+                "replies": {"items": [{"id": 7, "body": "<script>unsafe</script>", "author": "Investor-e5f6a7b8",
+                                       "created": 1797000001}], "next": None}}))
+            return
         if path == "api/ask/status" and self.chat_status is not None:
             route.fulfill(content_type="application/json", body=json.dumps(self.chat_status))
             return
@@ -158,7 +169,7 @@ class WebLanguageTest(unittest.TestCase):
         else:
             route.fulfill(status=404, body="")
 
-    def test_landing_shows_real_quotes_once_and_opens_the_terminal(self):
+    def test_dashboard_opens_first_and_about_shows_real_quotes(self):
         context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
         self.addCleanup(context.close)
         context.route("**/*", self.serve)
@@ -174,6 +185,9 @@ class WebLanguageTest(unittest.TestCase):
 
         page.goto(SITE)
         landing = page.locator("#landing")
+        page.locator("#deskTitle").wait_for()
+        self.assertFalse(landing.is_visible())
+        page.locator(".ws-brand").click()
         landing.wait_for(state="visible")
         self.assertEqual(page.locator("#lpTitle").inner_text(), "한국 주식, 한눈에.")
         page.locator("#lpGrid .lp-cell").first.wait_for()
@@ -184,11 +198,11 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("코스피 외국인", page.locator("#lpFoot").inner_text())
         self.assertTrue(page.locator(".app").evaluate("el => el.inert"))
 
-        page.locator("#lpLang").click()
+        page.locator("#languageBtn").click()
         self.assertEqual(page.locator("#lpTitle").inner_text(), "Korean stocks, decoded.")
         self.assertIn("Samsung Electronics", page.locator("#lpGrid").inner_text())
         self.assertIn("1 up · 1 down", page.locator("#lpCap").inner_text())
-        page.locator("#lpLang").click()
+        page.locator("#languageBtn").click()
 
         for width in (320, 390):
             with self.subTest(width=width):
@@ -200,19 +214,18 @@ class WebLanguageTest(unittest.TestCase):
         page.locator("#lpOpen").click()
         landing.wait_for(state="hidden")
         self.assertFalse(page.locator(".app").evaluate("el => el.inert"))
-        self.assertEqual(page.evaluate("sessionStorage.getItem('pt.terminal')"), "1")
+        self.assertIn("view=terminal", page.url)
+        self.assertTrue(page.locator('.ws-links a[aria-current="page"]').evaluate("el => el === document.activeElement"))
         page.reload()
         page.locator("#q").wait_for(state="visible")
         self.assertFalse(landing.is_visible())
 
-        page.evaluate("sessionStorage.clear()")
         for url in (f"{SITE}?view=terminal", f"{SITE}#research"):
             with self.subTest(url=url):
                 page.goto(url)
                 page.locator("#q").wait_for(state="visible")
                 self.assertFalse(landing.is_visible())
-                page.evaluate("sessionStorage.clear()")
-        page.goto(SITE)
+        page.goto(SITE + "?view=about")
         landing.wait_for(state="visible")
         page.keyboard.press("Escape")
         landing.wait_for(state="hidden")
@@ -235,7 +248,7 @@ class WebLanguageTest(unittest.TestCase):
                                 - parseFloat(style.paddingRight) - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth),
                             text: context.measureText(input.placeholder).width,
                             right: input.getBoundingClientRect().right,
-                            controls: document.querySelector(".tb-right").getBoundingClientRect()
+                            controls: document.querySelector("#languageBtn").getBoundingClientRect()
                         };
                     }""")
                     self.assertGreaterEqual(sizes["available"], sizes["text"])
@@ -355,7 +368,6 @@ class WebLanguageTest(unittest.TestCase):
             "schedule": [{"date": "2026-12-10", "time_kst": "04:00", "title": "FOMC 금리 결정", "title_en": "FOMC rate decision",
                           "why": "설명", "why_en": "Why", "kind": "macro", "d_day": 9, "source": "https://example.org"}]}
         context = self.browser.new_context(viewport={"width": 1440, "height": 900}, timezone_id="America/New_York")
-        context.add_init_script(SKIP_LANDING)
         self.addCleanup(context.close)
         context.route("**/*", self.serve)
         page = context.new_page()
@@ -459,7 +471,6 @@ class WebLanguageTest(unittest.TestCase):
 
     def test_english_browser_opens_in_english_and_lang_param_wins(self):
         context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="en-US")
-        context.add_init_script(SKIP_LANDING)
         self.addCleanup(context.close)
         context.route("**/*", self.serve)
         page = context.new_page()
@@ -723,7 +734,7 @@ class WebLanguageTest(unittest.TestCase):
         page = self.page
         page.emulate_media(reduced_motion="reduce")
         page.goto(SITE + "?lang=en#korea")
-        nav = page.get_by_role("navigation", name="Categories")
+        nav = page.get_by_role("navigation", name="Dashboard categories")
         active = nav.locator('[aria-current="location"]')
         active.filter(has_text="Briefing").wait_for()
         rail, board = nav.bounding_box(), page.locator("#board").bounding_box()
@@ -757,6 +768,247 @@ class WebLanguageTest(unittest.TestCase):
                 top = page.locator(".tb-nav")
                 for href in ("groups.html", "etf.html"):
                     self.assertTrue(top.locator(f"a.tb-page[href='{href}']").is_visible())
+
+    def test_workspace_watchlist_shares_existing_data_and_mobile_menu(self):
+        page = self.page
+        page.goto(SITE + "?view=terminal&lang=en")
+        workspace = page.get_by_role("navigation", name="Workspace", exact=True)
+        page.locator("#watchChips button").first.click()
+        workspace.get_by_role("link", name="Watchlist", exact=True).click()
+        page.get_by_role("heading", name="Watchlist", exact=True, level=1).wait_for()
+        page.set_viewport_size({"width": 320, "height": 720})
+        self.assertTrue(page.locator("#watchTbl .del").is_visible())
+        self.assertFalse(page.locator("#brief").is_visible())
+        self.assertFalse(page.locator("#m").is_visible())
+        page.locator("#watchTbl .del").click()
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('pt.watch.v1'))"), [])
+        self.assertTrue(page.locator("#watchInput").is_visible())
+        self.assertEqual(workspace.locator(".ws-links a:visible").count(), 6)
+        self.assertEqual(workspace.locator(".ws-links").bounding_box()["y"], 664)
+        self.assertEqual(workspace.get_by_role("link", name="Community").get_attribute("href"), "community.html")
+        workspace.get_by_role("link", name="About Workers Terminal").click()
+        self.assertTrue(page.locator("#landing").is_visible())
+        page.locator("#lpOpen").click()
+        self.assertIn("view=terminal", page.url)
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_community_public_read_is_localized_and_renders_user_text_safely(self):
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 740})
+        page.goto(SITE + "community.html?lang=en")
+        page.get_by_role("heading", name="Community", exact=True).wait_for()
+        item = page.locator("#discussionList a")
+        item.wait_for()
+        self.assertIn("<img", item.inner_text())
+        self.assertEqual(page.locator("#discussionList img").count(), 0)
+        self.assertTrue(page.get_by_text("Discussions are public.", exact=False).is_visible())
+        self.assertFalse(page.locator("#signIn").is_visible())
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+        item.click()
+        page.get_by_role("heading", name="<img src=x onerror=alert(1)>", exact=True, level=2).wait_for()
+        self.assertEqual(page.locator("#thread img, #thread script").count(), 0)
+        self.assertIn("<script>unsafe</script>", page.locator("#discussionList").inner_text())
+        page.locator("#languageBtn").click()
+        self.assertTrue(page.get_by_role("heading", name="커뮤니티", exact=True).is_visible())
+
+    def test_signed_in_member_can_publish_a_topic_and_reply(self):
+        page = self.page
+        writes = []
+        created = {"id": 42, "title": "First topic", "body": "A member post",
+                   "author": "Investor-a1b2c3d4", "created": 1797000000}
+
+        def community_api(route):
+            request = route.request
+            path = urlsplit(request.url).path.removeprefix("/")
+            if path == "api/community/session":
+                route.fulfill(json={"member": "Investor-a1b2c3d4", "google_client_id": "test-client"})
+            elif path == "api/community/topics" and request.method == "POST":
+                writes.append((path, request.post_data_json))
+                route.fulfill(status=201, json={"id": 42})
+            elif path == "api/community/topics":
+                route.fulfill(json={"items": [], "next": None})
+            elif path == "api/community/topics/42/replies" and request.method == "POST":
+                writes.append((path, request.post_data_json))
+                route.fulfill(status=201, json={"id": 7})
+            elif path == "api/community/topics/42":
+                route.fulfill(json={"topic": created, "replies": {"items": [
+                    {"id": 7, "body": "A member reply", "author": "Investor-a1b2c3d4", "created": 1797000001}
+                ], "next": None}})
+            else:
+                route.fulfill(status=404, json={"detail": "not found"})
+
+        page.route("**/api/community/**", community_api)
+        page.set_viewport_size({"width": 320, "height": 740})
+        page.goto(SITE + "community.html?lang=en")
+        page.get_by_role("button", name="New discussion").click()
+        page.get_by_label("Title").fill("First topic")
+        page.get_by_label("Message").fill("A member post")
+        page.get_by_role("button", name="Publish discussion").click()
+        page.get_by_role("heading", name="First topic", exact=True, level=2).wait_for()
+        page.get_by_label("Your reply").fill("A member reply")
+        page.get_by_role("button", name="Post reply").click()
+        page.get_by_text("Reply posted.", exact=True).wait_for()
+        self.assertIn("A member reply", page.locator("#discussionList").inner_text())
+        self.assertEqual(writes, [
+            ("api/community/topics", {"title": "First topic", "body": "A member post"}),
+            ("api/community/topics/42/replies", {"body": "A member reply"}),
+        ])
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_mobile_dashboard_deep_link_opens_market_and_can_return_to_overview(self):
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 740})
+        page.goto(SITE + "?lang=en")
+        page.locator("#deskQuotes button").first.wait_for()
+        page.goto(SITE + "?lang=en#market")
+        page.locator("#market.picked").wait_for()
+        self.assertFalse(page.locator("#deskOverview").is_visible())
+        page.locator(".m-back").click()
+        self.assertNotIn("#market", page.url)
+        page.reload()
+        page.locator("#deskQuotes button").first.click()
+        self.assertEqual(page.locator('.m-nav [aria-current="page"]').inner_text(), "Market")
+        self.assertEqual(page.locator(".ws-links a[aria-current]").inner_text(), "Dashboard")
+
+    def test_discover_collections_preserve_units_zero_and_missing(self):
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 740})
+        names = [
+            ("ai-chips", "반도체", "Semiconductors"), ("battery", "배터리", "Batteries"),
+            ("ships", "조선", "Shipbuilding"), ("defense", "방산", "Defense"),
+            ("power", "전력", "Power"), ("beauty", "화장품", "Beauty"),
+            ("content", "콘텐츠", "Media"), ("bio", "바이오", "Biotech"),
+        ]
+        samsung = {"name": "삼성전자", "name_en": "Samsung Electronics", "code": "005930", "change_pct": 1.5, "w1": 2, "m1": None}
+        flat = {"name": "Zero move", "code": "123456", "change_pct": 0, "w1": 0, "m1": 0}
+        self.data = {**DATA, "updated": {"quotes": NOW},
+            "themes": [{"id": code, "name": ko, "name_en": en, "why": "산업 설명", "why_en": "Industry description",
+                        "today": 1.5, "w1": 2, "m1": 3, "stocks": [samsung, flat] if code == "ai-chips" else [samsung]}
+                       for code, ko, en in names],
+            "valuation": {"date": "2026-11-24", "rows": [
+                {"code": "005930", "name": "삼성전자", "name_en": "Samsung Electronics", "pbr": 0.8, "per": 8, "cns_per": 6, "div": 3.2}]},
+            "foreign": {"date": "2026-11-24", "rows": [
+                {"code": "005930", "name": "삼성전자", "name_en": "Samsung Electronics", "net5": 2, "hold": 55, "hold_chg20": 1.2}]}}
+        self.research = {**RESEARCH, "companies": {"directory": True, "date": "2026-11-24", "valuation_date": "2026-11-24", "rows": [
+            {"code": "005930", "name": "삼성전자", "name_en": "Samsung Electronics", "market": "KOSPI", "cap": 100000, "pbr": 0.8, "div": 3.2, "per": 8, "cns_per": 6},
+            {"code": "123456", "name": "Other", "market": "KOSDAQ", "cap": 300, "pbr": None, "div": None, "per": None, "cns_per": None}]}}
+        page.goto(SITE + "discover.html?lang=en")
+        page.get_by_role("heading", name="All collections").wait_for()
+        self.assertEqual(page.locator("#ideaFilters a").count(), 9)
+        self.assertEqual(page.locator("#themesGrid a.idea-card").count(), 39)
+        self.assertIn("The ₩10tn club", page.locator("#themesGrid").inner_text())
+        page.get_by_role("link", name="The ₩10tn club").click()
+        page.get_by_role("heading", name="The ₩10tn club", level=2, exact=True).wait_for()
+        self.assertEqual(page.get_by_role("link", name="Samsung Electronics").get_attribute("href"), "stock.html?code=005930")
+        self.assertIn("₩10,000.0bn", page.locator("#themesGrid").inner_text())
+        page.get_by_role("link", name="← Back to collections").click()
+        page.get_by_role("heading", name="All collections").wait_for()
+        page.get_by_role("link", name="Semiconductors").click()
+        page.get_by_role("heading", name="Semiconductors", level=2, exact=True).wait_for()
+        self.assertIn("+1.50%", page.locator("#ideaHeading").inner_text())
+        self.assertIn("—", page.locator("#themesGrid").inner_text())
+        self.assertIn("0.00%", page.locator("#themesGrid").inner_text())
+        page.get_by_role("link", name="← Back to collections").click()
+        page.get_by_role("heading", name="All collections").wait_for()
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        page.set_viewport_size({"width": 1280, "height": 800})
+        page.locator("#languageBtn").click()
+        self.assertIn("전체 아이디어 묶음", page.locator("#ideaHeading").inner_text())
+
+    def test_discover_saved_filings_remain_usable_when_market_feed_fails(self):
+        page = self.page
+        self.data = self.research = None
+        filings = RESEARCH["filings"]
+        self.research_snapshot = {**RESEARCH, "filings": {**filings, "returns": filings["returns"] * 2}}
+        page.goto(SITE + "discover.html?lang=en#filings/filing-buyback")
+        page.get_by_role("heading", level=2, name="Treasury-share activity").wait_for()
+        self.assertIn("Could not load market data", page.locator("#discoverStatus").inner_text())
+        self.assertIn("Research: saved snapshot", page.locator("#discoverStatus").inner_text())
+        self.assertIn("Partial coverage", page.locator("#ideaHeading").inner_text())
+        self.assertEqual(page.locator(".idea-stock").count(), 1)
+        stock = page.get_by_role("link", name="Samsung Electronics")
+        self.assertEqual(stock.get_attribute("href"), "https://m.stock.naver.com/domestic/stock/005930/total")
+        self.assertEqual(page.get_by_role("link", name="Share cancellation decision", exact=False).get_attribute("href"),
+                         filings["returns"][0]["url"])
+        self.data = {**DATA, "themes": []}
+        page.get_by_role("button", name="Retry").click()
+        page.get_by_text("Research: saved snapshot", exact=True).wait_for()
+        self.assertFalse(page.locator("#discoverRetry").is_visible())
+
+    def test_screener_filters_distinguish_zero_from_missing(self):
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 740})
+        self.research = {**RESEARCH, "companies": {"directory": True, "date": "2026-11-24", "rows": [
+            {"code": "005930", "name": "삼성전자", "name_en": "Samsung Electronics", "market": "KOSPI", "cap": 2500, "pbr": 1, "div": 0},
+            {"code": "123456", "name": "Other", "market": "KOSDAQ", "cap": 300, "pbr": None, "div": None}]}}
+        page.goto(SITE + "discover.html?lang=en")
+        page.get_by_role("link", name="Find stocks by criteria").click()
+        page.get_by_text("2 matches", exact=False).wait_for()
+        page.get_by_label("Min yield (%)").fill("0")
+        self.assertEqual(page.locator("#screenRows tr").count(), 1)
+        page.get_by_label("Min cap (₩bn)").fill("251")
+        self.assertIn("No stocks match", page.locator("#screenCount").inner_text())
+        page.get_by_role("button", name="Clear filters").click()
+        page.get_by_role("combobox", name="Market", exact=True).select_option("KOSDAQ")
+        self.assertIn("Other", page.locator("#screenRows").inner_text())
+        page.get_by_label("Name or code").fill("삼성")
+        self.assertIn("No stocks match", page.locator("#screenCount").inner_text())
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        page.set_viewport_size({"width": 1280, "height": 800})
+        find = page.get_by_role("searchbox", name="Find Korean stocks")
+        find.fill("005930")
+        find.press("Enter")
+        page.wait_for_url("**/screener.html?q=005930")
+        self.assertEqual(page.get_by_label("Name or code").input_value(), "005930")
+        self.assertEqual(page.locator("#screenRows tr").count(), 1)
+
+    def test_portfolio_mixed_request_results_and_changing_basket_invalidates_output(self):
+        page, runs = self.page, []
+        page.set_viewport_size({"width": 320, "height": 740})
+        def simulate(route):
+            request = route.request.post_data_json
+            runs.append(request)
+            route.fulfill(json={"currency": "USD", "requested_from": request["start"], "requested_to": request["end"],
+                                "return_pct": 5.0, "drawdown_pct": -1.5,
+                                "curve": [{"date": "2025-01-03", "return_pct": 0}, {"date": "2025-01-08", "return_pct": 5}],
+                                "holdings": [{"code": h["code"], "weight_pct": h["weight_bps"] / 100, "return_pct": 5} for h in request["holdings"]]})
+        page.route("**/api/portfolio/backtest", simulate)
+        page.route("**/api/search?*", lambda r: r.fulfill(json=[{"code": "JPM", "name": "JP모건", "name_en": "JPMorgan Chase", "nation": "USA"}]))
+        page.goto(SITE + "portfolio.html?lang=en")
+        page.get_by_role("tab", name="Holdings").focus()
+        page.keyboard.press("ArrowRight")
+        page.get_by_role("heading", name="No backtest yet").wait_for()
+        page.keyboard.press("End")
+        page.get_by_role("tabpanel", name="Methodology").wait_for()
+        page.keyboard.press("Home")
+        page.get_by_label("Start date").fill("2025-01-01")
+        page.get_by_label("End date").fill("2025-01-10")
+        run = page.get_by_role("button", name="Run portfolio backtest")
+        run.click()
+        out = page.locator("#basketResult")
+        out.get_by_role("heading", name="Portfolio performance").wait_for()
+        self.assertEqual(runs[0]["holdings"], [{"code": "005930", "weight_bps": 5000}, {"code": "AAPL.O", "weight_bps": 5000}])
+        self.assertIn("2025-01-03 — 2025-01-08", out.inner_text())
+        self.assertIn("-1.50%", out.inner_text())
+        self.assertEqual(page.get_by_role("tab", name="Returns").get_attribute("aria-selected"), "true")
+        page.get_by_role("tab", name="Holdings").click()
+        page.get_by_role("button", name="Remove Apple").click()
+        self.assertFalse(out.is_visible())
+        run.click()
+        self.assertIn("100%", page.locator("#basketMessage").inner_text())
+        page.get_by_label("Add a Korean or US stock").fill("JPM")
+        page.get_by_role("button", name="JPMorgan Chase").click()
+        run.click()
+        out.wait_for()
+        self.assertEqual(runs[-1]["holdings"][-1], {"code": "JPM", "weight_bps": 5000})
+        page.get_by_role("tab", name="Holdings").click()
+        page.get_by_role("button", name="Korea", exact=True).click()
+        page.route("**/api/portfolio/backtest", lambda r: r.fulfill(status=422, json={"error": "insufficient_history"}))
+        run.click()
+        page.get_by_text("Insufficient common history", exact=False).wait_for()
+        self.assertFalse(out.is_visible())
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
     def test_backtest_selects_stock_and_renders_comparison_on_mobile(self):
         page = self.page
@@ -1025,7 +1277,6 @@ class WebLanguageTest(unittest.TestCase):
     def test_ai_chat_on_touch_phone_avoids_keyboard_jump_and_zoom(self):
         self.chat_status = {"enabled": True, "configured": True}
         context = self.browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, locale="ko-KR")
-        context.add_init_script(SKIP_LANDING)
         self.addCleanup(context.close)
         context.route("**/*", self.serve)
         page = context.new_page()

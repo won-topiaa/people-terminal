@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>종목 스크리너 · worker's terminal</title>
+<meta name="description" content="코스피·코스닥에서 시장, 시가총액, PBR, 배당률 조건에 맞는 종목을 찾습니다.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
+</head>
+<body>
+<header class="topbar ws-tools"><div class="tb-pill tb-right"><button class="icon-btn language-btn" id="languageBtn" type="button">EN</button><button class="icon-btn" id="themeBtn" type="button"></button></div></header>
+<main class="ws-page">
+  <header class="ws-hero"><small class="ws-eyebrow">EQUITY RESEARCH / KR</small>
+    <h1><span data-l="ko">종목 스크리너</span><span data-l="en">Stock screener</span></h1>
+    <p><span data-l="ko">조건을 조합해 코스피·코스닥 종목을 좁혀 보세요. 수치가 없는 종목은 해당 수치 필터를 적용할 때만 제외합니다.</span><span data-l="en">Narrow Korean listings to your criteria. A missing metric only excludes a stock when you filter on that metric.</span></p>
+  </header>
+  <form class="ws-card ws-fields" id="screenForm">
+    <label><span data-l="ko">종목명·코드</span><span data-l="en">Name or code</span><input id="screenQuery" type="search" autocomplete="off"></label>
+    <label><span data-l="ko">시장</span><span data-l="en">Market</span><select id="screenMarket"><option value="">전체</option><option>KOSPI</option><option>KOSDAQ</option></select></label>
+    <label><span data-l="ko">최소 시총 (십억원)</span><span data-l="en">Min cap (₩bn)</span><input type="number" step="any" min="0" id="screenCap"></label>
+    <label><span data-l="ko">최대 P/B (배)</span><span data-l="en">Max P/B (x)</span><input type="number" step="any" min="0" id="screenPb"></label>
+    <label><span data-l="ko">최소 배당률 (%)</span><span data-l="en">Min yield (%)</span><input type="number" step="any" min="0" id="screenYield"></label>
+    <button class="text-btn" type="reset"><span data-l="ko">필터 초기화</span><span data-l="en">Clear filters</span></button>
+  </form>
+  <p id="screenStatus" class="muted" role="status"></p>
+  <button type="button" id="screenRetry" class="text-btn" hidden><span data-l="ko">다시 시도</span><span data-l="en">Retry</span></button>
+  <section class="ws-card" id="screenResults" hidden>
+    <p id="screenCount" role="status"></p>
+    <div class="ws-scroll"><table class="ws-table"><thead><tr><th><span data-l="ko">종목</span><span data-l="en">Stock</span></th><th><span data-l="ko">시장</span><span data-l="en">Market</span></th><th><span data-l="ko">시총 (십억원)</span><span data-l="en">Cap (₩bn)</span></th><th>P/B</th><th><span data-l="ko">배당률</span><span data-l="en">Yield</span></th></tr></thead><tbody id="screenRows"></tbody></table></div>
+    <div class="ws-pager"><button type="button" class="text-btn" id="screenPrev"><span data-l="ko">이전</span><span data-l="en">Previous</span></button><button type="button" class="text-btn" id="screenNext"><span data-l="ko">다음</span><span data-l="en">Next</span></button></div>
+  </section>
+</main>
+<script src="i18n.js"></script>
+<script src="common.js"></script>
+<script src="workspace-nav.js"></script>
+<script src="screener.js"></script>
+</body>
+</html>

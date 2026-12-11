@@ -36,6 +36,11 @@ for (const page of ['index.html', 'etf.html', 'stock.html', 'guide.html', 'group
     .replace(/^<script>try\{var m=localStorage\.getItem\("pt\.disguise"\).*<\/script>\n/m, '')
     .replace('<link rel="stylesheet" href="disguise.css">\n', '')
     .replace('<script src="disguise.js"></script>\n', '')
+    .replace('<script src="workspace-nav.js"></script>\n', '')
+    .replace(/^<script>if\(new URLSearchParams\(location\.search\)\.get\("view"\).*<\/script>\n/m, '')
+    .replace(/<section class="landing" id="landing"[\s\S]*?<\/section>\n/, '')
+    .replace(/<section class="desk-overview" id="deskOverview"[\s\S]*?<\/section>\n/, '')
+    .replace('<script src="landing.js"></script>\n', '')
     // 바깥 CDN 글꼴(Pretendard, jsdelivr)은 묶지 않는다: 화면을 막는 스타일시트라 CDN이 느리거나 막힌 곳에선
     // 첫 화면이 그만큼 늦는다(2026-11-20 검수 반려 '최초 접속 20초 초과'). 토스 안에선 기기 기본 글꼴을 쓴다
     .replace(/^<link rel="preconnect" href="https:\/\/cdn\.jsdelivr\.net" crossorigin>\n/m, '')
@@ -45,6 +50,7 @@ for (const page of ['index.html', 'etf.html', 'stock.html', 'guide.html', 'group
     // 숫자 글꼴은 묶음 안의 fonts.css로(위에서 만든다)
     .replace('<link rel="stylesheet" href="style.css">', '<link rel="stylesheet" href="fonts.css">\n<link rel="stylesheet" href="style.css">');
   if (html.includes('src="disguise.js"') || html.includes('href="disguise.css"')) throw new Error(`${page}: 위장 화면 태그를 못 뺐습니다`);
+  if (/landing-on|id="landing"|src="(?:landing|workspace-nav)\.js"/.test(html)) throw new Error(`${page}: 웹 전용 작업 공간이 남았습니다`);
   if (/(src|href)="https?:\/\//.test(html.split('<body')[0])) throw new Error(`${page}: <head>에 바깥 주소가 남았습니다(첫 접속이 느려짐)`);
   if (!html.includes('</head>')) throw new Error(`${page}: </head>가 없습니다`);
   if (!html.includes('href="fonts.css"')) throw new Error(`${page}: 숫자 글꼴(fonts.css) 줄을 못 넣었습니다`);

@@ -12,19 +12,21 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 from . import names as N
+from . import research as RS
 from . import sources as S
 
 MAX = 10  # 화면의 관심 최대 개수(web/app.js WMAX)와 같게. 모두 종목이어도 시세를 다 준다
 KR_CODE = re.compile(r"^[0-9][0-9A-Z]{5}$")
-US_CODE = re.compile(r"^[A-Za-z][A-Za-z0-9_\-]{0,9}\.[A-Z]{1,2}$")
+# Naver returns bare Reuters codes for NYSE listings (JPM, BRK_b).
+US_CODE = re.compile(r"^[A-Z][A-Za-z0-9_\-]{0,9}(?:\.[A-Z]{1,2})?$")
 QUOTE_TTL = 30
 _Q = S.TTLCache(500)  # 사용자가 보낸 코드로 끝없이 커지지 않게 개수 제한
 
 
 def nation(code: str) -> str | None:
-    if KR_CODE.match(code):
+    if KR_CODE.fullmatch(code):
         return "KOR"
-    if US_CODE.match(code):
+    if US_CODE.fullmatch(code):
         return "USA"
     return None
 
@@ -41,10 +43,22 @@ def search(q: str, limit: int = 8, *, country: str | None = None) -> list[dict]:
         if (it.get("nationCode") not in ("KOR", "USA") or (country and it.get("nationCode") != country)
                 or not code or not nation(code)):
             continue
-        out.append({"code": code, "name": it.get("name"), "name_en": N.en(it.get("name")), "market": (it.get("typeName") if it["nationCode"] == "KOR" else it.get("typeCode")) or "",
+        name_en = N.en(it.get("name")) or (it.get("code") if it["nationCode"] == "USA" else None)
+        out.append({"code": code, "name": it.get("name"), "name_en": name_en, "market": (it.get("typeName") if it["nationCode"] == "KOR" else it.get("typeCode")) or "",
                     "nation": it["nationCode"]})
         if len(out) >= limit:
             break
+    # Naver autocomplete doesn't index English names for many Korean listings.
+    if country != "USA" and len(out) < limit and re.search(r"[A-Za-z]{2}", q):
+        needle = "".join(q.casefold().split())
+        seen = {s["code"] for s in out}
+        for row in (RS.snapshot("companies") or {}).get("rows", []):
+            name_en = N.en(row["name"])
+            if row["code"] not in seen and name_en and needle in "".join(name_en.casefold().split()):
+                out.append({"code": row["code"], "name": row["name"], "name_en": name_en,
+                            "market": row["market"], "nation": "KOR"})
+                if len(out) >= limit:
+                    break
     return out
 
 

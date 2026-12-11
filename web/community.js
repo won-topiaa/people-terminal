@@ -1,0 +1,173 @@
+"use strict";
+
+(() => {
+  const api = `${API}api/community/`;
+  const topic = new URLSearchParams(location.search).get("topic");
+  const validTopic = topic === null || /^[1-9]\d{0,18}$/.test(topic);
+  let session = null, accountFailed = false, clientLoading = false, googleScript = null;
+  let post = null, items = [], next = null, fetching = false, loadError = "", editing = false;
+  let accountMessage = "", writeMessage = "";
+  const messages = {
+    load: ["게시판을 불러오지 못했습니다.", "Could not load discussions."],
+    missing: ["이 토론이 없거나 삭제되었습니다.", "This discussion does not exist or has been removed."],
+    google: ["Google 로그인을 완료하지 못했습니다. 다시 시도해 주세요.", "Could not complete Google sign-in. Please try again."],
+    expired: ["로그인이 만료되었습니다. 다시 로그인하세요.", "Your sign-in expired. Sign in again."],
+    save: ["요청을 완료하지 못했습니다. 게시판을 확인한 뒤 다시 시도하세요.", "The request could not be confirmed. Check the board before trying again."],
+    limit: ["작성 한도에 도달했습니다. 나중에 다시 시도하세요.", "You have reached the posting limit. Try again later."],
+    invalid: ["내용과 글자 수를 확인하세요.", "Check the text and its length."],
+    posted: ["댓글을 게시했습니다.", "Reply posted."],
+  };
+  const text = key => key ? t(...messages[key]) : "";
+  const topicUrl = id => `community.html?topic=${encodeURIComponent(id)}`;
+  const send = (path, method, data) => getJSON(api + path, {method, cache: "no-store",
+    ...(data ? {headers: {"Content-Type": "application/json"}, body: JSON.stringify(data)} : {})}, 15000);
+
+  function account() {
+    const member = session?.member;
+    $("#memberTitle").textContent = member || t("토론 참여하기", "Join the discussion");
+    $("#memberNote").textContent = accountFailed ? t("로그인 상태를 확인하지 못했습니다.", "Could not check your sign-in status.") :
+      !session ? t("불러오는 중") : member ? t("이 별칭으로 글과 댓글이 공개됩니다.", "Your posts and replies appear under this alias.") :
+      session.google_client_id ? t("누구나 읽을 수 있습니다. Google 로그인 후 전용 별칭으로 작성하세요.", "Anyone can read. Sign in with Google to post under a community alias.") :
+      t("누구나 읽을 수 있습니다. Google 로그인 설정 전에는 글쓰기가 열리지 않습니다.", "Discussions are public. Posting opens once Google sign-in is configured.");
+    $("#signIn").hidden = !session?.google_client_id || !!member || !!$("#googleButton").childElementCount;
+    for (const id of ["#signIn", "#signOut", "#withdraw"]) $(id).disabled = clientLoading;
+    $("#signOut").hidden = $("#withdraw").hidden = !member;
+    $("#retrySession").hidden = !accountFailed;
+    $("#accountStatus").textContent = text(accountMessage);
+    $("#newTopic").hidden = !member || topic !== null;
+    $("#newTopic").setAttribute("aria-expanded", String(editing && !!member));
+    $("#topicForm").hidden = !member || !editing || topic !== null;
+    $("#replyForm").hidden = !member || !post;
+    $("#writeStatus").textContent = text(writeMessage);
+  }
+  async function checkSession() {
+    try {
+      const r = await send("session", "GET");
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      session = r.data; accountFailed = false;
+    } catch (e) { console.warn("Community session:", e.message); session = null; accountFailed = true; }
+    account();
+  }
+  function meta(item) {
+    const when = new Date(item.created * 1000);
+    return h("p", {class: "forum-meta"}, item.author, " · ", h("time", {datetime: when.toISOString(),
+      text: when.toLocaleString(t("ko-KR", "en-US"), {dateStyle: "medium", timeStyle: "short"})}));
+  }
+  function board() {
+    const inTopic = topic !== null;
+    $("#allTopics").hidden = !inTopic;
+    $("#boardHeading").hidden = inTopic;
+    $("#thread").replaceChildren(...(post ? [
+      h("h2", {text: post.title}), meta(post), h("p", {class: "forum-body", text: post.body}),
+      h("a", {class: "small", href: `mailto:wontopiaaa@gmail.com?subject=Workers%20Terminal%20community%20topic%20${post.id}`,
+        text: t("운영자에게 신고", "Report to moderator")}),
+      h("h3", {text: t("댓글 · 최신순", "Replies · newest first")})] : []));
+    $("#discussionList").replaceChildren(...items.map(item => inTopic
+      ? h("article", {class: "forum-item"}, meta(item), h("p", {class: "forum-body", text: item.body}))
+      : h("article", {class: "forum-item"}, h("a", {href: topicUrl(item.id), text: item.title}), meta(item),
+        h("small", {text: t(`댓글 ${item.replies}개`, `${item.replies} ${item.replies === 1 ? "reply" : "replies"}`)}))));
+    $("#boardStatus").textContent = loadError ? text(loadError) : fetching ? t("불러오는 중") : items.length ? "" : inTopic
+      ? t("아직 댓글이 없습니다.", "No replies yet.") : t("아직 토론이 없습니다. 첫 주제를 열어 보세요.", "No discussions yet. Start the first one.");
+    $("#boardRetry").hidden = loadError !== "load";
+    $("#older").hidden = next === null || !!loadError;
+    $("#older").disabled = fetching;
+    account();
+  }
+  async function load(append = false) {
+    if (fetching) return;
+    if (!validTopic) { loadError = "missing"; board(); return; }
+    fetching = true; loadError = ""; board();
+    try {
+      const cursor = append && next !== null ? `?before=${next}` : "";
+      const r = await send((topic !== null ? `topics/${topic}` : "topics") + cursor, "GET");
+      if (!r.ok) {
+        loadError = topic !== null && [404, 422].includes(r.status) ? "missing" : "load";
+        if (loadError === "missing") { post = null; items = []; next = null; }
+      } else {
+        const page = topic !== null ? r.data.replies : r.data;
+        if (topic !== null) post = r.data.topic;
+        items = append ? [...items, ...page.items] : page.items; next = page.next;
+      }
+    } catch (e) { console.warn("Community board:", e.message); loadError = "load"; }
+    finally { fetching = false; board(); }
+  }
+  function loadGoogle() {
+    if (window.google?.accounts?.id) return Promise.resolve(window.google.accounts.id);
+    if (!googleScript) googleScript = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.async = true; script.src = "https://accounts.google.com/gsi/client";
+      const fail = () => { clearTimeout(timer); script.remove(); googleScript = null; reject(new Error("Google sign-in unavailable")); };
+      const timer = setTimeout(fail, 15000);
+      script.onerror = fail;
+      script.onload = () => { clearTimeout(timer); if (window.google?.accounts?.id) resolve(window.google.accounts.id); else fail(); };
+      document.head.append(script);
+    });
+    return googleScript;
+  }
+  async function finishLogin({credential}) {
+    clientLoading = true; $("#googleButton").replaceChildren(); account();
+    try {
+      const r = await send("login", "POST", {credential});
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      session.member = r.data.member; accountMessage = ""; writeMessage = "";
+    } catch (e) { console.warn("Community login:", e.message); accountMessage = "google"; }
+    finally { clientLoading = false; account(); }
+  }
+  $("#signIn").addEventListener("click", async () => {
+    clientLoading = true; accountMessage = ""; account();
+    try {
+      const google = await loadGoogle(), r = await send("challenge", "POST");
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      google.initialize({client_id: session.google_client_id, nonce: r.data.nonce, callback: finishLogin, auto_select: false});
+      google.renderButton($("#googleButton"), {type: "standard", size: "large", locale: language});
+    } catch (e) { console.warn("Community sign-in:", e.message); accountMessage = "google"; }
+    finally { clientLoading = false; account(); }
+  });
+  async function leave(remove) {
+    if (remove && !window.confirm(t("탈퇴하면 내 글과 댓글, 내 글에 달린 댓글이 삭제됩니다. 되돌릴 수 없습니다.",
+      "Delete your membership, your posts and replies, including replies to your topics? This cannot be undone."))) return;
+    clientLoading = true; accountMessage = ""; account();
+    try {
+      const r = await send(remove ? "membership" : "logout", remove ? "DELETE" : "POST");
+      if (!r.ok && r.status !== 401) throw new Error(`HTTP ${r.status}`);
+      location.replace("community.html");
+    } catch (e) { console.warn("Community account:", e.message); accountMessage = "save"; }
+    finally { clientLoading = false; account(); }
+  }
+  $("#signOut").addEventListener("click", () => leave(false));
+  $("#withdraw").addEventListener("click", () => leave(true));
+  $("#retrySession").addEventListener("click", checkSession);
+  $("#newTopic").addEventListener("click", () => {
+    editing = !editing; writeMessage = ""; account();
+    if (editing) $("#topicTitle").focus();
+  });
+  async function submit(event) {
+    event.preventDefault();
+    const form = event.currentTarget, controls = form.querySelector("fieldset");
+    if (controls.disabled) return;
+    const creating = form.id === "topicForm";
+    const data = creating ? {title: $("#topicTitle").value.trim(), body: $("#topicBody").value.trim()} : {body: $("#replyBody").value.trim()};
+    if (!data.body || (creating && !data.title)) { writeMessage = "invalid"; account(); return; }
+    controls.disabled = true; writeMessage = ""; account();
+    try {
+      const r = await send(creating ? "topics" : `topics/${topic}/replies`, "POST", data);
+      if (r.ok) {
+        if (creating) location.assign(topicUrl(r.data.id));
+        else { form.reset(); writeMessage = "posted"; await load(); }
+      } else {
+        writeMessage = ({401: "expired", 404: "missing", 422: "invalid", 429: "limit"})[r.status] || "save";
+        if (r.status === 401) await checkSession();
+      }
+    } catch (e) { console.warn("Community write:", e.message); writeMessage = "save"; }
+    finally { controls.disabled = false; account(); }
+  }
+  for (const form of [$("#topicForm"), $("#replyForm")]) form.addEventListener("submit", submit);
+  $("#boardRetry").addEventListener("click", () => load(items.length > 0 && next !== null));
+  $("#older").addEventListener("click", () => load(true));
+  function paint() {
+    document.title = `${t("커뮤니티", "Community")} · worker's terminal`;
+    board();
+  }
+  document.addEventListener("pt:language", paint);
+  paint(); checkSession(); load();
+})();

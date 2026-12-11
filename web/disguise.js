@@ -20,7 +20,8 @@ const D_MODES = {
 };
 const dRead = (k) => { try { return localStorage.getItem(k) || ""; } catch (_) { return ""; } };
 const dWrite = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (_) { /* 기억만 못 함 */ } };
-let dMode = D_MODES[dRead(D_KEY)] ? dRead(D_KEY) : "";
+let dMode = !["watchlist", "about"].includes(new URLSearchParams(location.search).get("view"))
+  && D_MODES[dRead(D_KEY)] ? dRead(D_KEY) : "";
 let dLast = D_MODES[dRead(D_LAST)] ? dRead(D_LAST) : "sheet";
 const dState = { sheet: null, cell: [3, 0], slide: 0, mail: 0, mailOpen: false, read: new Set() };
 
@@ -34,7 +35,7 @@ function setDisguise(mode) {
 }
 function applyDisguise() {
   document.documentElement.classList.toggle("disguise-on", !!dMode);
-  document.title = dMode ? D_MODES[dMode].title() : D_ORIG_TITLE;
+  if (!watchOnly) document.title = dMode ? D_MODES[dMode].title() : D_ORIG_TITLE;
   const fav = document.querySelector('link[rel="icon"]');
   if (fav) { fav.href = dMode ? D_MODES[dMode].fav : D_ORIG_FAV; fav.type = "image/svg+xml"; }
   closeDMenus();
@@ -459,6 +460,7 @@ function renderDisguise(d) {
 }
 
 document.addEventListener("keydown", (e) => {
+  if (watchOnly || document.documentElement.classList.contains("landing-on")) return;
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
   if (e.key === "`" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();

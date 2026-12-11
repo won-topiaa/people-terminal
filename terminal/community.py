@@ -1,0 +1,322 @@
+"""First-party, public-read discussions. Google credentials are verified, never stored."""
+from __future__ import annotations
+
+import hashlib
+import ipaddress
+import os
+import secrets
+import sqlite3
+import threading
+import time
+from collections import defaultdict, deque
+from contextlib import closing, contextmanager
+from functools import lru_cache, partial
+from pathlib import Path
+from typing import Annotated
+
+import requests
+from fastapi import APIRouter, Depends, HTTPException, Path as PathParam, Query, Request, Response
+from fastapi.routing import APIRoute
+from google.auth import exceptions as google_errors
+from google.auth.transport.requests import Request as GoogleRequest
+from google.oauth2 import id_token
+from pydantic import BaseModel, ConfigDict, Field
+
+from .sources import CACHE
+
+MAX_BODY = 16384
+DB = CACHE / "community" / "board.sqlite3"
+COOKIE_PATH = "/api/community"
+SESSION = "pt_community_session"
+CHALLENGE = "pt_community_challenge"
+SESSION_TTL = 7 * 86400
+CHALLENGE_TTL = 300
+PAGE = 20
+MAX_ID = 2**63 - 1
+ItemId = Annotated[int, PathParam(gt=0, le=MAX_ID)]
+Cursor = Annotated[int | None, Query(gt=0, le=MAX_ID)]
+_challenge_lock = threading.Lock()
+_challenge_hits: dict[str, deque[float]] = defaultdict(deque)
+
+
+class BoundedBodyRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def bounded(request: Request):
+            length = request.headers.get("content-length")
+            if length:
+                try:
+                    size = int(length)
+                except ValueError as exc:
+                    raise HTTPException(400, "invalid_content_length") from exc
+                if size > MAX_BODY:
+                    raise HTTPException(413, "request_too_large")
+
+            received = 0
+
+            async def receive():
+                nonlocal received
+                message = await request.receive()
+                received += len(message.get("body", b""))
+                if received > MAX_BODY:
+                    raise HTTPException(413, "request_too_large")
+                return message
+
+            return await handler(Request(request.scope, receive))
+
+        return bounded
+
+
+router = APIRouter(prefix="/api/community", route_class=BoundedBodyRoute)
+
+
+@lru_cache(maxsize=1)
+def _init(path: Path) -> None:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript("""
+            CREATE TABLE IF NOT EXISTS members(id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT UNIQUE NOT NULL,
+                alias TEXT UNIQUE);
+            CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, member INTEGER NOT NULL REFERENCES members ON DELETE CASCADE,
+                expires INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS challenges(nonce TEXT PRIMARY KEY, expires INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS topics(id INTEGER PRIMARY KEY AUTOINCREMENT, member INTEGER NOT NULL REFERENCES members ON DELETE CASCADE,
+                title TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS replies(id INTEGER PRIMARY KEY AUTOINCREMENT, topic INTEGER NOT NULL REFERENCES topics ON DELETE CASCADE,
+                member INTEGER NOT NULL REFERENCES members ON DELETE CASCADE, body TEXT NOT NULL, created INTEGER NOT NULL);
+            CREATE INDEX IF NOT EXISTS replies_topic ON replies(topic,id);
+            CREATE INDEX IF NOT EXISTS topics_member ON topics(member,created);
+            CREATE INDEX IF NOT EXISTS replies_member ON replies(member,created);
+            CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires);
+        """)
+        columns = {row[1] for row in db.execute("PRAGMA table_info(members)")}
+        if "alias" not in columns:
+            db.execute("ALTER TABLE members ADD COLUMN alias TEXT")
+        for (member,) in db.execute("SELECT id FROM members WHERE alias IS NULL OR alias=''").fetchall():
+            db.execute("UPDATE members SET alias=? WHERE id=?", (_new_alias(db), member))
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS members_alias ON members(alias)")
+
+
+def _new_alias(db) -> str:
+    while True:
+        alias = f"Investor-{secrets.token_hex(4)}"
+        if not db.execute("SELECT 1 FROM members WHERE alias=?", (alias,)).fetchone():
+            return alias
+
+
+@contextmanager
+def connection(write=False):
+    _init(DB)
+    with closing(sqlite3.connect(DB)) as db, db:
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        if write:
+            db.execute("BEGIN IMMEDIATE")
+            now = int(time.time())
+            db.execute("DELETE FROM sessions WHERE expires<=?", (now,))
+            db.execute("DELETE FROM challenges WHERE expires<=?", (now,))
+        yield db
+
+
+def _digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _client_id() -> str:
+    return os.environ.get("COMMUNITY_GOOGLE_CLIENT_ID", "").strip()
+
+
+def _member(db, request: Request, required=True) -> int | None:
+    token = request.cookies.get(SESSION)
+    row = token and db.execute("SELECT member FROM sessions WHERE token=? AND expires>?",
+                               (_digest(token), time.time())).fetchone()
+    if not row and required:
+        raise HTTPException(401, "sign_in_required")
+    return row[0] if row else None
+
+
+def same_origin(request: Request) -> None:
+    origin = f"{request.url.scheme}://{request.url.netloc}"
+    if (request.headers.get("origin") != origin or
+            (request.url.scheme != "https" and request.url.hostname not in {"localhost", "127.0.0.1", "::1"})):
+        raise HTTPException(403, "same_origin_required")
+
+
+def _cookie(response: Response, request: Request, name: str, value: str, ttl: int) -> None:
+    response.set_cookie(name, value, max_age=ttl, path=COOKIE_PATH, httponly=True,
+                        secure=request.url.scheme == "https", samesite="strict")
+
+
+def _verify(credential: str, client_id: str) -> dict:
+    try:
+        with requests.Session() as session:
+            return id_token.verify_oauth2_token(credential, partial(GoogleRequest(session=session), timeout=5), client_id)
+    except google_errors.TransportError as exc:
+        raise HTTPException(503, "identity_service_unavailable") from exc
+    except (ValueError, google_errors.GoogleAuthError) as exc:
+        raise HTTPException(401, "invalid_google_credential") from exc
+
+
+class Credential(BaseModel):
+    credential: str = Field(min_length=1, max_length=8192)
+
+
+class Reply(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    body: str = Field(min_length=1, max_length=3000)
+
+
+class Topic(Reply):
+    title: str = Field(min_length=1, max_length=140)
+
+
+def _challenge_limited(request: Request, now: float) -> bool:
+    raw_ip = request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "unknown")
+    try:
+        address = str(ipaddress.ip_address(raw_ip.strip()))
+    except ValueError:
+        address = "unknown"
+    key = _digest(address)
+    with _challenge_lock:
+        for visitor, hits in list(_challenge_hits.items()):
+            while hits and hits[0] <= now - 600:
+                hits.popleft()
+            if not hits:
+                del _challenge_hits[visitor]
+        if key not in _challenge_hits and len(_challenge_hits) >= 10000:
+            return True
+        hits = _challenge_hits[key]
+        if len(hits) >= 10:
+            return True
+        hits.append(now)
+        return False
+
+
+@router.get("/session")
+def session(request: Request, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    with connection() as db:
+        member = _member(db, request, required=False)
+        alias = db.execute("SELECT alias FROM members WHERE id=?", (member,)).fetchone()[0] if member else None
+    return {"member": alias, "google_client_id": _client_id() or None}
+
+
+@router.post("/challenge", dependencies=[Depends(same_origin)])
+def challenge(request: Request, response: Response):
+    if not _client_id():
+        raise HTTPException(503, "sign_in_not_configured")
+    secret = secrets.token_urlsafe(32)
+    nonce = _digest(secret)
+    now = int(time.time())
+    if _challenge_limited(request, now):
+        raise HTTPException(429, "try_later")
+    with connection(write=True) as db:
+        db.execute("DELETE FROM challenges WHERE expires<=? OR nonce=?", (now, _digest(request.cookies.get(CHALLENGE, ""))))
+        if db.execute("SELECT count(*) FROM challenges").fetchone()[0] >= 1000:
+            raise HTTPException(429, "try_later")
+        db.execute("INSERT INTO challenges VALUES(?,?)", (nonce, now + CHALLENGE_TTL))
+    response.headers["Cache-Control"] = "no-store"
+    _cookie(response, request, CHALLENGE, secret, CHALLENGE_TTL)
+    return {"nonce": nonce}
+
+
+@router.post("/login", dependencies=[Depends(same_origin)])
+def login(data: Credential, request: Request, response: Response):
+    client = _client_id()
+    if not client:
+        raise HTTPException(503, "sign_in_not_configured")
+    nonce = _digest(request.cookies.get(CHALLENGE, ""))
+    now = int(time.time())
+    with connection(write=True) as db:
+        if not db.execute("DELETE FROM challenges WHERE nonce=? AND expires>?", (nonce, now)).rowcount:
+            raise HTTPException(401, "login_expired")
+    claims = _verify(data.credential, client)
+    sub = claims.get("sub")
+    if claims.get("nonce") != nonce or not isinstance(sub, str) or not 1 <= len(sub) <= 255:
+        raise HTTPException(401, "invalid_google_credential")
+    subject, token = _digest(sub), secrets.token_urlsafe(32)
+    with connection(write=True) as db:
+        db.execute("INSERT INTO members(subject,alias) VALUES(?,?) ON CONFLICT(subject) DO NOTHING",
+                   (subject, _new_alias(db)))
+        member = db.execute("SELECT id,alias FROM members WHERE subject=?", (subject,)).fetchone()
+        db.execute("DELETE FROM sessions WHERE expires<=? OR token=?", (now, _digest(request.cookies.get(SESSION, ""))))
+        db.execute("INSERT INTO sessions VALUES(?,?,?)", (_digest(token), member["id"], now + SESSION_TTL))
+    response.headers["Cache-Control"] = "no-store"
+    response.delete_cookie(CHALLENGE, path=COOKIE_PATH)
+    _cookie(response, request, SESSION, token, SESSION_TTL)
+    return {"member": member["alias"]}
+
+
+@router.post("/logout", dependencies=[Depends(same_origin)])
+def logout(request: Request, response: Response):
+    with connection(write=True) as db:
+        db.execute("DELETE FROM sessions WHERE token=?", (_digest(request.cookies.get(SESSION, "")),))
+    response.delete_cookie(SESSION, path=COOKIE_PATH)
+    return {"ok": True}
+
+
+@router.delete("/membership", dependencies=[Depends(same_origin)])
+def withdraw(request: Request, response: Response):
+    with connection(write=True) as db:
+        db.execute("DELETE FROM members WHERE id=?", (_member(db, request),))
+    response.delete_cookie(SESSION, path=COOKIE_PATH)
+    return {"ok": True}
+
+
+def _public(row) -> dict:
+    item = dict(row)
+    item["author"] = item.pop("alias")
+    item.pop("member", None)
+    return item
+
+
+def _page(rows) -> dict:
+    return {"items": [_public(row) for row in rows[:PAGE]], "next": rows[PAGE - 1]["id"] if len(rows) > PAGE else None}
+
+
+@router.get("/topics")
+def topics(before: Cursor = None):
+    with connection() as db:
+        rows = db.execute("""SELECT t.id,t.title,m.alias,t.created,
+            (SELECT count(*) FROM replies r WHERE r.topic=t.id) AS replies
+            FROM topics t JOIN members m ON m.id=t.member WHERE t.id<=? ORDER BY t.id DESC LIMIT ?""",
+                          (before - 1 if before else MAX_ID, PAGE + 1)).fetchall()
+    return _page(rows)
+
+
+@router.get("/topics/{topic}")
+def discussion(topic: ItemId, before: Cursor = None):
+    with connection() as db:
+        row = db.execute("""SELECT t.id,t.title,t.body,t.created,m.alias
+            FROM topics t JOIN members m ON m.id=t.member WHERE t.id=?""", (topic,)).fetchone()
+        if not row:
+            raise HTTPException(404, "topic_not_found")
+        replies = db.execute("""SELECT r.id,r.body,m.alias,r.created FROM replies r
+            JOIN members m ON m.id=r.member WHERE r.topic=? AND r.id<=? ORDER BY r.id DESC LIMIT ?""",
+                             (topic, before - 1 if before else MAX_ID, PAGE + 1)).fetchall()
+    return {"topic": _public(row), "replies": _page(replies)}
+
+
+@router.post("/topics", status_code=201, dependencies=[Depends(same_origin)])
+def new_topic(data: Topic, request: Request):
+    with connection(write=True) as db:
+        member, now = _member(db, request), int(time.time())
+        if db.execute("SELECT count(*) FROM topics WHERE member=? AND created>?", (member, now - 3600)).fetchone()[0] >= 5:
+            raise HTTPException(429, "posting_limit")
+        key = db.execute("INSERT INTO topics(member,title,body,created) VALUES(?,?,?,?)",
+                         (member, data.title, data.body, now)).lastrowid
+    return {"id": key}
+
+
+@router.post("/topics/{topic}/replies", status_code=201, dependencies=[Depends(same_origin)])
+def reply(topic: ItemId, data: Reply, request: Request):
+    with connection(write=True) as db:
+        member, now = _member(db, request), int(time.time())
+        if not db.execute("SELECT 1 FROM topics WHERE id=?", (topic,)).fetchone():
+            raise HTTPException(404, "topic_not_found")
+        if db.execute("SELECT count(*) FROM replies WHERE member=? AND created>?", (member, now - 3600)).fetchone()[0] >= 30:
+            raise HTTPException(429, "posting_limit")
+        key = db.execute("INSERT INTO replies(topic,member,body,created) VALUES(?,?,?,?)",
+                         (topic, member, data.body, now)).lastrowid
+    return {"id": key}

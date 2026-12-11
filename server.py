@@ -27,22 +27,25 @@ import threading
 import time
 from collections import deque
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import date, datetime
 from html import escape
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from terminal import briefing as B
 from terminal import ask as ASK
 from terminal import ask_limits as AL
 from terminal import backtest as BT
+from terminal import portfolio as PF
 from terminal import build
 from terminal import contact as CT
+from terminal import community
 from terminal import sources as S
 from terminal import etf as E
 from terminal import filings as FL
@@ -312,6 +315,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="worker's terminal", lifespan=lifespan)
+app.include_router(community.router)
 
 # 토스 미니앱은 화면이 토스 주소(https://<appName>.apps.tossmini.com)에서 열려 우리 API를 다른 출처로 부른다.
 # 실서비스·콘솔 QR 시험(private-apps)과 SDK 3.0.x 주소(web·private-web)만 허용한다. 쓰기는 방문 세기·문의 두 개뿐.
@@ -425,6 +429,50 @@ def stock_backtest(kr: str = Query(max_length=6), us: str = Query(max_length=13)
     except Exception as e:
         log.warning("백테스트 시세 조회 실패: %s", type(e).__name__)
         return JSONResponse({"error": "history_unavailable"}, status_code=502)
+
+
+class Allocation(BaseModel):
+    code: str = Field(min_length=1, max_length=13)
+    weight_bps: int = Field(strict=True, gt=0, le=10000)
+
+
+class PortfolioRequest(BaseModel):
+    holdings: list[Allocation] = Field(min_length=1, max_length=PF.MAX_HOLDINGS)
+    start: date
+    end: date
+
+    @model_validator(mode="after")
+    def validate_basket(self):
+        codes = [item.code for item in self.holdings]
+        if len(set(codes)) != len(codes) or not all(WL.KR_CODE.fullmatch(c) or WL.US_CODE.fullmatch(c) for c in codes):
+            raise ValueError("invalid or duplicate symbol")
+        if sum(item.weight_bps for item in self.holdings) != 10000:
+            raise ValueError("initial weights must sum to 100%")
+        if not 0 < (self.end - self.start).days < BT.MAX_DAYS:
+            raise ValueError("choose a range of 2 to 1095 days")
+        today = S.now_kst()
+        if self.end >= today.date() or (any(WL.US_CODE.fullmatch(c) for c in codes)
+                                        and self.end >= today.astimezone(ZoneInfo("America/New_York")).date()):
+            raise ValueError("exclude the current local trading date")
+        return self
+
+
+_portfolio_slots = threading.BoundedSemaphore(3)
+
+
+@app.post("/api/portfolio/backtest")
+def portfolio_backtest(basket: PortfolioRequest) -> JSONResponse:
+    if not _portfolio_slots.acquire(blocking=False):
+        return JSONResponse({"error": "busy"}, status_code=429)
+    try:
+        return JSONResponse(PF.view({i.code: i.weight_bps for i in basket.holdings}, basket.start, basket.end))
+    except PF.InsufficientHistory:
+        return JSONResponse({"error": "insufficient_history"}, status_code=422)
+    except Exception as e:
+        log.warning("포트폴리오 과거 자료 조회 실패: %s", type(e).__name__)
+        return JSONResponse({"error": "history_unavailable"}, status_code=502)
+    finally:
+        _portfolio_slots.release()
 
 
 @app.get("/api/stock")
@@ -749,6 +797,11 @@ EN_META = {
                      "Korean and US stock perpetuals on Hyperliquid: on-chain price vs the KRX close, open interest and funding."),
     "backtest.html": ("Korea–US stock backtest · worker's terminal",
                       "Test whether a US stock's regular-session move carried over to a Korean stock the next session."),
+    "portfolio.html": ("Demo portfolio · worker's terminal",
+                       "Backtest Korean and US stocks alone or together, with historical exchange rates and buy-and-hold returns in USD."),
+    "discover.html": ("Discover · worker's terminal", "Explore Korean stock collections by industry, valuation, dividends, price moves, foreign flows and shareholder filings."),
+    "screener.html": ("Stock screener · worker's terminal", "Filter KOSPI and KOSDAQ stocks by market cap, P/B and dividend yield."),
+    "community.html": ("Community · worker's terminal", "Read investor discussions on Workers Terminal. Sign in with Google to start a topic or reply."),
 }
 
 

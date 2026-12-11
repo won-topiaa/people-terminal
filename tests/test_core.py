@@ -976,8 +976,78 @@ class WatchTest(unittest.TestCase):
         self.assertEqual(WL.nation("005930"), "KOR")
         self.assertEqual(WL.nation("0162Z0"), "KOR")
         self.assertEqual(WL.nation("NVDA.O"), "USA")
-        for bad in ["../etc", "005930/../x", "", "NVDA", "1234567"]:
+        self.assertEqual(WL.nation("JPM"), "USA")
+        self.assertEqual(WL.nation("BRK_b"), "USA")
+        for bad in ["../etc", "005930/../x", "", "NVDA.", "ABC\n", "1234567"]:
             self.assertIsNone(WL.nation(bad), bad)
+
+    def test_find_korean_listing_by_english_name_without_duplicate(self):
+        from unittest.mock import patch
+        rows = [{"code": "005930", "name": "삼성전자", "market": "KOSPI"}]
+        with patch.object(WL.S, "_json", return_value={"items": []}) as upstream, \
+                patch.object(WL.RS, "snapshot", return_value={"rows": rows}):
+            self.assertEqual(WL.search("Samsung")[0]["code"], "005930")
+            self.assertFalse(WL.search("Samsung", country="USA"))
+            upstream.return_value = {"items": [{"code": "005930", "name": "삼성전자", "nationCode": "KOR"}]}
+            self.assertEqual(len(WL.search("Samsung")), 1)
+
+
+class PortfolioTest(unittest.TestCase):
+    def test_common_sessions_historical_fx_and_initial_not_rebalanced_weights(self):
+        from terminal import portfolio as P
+        a, b, c, d, e = [date(2025, 1, i) for i in range(1, 6)]
+        prices = {"005930": {a: 1000, b: 2000, c: 500, d: 3000, e: 4000},
+                  "JPM": {a: 100, b: 900, c: 200, e: 50}}
+        fx = {a: 1000, c: 1000, d: 2000, e: 4000}
+        result = P.simulate({"005930": 6000, "JPM": 4000}, prices, fx, a, e)
+        self.assertEqual([x["date"] for x in result["curve"]], [i.isoformat() for i in (a, c, e)])
+        self.assertAlmostEqual(result["curve"][1]["return_pct"], 10)
+        self.assertAlmostEqual(result["return_pct"], -20)
+        self.assertAlmostEqual(result["drawdown_pct"], (0.8 / 1.1 - 1) * 100)
+        self.assertEqual([h["return_pct"] for h in result["holdings"]], [0, -50])
+        with self.assertRaises(LookupError):
+            P.simulate({"005930": 10000}, prices, fx, a, b)
+
+    def test_us_only_skips_fx_korea_only_uses_observed_rate(self):
+        from unittest.mock import patch
+        from terminal import portfolio as P
+        a, b = date(2025, 1, 2), date(2025, 1, 3)
+        with patch.object(P, "_closes", return_value={a: 100, b: 125}), \
+                patch.object(P, "_exchange_rates", return_value={a: 1000, b: 1250}) as rates:
+            self.assertAlmostEqual(P.view({"JPM": 10000}, a, b)["return_pct"], 25)
+            rates.assert_not_called()
+            self.assertAlmostEqual(P.view({"005930": 10000}, a, b)["return_pct"], 0)
+            rates.assert_called_once_with(a, b)
+
+    def test_api_rejects_bad_baskets_before_lookup_and_distinguishes_unavailable(self):
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        import server
+        client = TestClient(server.app)
+        endpoint = "/api/portfolio/backtest"
+        def basket(code="JPM", bp=10000):
+            return {"code": code, "weight_bps": bp}
+        valid = {"holdings": [basket()], "start": "2025-01-02", "end": "2025-02-02"}
+        with patch.object(server.PF, "view", side_effect=server.PF.InsufficientHistory("history")) as calculate:
+            for override in ({"holdings": []}, {"holdings": [basket(bp=5000)] * 2}, {"holdings": [basket(bp=9999)]},
+                             {"holdings": [basket("../JPM")]}, {"holdings": [basket(bp=1.5)]}, {"end": "2025-01-02"},
+                             {"end": "2021-01-01"}, {"start": "2020-01-01"}, {"end": "2100-01-01", "start": "2099-12-01"}):
+                with self.subTest(override=override):
+                    self.assertEqual(client.post(endpoint, json={**valid, **override}).status_code, 422)
+            calculate.assert_not_called()
+            self.assertEqual(client.post(endpoint, json=valid).json(), {"error": "insufficient_history"})
+            calculate.side_effect = TimeoutError()
+            self.assertEqual(client.post(endpoint, json=valid).status_code, 502)
+
+    def test_us_listing_must_match_country_code_and_currency(self):
+        from unittest.mock import patch
+        from terminal import portfolio as P
+        valid = {"nationType": "USA", "reutersCode": "JPM", "currencyType": {"code": "USD"}}
+        with patch.object(P, "_LISTINGS", P.S.TTLCache(1)), patch.object(P.BT, "_history") as history, \
+                patch.object(P.S, "_json", return_value={**valid, "currencyType": {"code": "CAD"}}):
+            with self.assertRaises(LookupError):
+                P._closes("JPM", date(2024, 1, 9))
+            history.assert_not_called()
 
 
 class BacktestTest(unittest.TestCase):

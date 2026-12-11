@@ -331,11 +331,22 @@ function renderTickers(d) {
     const q = (from === "macro" ? macroOf(d) : d[from] || []).find((x) => x.key === key);
     if (!q) return null;
     const v = from === "indices" ? fmt(q.value) : quoteValue(q);
-    return h("button", { type: "button", class: "tk", title: `${t(q.name)} ${v || ""} ${pct(q.change_pct)}`.trim(), onclick: () => pickPanel("market") },
-      from === "indices" && q.status === "OPEN" ? h("span", { class: "open-dot", title: t("거래 중") }) : null,
-      h("b", { text: t(label || q.name) }), h("span", { class: `c ${tone(q.change_pct)}`, text: pct(q.change_pct) }));
+    const asOf = stampText(q.as_of);
+    return h("button", {type: "button", class: "tk", title: [`${t(q.name)} ${v || ""} ${pct(q.change_pct)}`.trim(),
+      asOf && t(`${asOf} 기준`, `As of ${asOf}`)].filter(Boolean).join(" · "),
+      onclick: () => !TOSS && matchMedia("(max-width: 640px)").matches && !document.documentElement.classList.contains("m-full")
+        ? mGo("market") : pickPanel("market")},
+      h("b", null, key === "usdkrw" ? t("원/달러", "USD/KRW") : t(label || q.name),
+        from === "indices" && q.status === "OPEN" ? h("span", {class: "open-dot", role: "img", "aria-label": t("거래 중")}) : null),
+      h("strong", {class: "tk-value", text: v}), h("span", {class: `c ${tone(q.change_pct)}`, text: pct(q.change_pct)}),
+      spark(q.spark));
   }).filter(Boolean);
   $("#tickers").replaceChildren(...chips);
+  if (!TOSS) {
+    $("#deskStatus").textContent = chips.length ? "" : t("표시할 시세가 없습니다.", "No market quotes available.");
+    const stamp = stampText(d.updated?.quotes || d.now);
+    $("#deskStamp").textContent = [(!LIVE || d.stale) && t("저장된 자료", "Saved snapshot"), stamp && t(`${stamp} 갱신`, `Updated ${stamp}`)].filter(Boolean).join(" · ");
+  }
 }
 
 // ---------- 관심: 종목과 지표를 함께. 목록은 이 브라우저에만(localStorage). 종목 검색·시세는 서버가 있을 때만.
@@ -442,6 +453,7 @@ async function refreshWatch(auto = false) {
     } catch (_) { /* 다음 갱신 때 다시 */ }
   }
   renderWatch();
+  if (watchOnly) return;
   if (typeof renderDisguise === "function") renderDisguise(DATA);
   if (typeof renderMobile === "function") renderMobile(DATA, auto);
 }
@@ -451,6 +463,9 @@ function indChips(onAdd) {
     .map((id) => h("button", { type: "button", class: "ind-chip", onclick: () => onAdd(indItem(id)) }, `+ ${t(IND_BY[id].name)}`));
 }
 function renderWatch() {
+  if (!TOSS) $("#deskWatch").textContent = WATCH.length
+    ? t(`저장한 종목·지표 ${WATCH.length}개`, `${WATCH.length} saved ${WATCH.length === 1 ? "item" : "items"}`)
+    : t("관심 종목과 지표를 추가하세요", "Add stocks and indicators to follow");
   $("#watchAdd").hidden = WATCH.length >= WMAX;
   if (!WATCH.length) toggleWatchSearch(true, false);
   $("#watchChips").replaceChildren(...indChips(addWatch));
@@ -1145,6 +1160,11 @@ function render(d, languageChange = false) {
   // 연준 금리를 못 읽은 때 서버는 국채만 us_rates_partial로 보낸다(예전 화면 호환). 새 화면은 같은 칸으로 쓴다
   if (d.life && !d.life.us_rates && d.life.us_rates_partial) d = { ...d, life: { ...d.life, us_rates: d.life.us_rates_partial } };
   DATA = d;
+  if (watchOnly) {
+    $("#watchLoad").textContent = d.stale || !LIVE ? t("저장된 시세입니다.", "Showing a saved market snapshot.") : "";
+    if (languageChange) renderWatch(); else refreshWatch(true);
+    return;
+  }
   if (!heatMarket) heatMarket = d.heatmap_default || "KR";
   renderBrief(d); renderKorea(d); renderTickers(d); renderFG(d); renderSemi(d); renderMarket(d);
   if (languageChange) renderWatch(); else refreshWatch(true);
@@ -1167,6 +1187,8 @@ function showLoadState(stamp, message) {
   loadStamp = stamp;
   LOAD_MSG = message;
   $("#stamp").textContent = t(stamp);
+  if (!TOSS) $("#deskStatus").textContent = t(message);
+  if (watchOnly) { $("#watchLoad").textContent = t(message); return; }
   if (typeof renderMobile === "function") renderMobile(null);
 }
 async function load() {
@@ -1205,13 +1227,14 @@ async function load() {
 function pickPanel(id, scroll = true) {
   const panel = document.getElementById(id);
   if (!panel || panel.hidden || !panel.classList.contains("panel")) return false;
+  if (!TOSS && !watchOnly && matchMedia("(max-width: 640px)").matches) document.documentElement.classList.add("m-full");
   // 아래 탭이 있는 폭에선 그 칸이 든 탭으로 먼저 바꾼다(안 그러면 숨은 칸이라 아무 일도 안 일어난다)
   if (NARROW.matches) { const t = tabFor(id); if (t && !t.classList.contains("on")) showTab(t, { top: false, url: false }); }
   document.querySelectorAll(".panel.picked").forEach((p) => p.classList.remove("picked"));
   panel.classList.add("picked");
   navOn(id);
   if (scroll) {
-    const r = panel.getBoundingClientRect(), top = $(".topbar").getBoundingClientRect().bottom;
+    const r = panel.getBoundingClientRect(), top = ($(".ws-nav") || $(".topbar")).getBoundingClientRect().bottom;
     const still = NARROW.matches || matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (r.top < top + 4 || r.bottom > innerHeight - 8) panel.scrollIntoView({ block: "start", behavior: still ? "instant" : "smooth" });
   }
@@ -1234,7 +1257,7 @@ function panelShareInfo(panel) {
   const at = DATA?.now ? `${DATA.now.slice(0, 16).replace("T", " ")} KST` : "";
   let summary = "";
   try { summary = DATA && PANEL_SUMMARY[panel.id] ? PANEL_SUMMARY[panel.id](DATA) : ""; } catch (_) { /* 숫자 없이 주소만 */ }
-  return { title: `${title} · worker's terminal`, url: shareUrl("/", `#${panel.id}`),
+  return { title: `${title} · worker's terminal`, url: watchOnly ? shareUrl("./?view=watchlist", "") : shareUrl("/", `#${panel.id}`),
     text: [`${title}${at ? t(` (${at} 기준)`, ` (as of ${at})`) : ""}`, summary].filter(Boolean).join("\n") };
 }
 function mountPanelShare() {
@@ -1266,6 +1289,7 @@ homeSectionLinks.forEach((a) => a.addEventListener("click", (e) => {
 // (예전엔 긴 페이지에서 스크롤만 해서, 눌러도 화면이 안 바뀐 것 같고 스크롤 위치에 따라 다른 탭이 켜졌다)
 // 폭 경계 819px은 style.css의 .tabbar·.tab-off와 같은 값이어야 한다
 const NARROW = matchMedia("(max-width: 819px)");
+const watchOnly = document.documentElement.classList.contains("watch-only");
 const tabFor = (id) => [...document.querySelectorAll(".tabbar a")].find((a) => a.dataset.for.split(" ").includes(id));
 function showTab(a, { top = true, url = true } = {}) {
   if (!a) return;
@@ -1276,7 +1300,10 @@ function showTab(a, { top = true, url = true } = {}) {
     if (x === a) x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current");
   });
   tabEmpty();
-  if (top) window.scrollTo({ top: 0, behavior: "instant" });
+  if (top) {
+    if (!TOSS && NARROW.matches) a.closest(".tabbar").scrollIntoView({block: "start", behavior: "instant"});
+    else window.scrollTo({top: 0, behavior: "instant"});
+  }
   if (url) history.replaceState(null, "", a.getAttribute("href"));  // 새로 고쳐도 같은 탭
 }
 // 고른 탭의 칸이 자료가 없어 모두 숨었으면 빈 화면 대신 한 줄 안내
@@ -1286,9 +1313,17 @@ function tabEmpty() {
 }
 // 처음 열 때·폭이 좁아질 때: 주소의 칸이 든 탭(없으면 브리핑). 주소는 그대로 둔다(render가 읽는다)
 function syncTabs() {
-  if (NARROW.matches) showTab(tabFor(location.hash.slice(1)) || document.querySelector(".tabbar a"), { top: false, url: false });
+  if (NARROW.matches) showTab(tabFor(watchOnly ? "watch" : location.hash.slice(1))
+    || document.querySelector(".tabbar a"), { top: false, url: false });
 }
 NARROW.addEventListener("change", syncTabs);
+if (!TOSS && !watchOnly) window.addEventListener("hashchange", () => {
+  if (location.hash) { pickPanel(location.hash.slice(1)); return; }
+  document.documentElement.classList.remove("m-full");
+  document.querySelector(".panel.picked")?.classList.remove("picked");
+  syncTabs();
+  navOn("brief");
+});
 document.querySelectorAll(".tabbar a").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); showTab(a); }));
 
 mountIcons();
@@ -1319,7 +1354,9 @@ document.querySelectorAll("#valueSeg button").forEach((b) => b.addEventListener(
 document.querySelectorAll("#themeSeg button").forEach((b) => b.addEventListener("click", () => { themePeriod = b.dataset.tp; if (DATA) renderThemes(DATA); }));
 syncTabs();
 $("#footContact").replaceWith(contactBox());
+if (watchOnly) refreshWatch();
+else if (!TOSS) renderWatch();
 load();
-loadTradeHome();
+if (!watchOnly) loadTradeHome();
 countVisit();
 setInterval(() => { if (LIVE && document.visibilityState === "visible") load(); }, 60000);

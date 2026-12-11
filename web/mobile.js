@@ -386,20 +386,23 @@ const M_NOTE = "정보 제공용이며 투자 권유가 아닙니다. 시세는 
 const SITE_URL = "https://workersterminal.com/";
 // 문의 양식은 한 번만 만들어 다시 그릴 때마다 옮겨 붙인다(1분 갱신·탭 이동에도 적던 글이 남게)
 const M_CONTACT = contactBox();
-const mLanguage = h("button", { type: "button", class: "m-icon language-btn" });
-initLanguage(mLanguage);
 const fullTerminalButton = () => h("button", { type: "button", class: "m-fullbtn", onclick: () => mFull(true) }, t("전체 터미널 보기"), icon("chevR"));
 
 function mGo(tab) {
   mTab = tab;
+  document.documentElement.classList.toggle("desk-subview", tab !== "today");
   renderMobile(DATA);
+  if (!TOSS) $('#m .m-nav [aria-current="page"]')?.focus({preventScroll: true});
   window.scrollTo({ top: 0, behavior: "instant" });  // 천천히 미끄러지면 탭이 안 바뀐 것처럼 보인다
 }
 function mFull(on) {
   document.documentElement.classList.toggle("m-full", on);
   // 전체 보기는 '브리핑' 탭부터(showTab이 맨 위로 올린다)
   if (on && typeof showTab === "function") showTab(document.querySelector(".tabbar a"));
-  else window.scrollTo({ top: 0, behavior: "instant" });
+  else {
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+    window.scrollTo({top: 0, behavior: "instant"});
+  }
 }
 
 // auto = 1분 자동 갱신. 그때만 검색 칸에 입력 중이면 건너뛴다(칸이 사라지지 않게).
@@ -410,7 +413,7 @@ function mShareInfo(d) {
   const at = d?.now ? `${d.now.slice(0, 16).replace("T", " ")} KST` : "";
   let summary = "";
   try { summary = d ? PANEL_SUMMARY.market(d) : ""; } catch (_) { /* 주소만 */ }
-  return { title: "worker's terminal", url: shareUrl("/", location.hash),
+  return { title: "worker's terminal", url: shareUrl(),
     text: [`worker's terminal${at ? t(` (${at} 기준)`, ` (as of ${at})`) : ""}`, summary].filter(Boolean).join("\n") };
 }
 function renderMobile(d, auto = false) {
@@ -418,13 +421,6 @@ function renderMobile(d, auto = false) {
   if (!root) return;
   if (auto && document.activeElement && root.contains(document.activeElement) && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
   const day = d ? when({ date: d.now.slice(0, 10), time_kst: "" }) : "";
-  const theme = h("button", { type: "button", class: "m-icon" });
-  const head = h("header", { class: "m-top" },
-    h("a", { class: "m-brand", href: "./" }, $(".logo") ? $(".logo").cloneNode(true) : null, h("span", { text: "worker's terminal" })),
-    h("a", { class: "m-page", href: "research.html", text: t("리서치") }),
-    h("a", { class: "m-page", href: "onchain.html", text: t("온체인") }),
-    h("span", { class: "m-clock" }, d ? hm(d.now) : "", LIVE && !(d && d.stale) ? h("i", { class: "m-live", title: t("1분마다 갱신", "Updates every minute") }) : null),
-    mLanguage, theme, TOSS ? null : shareButton(() => mShareInfo(d), { cls: "m-icon", relabel: false }));
   const newsTitle = mChip.news === "cal" ? t("주요 일정") : mChip.news === "filings" ? t("주요 공시") : mChip.news === "kren" ? "Korea news in English"
     : mChip.news === "world" && language === "en" ? t("해외 기사") : mustTitle(d);
   const title = mTab === "today"
@@ -433,8 +429,10 @@ function renderMobile(d, auto = false) {
       mTab === "news" && d && newsAi(d) ? mAi() : null));
   const body = !d ? [h("p", { class: "m-empty", text: t(LOAD_MSG || "데이터를 모으는 중입니다.") })]
     : mTab === "watch" ? mWatch() : mTab === "market" ? mMarket(d) : mTab === "news" ? mNews(d) : mToday(d);
-  root.replaceChildren(head, title, h("div", { class: "m-settings" },
+  root.replaceChildren(title, h("div", { class: "m-settings" },
       h("nav", { class: "m-pages", "aria-label": t("페이지", "Pages") },
+        TOSS ? null : h("a", { class: "m-page", href: "research.html", text: t("리서치") }),
+        TOSS ? null : h("a", { class: "m-page", href: "onchain.html", text: t("온체인") }),
         h("a", { class: "m-page", href: "groups.html", text: t("그룹 지도") }),
         h("a", { class: "m-page", href: "etf.html", text: t("ETF 섹터") }),
         TOSS ? null : h("a", { class: "m-page m-backtest", href: "backtest.html", text: t("백테스트") }))),
@@ -444,10 +442,11 @@ function renderMobile(d, auto = false) {
         TOSS ? h("p", { class: "m-site" }, link(SITE_URL, null, t("더 자세히 보기 · workersterminal.com", "More on workersterminal.com"))) : null, M_CONTACT)),
     h("nav", { class: "m-nav", "aria-label": t("탭") }, M_TABS.map(([k, label, ic]) => h("button", { type: "button",
       class: k === mTab ? "on" : null, "aria-current": k === mTab ? "page" : null, onclick: () => mGo(k) }, icon(ic), h("span", { text: t(label) })))));
-  initTheme(theme);
+  if (!TOSS) root.querySelector(".m-body").before(root.querySelector(".m-nav"));
 }
 
 // 전체 터미널을 보다가 간단한 화면으로 돌아오는 버튼
+if (!TOSS && !watchOnly) window.ptShareInfo = () => matchMedia("(max-width: 640px)").matches ? mShareInfo(DATA) : null;
 (function () {
   const back = h("button", { type: "button", class: "m-back", onclick: () => mFull(false) }, icon("chevL"), "간단히 보기");
   bindStaticCopy(back);
