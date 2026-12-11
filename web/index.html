@@ -14,6 +14,7 @@
 <script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
 <script>try{var m=localStorage.getItem("pt.disguise");var q=new URLSearchParams(location.search).get("lang"),s=localStorage.getItem("pt.lang"),l=(q==="en"||q==="ko")?q:(s==="en"||s==="ko")?s:"en";var n=(l==="en"?{sheet:"Status_Report.xlsx",slides:"Work Report.pptx",mail:"Inbox - Mail"}:{sheet:"업무현황.xlsx",slides:"업무보고.pptx",mail:"받은편지함 - 메일"})[m];if(n){document.documentElement.classList.add("disguise-on");document.title=n;}}catch(e){}</script>
 <script>if(new URLSearchParams(location.search).get("view")==="about"||(!new URLSearchParams(location.search).has("view")&&!location.hash&&!document.documentElement.classList.contains("disguise-on")&&!(function(){try{return sessionStorage.getItem("pt.terminal")}catch(e){return null}})()))document.documentElement.classList.add("landing-on");</script>
+<script>try{if(localStorage.getItem("pt.dashView")!=="all")document.documentElement.classList.add("dash-core")}catch(e){document.documentElement.classList.add("dash-core")}</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#ECEDF2" media="(prefers-color-scheme: light)">
@@ -130,7 +131,7 @@
 
       <!-- 왼쪽 열: 한국 시장 핵심 · 교역 지도 · 시장 현황 · 대장주 · 수급 -->
       <div class="col col-a">
-        <section class="panel o1" id="korea" aria-labelledby="koreaT">
+        <section class="panel o1 core" id="korea" aria-labelledby="koreaT">
           <div class="ph"><h2 id="koreaT">한국 시장 핵심</h2><div class="act"><a class="text-btn" href="research.html"><span>한국 리서치</span><span aria-hidden="true">&nbsp;→</span></a></div></div>
           <div class="pb korea-insights" id="koreaBody"></div>
         </section>
@@ -145,13 +146,13 @@
           <div class="pb korea-insights" id="koreaMoreBody"></div>
         </section>
 
-        <section class="panel o4" id="market" aria-labelledby="marketT">
+        <section class="panel o4 core" id="market" aria-labelledby="marketT">
           <div class="ph"><h2 id="marketT" data-icon="chart">시장 현황</h2></div>
           <div class="card-date" id="marketDate"></div>
           <div class="tbl q" id="marketTbl"></div>
         </section>
 
-        <section class="panel o12" id="heat" aria-labelledby="heatT">
+        <section class="panel o12 core" id="heat" aria-labelledby="heatT">
           <div class="ph">
             <h2 id="heatT" data-icon="grid">대장주</h2>
             <div class="act">
@@ -185,7 +186,7 @@
           <p class="pfoot" id="themesFoot">테마 값 = 대표 종목 등락의 평균 · 네이버 증권</p>
         </section>
 
-        <section class="panel o13" id="flows" aria-labelledby="flowsT">
+        <section class="panel o13 core" id="flows" aria-labelledby="flowsT">
           <div class="ph"><h2 id="flowsT" data-icon="users">수급</h2></div>
           <div class="pb flows" id="flowsBody"></div>
         </section>
@@ -201,7 +202,7 @@
         </section>
 
         <!-- 외국인 투자자: 달러로 본 지수 · 종목별 외국인 순매수·순매도 · 외국인 한도 -->
-        <section class="panel o15" id="foreign" aria-labelledby="foreignT" hidden>
+        <section class="panel o15 core" id="foreign" aria-labelledby="foreignT" hidden>
           <div class="ph">
             <h2 id="foreignT" data-icon="globe">외국인 투자자</h2>
             <div class="act">
@@ -222,7 +223,7 @@
 
       <!-- 가운데 열: 브리핑 · 공포탐욕지수 · 반도체 · 관심 · 해외 핵심 기사 · 핵심 이슈 -->
       <div class="col col-b">
-        <section class="panel o1" id="brief" aria-labelledby="briefT">
+        <section class="panel o1 core" id="brief" aria-labelledby="briefT">
           <div class="ph">
             <h2 id="briefT" data-icon="thermo">브리핑</h2>
             <div class="act">
@@ -263,7 +264,7 @@
           </div>
         </section>
 
-        <a class="panel panel-link o2" id="fg" href="https://won-topiaa.github.io/Real-Fear-Greed-Index/" target="_blank" rel="noopener noreferrer" aria-labelledby="fgT" hidden>
+        <a class="panel panel-link o2 core" id="fg" href="https://won-topiaa.github.io/Real-Fear-Greed-Index/" target="_blank" rel="noopener noreferrer" aria-labelledby="fgT" hidden>
           <div class="ph"><h2 id="fgT" data-icon="gauge">공포탐욕지수</h2><div class="act"><span class="muted small" id="fgWhen"></span><span class="ext" data-icon="external"></span></div></div>
           <div class="fg-grid" id="fgGrid"></div>
           <p class="pfoot" id="fgFoot">자료: CNN · 실질 공포탐욕지수</p>
@@ -282,7 +283,7 @@
           </details>
         </section>
 
-        <section class="panel o5" id="watch" aria-labelledby="watchT" hidden>
+        <section class="panel o5 core" id="watch" aria-labelledby="watchT" hidden>
           <div class="ph">
             <h2 id="watchT" data-icon="star">관심</h2>
             <div class="act">
@@ -312,7 +313,7 @@
           <div class="pb"><div class="stories" id="stories" tabindex="0" role="region" aria-roledescription="carousel" aria-label="해외 핵심 기사"></div></div>
         </section>
 
-        <section class="panel o11" id="news" aria-labelledby="newsT">
+        <section class="panel o11 core" id="news" aria-labelledby="newsT">
           <div class="ph"><h2 id="newsT" data-icon="news">핵심 이슈</h2><div class="act"><span class="chip" id="newsAi" hidden>AI 요약</span></div></div>
           <div class="card-date" id="newsDate"></div>
           <div class="news" id="newsList" lang="ko"></div>
@@ -355,7 +356,7 @@
 
       <!-- 오른쪽 열: 금리 · 물가 · 아파트 공포탐욕지수 · ETF 섹터 · 주요 일정 -->
       <div class="col col-c">
-        <section class="panel o6" id="rates" aria-labelledby="ratesT" hidden>
+        <section class="panel o6 core" id="rates" aria-labelledby="ratesT" hidden>
           <div class="ph"><h2 id="ratesT" data-icon="percent">금리</h2><div class="act"><span class="chip" id="mpcChip" hidden></span><div class="seg" role="tablist" aria-label="나라" id="ratesSeg" hidden><button type="button" role="tab" data-c="KR">국내</button><button type="button" role="tab" data-c="US">미국</button></div></div></div>
           <div class="card-date" id="ratesDate"></div>
           <div class="big" id="ratesBig"></div>
@@ -383,7 +384,7 @@
           <div class="tbl s" id="etfTbl"></div>
         </section>
 
-        <section class="panel o14" id="cal" aria-labelledby="calT">
+        <section class="panel o14 core" id="cal" aria-labelledby="calT">
           <div class="ph">
             <h2 id="calT" data-icon="calendar">주요 일정</h2>
             <div class="act">

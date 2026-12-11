@@ -159,6 +159,8 @@ TRACKED = {"currency": "USD", "start": "2025-01-02", "value": 130.0, "cost": 100
 
 # 한국어를 고른 방문자(새 방문자는 영어로 시작). 주소의 ?lang과 화면에서 바꾼 선택은 그대로 따른다
 CHOSE_KOREAN = 'try { localStorage.getItem("pt.lang") || localStorage.setItem("pt.lang", "ko"); } catch (e) {}'
+# 대시보드 기본은 '핵심 칸만'이다. 칸별 시험은 '모든 칸'을 고른 방문자로(핵심만 보기는 따로 시험)
+ALL_PANELS = 'try { localStorage.getItem("pt.dashView") || localStorage.setItem("pt.dashView", "all"); } catch (e) {}'
 
 # 첫 화면(사이트 소개)은 따로 시험하고, 나머지 시험은 소개를 본 세션으로 대시보드부터 연다
 @unittest.skipUnless(sync_playwright, "optional: install playwright and its Chromium browser")
@@ -174,6 +176,7 @@ class WebLanguageTest(unittest.TestCase):
         # 한국어를 고른 적 있는 방문자로(새 방문자의 기본은 영어 — 따로 시험)
         context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
         context.add_init_script(INTRO_SEEN)
+        context.add_init_script(ALL_PANELS)
         context.add_init_script(CHOSE_KOREAN)
         self.addCleanup(context.close)
         self.offline = False
@@ -378,6 +381,32 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("Consensus: 3.2% · Actual: 3.3%", page.locator("#m .econ-calendar").inner_text())
         self.assertTrue(page.locator("#m a[href='mailto:wontopiaaa@gmail.com']").is_visible())
 
+    def test_first_visit_dashboard_shows_essentials_until_all_panels_or_a_direct_link(self):
+        """처음 온 사람은 핵심 칸만 본다. '모든 칸'은 기억하고, 핵심 밖 칸 주소(#…)·메뉴로 가면 그때만 모든 칸을 편다."""
+        context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
+        context.add_init_script(INTRO_SEEN)
+        self.addCleanup(context.close)
+        context.route("**/*", self.serve)
+        page = context.new_page()
+        page.goto(SITE + "?lang=en")
+        page.locator(".dash-view button").first.wait_for()
+        self.assertTrue(page.locator("#brief").is_visible())
+        self.assertFalse(page.locator("#marketCredit").is_visible())
+        self.assertEqual(page.locator('.dash-view [data-dv="core"]').get_attribute("aria-selected"), "true")
+        page.locator(".home-nav a[href='#marketCredit']").click()           # 메뉴로 핵심 밖 칸 → 이번만 모든 칸
+        self.assertTrue(page.locator("#marketCredit").is_visible())
+        self.assertIsNone(page.evaluate("localStorage.getItem('pt.dashView')"))
+        page.goto(SITE + "?lang=en")
+        page.locator(".dash-view button").first.wait_for()
+        self.assertFalse(page.locator("#marketCredit").is_visible())
+        page.locator('.dash-view [data-dv="all"]').click()
+        self.assertTrue(page.locator("#marketCredit").is_visible())
+        page.reload()
+        page.locator(".dash-view button").first.wait_for()
+        self.assertTrue(page.locator("#marketCredit").is_visible())          # 고른 보기는 기억한다
+        page.set_viewport_size({"width": 700, "height": 900})
+        self.assertFalse(page.locator(".dash-view").is_visible())           # 좁은 화면은 탭이라 보기 단추가 없다
+
     def test_watchlist_world_and_etf_share_the_preference(self):
         page = self.page
         page.goto(SITE)
@@ -460,6 +489,7 @@ class WebLanguageTest(unittest.TestCase):
                           "why": "설명", "why_en": "Why", "kind": "macro", "d_day": 9, "source": "https://example.org"}]}
         context = self.browser.new_context(viewport={"width": 1440, "height": 900}, timezone_id="America/New_York")
         context.add_init_script(INTRO_SEEN)
+        context.add_init_script(ALL_PANELS)
         self.addCleanup(context.close)
         context.route("**/*", self.serve)
         page = context.new_page()
@@ -564,6 +594,7 @@ class WebLanguageTest(unittest.TestCase):
     def test_new_visitors_open_in_english_even_on_korean_browsers_and_lang_param_wins(self):
         context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
         context.add_init_script(INTRO_SEEN)
+        context.add_init_script(ALL_PANELS)
         self.addCleanup(context.close)
         context.route("**/*", self.serve)
         page = context.new_page()
@@ -1524,6 +1555,7 @@ class WebLanguageTest(unittest.TestCase):
         self.chat_status = {"enabled": True, "configured": True}
         context = self.browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, locale="ko-KR")
         context.add_init_script(INTRO_SEEN)
+        context.add_init_script(ALL_PANELS)
         self.addCleanup(context.close)
         context.route("**/*", self.serve)
         page = context.new_page()

@@ -49,6 +49,32 @@ function valueHighlights() {
   ];
 }
 
+// ---------- 대시보드 보기: 칸이 스무 개가 넘어 처음 온 사람은 어디부터 볼지 헤맨다 → 기본은 핵심 칸(.core)만.
+// '모든 칸'을 고르면 이 브라우저에 기억한다. 핵심 밖 칸으로 바로 가면(#주소·왼쪽 메뉴·검색) 그때만 모든 칸을 편다.
+// 폰·좁은 태블릿(819px 이하)은 탭으로 나뉘어 있어 그대로 다 보인다(style.css)
+const DASH_VIEW = "pt.dashView";
+let dashAll = (() => { try { return localStorage.getItem(DASH_VIEW) === "all"; } catch (_) { return false; } })();
+function setDashView(all, remember) {
+  dashAll = all;
+  document.documentElement.classList.toggle("dash-core", !all && !TOSS);
+  if (remember) try { localStorage.setItem(DASH_VIEW, all ? "all" : "core"); } catch (_) { /* 저장 못 해도 이번 화면은 바뀐다 */ }
+  for (const b of document.querySelectorAll(".dash-view button")) b.setAttribute("aria-selected", String((b.dataset.dv === "all") === all));
+  for (const s of document.querySelectorAll(".dash-view small")) s.hidden = all;
+}
+setDashView(dashAll, false);
+const allPanelsText = () => { const n = document.querySelectorAll("#board .panel:not([hidden])").length; return t(`모든 칸(${n})`, `All panels (${n})`); };
+function dashViewControl() {
+  const btn = (key, text) => h("button", { type: "button", role: "tab", "data-dv": key, "aria-selected": String((key === "all") === dashAll),
+    onclick: () => setDashView(key === "all", true) }, text);
+  return h("div", { class: "dash-view" },
+    h("small", { hidden: dashAll, text: t("처음이라면 핵심 칸부터 보세요", "New here? Start with the essentials") }),
+    h("div", { class: "seg", role: "tablist", "aria-label": t("대시보드 보기", "Dashboard view") },
+      btn("core", t("핵심만", "Essentials")), btn("all", allPanelsText())));
+}
+// 자료가 늦게 와서 칸이 나중에 켜져도(관심·교역 지도 등) 칸 수를 맞춘다
+new MutationObserver(() => { const b = $('.dash-view button[data-dv="all"]'); if (b) b.textContent = allPanelsText(); })
+  .observe($("#board"), { subtree: true, attributes: true, attributeFilter: ["hidden"] });
+
 let briefBasisOpen = false, kiHistoryOpen = false;
 function briefBasis(b) {
   const basis = b.basis;
@@ -1267,6 +1293,7 @@ function render(d, languageChange = false) {
   renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
   renderForeign(d); renderOvernight(d); renderFilings(d); renderValueup(d); renderSignals(d); renderMarketCredit(d); renderThemes(d); renderKrNews(d);
   renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
+  if (!TOSS) $("#valueProp").append(dashViewControl());  // 칸 수는 모든 칸을 그린 뒤에 센다
   if (typeof renderDisguise === "function") renderDisguise(d);  // 회사용 위장 화면(disguise.js)
   if (typeof renderMobile === "function") renderMobile(d, !languageChange);
   if (typeof renderLanding === "function") renderLanding(d);  // 첫 화면 시세 띠·대장주 칸(landing.js)
@@ -1323,6 +1350,7 @@ async function load() {
 function pickPanel(id, scroll = true) {
   const panel = document.getElementById(id);
   if (!panel || panel.hidden || !panel.classList.contains("panel")) return false;
+  if (!dashAll && !panel.classList.contains("core")) setDashView(true, false);  // 핵심 밖 칸으로 가면 이번만 모든 칸
   if (!TOSS && !watchOnly && matchMedia("(max-width: 640px)").matches) document.documentElement.classList.add("m-full");
   // 아래 탭이 있는 폭에선 그 칸이 든 탭으로 먼저 바꾼다(안 그러면 숨은 칸이라 아무 일도 안 일어난다)
   if (NARROW.matches) { const t = tabFor(id); if (t && !t.classList.contains("on")) showTab(t, { top: false, url: false }); }

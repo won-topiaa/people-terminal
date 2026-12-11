@@ -188,6 +188,15 @@ html:not([lang="en"]) .source-language, .source-language:has(+ #lines:empty) { d
 .value-prop strong { font-size: 13px; }
 .value-prop span { color: var(--muted); font-size: 12px; }
 .value-prop span::before { content: "·"; padding-right: 8px; }
+/* 대시보드 보기(핵심만·모든 칸): 넓은 화면에서만. 폰·좁은 태블릿은 탭이라 다 보인다 */
+.dash-view { display: none; }
+@media (min-width: 820px) {
+  .dash-core #board .panel:not(.core) { display: none; }
+  .dash-view { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-left: auto; }
+  .dash-view small { color: var(--muted); font-size: 12px; }
+  .dash-view small[hidden] { display: none; }
+  .dash-view .seg { padding: 2px; border: 1px solid var(--line); border-radius: 16px; }
+}
 .brief-context { margin-top: 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .brief-context > p { margin: 0 0 5px; }
 .brief-basis summary { cursor: pointer; color: var(--ink-2); font-weight: 600; }
