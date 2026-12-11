@@ -4,7 +4,7 @@
 const EN_COPY = {
   "대시보드 카테고리": "Dashboard categories",
   "이름 또는 티커 검색": "Search by name or ticker",
-  "기준": "As of", "마지막 표본": "Last sample", "수집": "Fetched", "작성": "Written", "마감": "Close:", "기준금리 기준": "Policy rate as of", "일정표 기준": "Calendar as of",
+  "기준": "As of", "마지막 표본": "Last sample", "수집": "Fetched", "작성": "Written", "정리": "Updated", "마감": "Close:", "기준금리 기준": "Policy rate as of", "일정표 기준": "Calendar as of",
   "메뉴": "Menu", "카테고리": "Categories", "브리핑": "Briefing", "관심": "Watchlist", "시장": "Market", "뉴스": "News", "일정": "Calendar",
   "공포탐욕": "Fear & Greed", "금리·물가": "Rates & CPI", "대장주": "Market leaders", "주요 지수": "Key indices",
   "종목·지표 검색 → 관심에 추가": "Find stocks or indicators", "종목 검색": "Search stocks and indicators",
@@ -14,7 +14,7 @@ const EN_COPY = {
   "출퇴근 3분 브리핑": "Three-minute market briefing", "불러오는 중": "Loading…", "아직 자료가 없습니다.": "No data yet.",
   "AI 요약": "AI summary", "AI 번역": "AI translation", "시장 온도": "Market temperature", "온도 계산법": "How the score is calculated",
   "공포": "Fear", "탐욕": "Greed", "중립": "Neutral", "극단적 공포": "Extreme fear", "극단적 탐욕": "Extreme greed",
-  "이번 주": "This week", "미국장": "US market", "시장 현황": "Market overview", "국내": "Korea", "미국": "US", "수급": "Investor flows",
+  "이번 주": "This week", "미국장": "US market", "시장 현황": "Market overview", "코스피 전망": "KOSPI outlook", "국내": "Korea", "미국": "US", "수급": "Investor flows",
   "공포탐욕지수": "Fear & Greed Index", "자료: CNN · 실질 공포탐욕지수": "Sources: CNN · Real Fear & Greed Index",
   "반도체 공포탐욕지수": "Semiconductor Fear & Greed", "계산법": "Methodology",
   "묶음 점수의 평균(업황은 무게 0.5)이 시장 점수, 미국·국내 평균이 이 지수입니다. 재료는 지난 3년 안의 위치(백분위)로 0~100, 종목 폭과 RSI는 원래 값 그대로입니다.": "Each market score averages its groups (industry conditions have half weight). The index averages Korea and the US. Inputs use three-year percentile ranks from 0 to 100, except breadth and RSI, which use their raw values.",

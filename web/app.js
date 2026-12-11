@@ -352,6 +352,59 @@ function renderMarket(d) {
     band("금리·유가·코인"), ...other.map(qrow));
 }
 
+// ---------- 코스피 전망: 증권사(국내·미국 대표)가 밝힌 코스피 목표치·전망 밴드. 언론 보도 제목에서 AI가 뽑고 숫자를 제목과 맞춰 본 것
+const HORIZON_EN = [[/(\d{4})\s*년\s*말/, "end-$1"], [/(\d{4})\s*년/, "$1"], [/(\d+)\s*개월/, "$1 months"], [/내년\s*상반기/, "1H next year"], [/내년\s*하반기/, "2H next year"],
+  [/상반기/, "1H"], [/하반기/, "2H"], [/내년/, "next year"], [/연말/, "year-end"], [/올해/, "this year"]];
+function horizonText(s) {
+  if (!s || language !== "en") return s || "";
+  for (const [rx, en] of HORIZON_EN) { const m = s.match(rx); if (m) return en.replace("$1", m[1] || ""); }
+  return "";
+}
+function kospiTargetNodes(d) {
+  const items = d.kospi_targets?.items || [], k = (d.indices || []).find((q) => q.key === "KOSPI");
+  if (!items.length || !Number.isFinite(k?.value)) return null;
+  const level = k.value, vals = items.map((x) => x.target).sort((a, b) => a - b), n = vals.length;
+  const med = n % 2 ? vals[n >> 1] : (vals[n / 2 - 1] + vals[n / 2]) / 2, hi = vals[n - 1], lo = vals[0];
+  const up = (v) => (v / level - 1) * 100, pct1 = (v) => `${v > 0 ? "+" : ""}${fmt(v, 1)}%`;
+  const name = (x) => (language === "en" ? x.broker_en : x.broker);
+  const min = Math.min(level, ...items.map((x) => x.low || x.target)), max = Math.max(level, hi), pad = (max - min) * 0.06 || max * 0.05;
+  const pos = (v) => `${((v - (min - pad)) / (max - min + 2 * pad)) * 100}%`;
+  const scen = { bull: ["강세 시나리오", "Bull case"], bear: ["약세 시나리오", "Bear case"] };
+  const stat = (label, value, cls = "", sub = "") => h("div", null, h("dt", { text: label }), h("dd", { class: cls, text: value }, sub ? h("small", { class: "muted", text: sub }) : null));
+  const row = (x) => h("li", null,
+    h("span", { class: "tg-who" }, h("span", { class: `tg-flag ${x.region}`, text: x.region }), h("b", { text: name(x) }),
+      scen[x.scenario] ? h("span", { class: "ci-tag", text: t(...scen[x.scenario]) }) : null),
+    h("span", { class: "tg-val" }, h("b", { class: "num", text: x.low ? `${fmt(x.low, 0)}–${fmt(x.target, 0)}` : fmt(x.target, 0) }),
+      h("span", { class: `num ${tone(up(x.target))}`, text: pct1(up(x.target)) })),
+    h("small", { class: "muted tg-meta" }, [horizonText(x.horizon), x.date].filter(Boolean).join(" · "), " · ",
+      link(x.link, { title: language === "en" ? x.title_en || "Korean-language article" : x.title }, language === "en" ? x.source_en || "Article" : x.source)));
+  const kr = items.filter((x) => x.region === "KR"), us = items.filter((x) => x.region === "US");
+  return [
+    h("dl", { class: "tg-stats" },
+      stat(t("목표치 중간값", "Median target"), fmt(med, 0)),
+      stat(t("지금 코스피 대비", "vs. KOSPI now"), pct1(up(med)), tone(up(med))),
+      stat(t("증권사", "Brokers"), t(`${n}곳`, `${n}`), "", t(` 한국 ${kr.length} · 미국 ${us.length}`, ` KR ${kr.length} · US ${us.length}`))),
+    h("div", { class: "tg-bar", role: "img", "aria-label": t(`목표치 ${fmt(lo, 0)}~${fmt(hi, 0)}, 중간값 ${fmt(med, 0)}, 지금 ${fmt(level)}`,
+      `Targets ${fmt(lo, 0)}–${fmt(hi, 0)}, median ${fmt(med, 0)}, now ${fmt(level)}`) },
+      h("span", { class: "tg-range", style: `left:${pos(lo)};width:calc(${pos(hi)} - ${pos(lo)})` }),
+      ...items.filter((x) => x.low).map((x) => h("span", { class: `tg-band ${x.region}`, style: `left:${pos(x.low)};width:calc(${pos(x.target)} - ${pos(x.low)})` })),
+      ...items.map((x) => h("i", { class: `tg-dot ${x.region === "US" ? "tg-us" : "tg-kr"}`, style: `left:${pos(x.target)}`, title: `${name(x)} ${fmt(x.target, 0)}` })),
+      h("b", { class: "tg-avg", style: `left:${pos(med)}` }, h("small", { text: t("중간값", "Median") })),
+      h("b", { class: "tg-now", style: `left:${pos(level)}` }, h("small", { text: t(`지금 ${fmt(level, 0)}`, `Now ${fmt(level, 0)}`) }))),
+    h("p", { class: "tg-legend muted small" }, h("i", { class: "tg-dot tg-kr" }), t(" 한국 증권사 ", " Korean brokers "), h("i", { class: "tg-dot tg-us" }), t(" 미국 증권사", " US brokers")),
+    h("ul", { class: "tg-list" }, [...kr, ...us].map(row)),
+    h("p", { class: "tg-note muted small", text: t(`증권사가 밝힌 코스피 목표치(밴드면 하단–상단)입니다. 최근 ${d.kospi_targets.days}일 언론 보도 제목에 적힌 숫자이며 전망일 뿐 투자 권유가 아닙니다.`,
+      `KOSPI targets (or forecast ranges) published by brokers, as quoted in Korean press headlines over the last ${d.kospi_targets.days} days. Forecasts, not advice.`) })];
+}
+function renderKospiTargets(d) {
+  const nodes = kospiTargetNodes(d);
+  $("#kospiTgt").hidden = !nodes;
+  if (!nodes) return;
+  $("#kospiTgtT").textContent = t("코스피 전망", "KOSPI outlook");
+  panelTime("#kospiTgtDate", d.kospi_targets.at, "정리");
+  $("#kospiTgtBody").replaceChildren(...nodes);
+}
+
 // ---------- 보드 머리줄 지수 칩: 국내·미국 지수, 달러 환율, 비트코인. 누르면 시장 현황 칸으로
 const TICKERS = [["indices", "KOSPI"], ["indices", "KOSDAQ"], ["indices", ".INX"], ["indices", ".IXIC"], ["macro", "usdkrw", "달러"], ["macro", "btc"]];
 function renderTickers(d) {
@@ -1300,7 +1353,7 @@ function render(d, languageChange = false) {
     return;
   }
   if (!heatMarket) heatMarket = d.heatmap_default || "KR";
-  renderBrief(d); renderKorea(d); renderTickers(d); renderFG(d); renderSemi(d); renderMarket(d);
+  renderBrief(d); renderKorea(d); renderTickers(d); renderFG(d); renderSemi(d); renderMarket(d); renderKospiTargets(d);
   if (languageChange) renderWatch(); else refreshWatch(true);
   renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
   renderForeign(d); renderOvernight(d); renderFilings(d); renderValueup(d); renderSignals(d); renderMarketCredit(d); renderThemes(d); renderKrNews(d);
@@ -1411,7 +1464,7 @@ function mountPanelShare() {
   });
 }
 // 메뉴 하나가 여러 칸을 맡는다(메뉴 = 묶음의 첫 칸). 지수 칩·관심 검색으로 고른 칸도 그 묶음 메뉴가 켜진다
-const NAV_GROUP = { brief: ["brief", "korea", "koreaMore"], watch: ["watch"], market: ["market", "etf", "flows"], marketCredit: ["marketCredit", "shorts"], foreign: ["foreign", "overnight", "valueup"],
+const NAV_GROUP = { brief: ["brief", "korea", "koreaMore"], watch: ["watch"], market: ["market", "kospiTgt", "etf", "flows"], marketCredit: ["marketCredit", "shorts"], foreign: ["foreign", "overnight", "valueup"],
   fg: ["fg", "semi", "apt"], rates: ["rates", "prices", "signals"], heat: ["heat", "themes"], news: ["news", "world", "filings", "krnews"], cal: ["cal"] };
 const homeSectionLinks = document.querySelectorAll('.home-nav a[href^="#"]');
 function navOn(id) {

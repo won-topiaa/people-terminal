@@ -65,10 +65,14 @@
         [t(r.filing.kind_ko, r.filing.kind_en), stampText(r.filing.date)].filter(Boolean).join(" · "))));
   }
   function tile(idea, group) {
-    return h("a", {class: "idea-card", href: `#${group}/${idea.id}`, "aria-label": t(`${idea.title} 묶음 열기`, `Explore ${idea.title}`)},
+    const strong = idea.profile && profileStrongest(idea.profile);
+    return h("a", {class: "idea-card", href: `#${group}/${idea.id}`, "aria-label": t(`${idea.title} 묶음 열기`, `Explore ${idea.title}`) +
+        (strong ? t(` · 가장 두드러진 성격: ${profileLabel(strong)}`, ` · Stands out for: ${profileLabel(strong)}`) : "")},
       cover(idea), h("div", {class: "idea-copy"},
-        h("small", {class: "ws-eyebrow", text: groupName(idea.group)}),
-        h("h3", {text: idea.title}), h("p", {text: idea.rule}),
+        h("div", {class: "idea-top"}, h("div", null,
+          h("small", {class: "ws-eyebrow", text: groupName(idea.group)}),
+          h("h3", {text: idea.title}), h("p", {text: idea.rule})),
+          idea.profile && profileChart(idea.profile)),
         h("div", {class: "idea-footer"}, h("b", {text: idea.available ? stockCount(idea.rows.length) : t("자료 없음", "No data")}),
           h("span", {text: idea.rows.slice(0, 2).map(nameOf).join(" · ")}), h("i", {"aria-hidden": "true", text: "↗"}))));
   }
@@ -99,6 +103,12 @@
     } else if (idea) {
       heading.append(h("a", {class: "idea-back", href: `#${group}`, text: t("← 묶음 목록", "← Back to collections")}),
         title(idea.title), h("p", {text: idea.rule}), h("p", {class: "small muted", text: idea.scope}));
+      if (idea.profile) heading.append(h("div", {class: "idea-profile"}, profileChart(idea.profile, {size: 200}),
+        h("div", null, h("h3", {text: t("묶음 성격", "Collection profile")}),
+          h("p", {text: t("묶음 종목이 코스피·코스닥 전 종목 가운데 어디쯤인지(백분위, 0~100)의 중앙값입니다. 투자 점수나 추천이 아닙니다.",
+            "Median percentile (0–100) of this collection's stocks among all KOSPI & KOSDAQ listings. Not a score or a recommendation.")}),
+          h("dl", null, PROFILE_AXES.map(([k, ko, en, howKo, howEn]) => h("div", null, h("dt", {text: t(ko, en)}),
+            h("dd", {text: `${idea.profile[k] == null ? t("자료 부족", "Not enough data") : Math.round(idea.profile[k] * 100)} · ${t(howKo, howEn)}`})))))));
       if (idea.summary) heading.append(h("dl", {class: "ws-mini-stats idea-averages", "aria-label": t("테마 평균", "Theme averages")}, idea.summary.map((v, i) =>
         h("div", null, h("dt", {text: t(...labels[periods[i]]) + t(" 평균", " avg.")}), h("dd", {class: tone(v), text: value(periods[i], v)})))));
       if (!idea.available || !idea.rows.length) {
@@ -137,6 +147,8 @@
   };
   function rebuild() {
     ideas = feeds.terminal.data || feeds.research.data ? discoverIdeas(feeds.terminal.data, feeds.research.data) : [];
+    const ranks = collectionRanks(feeds.research.data?.companies?.rows);
+    for (const idea of ideas) idea.profile = idea.available ? collectionProfile(ranks, idea.rows) : null;
     paint();
   }
   async function load() {

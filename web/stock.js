@@ -120,6 +120,69 @@ function renderRecent(s) {
     "Latest observation for each item, with its reference date. Filings distinguish decisions from completed results.");
 }
 
+// 증권사 목표주가: 국내 증권사(네이버에 공개된 리포트) + 미국 대표 증권사(언론 보도 제목). 현재가와 함께 한 막대에
+let TG = null;
+const TG_SHOW = 6;  // 증권사가 많으면 처음엔 6곳(휴대폰에서 칸이 너무 길지 않게)
+async function loadTargets() {
+  try {
+    const r = await getJSON(`${API}api/stock/targets?code=${encodeURIComponent(CODE)}`, { cache: "no-store" }, 20000);
+    if (r.ok && r.data) { TG = r.data; renderTargets(); }
+  } catch (_) { /* 목표가 칸은 없이 */ }
+}
+function renderTargets() {
+  const box = $("#stTargets");
+  const all = TG ? [...(TG.kr || []), ...(TG.us || [])] : [];
+  box.hidden = !TG || !ST || !all.length;
+  if (box.hidden) return;
+  $("#stTgtT").textContent = t("증권사 목표주가", "Analyst price targets");
+  const price = ST.price, vals = all.map((x) => x.target);
+  const avg = vals.reduce((a, b) => a + b, 0) / vals.length, hi = Math.max(...vals), lo = Math.min(...vals);
+  const up = (v) => (price ? (v / price - 1) * 100 : null);
+  const pct1 = (v) => (v == null ? "-" : `${v > 0 ? "+" : ""}${fmt(v, 1)}%`);
+  const name = (x) => (language === "en" ? x.broker_en || x.broker : x.broker);
+  const opinion = (x) => (language === "en" ? x.opinion_en || x.opinion : x.opinion);
+  const stat = (label, value, cls = "") => h("div", null, h("dt", { text: label }), h("dd", { class: cls, text: value }));
+  // 막대: 최저~최고 목표가와 현재가를 모두 담는 범위
+  const min = Math.min(lo, price || lo), max = Math.max(hi, price || hi), pad = (max - min) * 0.06 || max * 0.05;
+  const pos = (v) => `${((v - (min - pad)) / (max - min + 2 * pad)) * 100}%`;
+  const bar = h("div", { class: "tg-bar", role: "img", "aria-label": t(`목표가 ${won(lo)}~${won(hi)}, 평균 ${won(Math.round(avg))}, 현재가 ${won(price)}`,
+    `Targets ${won(lo)}–${won(hi)}, average ${won(Math.round(avg))}, price ${won(price)}`) },
+    h("span", { class: "tg-range", style: `left:${pos(lo)};width:calc(${pos(hi)} - ${pos(lo)})` }),
+    ...all.map((x) => h("i", { class: `tg-dot ${x.region === "US" ? "tg-us" : "tg-kr"}`, style: `left:${pos(x.target)}`, title: `${name(x)} ${won(x.target)}` })),
+    h("b", { class: "tg-avg", style: `left:${pos(avg)}` }, h("small", { text: t("평균", "Avg") })),
+    price ? h("b", { class: "tg-now", style: `left:${pos(price)}` }, h("small", { text: t("현재가", "Price") })) : null);
+  const row = (x) => {
+    const d = up(x.target), sub = x.region === "US"
+      ? (x.previous ? t(`이전 ${won(x.previous)}`, `from ${won(x.previous)}`) : "")
+      : (x.price_then ? t(`작성일 주가 ${won(x.price_then)}`, `price then ${won(x.price_then)}`) : "");
+    const src = x.region === "US"
+      ? link(x.link, { title: language === "en" ? x.title_en || "Korean-language article" : x.title }, language === "en" ? x.source_en || "Article" : x.source)
+      : link(x.url, { title: language === "en" ? "Korean-language report" : x.title }, t("리포트", "Report"));
+    return h("li", null,
+      h("span", { class: "tg-who" }, h("b", { text: name(x) }), opinion(x) ? h("span", { class: "ci-tag", text: opinion(x) }) : null),
+      h("span", { class: "tg-val" }, h("b", { class: "num", text: won(x.target) }), d == null ? null : h("span", { class: `num ${tone(d)}`, text: pct1(d) })),
+      h("small", { class: "muted tg-meta" }, [x.date, sub].filter(Boolean).join(" · "), " · ", src));
+  };
+  const group = (region, list, title, empty) => h("div", { class: "tg-group" },
+    h("h3", null, h("span", { class: `tg-flag ${region}`, text: region === "US" ? "US" : "KR" }), title, h("small", { class: "muted", text: ` ${list.length}` })),
+    list.length ? h("ul", { class: "tg-list" }, list.map(row)) : h("p", { class: "muted small", text: empty }),
+    list.length > TG_SHOW ? h("button", { type: "button", class: "text-btn tg-more", onclick: (e) => {
+      e.currentTarget.parentElement.classList.add("open"); e.currentTarget.remove(); } }, t(`모두 보기 (${list.length})`, `Show all ${list.length}`)) : null);
+  $("#stTgt").replaceChildren(
+    h("dl", { class: "tg-stats" },
+      stat(t("평균 목표가", "Average target"), won(Math.round(avg))),
+      stat(t("현재가 대비", "vs. price"), pct1(up(avg)), tone(up(avg))),
+      stat(t("최고 · 최저", "High · low"), `${won(hi)} · ${won(lo)}`),
+      stat(t("증권사", "Brokers"), t(`${all.length}곳`, `${all.length}`))),
+    bar,
+    h("p", { class: "tg-legend muted small" }, h("i", { class: "tg-dot tg-kr" }), t(" 한국 증권사 ", " Korean brokers "), h("i", { class: "tg-dot tg-us" }), t(" 미국 증권사", " US brokers")),
+    h("div", { class: "tg-groups" },
+      group("KR", TG.kr || [], t("한국 증권사", "Korean brokers"), t("최근 180일에 공개된 리포트가 없습니다.", "No public reports in the last 180 days.")),
+      group("US", TG.us || [], t("미국 증권사", "US brokers"), t("최근 180일 언론 보도에서 확인된 목표가가 없습니다.", "No targets reported in the press in the last 180 days."))),
+    h("p", { class: "pfoot", text: t("목표주가는 증권사의 의견이며 투자 권유가 아닙니다. 한국 증권사는 네이버 증권에 공개된 최근 리포트(증권사마다 1건, 삼성·KB·NH·한국투자처럼 리포트를 공개하지 않는 곳은 빠짐), 미국 증권사(골드만삭스·모건스탠리·JP모건·씨티·BofA·제프리스·번스타인)는 언론 보도 제목에 적힌 숫자입니다.",
+      "Targets are broker opinions, not advice. Korean brokers: the latest public report per broker on Naver Finance (firms that don't publish publicly, such as Samsung, KB, NH and Korea Investment, are missing). US brokers (Goldman Sachs, Morgan Stanley, JPMorgan, Citi, BofA, Jefferies, Bernstein): figures quoted in Korean press headlines.") }));
+}
+
 // app.js에 있는 작은 도우미(이 쪽엔 app.js를 싣지 않는다)
 const pp2 = (v) => (v == null ? "-" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%p`);
 const ymd8 = (s) => (s && /^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : s || "");
@@ -206,7 +269,7 @@ async function load() {
       ST = r.data; LIVE = true; loadFails = 0; errorMsg = null;
       render();
       paintWatch();
-      if (first) document.dispatchEvent(new Event("pt:ask-context"));
+      if (first) { document.dispatchEvent(new Event("pt:ask-context")); loadTargets(); } else renderTargets();
       const live = t("1분마다 갱신", "Updates every minute");
       $("#stamp").replaceChildren(stampText(ST.as_of), h("span", { class: "live", title: live, "aria-label": live }));
       return;
@@ -218,6 +281,6 @@ async function load() {
 }
 
 mountIcons();
-document.addEventListener("pt:language", () => { paintWatch(); watchMsg.textContent = ""; if (ST) render(); else if (errorMsg) showError(errorMsg); });
+document.addEventListener("pt:language", () => { paintWatch(); watchMsg.textContent = ""; if (ST) { render(); renderTargets(); } else if (errorMsg) showError(errorMsg); });
 load();
 setInterval(() => { if (LIVE && document.visibilityState === "visible") load(); }, 60000);

@@ -941,6 +941,51 @@ html.toss .topbar.solo, html.toss .page > .back { display: none !important; }
 .st-recent .rc-fil ul { margin: 2px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .st-recent .rc-fil li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 13px; }
 .st-recent .rc-fl { flex: 1 1 240px; min-width: 0; color: var(--ink); }
+/* 증권사 목표주가: 평균·범위 + 한 막대(목표가 점, 평균, 현재가) + 한국·미국 증권사 목록 */
+.tg { --kr: light-dark(#2f6fd0, #6aa1f2); --us: light-dark(#cf6a2c, #f0935a); }
+.tg-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 0; padding: 0 14px 6px; }
+.tg-stats dt { color: var(--muted); font-size: 12px; }
+.tg-stats dd { margin: 2px 0 0; font: 600 17px var(--mono); letter-spacing: -0.02em; }
+.tg-stats dd.up { color: var(--up); }
+.tg-stats dd.down { color: var(--down); }
+.tg-bar { position: relative; height: 30px; margin: 40px 30px 34px; }
+.tg-bar::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 6px; margin-top: -3px; border-radius: 3px; background: var(--band); }
+.tg-range { position: absolute; top: 50%; height: 6px; margin-top: -3px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 22%, var(--band)); }
+.tg-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--surface, var(--bg)); background: var(--kr); vertical-align: -1px; }
+.tg-dot.tg-us { background: var(--us); border-radius: 2px; }
+.tg-bar .tg-dot { position: absolute; top: 50%; margin: -7px 0 0 -7px; width: 14px; height: 14px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); }
+.tg-bar b { position: absolute; top: -6px; bottom: -6px; width: 0; margin-left: -1px; border-left: 2px solid var(--ink); }
+.tg-bar b small { position: absolute; left: 0; transform: translateX(-50%); white-space: nowrap; font-size: 11px; font-weight: 700; }
+.tg-bar .tg-now small { bottom: -3px; transform: translate(-50%, 100%); }
+.tg-bar .tg-avg { border-left-style: dashed; border-color: var(--muted); }
+.tg-bar .tg-avg small { top: -3px; transform: translate(-50%, -100%); color: var(--muted); }
+.tg-band { position: absolute; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: color-mix(in srgb, var(--kr) 45%, transparent); }
+.tg-band.US { background: color-mix(in srgb, var(--us) 45%, transparent); }
+#kospiTgtBody { padding-top: 4px; }
+:is(#kospiTgtBody, .m-tg) .tg-stats, :is(#kospiTgtBody, .m-tg) .tg-legend { padding: 0; margin-left: 0; margin-right: 0; }
+:is(#kospiTgtBody, .m-tg) .tg-list { margin-top: 6px; }
+:is(#kospiTgtBody, .m-tg) .tg-who .tg-flag { margin-right: 4px; }
+.m-tg .tg-bar { margin: 36px 22px 30px; }
+.tg-note { margin: 8px 0 0; font-size: 11px; }
+.tg-legend { display: flex; align-items: center; gap: 4px; margin: 0 14px 2px; }
+.tg-legend .tg-dot { flex: none; }
+.tg-stats dd small { margin-left: 4px; font-size: 11px; font-weight: 500; letter-spacing: 0; }
+.tg-groups { display: grid; gap: 4px 18px; padding: 4px 14px 10px; }
+@media (min-width: 820px) { .tg-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tg-group h3 { display: flex; align-items: center; gap: 6px; margin: 10px 0 6px; font-size: 13px; }
+.tg-flag { padding: 1px 6px; border-radius: 4px; color: #fff; font: 700 10px/1.5 var(--mono); letter-spacing: .04em; background: var(--kr); }
+.tg-flag.US { background: var(--us); }
+.tg-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.tg-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.tg-who { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px; min-width: 0; }
+.tg-who .ci-tag { font-size: 11px; }
+.tg-val { display: flex; align-items: baseline; gap: 8px; justify-content: flex-end; }
+.tg-val .up { color: var(--up); }
+.tg-val .down { color: var(--down); }
+.tg-meta { grid-column: 1 / -1; font-size: 11px; }
+.tg-group:not(.open) .tg-list li:nth-child(n+7) { display: none; }
+.tg-more { margin-top: 4px; }
+.tg-meta a { color: inherit; text-underline-offset: 2px; }
 .st-bars { display: flex; gap: 3px; height: 84px; padding: 6px 14px; }
 .st-bars .bcol { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .st-bars .btop, .st-bars .bbot { flex: 1; display: flex; }

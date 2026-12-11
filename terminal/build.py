@@ -27,6 +27,7 @@ from . import names as N
 from . import research as RS
 from . import retail as R
 from . import shorts as SH
+from . import targets as TG
 from . import world as W
 from . import bea_calendar as BC
 from . import economic_calendar as ECON
@@ -236,6 +237,8 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         "exports": X.latest(),
         "retail": R.view(),
         "shorts": SH.view(),  # 공매도 거래·순보유잔고(거래소) · 대차잔고(금융투자협회)
+        # 증권사 코스피 목표치(국내·미국 대표 증권사, 뉴스 제목에서 AI가 뽑고 숫자를 제목과 맞춰 본 것)
+        "kospi_targets": TG.kospi_view(now.date(), next((q.get("value") for q in market.get("indices") or [] if q.get("key") == "KOSPI"), None)),
         # 영어 테마 지도(대표 종목) · 한국 언론 영문판 뉴스
         "themes": themes,
         "kr_en": K.latest(),

@@ -256,6 +256,8 @@ function mMarket(d) {
     h("span", null, h("b", { text: t("같이 보면 좋은 지표") }), h("small", { text: `${BUNDLES.slice(0, 3).map((b) => t(b.name)).join(" · ")} ${t(`외 ${BUNDLES.length - 3}개`, `and ${BUNDLES.length - 3} more`)}` })), icon("chevR")));
   if (show("idx")) out.push(h("article", { class: "m-card" }, mHead("지수"),
     h("div", { class: "m-list" }, d.indices.map((q) => mRow(q.name, q.key === ".VIX" ? "공포지수" : "", fmt(q.value), mChg(q.change_pct), q.url, q.key, q.as_of)))));
+  const kospiTgt = show("idx") && kospiTargetNodes(d);
+  if (kospiTgt) out.push(h("article", { class: "m-card" }, mHead("코스피 전망"), h("div", { class: "tg m-tg" }, ...kospiTgt)));
   if (show("foreign")) out.push(...[mUsdCard(d), mOvernightCard(d), mForeignCard(d)].filter(Boolean),
     h("div", { class: "m-pills" }, link("guide.html", { class: "m-pill" }, h("b", { text: t("한국 시장 101") })), link("groups.html", { class: "m-pill" }, h("b", { text: t("그룹 지도") }))));
   if (show("value") && d.valuation) out.push(mValueCard(d));

@@ -192,6 +192,7 @@ class WebLanguageTest(unittest.TestCase):
         self.chat_requests = []
         self.stock = STOCK
         self.screener = None
+        self.targets = None
         context.route("**/*", self.serve)
         self.page = context.new_page()
         errors = []
@@ -237,7 +238,7 @@ class WebLanguageTest(unittest.TestCase):
         payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": [], "api/stock": self.stock, "api/groups": GROUPS,
                    "api/research": self.research, "data/research.json": self.research_snapshot,
                    "api/onchain": self.onchain, "api/politics": self.politics, "api/portfolio/demo": self.demo,
-                   "api/screener": self.screener}.get(path)
+                   "api/screener": self.screener, "api/stock/targets": self.targets}.get(path)
         if payload is not None and not self.offline:
             route.fulfill(content_type="application/json", body=json.dumps(payload))
         elif path == "" or path in {p.name for p in WEB.iterdir() if p.is_file()}:
@@ -1158,6 +1159,31 @@ class WebLanguageTest(unittest.TestCase):
         page.locator("#languageBtn").click()
         self.assertIn("전체 아이디어 묶음", page.locator("#ideaHeading").inner_text())
 
+    def test_discover_collection_cards_show_profile_radar(self):
+        # 전 종목(500개 이상)일 때만 그린다. 앞 10종목(시총 10조 이상)은 모든 축에서 상위
+        rows = [{"code": f"{100000 + i}", "name": f"Co{i}", "market": "KOSPI", "cap": 200000 if i < 10 else 100 + i,
+                 "pbr": 0.3 if i < 10 else 1 + i / 100, "per": 5 if i < 10 else 10 + i / 10, "roe": 20 if i < 10 else i / 100,
+                 "div": 5 if i < 10 else i % 2, "hold": 60 if i < 10 else i / 20, "hold_chg20": 2 if i < 10 else 0} for i in range(600)]
+        self.research = {**RESEARCH, "companies": {"directory": True, "date": "2026-11-24", "valuation_date": "2026-11-24", "rows": rows}}
+        page = self.page
+        page.goto(SITE + "discover.html?lang=en")
+        page.get_by_role("heading", name="All collections").wait_for()
+        club = page.get_by_role("link", name="The ₩10tn club")
+        self.assertIn("Stands out for:", club.get_attribute("aria-label"))
+        self.assertEqual(club.locator("figure.profile").count(), 1)
+        self.assertEqual(club.locator("textPath").all_text_contents(), ["VALUE", "PROFIT", "DIVIDEND", "FOREIGN", "BUYING"])
+        club.click()
+        page.get_by_role("heading", name="Collection profile").wait_for()
+        profile = page.locator(".idea-profile").inner_text()
+        self.assertIn("Not a score", profile)
+        self.assertIn("99 · Lower P/B and P/E", profile)
+        self.assertIn("Value", profile)
+        self.assertNotRegex(page.locator(".idea-profile").inner_text(), "[가-힣]")
+        self.research = {**RESEARCH, "companies": {**self.research["companies"], "rows": rows[:100]}}  # 부분 목록이면 안 그린다
+        page.goto(SITE + "discover.html?lang=en")
+        page.get_by_role("heading", name="All collections").wait_for()
+        self.assertEqual(page.locator("figure.profile").count(), 0)
+
     def test_discover_saved_filings_remain_usable_when_market_feed_fails(self):
         page = self.page
         self.data = self.research = None
@@ -1258,6 +1284,70 @@ class WebLanguageTest(unittest.TestCase):
         page.goto(SITE + "stock.html?code=017670&lang=en")
         page.locator("#stKey .tr").first.wait_for()
         self.assertFalse(page.locator("#stFil").is_visible())
+
+    def test_stock_page_broker_targets_split_korean_and_us_brokers(self):
+        kr = [{"broker": f"증권{i}", "broker_en": f"Broker {i}", "region": "KR", "target": 80000 + i * 1000, "opinion": "매수",
+               "opinion_en": "Buy", "price_then": 60000, "date": f"2026-11-{10 + i:02d}", "title": "리포트 제목",
+               "url": f"https://m.stock.naver.com/investment/research/company/{i}"} for i in range(7)]
+        us = [{"broker": "골드만삭스", "broker_en": "Goldman Sachs", "region": "US", "target": 90000, "previous": 85000,
+               "date": "2026-11-20", "title": "골드만 SKT 목표가 9만원", "title_en": None, "source": "연합뉴스", "source_en": "Yonhap",
+               "link": "https://example.org/gs"}]
+        self.targets = {"code": "017670", "days": 180, "kr": kr, "us": us, "error": None}
+        page = self.page
+        page.goto(SITE + "stock.html?code=017670&lang=en")
+        page.get_by_role("heading", name="Analyst price targets").wait_for()
+        panel = page.locator("#stTargets")
+        stats = panel.locator(".tg-stats").inner_text()
+        self.assertIn("₩83,875", stats)       # 8개 평균
+        self.assertIn("+25.4%", stats)        # 현재가 66,900 대비
+        self.assertIn("Korean brokers", panel.inner_text())
+        self.assertEqual(panel.locator(".tg-group").first.locator("li:visible").count(), 6)
+        panel.get_by_role("button", name="Show all 7").click()
+        self.assertEqual(panel.locator(".tg-group").first.locator("li:visible").count(), 7)
+        gs = panel.locator(".tg-group").nth(1)
+        self.assertIn("Goldman Sachs", gs.inner_text())
+        self.assertIn("from ₩85,000", gs.inner_text())
+        self.assertEqual(gs.get_by_role("link", name="Yonhap").get_attribute("href"), "https://example.org/gs")
+        self.assertEqual(panel.locator(".tg-bar .tg-dot").count(), 8)
+        self.assertNotRegex(panel.inner_text(), "[가-힣]")
+        page.locator("#languageBtn").click()
+        self.assertIn("증권사 목표주가", page.locator("#stTgtT").inner_text())
+        self.assertIn("골드만삭스", panel.inner_text())
+
+        self.targets = {"code": "017670", "days": 180, "kr": [], "us": [], "error": None}  # 목표가가 없으면 칸을 숨긴다
+        page.goto(SITE + "stock.html?code=017670&lang=en")
+        page.locator("#stKey .tr").first.wait_for()
+        page.wait_for_timeout(300)
+        self.assertFalse(panel.is_visible())
+
+    def test_dashboard_kospi_outlook_on_desktop_and_mobile(self):
+        item = {"broker": "모건스탠리", "broker_en": "Morgan Stanley", "region": "US", "target": 3000, "low": None, "horizon": "2027년 말",
+                "scenario": "bull", "date": "2026-11-20", "title": "모건스탠리 코스피 3000", "source": "연합뉴스", "source_en": "Yonhap",
+                "title_en": "Morgan Stanley sees KOSPI at 3,000", "link": "https://example.org/ms"}
+        band = {**item, "broker": "키움증권", "broker_en": "Kiwoom Securities", "region": "KR", "target": 2900, "low": 2400,
+                "horizon": "내년 상반기", "scenario": None, "source_en": None, "title_en": None, "link": "https://example.org/kw"}
+        self.data = {**DATA, "kospi_targets": {"at": NOW, "days": 120, "items": [band, item]}}
+        page = self.page
+        page.goto(SITE + "?lang=en")
+        panel = page.locator("#kospiTgt")
+        panel.get_by_role("heading", name="KOSPI outlook").wait_for()
+        text = panel.inner_text()
+        self.assertIn("2,950", text)         # 중간값
+        self.assertIn("+18.0%", text)        # 지금 2,500 대비
+        self.assertIn("2,400–2,900", text)
+        self.assertIn("end-2027", text)
+        self.assertIn("1H next year", text)
+        self.assertIn("Bull case", text)
+        self.assertNotRegex(text, "[가-힣]")
+        self.assertEqual(panel.get_by_role("link", name="Article").get_attribute("title"), "Korean-language article")
+        page.set_viewport_size({"width": 390, "height": 800})
+        page.evaluate("mGo('market')")
+        card = page.locator(".m-tg")
+        card.wait_for()
+        self.assertIn("Morgan Stanley", card.inner_text())
+        page.evaluate("render({...DATA, kospi_targets: null})")
+        self.assertFalse(panel.is_visible())
+        self.assertEqual(page.locator(".m-tg").count(), 0)
 
     def test_portfolio_demo_tabs_then_create_flow_saves_only_in_browser(self):
         page, tracked = self.page, []

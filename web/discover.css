@@ -35,6 +35,31 @@
 .idea-copy { flex: 1; display: flex; flex-direction: column; padding: 15px 17px 11px; }
 .idea-copy h3, .idea-stock h3 { margin: 3px 0 5px; font-size: 19px; line-height: 1.25; letter-spacing: -.025em; overflow-wrap: anywhere; }
 .idea-copy p { margin: 0 0 15px; color: var(--ink-2); font-size: 13px; }
+.idea-top { display: flex; align-items: flex-start; gap: 10px; }
+.idea-top > div { flex: 1; min-width: 0; }
+.idea-top .profile { flex: none; margin: -8px -8px 2px 0; }
+/* 묶음 성격 그림: 가장 두드러진 축의 색 */
+.profile { --blob: #8b7f6f; margin: 0; line-height: 0; }
+.profile[data-strong="value"] { --blob: light-dark(#c8891c, #e3a640); }
+.profile[data-strong="profit"] { --blob: light-dark(#23877c, #4cc0b0); }
+.profile[data-strong="dividend"] { --blob: light-dark(#8a5cc4, #b18ee6); }
+.profile[data-strong="foreign"] { --blob: light-dark(#2f6fd0, #6aa1f2); }
+.profile[data-strong="buying"] { --blob: light-dark(#cf6a2c, #f0935a); }
+.profile-svg { display: block; overflow: visible; }
+.profile-disc { fill: color-mix(in srgb, var(--ink) 7%, var(--surface)); }
+.profile-ring, .profile-spoke { fill: none; stroke: color-mix(in srgb, var(--ink) 16%, var(--surface)); stroke-width: 1; }
+.profile-blob { fill: color-mix(in srgb, var(--blob) 82%, transparent); stroke: var(--blob); stroke-width: 1.2; stroke-linejoin: round; }
+.profile-axis { fill: var(--muted); font-family: var(--font); font-weight: 700; letter-spacing: .08em; }
+.profile-axis.absent { opacity: .45; }
+.idea-profile { display: flex; align-items: center; gap: 18px 26px; flex-wrap: wrap; margin: 14px 0 6px; padding: 14px 18px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.idea-profile > div { flex: 1 1 260px; min-width: 0; }
+.idea-profile h3 { margin: 0 0 4px; font-size: 15px; }
+.idea-profile p { margin: 0 0 10px; color: var(--ink-2); font-size: 13px; }
+.idea-profile dl { display: grid; gap: 4px; margin: 0; font-size: 13px; }
+.idea-profile dl div { display: grid; grid-template-columns: 76px 1fr; gap: 8px; }
+.idea-profile dt { font-weight: 700; }
+.idea-profile dd { margin: 0; color: var(--ink-2); }
 .idea-footer { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; }
 .idea-footer b { flex: none; color: var(--ws-key); }
 .idea-footer span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); }

@@ -60,6 +60,7 @@ from terminal import research as RS
 from terminal import themes as TH
 from terminal import retail as R
 from terminal import shorts as SH
+from terminal import targets as TG
 from terminal import life as L
 from terminal import names as N
 from terminal import onchain as OC
@@ -205,6 +206,7 @@ def tick(now: datetime) -> None:
     SH.refresh_soon(now)    # 공매도 거래·잔고(거래소) · 대차잔고(금융투자협회): 3시간마다
     K.refresh_soon(now)     # 영어로 읽는 한국 뉴스(한국 언론 영문판 RSS): 30분마다
     PO.refresh_soon(now)    # 정치·정책 이슈와 영향 업종(정치면 RSS + AI 정리): 1시간마다
+    TG.refresh_soon(now)    # 미국 증권사 목표주가·코스피 목표치(뉴스 제목 + AI, 숫자는 제목과 대조): 6시간마다
     G.refresh_soon(now)     # 그룹 지도(DART 최대주주 현황): 1주일마다
     SP.refresh_soon(now)    # 코인 충격 → 주식 DEX 포지션 관측: 5분 표본, 주소는 메모리에만
     FC.refresh_soon(now)
@@ -326,6 +328,7 @@ async def lifespan(_: FastAPI):
     SH.load()
     G.load()
     PO.load()
+    TG.load()
     RS.load()
     async with agent_mcp.session_manager.run():
         task = asyncio.create_task(loop())
@@ -634,6 +637,17 @@ def stock_page(code: str = Query("", max_length=6)) -> JSONResponse:
         return JSONResponse({"error": "잠시 뒤 다시 시도해 주세요."}, status_code=502)
 
 
+@app.get("/api/stock/targets")
+def stock_targets(code: str = Query("", max_length=6)) -> JSONResponse:
+    """종목 한 장의 증권사 목표주가: 국내 증권사(네이버 리포트) + 미국 증권사(뉴스 제목). 현재가와 동떨어진 값은 뺀다."""
+    if not WL.KR_CODE.match(code):
+        return JSONResponse({"error": "국내 종목 코드(6자리)만 됩니다."}, status_code=400)
+    price = WL.quote(code).get("price")
+    data = TG.stock_view(code, S.now_kst().date(), price)
+    HE.refresh_soon()
+    return JSONResponse({**data, "price": price}, headers={"Cache-Control": "no-store"})
+
+
 def _local_ai_allowed(request: Request) -> bool:
     if os.environ.get("PT_AI_LOCAL") != "1" or not request.client:
         return False
@@ -843,7 +857,7 @@ def health() -> dict:
     return {"quotes": m.get("fetched_at"), "news": state["news_at"],
             "briefing": (state["brief"] or {}).get("at"), "world": (state["world"] or {}).get("at"),
             "earnings": EARN.status(), "foreign": F.status(), "filings": FL.status(), "exports": X.status(), "retail": R.status(), "shorts": SH.status(), "groups": G.status(),
-            "politics": PO.status(), "research": RS.status(), "errors": m.get("errors", []), "x": x,
+            "politics": PO.status(), "targets": TG.status(), "research": RS.status(), "errors": m.get("errors", []), "x": x,
             # 생활 경제 항목마다 마지막으로 새로 받은 시각(주기대로 갱신되는지 보려고) + 못 받은 것
             "life": {k: datetime.fromtimestamp(t, S.KST).isoformat(timespec="seconds") for k, t in sorted(L.stamps().items(), key=lambda x: x[1])},
             "life_errors": (state["life"] or {}).get("errors", [])}
