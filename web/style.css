@@ -1193,28 +1193,33 @@ html.landing-on.workspace .landing { top: var(--top-h); }
 .desk-heading, .desk-section-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .desk-about { color: var(--muted); font-size: 13px; text-underline-offset: 3px; }
 .desk-shortcuts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.desk-shortcut { display: flex; align-items: center; gap: 14px; padding: clamp(13px, 1.7vw, 25px); min-width: 0;
+.desk-shortcut { display: flex; align-items: center; gap: 12px; padding: clamp(12px, 1.3vw, 16px) clamp(13px, 1.5vw, 20px); min-width: 0;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); text-decoration: none; }
 .desk-shortcut:hover, #deskQuotes .tk:hover { border-color: var(--ws-key); }
-.desk-symbol { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 9px;
+.desk-symbol { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 9px;
   color: var(--ws-key); background: color-mix(in srgb, var(--ws-key) 12%, var(--surface)); }
 .desk-shortcut:nth-child(2) .desk-symbol { color: light-dark(#7258a2, #bcade0); background: color-mix(in srgb, currentColor 12%, var(--surface)); }
-.desk-symbol .ic { width: 23px; height: 23px; }
-.desk-shortcut b { font-size: clamp(15px, 1.6vw, 20px); letter-spacing: -.025em; }
+.desk-symbol .ic { width: 19px; height: 19px; }
+.desk-shortcut b { font-size: clamp(15px, 1.3vw, 17px); letter-spacing: -.025em; }
 .desk-shortcut small { display: block; color: var(--muted); font-size: 13px; }
-.desk-shortcut i { margin-left: auto; color: var(--muted); font: 20px var(--font); }
-.desk-shortcut.demo-on { display: grid; align-content: start; align-items: start; gap: 5px; }
-.demo-logos { display: flex; align-items: center; gap: 5px; margin-bottom: 4px; }
-.demo-logo { display: grid; place-items: center; min-width: 32px; height: 32px; padding: 0 6px; border-radius: 8px;
-  font: 800 10px/1 var(--font); letter-spacing: -.02em; color: #fff; }
-.demo-more { margin-left: 3px; color: var(--muted); font-size: 13px; font-weight: 600; }
-.demo-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
-.demo-value strong { font-size: clamp(25px, 2.5vw, 34px); line-height: 1.1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
-.demo-value span { font-size: 15px; font-weight: 700; }
-.demo-move { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.desk-shortcut .demo-move b { min-width: 2.4em; color: var(--muted); font-size: 13px; letter-spacing: 0; }
-.desk-shortcut.demo-on .spark { height: clamp(44px, 5vw, 64px); margin: 4px 0; }
-.desk-shortcut .demo-note { margin-top: 4px; font-size: 12px; }
+.desk-shortcut i { margin-left: auto; color: var(--muted); font: 18px var(--font); }
+/* 데모 포트폴리오 카드: 왼쪽 글자 · 오른쪽 추세선(높이를 낮게) */
+.desk-shortcut.demo-on { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  grid-template-areas: "head spark" "value spark" "moves spark" "note note"; align-items: center; gap: 3px 18px; }
+.demo-head { grid-area: head; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.demo-logos { display: flex; align-items: center; gap: 4px; }
+.demo-logo { display: grid; place-items: center; min-width: 26px; height: 22px; padding: 0 5px; border-radius: 6px;
+  font: 800 9px/1 var(--font); letter-spacing: -.02em; color: #fff; }
+.demo-more { margin-left: 2px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.desk-shortcut .demo-title { font-size: 14px; }
+.demo-value { grid-area: value; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.demo-value strong { font-size: clamp(21px, 1.9vw, 26px); line-height: 1.15; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.demo-value span { font-size: 13px; font-weight: 700; }
+.demo-moves { grid-area: moves; display: flex; flex-wrap: wrap; gap: 0 14px; }
+.demo-move { display: flex; flex-wrap: wrap; gap: 0 6px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.desk-shortcut .demo-move b { min-width: 1.9em; color: var(--muted); font-size: 12px; letter-spacing: 0; }
+.desk-shortcut.demo-on .spark { grid-area: spark; width: 100%; height: 62px; margin: 0; }
+.desk-shortcut .demo-note { grid-area: note; margin-top: 2px; font-size: 11px; }
 .desk-section-head { margin: 23px 0 10px; align-items: baseline; flex-wrap: wrap; }
 .desk-section-head h2 { margin: 0; font-size: clamp(19px, 2vw, 24px); letter-spacing: -.035em; }
 #deskStamp { font-size: 12px; color: var(--muted); }
@@ -1271,6 +1276,8 @@ html.landing-on.workspace .landing { top: var(--top-h); }
   .desk-shortcut i { display: none; }
   .desk-shortcuts:has(.demo-on) { grid-template-columns: minmax(0, 1fr); }
   .desk-shortcuts:has(.demo-on) .desk-shortcut:not(.demo-on) { display: flex; align-items: center; }
+  .desk-shortcut.demo-on { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "value" "moves" "spark" "note"; gap: 4px; }
+  .desk-shortcut.demo-on .spark { height: 44px; margin: 2px 0; }
   .desk-section-head { margin-top: 18px; }
   #deskStamp { font-size: 10px; }
   #deskQuotes .bh-chips { grid-auto-columns: minmax(133px, 41%); }

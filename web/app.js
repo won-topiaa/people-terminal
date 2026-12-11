@@ -391,16 +391,17 @@ function renderDemo() {
   const start = new Date(`${DEMO.start}T00:00:00`).toLocaleDateString(t("ko-KR", "en-US"), { year: "numeric", month: "short", day: "numeric" });
   card.classList.add("demo-on");
   card.title = DEMO.holdings.map((x) => `${t(x.name, x.name_en)} ${fmt(x.weight_pct, 1)}%`).join(" · ");
+  // 넓은 화면: 왼쪽에 이름·평가액·1일/3개월, 오른쪽에 추세선(카드 높이를 낮게). 폰은 위아래로(style.css)
   card.replaceChildren(
-    h("span", { class: "demo-logos", "aria-hidden": "true" },
-      top.map((x) => h("span", { class: "demo-logo", style: `background:${DEMO_TINT[x.label] || "#56606e"}`, text: x.label })),
-      more > 0 ? h("span", { class: "demo-more", text: `+${more}` }) : null),
-    h("b", { class: "demo-title", text: t("데모 포트폴리오", "Demo portfolio") }),
+    h("span", { class: "demo-head" },
+      h("span", { class: "demo-logos", "aria-hidden": "true" },
+        top.map((x) => h("span", { class: "demo-logo", style: `background:${DEMO_TINT[x.label] || "#56606e"}`, text: x.label })),
+        more > 0 ? h("span", { class: "demo-more", text: `+${more}` }) : null),
+      h("b", { class: "demo-title", text: t("데모 포트폴리오", "Demo portfolio") })),
     h("span", { class: "demo-value" }, h("strong", { text: demoUsd(DEMO.value) }),
       h("span", { class: tone(DEMO.return_pct), text: `${demoArrow(DEMO.return_pct)} ${fmt(Math.abs(DEMO.return_pct), 1)}%` })),
-    demoMove(t("1일", "1D"), DEMO.day),
+    h("span", { class: "demo-moves" }, demoMove(t("1일", "1D"), DEMO.day), demoMove(t("3개월", "3M"), DEMO.m3)),
     spark(DEMO.curve),
-    demoMove(t("3개월", "3M"), DEMO.m3),
     h("small", { class: "demo-note", text: t(`${start}에 한국·미국 10종목을 1만 달러씩 샀다면`, `10 Korean & US stocks, US$10k each since ${start}`) }));
 }
 async function loadDemo() {
