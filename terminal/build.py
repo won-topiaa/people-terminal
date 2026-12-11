@@ -21,6 +21,7 @@ from . import krnews as K
 from . import filings as FL
 from . import foreign as F
 from . import groups as G
+from . import headlines_en as HE
 from . import life as L
 from . import names as N
 from . import research as RS
@@ -180,6 +181,9 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
     t = brief.get("temperature") or {}
     if t.get("score") is not None:  # 저장된 옛 브리핑의 이름표도 지금 구간 이름으로
         brief = {**brief, "label": B.band(t["score"]), "temperature": {**t, "label": B.band(t["score"])}}
+    basis = brief.get("basis")
+    if basis and basis.get("headlines"):  # 입력 기사: 영어 화면용 제목·언론사(HE가 뒤에서 번역해 둔 것)
+        brief = {**brief, "basis": {**basis, "headlines": [HE.label(x) for x in basis["headlines"]]}}
     all_checkpoints = S.checkpoints(now.date(), limit=100)
     checkpoints = all_checkpoints[:12]
     usd_view = F.usd_view(market)

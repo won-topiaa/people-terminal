@@ -119,6 +119,11 @@ function link(href, attrs, ...kids) {
   if (isPage(href)) return h("a", { href, ...attrs }, ...kids);
   return h("span", attrs, ...kids);
 }
+// 한국어 기사 링크(title·title_en·link): 영어 화면은 서버가 번역해 둔 제목, 아직 없으면 '한국어 기사'(원문 제목은 안 보인다)
+function articleLink(a) {
+  if (language !== "en") return link(a.link, { lang: "ko" }, a.title || "");
+  return link(a.link, { lang: "en", title: "Opens the Korean-language original" }, a.title_en || "Korean-language article");
+}
 // 토스 안에선 바깥 사이트를 토스 방식(openURL)으로 연다(웹뷰에선 새 창 링크가 막히거나 미니앱을 덮어쓴다)
 if (TOSS) document.addEventListener("click", (e) => {
   const a = e.target.closest && e.target.closest("a[href]");
@@ -289,7 +294,8 @@ async function countVisit() {
 
 // ---------- 문의하기: 누르면 펼쳐지는 작은 양식. 서버(/api/contact)에 저장되고 운영자가 읽는다(terminal/contact.py)
 // 토스 묶음엔 개인정보처리방침이 없어 서버 주소로 연다(바깥 링크라 토스에선 openURL)
-const PRIVACY_URL = TOSS ? `${API}privacy.html` : "privacy.html";
+// 방침은 한국어·영어 두 판: 지금 화면 언어로 연다(토스에서 연 바깥 창엔 이 사이트에 기억한 언어가 없다)
+const privacyUrl = () => `${TOSS ? `${API}privacy.html` : "privacy.html"}?lang=${language}`;
 function contactBox() {
   const msg = h("textarea", { rows: 4, maxlength: 1000, placeholder: "궁금한 점이나 고쳤으면 하는 점을 적어 주세요", "aria-label": "문의 내용" });
   const mail = h("input", { type: "email", maxlength: 100, autocomplete: "email", inputmode: "email", placeholder: "답장 받을 이메일 (안 적어도 됩니다)", "aria-label": "답장 받을 이메일" });
@@ -299,9 +305,11 @@ function contactBox() {
   const trap = h("input", { type: "text", name: "pt_hp_x", tabindex: "-1", autocomplete: "off", class: "ct-trap", "aria-hidden": "true" });
   const status = h("p", { class: "ct-status", role: "status" });
   const send = h("button", { type: "submit", class: "ct-send", text: "보내기" });
+  const privacy = link(privacyUrl(), { class: "ct-privacy" }, "개인정보처리방침");
+  document.addEventListener("pt:language", () => privacy.setAttribute("href", privacyUrl()));
   const form = h("form", { class: "ct-form", hidden: true },
     msg, mail, agreeRow, trap,
-    h("div", { class: "ct-row" }, link(PRIVACY_URL, { class: "ct-privacy" }, "개인정보처리방침"), send), status);
+    h("div", { class: "ct-row" }, privacy, send), status);
   const open = h("button", { type: "button", class: "ct-open", "aria-expanded": "false", text: "문의하기" });
   open.addEventListener("click", () => {
     form.hidden = !form.hidden;

@@ -112,7 +112,8 @@ def politics_issue(iid, category, headline, headline_en, impacts, **extra):
     return {"id": iid, "category": category, "headline": headline, "headline_en": headline_en,
             "summary": f"{headline} 요약입니다.", "summary_en": f"{headline_en} summary." if headline_en else None,
             "count": 2, "sources": ["연합뉴스"], "impacts": impacts, "companies": [], "latest": "2026-12-11T18:56+09:00",
-            "articles": [{"title": f"{headline} 원문", "source": "연합뉴스", "source_en": "Yonhap",
+            "articles": [{"title": f"{headline} 원문", "title_en": f"{headline_en} report" if headline_en else None,
+                          "source": "연합뉴스", "source_en": "Yonhap",
                           "link": f"https://example.org/{iid}", "published": "2026-12-11T18:56+09:00"}], **extra}
 
 
@@ -1042,10 +1043,14 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("Possible tailwind", first.inner_text())
         self.assertIn("Payouts could rise.", first.inner_text())
         self.assertEqual(first.get_by_role("link", name="Samsung C&T").get_attribute("href"), "stock.html?code=028260")
-        self.assertEqual(first.get_by_role("link", name="상속세법 개정 논의 원문").get_attribute("lang"), "ko")
+        # 원문 기사: 영어 화면은 번역 제목(없으면 '한국어 기사')과 영어 언론사 이름, 한국어 제목은 안 보인다
+        self.assertEqual(first.get_by_role("link", name="Inheritance-tax revision debated report").get_attribute("lang"), "en")
+        self.assertIn("Yonhap", first.locator(".pol-sources").inner_text())
+        self.assertNotIn("원문", first.locator(".pol-sources").inner_text())
         # 영어 칸이 비면 한국어 원문을 그대로(한국어로 표시)
         third = issues.nth(2).get_by_role("heading", level=2)
         self.assertEqual((third.inner_text(), third.get_attribute("lang")), ("한중 FTA 후속 협상 타결", "ko"))
+        self.assertEqual(issues.nth(2).locator(".pol-sources a").inner_text(), "Korean-language article")
         self.assertEqual(issues.nth(1).get_by_role("link", name="Defense").get_attribute("href"), "discover.html#industry/theme-defense")
 
         focus = page.locator("#polSectors a")
@@ -1066,6 +1071,7 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.get_by_role("heading", level=1).inner_text(), "정치·정책")
         self.assertEqual(issues.first.get_by_role("heading", level=2).inner_text(), "한중 FTA 후속 협상 타결")
         self.assertIsNone(issues.first.get_by_role("heading", level=2).get_attribute("lang"))
+        self.assertEqual(issues.first.locator(".pol-sources a").inner_text(), "한중 FTA 후속 협상 타결 원문")
 
         self.politics = {**POLITICS_LABELS, "at": "2026-12-11T20:30:00+09:00", "ai_at": None, "by": "rules", "model": None,
                          "hours": 24, "headlines": 12, "partial": True, "issues": [politics_issue(
@@ -1191,11 +1197,13 @@ class WebLanguageTest(unittest.TestCase):
         page, tracked = self.page, []
         page.set_viewport_size({"width": 360, "height": 800})
         self.demo = TRACKED
-        news = {"items": [{"codes": ["005930"], "kind": "filing", "title": "Quarterly report", "label": "분기보고서",
-                           "label_en": "Quarterly report", "url": "https://dart.fss.or.kr/x", "at": "2026-11-24T18:00:00+09:00"},
+        news = {"items": [{"codes": ["005930"], "kind": "filing", "title": "분기보고서 (2026.09)", "title_en": "Quarterly report (Sep 2026)",
+                           "label": "분기보고서", "label_en": "Quarterly report", "summary": "한국어 요약", "summary_en": None,
+                           "url": "https://dart.fss.or.kr/x", "at": "2026-11-24T18:00:00+09:00"},
                           {"codes": ["AAPL.O"], "kind": "news", "title": "Apple news", "source": "Wire",
                            "url": "https://example.org/apple", "at": "2026-11-24T09:00:00+09:00"}]}
-        page.route("**/api/portfolio/news?*", lambda r: r.fulfill(json=news))
+        news_urls = []
+        page.route("**/api/portfolio/news?*", lambda r: (news_urls.append(r.request.url), r.fulfill(json=news)))
         page.route("**/api/search?*", lambda r: r.fulfill(json=[{"code": "JPM", "name": "JP모건", "name_en": "JPMorgan Chase", "nation": "USA"}]))
         page.route("**/api/quotes?*", lambda r: r.fulfill(json=[{"code": "JPM", "price": 300.5}]))
 
@@ -1217,6 +1225,9 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("Not included", returns.inner_text())
         page.get_by_role("tab", name="Updates").click()
         page.get_by_role("link", name="Apple news").wait_for()
+        self.assertIn("lang=en", news_urls[-1])
+        page.get_by_role("link", name="Quarterly report (Sep 2026)").wait_for()
+        self.assertNotRegex(page.locator("#updates").inner_text(), "[가-힣]")  # 영어 요약이 없으면 한국어 요약도 숨긴다
         page.get_by_role("button", name="Filings").click()
         self.assertEqual(page.locator(".pf-feed li").count(), 1)
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
@@ -1703,7 +1714,10 @@ class WebLanguageTest(unittest.TestCase):
                  "kospi": {"as_of": "2026-11-24T13:59:00+09:00", "change_pct": -1},
                  "flow": {"date": "2026-11-24", "foreign": -1000, "institution": -500},
                  "news_at": "2026-11-24T13:30:00+09:00",
-                 "headlines": [{"title": "Input headline", "source": "Example", "link": "https://example.org/a"}]}
+                 "headlines": [{"title": "입력 기사 제목", "title_en": "Input headline", "source": "연합뉴스", "source_en": "Yonhap",
+                                "link": "https://example.org/a"},
+                               {"title": "번역 안 된 제목", "title_en": None, "source": "재경일보", "source_en": None,
+                                "link": "https://example.org/b"}]}
         self.data = {**DATA, "briefing": {**DATA["briefing"], "basis": basis},
                      "korea_insight": {"foreign_flow": history}}
         page = self.page
@@ -1715,6 +1729,9 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("2026-11-24 14:00 KST", page.locator("#briefBasis").inner_text())
         self.assertIn("Institutional −₩50.0bn", page.locator("#briefBasis").inner_text())
         self.assertEqual(page.locator("#briefBasis a", has_text="Input headline").get_attribute("href"), "https://example.org/a")
+        self.assertEqual(page.locator("#briefBasis a", has_text="Korean-language article").get_attribute("href"), "https://example.org/b")
+        self.assertIn("Input headline · Yonhap", page.locator("#briefBasis").inner_text())
+        self.assertNotRegex(page.locator("#briefBasis").inner_text(), "[가-힣]")
         self.assertIn("2026-11-07", page.locator("#koreaBody").inner_text())
         self.assertNotIn("2026-11-06", page.locator("#koreaBody").inner_text())
         page.locator("#koreaBody .ki-history summary").click()

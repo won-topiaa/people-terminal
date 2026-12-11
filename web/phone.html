@@ -4,6 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>휴대폰 미리보기 · worker's terminal</title>
+<script>
+  // 언어: ?lang=ko|en → 이 사이트에 기억한 선택(pt.lang) → 영어(사이트 기본과 같게). 안의 화면도 같은 선택을 쓴다
+  (function () {
+    var l = "en";
+    try {
+      var q = new URLSearchParams(location.search).get("lang"), s = localStorage.getItem("pt.lang");
+      l = q === "ko" || q === "en" ? q : s === "ko" || s === "en" ? s : "en";
+    } catch (e) { /* 저장소 없음 */ }
+    document.documentElement.lang = l;
+    if (l === "en") document.title = "Phone preview · worker's terminal";
+  })();
+</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
@@ -21,15 +33,19 @@
   .side p { margin: 0 0 10px; opacity: 0.75; }
   .side a { color: inherit; }
   @media (max-width: 760px) { .side { display: none; } }
+  html[lang="en"] [data-l="ko"], html:not([lang="en"]) [data-l="en"] { display: none !important; }
 </style>
 </head>
 <body>
-  <div class="phone"><div class="bar"><i></i></div><iframe src="./" title="휴대폰 화면"></iframe></div>
+  <div class="phone"><div class="bar"><i></i></div><iframe src="./" title="Phone screen"></iframe></div>
   <div class="side">
-    <h1>휴대폰 미리보기</h1>
-    <p>폭 362px(실제 폰 390px에서 테두리를 뺀 크기)로 사이트를 띄웁니다. 폭 640px 이하에서 나오는 휴대폰 전용 화면이 그대로 보입니다.</p>
-    <p>안에서 탭·검색·관심을 그대로 쓸 수 있고, 관심은 PC 화면과 같은 목록입니다.</p>
-    <p><a href="./">PC 화면으로</a></p>
+    <h1><span data-l="ko">휴대폰 미리보기</span><span data-l="en">Phone preview</span></h1>
+    <p data-l="ko">폭 362px(실제 폰 390px에서 테두리를 뺀 크기)로 사이트를 띄웁니다. 폭 640px 이하에서 나오는 휴대폰 전용 화면이 그대로 보입니다.</p>
+    <p data-l="en">Shows the site 362px wide (a 390px phone minus the bezel), so you see the phone layout used at widths of 640px or less.</p>
+    <p data-l="ko">안에서 탭·검색·관심을 그대로 쓸 수 있고, 관심은 PC 화면과 같은 목록입니다.</p>
+    <p data-l="en">Tabs, search and the watchlist work inside it, and the watchlist is the same list as on the desktop view.</p>
+    <p><a href="./"><span data-l="ko">PC 화면으로</span><span data-l="en">Back to the desktop view</span></a></p>
   </div>
+  <script>if (document.documentElement.lang !== "en") document.querySelector("iframe").title = "휴대폰 화면";</script>
 </body>
 </html>

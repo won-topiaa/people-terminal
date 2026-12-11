@@ -96,10 +96,12 @@ function briefBasis(b) {
       flow.institution != null ? ` · ${t("기관", "Institutional")} ${eok(flow.institution)}` : ""));
     if (newsAt) contents.push(h("p", { text: t(`뉴스 수집: ${newsAt}`, `News fetched: ${newsAt}`) }));
     if (basis.headlines?.length) contents.push(
-      h("p", { text: t("입력된 뉴스 제목 (원문)", "Input headlines (original language)") }),
-      h("ul", null, basis.headlines.map((it) => h("li", null,
-        link(it.link, null, it.title || ""), it.source ? ` · ${it.source}` : "",
-        stampText(it.published) ? ` · ${stampText(it.published)}` : ""))));
+      h("p", { text: t("입력된 뉴스 제목 (원문)", "Input headlines (Korean-language articles; titles machine-translated)") }),
+      h("ul", null, basis.headlines.map((it) => {
+        const source = language === "en" ? it.source_en : it.source;
+        return h("li", null, articleLink(it), source ? ` · ${source}` : "",
+          stampText(it.published) ? ` · ${stampText(it.published)}` : "");
+      })));
   }
   return h("div", { class: "brief-context" },
     h("p", { text: t("브리핑은 작성 당시 자료 기준입니다. 현재 시세·수급과 다를 수 있습니다.",

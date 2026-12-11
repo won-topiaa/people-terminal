@@ -4,6 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>개인정보처리방침 · worker's terminal</title>
+<script>
+  // 언어: ?lang=ko|en → 이 사이트에 기억한 선택(pt.lang) → 영어(사이트 기본과 같게)
+  (function () {
+    var l = "en";
+    try {
+      var q = new URLSearchParams(location.search).get("lang"), s = localStorage.getItem("pt.lang");
+      l = q === "ko" || q === "en" ? q : s === "ko" || s === "en" ? s : "en";
+    } catch (e) { /* 저장소 없음 */ }
+    document.documentElement.lang = l;
+    if (l === "en") document.title = "Privacy policy · worker's terminal";
+  })();
+</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <style>
   :root { --bg: #ffffff; --ink: #14171c; --sub: #5b6472; --line: #e6e8ec; }
@@ -17,14 +29,20 @@
   .sub { color: var(--sub); font-size: 13px; }
   footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--sub); font-size: 13px; }
   a { color: inherit; }
+  .lang { float: right; font-size: 13px; color: var(--sub); }
+  html[lang="en"] [data-l="ko"], html:not([lang="en"]) [data-l="en"] { display: none !important; }
 </style>
 </head>
 <body>
 <main>
-  <h1>개인정보처리방침</h1>
-  <p class="sub">worker's terminal · 운영 원토피아 · 시행일 2026년 11월 20일 · 개정 2026년 12월 11일</p>
+  <p class="lang"><a href="?lang=ko" lang="ko">한국어</a> · <a href="?lang=en" lang="en">English</a></p>
+  <h1><span data-l="ko">개인정보처리방침</span><span data-l="en">Privacy policy</span></h1>
+  <p class="sub" data-l="ko">worker's terminal · 운영 원토피아 · 시행일 2026년 11월 20일 · 개정 2026년 12월 11일</p>
+  <p class="sub" data-l="en">worker's terminal · Operated by Wontopia · Effective November 20, 2026 · Revised December 11, 2026.
+    This is a translation; if it differs from the Korean version, the Korean version applies.</p>
 
-  <h2>1. 받는 개인정보</h2>
+  <h2><span data-l="ko">1. 받는 개인정보</span><span data-l="en">1. Personal information we collect</span></h2>
+  <div data-l="ko">
   <p>기본적으로 회원가입이나 로그인이 필요하지 않습니다. 다만 커뮤니티에 글이나 댓글을 쓸 때 Google 로그인을 사용합니다. 개인정보는 문의하기와 커뮤니티 이용 과정에서 아래와 같이 처리합니다.</p>
   <ul>
     <li>받는 항목: 문의 내용, 답장 받을 이메일(적은 경우만 · 선택)</li>
@@ -34,8 +52,21 @@
   </ul>
   <p>이메일은 적지 않아도 문의할 수 있습니다(수집·이용에 동의하지 않을 수 있으며, 이때는 답장을 드릴 수 없습니다). 문의에 주민등록번호·계좌번호 같은 민감한 정보는 적지 마세요.</p>
   <p>그 밖에 이름·전화번호·위치·기기 식별 정보는 묻거나 모으지 않습니다.</p>
+  </div>
+  <div data-l="en">
+  <p>You don't need an account or sign-in to use the site. Writing posts or comments in Community uses Google sign-in. We handle personal information only for the contact form and Community, as described below.</p>
+  <ul>
+    <li>What we collect: your message, and a reply email address (only if you enter one; optional)</li>
+    <li>What it's for: reading your message and replying</li>
+    <li>How long we keep it: one year from receipt, then it is deleted. Ask and we delete it right away.</li>
+    <li>Where it's stored: the service server (Google Cloud, Seoul). We don't share it with anyone.</li>
+  </ul>
+  <p>You can contact us without an email address (you may decline its collection and use; in that case we can't reply). Please don't include sensitive information such as national ID or bank account numbers.</p>
+  <p>We don't ask for or collect names, phone numbers, location or device identifiers.</p>
+  </div>
 
-  <h2 id="community">커뮤니티 로그인과 게시글</h2>
+  <h2 id="community"><span data-l="ko">커뮤니티 로그인과 게시글</span><span data-l="en">Community sign-in and posts</span></h2>
+  <div data-l="ko">
   <ul>
     <li>받는 항목: 로그인 확인을 위해 브라우저에서 전달되는 Google ID 토큰(검증 후 저장하지 않음), 토큰의 고유 계정 식별자(해시해 저장), 무작위 커뮤니티 별칭, 로그인 세션. 토큰에 이메일·이름이 포함될 수 있지만 사용하거나 저장하지 않습니다.</li>
     <li>쓰는 곳: 회원 로그인 확인, 글·댓글 작성 및 게시판 운영</li>
@@ -45,8 +76,21 @@
     <li>보관 장소: 서비스 서버(Google Cloud 서울)의 커뮤니티 데이터베이스. Google 로그인은 Google Identity Services를 사용하며 <a href="https://policies.google.com/privacy" rel="noopener noreferrer">Google 개인정보처리방침</a>이 적용됩니다.</li>
   </ul>
   <p>로그인 시도 제한을 위해 접속 IP 주소를 메모리에서만 처리하고 서버에 저장하거나 기록하지 않습니다. 새 로그인 시도 요청이 오면 10분이 지난 제한 기록을 정리합니다. 게시 한도는 회원당 시간당 새 글 5개·댓글 30개입니다. 게시판 운영 문의·삭제 요청은 아래 이메일로 보내 주세요.</p>
+  </div>
+  <div data-l="en">
+  <ul>
+    <li>What we receive: the Google ID token your browser passes for sign-in (verified, not stored), the token's unique account identifier (stored hashed), a random Community nickname, and a sign-in session. The token may contain your email and name, but we don't use or store them.</li>
+    <li>What it's for: confirming members' sign-in, publishing posts and comments, and running the board</li>
+    <li>What we keep: the Google identifier is stored hashed, and the session is stored as a hash of a token valid for 7 days. We don't store the raw session or the Google ID token.</li>
+    <li>Who can see it: anyone can see nicknames, posting times, post titles and text, and comments. Your Google email and real name are never shown. Please don't post personal identifiers or account numbers.</li>
+    <li>How long we keep it: posts and comments are kept until you delete your account. Deleting your account also deletes your posts and comments and the comments on your posts. Signing out only ends the session and doesn't delete posts.</li>
+    <li>Where it's stored: the Community database on the service server (Google Cloud, Seoul). Google sign-in uses Google Identity Services, covered by the <a href="https://policies.google.com/privacy" rel="noopener noreferrer">Google Privacy Policy</a>.</li>
+  </ul>
+  <p>To limit sign-in attempts, we process your IP address in memory only; it isn't stored or logged on the server. Limits older than 10 minutes are cleared when a new sign-in request arrives. Each member can post up to 5 new posts and 30 comments per hour. Send questions about the board or deletion requests to the email below.</p>
+  </div>
 
-  <h2>2. 이 기기에만 남는 것</h2>
+  <h2><span data-l="ko">2. 이 기기에만 남는 것</span><span data-l="en">2. What stays on your device only</span></h2>
+  <div data-l="ko">
   <ul>
     <li>관심에 넣은 종목·지표 목록</li>
     <li>화면 설정(밝은 화면·어두운 화면 등)</li>
@@ -54,24 +98,49 @@
     <li>AI 질문 창을 옮긴 위치</li>
   </ul>
   <p>휴대폰이나 브라우저의 저장 공간에만 두고 서버로 보내지 않습니다. 앱을 지우거나 사이트 데이터를 지우면 함께 사라집니다.</p>
+  </div>
+  <div data-l="en">
+  <ul>
+    <li>Your watchlist of stocks and indicators</li>
+    <li>Display settings (such as light or dark theme)</li>
+    <li>The date you were last counted as a visitor (so the visit count counts you once a day)</li>
+    <li>Where you moved the AI chat window</li>
+  </ul>
+  <p>These stay in your phone's or browser's storage and are not sent to the server. They disappear when you delete the app or clear site data.</p>
+  </div>
 
-  <h2>3. 서버가 받는 요청</h2>
+  <h2><span data-l="ko">3. 서버가 받는 요청</span><span data-l="en">3. Requests the server receives</span></h2>
+  <div data-l="ko">
   <p>시세를 보여 주려고 화면이 서버에 시세·뉴스를 묻습니다. 관심 종목의 시세를 볼 때는 종목 코드, 종목을 찾을 때는 검색어가 함께 갑니다. 서버는 이 요청을 답하는 데만 쓰고 저장하지 않으며, 접속 기록도 남기지 않습니다.</p>
   <p>누적 방문자 수: 이 기기에서 하루 처음 열 때 '방문 1회'만 알리고, 서버는 날짜별 방문 수(숫자)만 저장합니다. 한곳에서 숫자를 부풀리지 못하게 접속 IP 주소를 그날 메모리에서만 잠깐 보고, 저장하지 않습니다.</p>
   <p>서버 앞단의 Cloudflare가 공격을 막으려고 접속 IP 주소를 처리할 수 있습니다. 이는 <a href="https://www.cloudflare.com/ko-kr/privacypolicy/" rel="noopener noreferrer">Cloudflare 개인정보 처리방침</a>을 따릅니다.</p>
+  </div>
+  <div data-l="en">
+  <p>To show prices, the page asks the server for quotes and news. Looking up quotes for your watchlist sends the stock codes, and searching sends your search terms. The server uses these only to answer the request; it doesn't store them or keep access logs.</p>
+  <p>Visitor count: the first time you open the site each day on a device, it reports a single visit, and the server stores only the number of visits per day. To stop one place from inflating the count, the server looks at your IP address in memory for that day only and doesn't store it.</p>
+  <p>Cloudflare, in front of the server, may process your IP address to block attacks, under the <a href="https://www.cloudflare.com/privacypolicy/" rel="noopener noreferrer">Cloudflare Privacy Policy</a>.</p>
+  </div>
 
-  <h2>4. AI 요약 · AI 질문</h2>
-  <p>화면에서 'AI' 표시가 붙은 브리핑·이슈 요약과 해외 기사 번역은 Google Gemini(Google Cloud Vertex AI)가 씁니다. 서버가 AI에 보내는 것은 공개된 시세·수급 숫자와 언론사 기사 제목·요약뿐이며, 이용자의 관심 목록·검색어·접속 정보는 보내지 않습니다.</p>
+  <h2><span data-l="ko">4. AI 요약 · AI 질문</span><span data-l="en">4. AI summaries and AI questions</span></h2>
+  <div data-l="ko">
+  <p>화면에서 'AI' 표시가 붙은 브리핑·이슈 요약과 해외 기사 번역, 영어 화면에 보이는 한국어 기사 제목 번역은 Google Gemini(Google Cloud Vertex AI)가 씁니다. 서버가 AI에 보내는 것은 공개된 시세·수급 숫자와 언론사 기사 제목·요약뿐이며, 이용자의 관심 목록·검색어·접속 정보는 보내지 않습니다.</p>
   <p>'AI에게 질문'에 적은 질문과 그 창의 최근 대화는 답변을 만들려고 Anthropic(Claude)에 사이트 자료와 함께 보내며, 필요하면 웹 검색에 쓰입니다. 서비스 서버는 질문과 답변을 저장하지 않습니다. 대화는 창을 지우거나 페이지를 닫으면 사라집니다. 한 사람이 하루에 쓸 수 있는 질문 수를 세려고 접속 IP 주소를 그날 메모리에서만 보고, 저장하지 않습니다. Anthropic의 처리는 <a href="https://www.anthropic.com/legal/privacy" rel="noopener noreferrer">Anthropic 개인정보 처리방침</a>을 따릅니다. 질문에 이름·연락처·계좌번호 같은 개인정보는 적지 마세요.</p>
+  </div>
+  <div data-l="en">
+  <p>Briefings and issue summaries marked "AI", translated world headlines, and the English versions of Korean headlines are written by Google Gemini (Google Cloud Vertex AI). The server sends the AI only public price and flow numbers and published news headlines and summaries, never your watchlist, searches or connection details.</p>
+  <p>Questions you type into "Ask AI", together with recent messages in that window, are sent to Anthropic (Claude) with site data to write an answer, and may be used for web searches. The service server doesn't store questions or answers; the conversation disappears when you clear the window or close the page. To count daily questions per person, the server looks at your IP address in memory for that day only and doesn't store it. Anthropic's processing follows the <a href="https://www.anthropic.com/legal/privacy" rel="noopener noreferrer">Anthropic Privacy Policy</a>. Please don't include personal information such as names, contact details or account numbers in questions.</p>
+  </div>
 
-  <h2>5. 바깥 사이트</h2>
-  <p>기사나 시세 링크를 누르면 해당 언론사·증권 정보 사이트로 이동하며, 그 사이트의 방침이 적용됩니다.</p>
+  <h2><span data-l="ko">5. 바깥 사이트</span><span data-l="en">5. Other sites</span></h2>
+  <p data-l="ko">기사나 시세 링크를 누르면 해당 언론사·증권 정보 사이트로 이동하며, 그 사이트의 방침이 적용됩니다.</p>
+  <p data-l="en">Article and quote links take you to the news outlet or market-data site, whose own policies apply.</p>
 
-  <h2>6. 문의</h2>
-  <p>화면 맨 아래 '문의하기' 또는 원토피아 · <a href="mailto:wontopiaaa@gmail.com">wontopiaaa@gmail.com</a></p>
+  <h2><span data-l="ko">6. 문의</span><span data-l="en">6. Contact</span></h2>
+  <p><span data-l="ko">화면 맨 아래 '문의하기' 또는 원토피아</span><span data-l="en">"Contact us" at the bottom of the site, or Wontopia</span> · <a href="mailto:wontopiaaa@gmail.com">wontopiaaa@gmail.com</a></p>
 
   <footer>
-    worker's terminal은 시장 정보를 모아 보여 주는 서비스이며 투자 권유가 아닙니다. 시세는 늦을 수 있고, 투자 판단의 책임은 이용자에게 있습니다.
+    <span data-l="ko">worker's terminal은 시장 정보를 모아 보여 주는 서비스이며 투자 권유가 아닙니다. 시세는 늦을 수 있고, 투자 판단의 책임은 이용자에게 있습니다.</span>
+    <span data-l="en">worker's terminal collects and shows market information; it is not investment advice. Prices may be delayed, and investment decisions are your own responsibility.</span>
   </footer>
 </main>
 </body>

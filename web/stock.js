@@ -24,7 +24,7 @@ function render() {
   document.title = `${language === "en" ? s.name_en || s.name : s.name} · worker's terminal`;
   $("#stName").textContent = language === "en" ? s.name_en || s.name : s.name;
   $("#stName").lang = language === "en" && !s.name_en ? "ko" : language;
-  $("#stSub").textContent = [s.ticker, s.market, language === "en" && s.name_en ? s.name : null].filter(Boolean).join(" · ");
+  $("#stSub").textContent = [s.ticker, s.market].filter(Boolean).join(" · ");
   $("#stPrice").replaceChildren(
     h("b", { class: "num", text: won(s.price) }),
     s.price_usd != null ? h("span", { class: "muted", text: `$${fmt(s.price_usd, 2)}` }) : null,
@@ -134,7 +134,10 @@ function when(e) {
   return `${m}/${d} ${e.time_kst || ""}`.trim();
 }
 
+let errorMsg = null;
 function showError(msg) {
+  errorMsg = msg;
+  document.title = `${t("종목", "Stock")} · worker's terminal`;
   $("#stName").textContent = t(msg);
   $("#stamp").textContent = "";
 }
@@ -155,7 +158,7 @@ async function load() {
   try {
     const r = await getJSON(`${API}api/stock?code=${encodeURIComponent(CODE)}`, { cache: "no-store" });
     if (r.ok) {
-      ST = r.data; LIVE = true; loadFails = 0;
+      ST = r.data; LIVE = true; loadFails = 0; errorMsg = null;
       render();
       const live = t("1분마다 갱신", "Updates every minute");
       $("#stamp").replaceChildren(stampText(ST.as_of), h("span", { class: "live", title: live, "aria-label": live }));
@@ -168,6 +171,6 @@ async function load() {
 }
 
 mountIcons();
-document.addEventListener("pt:language", () => { if (ST) render(); });
+document.addEventListener("pt:language", () => { if (ST) render(); else if (errorMsg) showError(errorMsg); });
 load();
 setInterval(() => { if (LIVE && document.visibilityState === "visible") load(); }, 60000);

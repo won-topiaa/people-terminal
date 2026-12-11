@@ -249,7 +249,7 @@
           h("td", null, h("span", { text: local(x, x.price) }), h("small", { text: `${t("평균", "Avg")} ${local(x, x.avg_price)} · ${shares(x.shares)}${t("주", " sh")}` })),
           h("td", { text: `${fmt(x.weight_pct, 1)}%` }),
           h("td", { class: "pf-last" }, latest ? [h("span", { text: `${latest.kind === "filing" ? t("공시", "Filing") : t("뉴스", "News")} · ${ago(latest.at)}` }),
-            h("a", { href: latest.url, target: "_blank", rel: "noopener noreferrer", text: latest.title })] : h("small", { text: news ? "-" : "…" })),
+            h("a", { href: latest.url, target: "_blank", rel: "noopener noreferrer", text: newsTitle(latest) })] : h("small", { text: news ? "-" : "…" })),
           h("td", { class: "pf-trend" }, partSpark(i)));
       })));
   }
@@ -304,16 +304,19 @@
               h("td", { text: local(x, lot.price) }), h("td", { class: "down", text: `-${fmt(lot.cost, 2)}` }))))))))));
   }
 
-  // ---------- 소식 탭(보유 종목 뉴스·공시)
+  // ---------- 소식 탭(보유 종목 뉴스·공시). 영어 화면은 영어 기사(구글 뉴스 영어판)와 번역한 공시 제목
   let newsFilter = "all", newsLoading = false;
+  const newsTitle = (x) => (language !== "en" ? x.title : x.kind === "filing" ? x.title_en || x.label_en || "DART filing" : x.title);
   async function loadNews(force = false) {
     if (!data || newsLoading || (news && !force)) return;
     newsLoading = true;
+    const lang = language;
     try {
-      const r = await getJSON(`${API}api/portfolio/news?codes=${encodeURIComponent(data.holdings.map((x) => x.code).join(","))}`, { cache: "no-store" }, 15000);
-      news = r.ok ? r.data : { items: [], error: true };
-    } catch (_) { news = { items: [], error: true }; }
+      const r = await getJSON(`${API}api/portfolio/news?codes=${encodeURIComponent(data.holdings.map((x) => x.code).join(","))}&lang=${lang}`, { cache: "no-store" }, 15000);
+      news = r.ok ? { ...r.data, lang } : { items: [], error: true, lang };
+    } catch (_) { news = { items: [], error: true, lang }; }
     newsLoading = false;
+    if (news.lang !== language) { news = null; loadNews(); return; }  // 받는 사이 언어를 바꿨으면 그 언어로 다시
     paintNews(); paintTable();
   }
   function paintNews() {
@@ -335,10 +338,11 @@
           h("div", { class: "pf-feed-top" }, who.map(([holding, i]) => badge(holding, i)),
             h("b", { text: who.map(([holding]) => nameOf(holding)).join(" · ") }),
             h("small", { text: [x.kind === "filing" ? t(x.label || "공시", x.label_en || "Filing") : t("뉴스", "Live News"), x.source, ago(x.at)].filter(Boolean).join(" · ") })),
-          h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer", class: "pf-feed-title", text: x.title }),
-          x.summary ? h("p", { class: "muted small", text: language === "en" && x.summary_en ? x.summary_en : x.summary }) : null);
+          h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer", class: "pf-feed-title", text: newsTitle(x) }),
+          (language === "en" ? x.summary_en : x.summary) ? h("p", { class: "muted small", text: language === "en" ? x.summary_en : x.summary }) : null);
       })),
-      h("p", { class: "muted small", text: t("출처: 네이버 증권 종목 뉴스, DART 공시. 원문은 한국어입니다.", "Sources: Naver Finance stock news and DART filings (Korean-language originals).") })].filter(Boolean));
+      h("p", { class: "muted small", text: t("출처: 네이버 증권 종목 뉴스, DART 공시. 원문은 한국어입니다.",
+        "Sources: Google News (English-language coverage) and DART filings (Korean originals; titles machine-translated).") })].filter(Boolean));
   }
 
   // ---------- 불러오기
@@ -464,7 +468,10 @@
   }
 
   mountIcons();
-  document.addEventListener("pt:language", () => { if (creating) paintNew(); else paint(); });
+  document.addEventListener("pt:language", () => {
+    if (news && news.lang !== language) { news = null; loadNews(); }  // 소식은 언어마다 다른 기사
+    if (creating) paintNew(); else paint();
+  });
   if (creating) { startNew(); return; }
   if (params.get("p") === "mine" && !mine) history.replaceState(null, "", "portfolio.html");
   selectTab(tabs.find((x) => `#${x.getAttribute("aria-controls")}` === location.hash) || tabs[0], false);

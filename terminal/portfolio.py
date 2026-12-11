@@ -6,12 +6,17 @@ import html
 import io
 import math
 import re
+import time
+import urllib.parse
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
+from email.utils import parsedate_to_datetime
 
 from requests import HTTPError
 
 from . import backtest as BT
+from . import headlines_en as HE
 from . import life as L
 from . import sources as S
 from . import watch as WL
@@ -296,9 +301,14 @@ def demo(today: date, fx_now: float | None = None, fx_change_pct: float | None =
             "curve": curve}
 
 
-# ---------------------------------------------------------------- 보유 종목 소식(네이버 증권 종목 뉴스)
+# ---------------------------------------------------------------- 보유 종목 소식(네이버 증권 종목 뉴스 · 영어 화면은 구글 뉴스 영어판)
 _NEWS = S.TTLCache(256)
 NEWS_TTL = 10 * 60
+GNEWS_EN = "https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q="
+NEWS_TTL_EN = 30 * 60   # 구글 뉴스는 정치·브리핑 뉴스도 같은 서버 주소로 받는다: 종목마다 30분에 한 번만
+GNEWS_PAUSE = 15 * 60   # 429(너무 잦음)를 받으면 이만큼 영어 종목 뉴스를 묻지 않는다(직전 값으로)
+_gnews_paused_until = 0.0
+_QUOTE_PAGE = re.compile(r"\b(stock (price|quote)|price and data|quote price)\b", re.I)  # 시세 화면 링크는 기사가 아니다
 
 
 def _when(raw: str) -> str | None:
@@ -329,14 +339,53 @@ def _stock_news(code: str) -> list[dict]:
             for x in rows if x.get("tit")]
 
 
-def news(codes: list[str], now: datetime) -> list[dict]:
-    """종목마다 최근 뉴스 몇 건(10분 캐시). 못 읽은 종목은 건너뛴다."""
-    def one(code):
+def _english_news(code: str, name_en: str) -> list[dict]:
+    """영어 화면: 회사 영어 이름(미국 종목은 + 티커)으로 구글 뉴스 영어판 최근 7일, 새것부터 5건."""
+    global _gnews_paused_until
+    if time.time() < _gnews_paused_until:
+        raise RuntimeError("google news paused")
+    q = f'"{name_en}"' + ("" if WL.KR_CODE.fullmatch(code) else f" {code.split('.')[0]}") + " when:7d"
+    r = S._S.get(GNEWS_EN + urllib.parse.quote(q), timeout=10)
+    if r.status_code == 429:
+        _gnews_paused_until = time.time() + GNEWS_PAUSE
+    r.raise_for_status()
+    out, seen = [], set()
+    for it in ET.fromstring(r.content).findall("./channel/item"):
+        title = _clean(it.findtext("title"))
+        src = it.find("source")
+        outlet = (src.text or "").strip() if src is not None else ""
+        if outlet and title.endswith(" - " + outlet):
+            title = title[: -(len(outlet) + 3)].strip()
+        outlet = HE.source_en(outlet) if outlet else None
         try:
-            return _NEWS.get(code, NEWS_TTL, lambda: _stock_news(code))
+            at = parsedate_to_datetime(it.findtext("pubDate")).astimezone(S.KST).isoformat()
+        except (TypeError, ValueError):
+            continue
+        key = re.sub(r"\W", "", title.lower())
+        if not title or key in seen or HE.HANGUL.search(title) or _QUOTE_PAGE.search(title):
+            continue
+        seen.add(key)
+        out.append({"code": code, "kind": "news", "title": title, "summary": None, "source": outlet, "at": at,
+                    "url": (it.findtext("link") or "").strip()})
+    return sorted(out, key=lambda x: x["at"], reverse=True)[:5]
+
+
+def news(codes: list[str], now: datetime, names_en: dict[str, str] | None = None) -> list[dict]:
+    """종목마다 최근 뉴스 몇 건(10분 캐시). 못 읽은 종목은 건너뛴다.
+    names_en(코드 → 영어 이름)을 주면 영어 화면용: 그 이름으로 영어 기사를 찾는다(이름이 없는 종목은 건너뜀)."""
+    def one(code):
+        if names_en is not None:
+            name = names_en.get(code)
+            if not name or HE.HANGUL.search(name):
+                return []
+            key, ttl, fetch = f"en:{code}", NEWS_TTL_EN, lambda: _english_news(code, name)
+        else:
+            key, ttl, fetch = code, NEWS_TTL, lambda: _stock_news(code)
+        try:
+            return _NEWS.get(key, ttl, fetch)
         except Exception:
-            return _NEWS.peek(code, [])
-    with ThreadPoolExecutor(max_workers=6) as pool:
+            return _NEWS.peek(key, [])
+    with ThreadPoolExecutor(max_workers=6 if names_en is None else 3) as pool:
         rows = [x for found in pool.map(one, codes) for x in found if x.get("at") and x["at"] <= now.isoformat()]
     merged = {}  # 한 기사가 여러 보유 종목에 걸리면 한 번만, 종목을 모아서
     for x in rows:

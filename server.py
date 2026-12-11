@@ -26,6 +26,7 @@ import secrets
 import threading
 import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import date, datetime
 from html import escape
@@ -53,6 +54,7 @@ from terminal import filings as FL
 from terminal import foreign as F
 from terminal import exports as X
 from terminal import groups as G
+from terminal import headlines_en as HE
 from terminal import krnews as K
 from terminal import research as RS
 from terminal import themes as TH
@@ -169,6 +171,15 @@ def _record_foreign_flow(market: dict) -> None:
         state["flow_history"] = history
 
 
+def _want_english_headlines() -> None:
+    """영어 화면에 보일 한국어 기사 제목(브리핑 입력·정치 이슈 원문)과 언론사 이름을 뒤에서 번역해 두게 한다."""
+    heads = ((state["brief"] or {}).get("basis") or {}).get("headlines") or []
+    arts = [a for i in (PO.view() or {}).get("issues") or [] for a in i.get("articles") or []]
+    HE.want(x.get("title") for x in heads + arts)
+    HE.want_sources(x.get("source") for x in heads + arts)
+    HE.refresh_soon()
+
+
 def tick(now: datetime) -> None:
     market = S.collect_market()
     _record_foreign_flow(market)
@@ -269,6 +280,7 @@ def tick(now: datetime) -> None:
         log.info("브리핑 생성(%s, %s): %s", b["by"], reason, b["label"])
     if quotes_ok:  # 커뮤니티 자동 글: 거래일 장 마감 브리핑 · 하루 한 번 정치·정책 이슈
         CS.run(now, state["brief"], build.kr_last_trade_day(market), PO.view())
+    _want_english_headlines()
     # 시세는 맨 끝에 바꾼다. 첫 수집이 다 끝나야 새 자료로 바뀐다(그 전엔 지난번 저장본, 그것도 없으면 503).
     state["market"] = market
     if not market["indices"] or not state["brief"]:
@@ -559,19 +571,30 @@ def portfolio_track(body: TrackRequest) -> JSONResponse:
 
 
 @app.get("/api/portfolio/news")
-def portfolio_news(codes: str = Query("", max_length=300)) -> JSONResponse:
-    """보유 종목 소식: 종목별 최근 뉴스(네이버 증권)와 한국 종목 공시(DART)."""
+def portfolio_news(codes: str = Query("", max_length=300), lang: str = Query("ko", pattern="^(ko|en)$")) -> JSONResponse:
+    """보유 종목 소식: 종목별 최근 뉴스(네이버 증권 · 영어 화면은 구글 뉴스 영어판)와 한국 종목 공시(DART)."""
     picked = [c for c in dict.fromkeys(codes.split(",")) if WL.nation(c)][:PF.MAX_LOTS]
     if not picked:
         return JSONResponse({"error": "종목 코드가 없습니다."}, status_code=400)
     now = S.now_kst()
-    items = PF.news(picked, now)
+    names_en = None
+    if lang == "en":
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            names_en = {c: (q or {}).get("name_en") for c, q in zip(picked, pool.map(WL.quote, picked))}
+    items = PF.news(picked, now, names_en)
+    filings = []
     for code in picked:
         if WL.KR_CODE.fullmatch(code):
-            items += [{"codes": [code], "kind": "filing", "title": f["title"], "summary": f.get("summary_ko"),
-                       "summary_en": f.get("summary_en"), "label": f.get("kind_ko"), "label_en": f.get("kind_en"),
-                       "at": f"{f['date'][:4]}-{f['date'][4:6]}-{f['date'][6:8]}T18:00:00+09:00", "url": f["url"]}
-                      for f in FL.for_code(code, now.date(), days=30)[:3]]
+            filings += [{"codes": [code], "kind": "filing", "title": f["title"], "summary": f.get("summary_ko"),
+                         "summary_en": f.get("summary_en"), "label": f.get("kind_ko"), "label_en": f.get("kind_en"),
+                         "at": f"{f['date'][:4]}-{f['date'][4:6]}-{f['date'][6:8]}T18:00:00+09:00", "url": f["url"]}
+                        for f in FL.for_code(code, now.date(), days=30)[:3]]
+    if filings:  # 영어 화면용 공시 제목(DART 제목만 번역해 둔다)
+        HE.want(f["title"] for f in filings)
+        HE.refresh_soon()
+        for f in filings:
+            f["title_en"] = HE.en(f["title"])
+    items += filings
     items.sort(key=lambda x: x["at"], reverse=True)
     return JSONResponse({"items": items[:60], "as_of": now.isoformat(timespec="seconds")})
 

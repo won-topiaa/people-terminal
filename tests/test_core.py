@@ -1160,6 +1160,67 @@ class PortfolioTest(unittest.TestCase):
             demo.side_effect = TimeoutError()
             self.assertEqual(client.get("/api/portfolio/demo").json(), {"value": 2.0})
 
+    def test_english_updates_use_english_news_and_translated_filing_titles(self):
+        from unittest.mock import MagicMock, patch
+        from fastapi.testclient import TestClient
+        import server
+        from terminal import headlines_en as HE
+        from terminal import portfolio as PF
+        rss = """<rss><channel>
+<item><title>Old Apple story - Reuters</title><source>Reuters</source><link>https://x/1</link><pubDate>Mon, 07 Dec 2026 10:00:00 GMT</pubDate></item>
+<item><title>Apple (AAPL) Stock Price and Data - Business Insider</title><source>Business Insider</source><link>https://x/2</link><pubDate>Thu, 10 Dec 2026 10:00:00 GMT</pubDate></item>
+<item><title>KB Financial replaces heads - 조선일보</title><source>조선일보</source><link>https://x/3</link><pubDate>Wed, 09 Dec 2026 10:00:00 GMT</pubDate></item>
+<item><title>한국어 제목</title><source>Yonhap</source><link>https://x/4</link><pubDate>Thu, 10 Dec 2026 11:00:00 GMT</pubDate></item>
+</channel></rss>""".encode()
+        with patch.object(PF.S._S, "get", return_value=MagicMock(content=rss)) as get:
+            got = PF._english_news("AAPL.O", "Apple")
+        self.assertIn("%22Apple%22%20AAPL%20when%3A7d", get.call_args.args[0])
+        # 시세 화면 링크·한국어 제목은 빼고, 언론사 꼬리는 떼고 영어 이름으로, 새것부터
+        self.assertEqual([(x["title"], x["source"]) for x in got],
+                         [("KB Financial replaces heads", "Chosun Ilbo"), ("Old Apple story", "Reuters")])
+        # 429를 받으면 한동안 묻지 않는다(같은 서버 주소로 받는 정치·브리핑 뉴스까지 막히지 않게)
+        limited = MagicMock(status_code=429)
+        limited.raise_for_status.side_effect = PF.HTTPError("429")
+        with patch.object(PF, "_gnews_paused_until", 0.0), patch.object(PF.S._S, "get", return_value=limited) as get:
+            self.assertRaises(PF.HTTPError, PF._english_news, "AAPL.O", "Apple")
+            self.assertRaises(RuntimeError, PF._english_news, "JPM", "JPMorgan Chase")
+            self.assertEqual(get.call_count, 1)
+
+        client = TestClient(server.app)
+        filing = {"title": "기업가치제고계획(자율공시)", "date": "20261210", "url": "https://dart/x", "kind_en": "Value-up plan"}
+        with patch.object(server.WL, "quote", side_effect=lambda c: {"code": c, "name_en": {"JPM": "JPMorgan Chase"}.get(c, "Samsung Electronics")}), \
+                patch.object(server.PF, "news", return_value=[]) as news, \
+                patch.object(server.FL, "for_code", return_value=[filing]), \
+                patch.object(HE, "_known", {"기업가치제고계획(자율공시)": "Corporate value-up plan (voluntary)"}), \
+                patch.object(HE, "refresh_soon"):
+            items = client.get("/api/portfolio/news?codes=JPM,005930&lang=en").json()["items"]
+            self.assertEqual(news.call_args.args[2], {"JPM": "JPMorgan Chase", "005930": "Samsung Electronics"})
+            self.assertEqual(items[0]["title_en"], "Corporate value-up plan (voluntary)")
+            client.get("/api/portfolio/news?codes=JPM")
+            self.assertIsNone(news.call_args.args[2])  # 한국어 화면은 그대로 네이버 뉴스
+            self.assertEqual(client.get("/api/portfolio/news?codes=JPM&lang=fr").status_code, 422)
+
+
+class HeadlinesEnTest(unittest.TestCase):
+    def test_outlet_names_cache_and_ai_answers_without_korean(self):
+        from unittest.mock import patch
+        from terminal import headlines_en as HE
+        with patch.object(HE, "_known", {"재경일보": "Jaekyung Ilbo", "코스피 급락": "KOSPI plunges"}), \
+                patch.object(HE, "_pending", set()), patch.object(HE, "_skipped", set()):
+            self.assertEqual(HE.source_en("연합뉴스"), "Yonhap")
+            self.assertEqual(HE.source_en("폴리뉴스 Polinews"), "Polinews")
+            self.assertEqual(HE.source_en("재경일보"), "Jaekyung Ilbo")
+            self.assertIsNone(HE.source_en("모르는일보"))
+            self.assertEqual(HE.label({"title": "코스피 급락", "source": "Reuters"}),
+                             {"title": "코스피 급락", "source": "Reuters", "title_en": "KOSPI plunges", "source_en": "Reuters"})
+            HE.want(["코스피 급락", "새 제목", "English already", None])
+            HE.want_sources(["연합뉴스", "모르는일보", "재경일보"])
+            self.assertEqual(HE._pending, {"새 제목", "모르는일보"})
+            answer = HE.PairList(items=[HE.Pair(ko="새 제목", en="New headline"), HE.Pair(ko="모르는일보", en="모르는 Daily"),
+                                        HE.Pair(ko="지어낸 제목", en="Made up")])
+            with patch.object(HE.ai, "structured", return_value=answer):
+                self.assertEqual(HE._ask(["새 제목", "모르는일보"]), {"새 제목": "New headline"})
+
 
 class BacktestTest(unittest.TestCase):
     @staticmethod

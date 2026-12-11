@@ -88,9 +88,9 @@
         impacts.length > 0 && h("ul", null, impacts.map(impact))),
       issue.companies?.length > 0 && h("p", {class: "pol-companies"}, h("span", {text: t("기사에 나온 회사", "Companies named")}),
         ...issue.companies.map(c => link(stockUrl(c.code), null, nameOf(c)))),
-      h("ul", {class: "pol-sources", "aria-label": t("원문 기사", "Original articles")}, (issue.articles || []).map(a =>
-        h("li", null, link(a.link, {lang: "ko"}, a.title),
-          h("small", {text: [language === "en" && a.source_en || a.source, when(a.published)].filter(Boolean).join(" · ")})))));
+      h("ul", {class: "pol-sources", "aria-label": t("원문 기사", "Original articles (Korean)")}, (issue.articles || []).map(a =>
+        h("li", null, articleLink(a),
+          h("small", {text: [language === "en" ? a.source_en : a.source, when(a.published), t("", "in Korean")].filter(Boolean).join(" · ")})))));
   }
 
   function paint() {

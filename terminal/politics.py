@@ -26,6 +26,7 @@ from typing import List
 from pydantic import BaseModel, Field
 
 from . import ai
+from . import headlines_en as HE
 from . import names as N
 from . import news as newsmod
 from . import research as RS
@@ -56,11 +57,6 @@ FEEDS = [  # (피드 이름, 주소, 최대 건수). 구글 뉴스는 기사마�
 ]
 SOURCE_LIST = [("연합뉴스", "Yonhap"), ("매일경제", "Maeil Business"), ("한국경제", "Korea Economic Daily"),
                ("구글 뉴스 검색", "Google News search")]
-SOURCE_EN = {"연합뉴스": "Yonhap", "매일경제": "Maeil Business", "한국경제": "Korea Economic Daily", "서울경제": "Seoul Economic Daily",
-             "머니투데이": "Money Today", "아시아경제": "Asia Economy", "이데일리": "Edaily", "뉴스1": "News1", "뉴시스": "Newsis",
-             "조선일보": "Chosun Ilbo", "중앙일보": "JoongAng Ilbo", "동아일보": "Dong-A Ilbo", "한겨레": "Hankyoreh",
-             "경향신문": "Kyunghyang Shinmun", "파이낸셜뉴스": "Financial News", "헤럴드경제": "Herald Economy", "KBS": "KBS",
-             "MBC 뉴스": "MBC", "SBS 뉴스": "SBS", "YTN": "YTN", "Chosunbiz": "Chosunbiz", "뉴스핌": "Newspim"}
 
 # 분류: (키, 한국어, 영어, 규칙용 정규식). 규칙은 위에서부터 먼저 맞는 것, 아무것도 안 맞으면 마지막(정국)
 CATEGORIES = [
@@ -180,7 +176,7 @@ def _issue_id(articles: list[dict]) -> str:
 
 
 def _article(x: dict) -> dict:
-    return {**{k: x.get(k) for k in ("title", "source", "link", "published")}, "source_en": SOURCE_EN.get(x.get("source"))}
+    return {**{k: x.get(k) for k in ("title", "source", "link", "published")}, "source_en": HE.source_en(x.get("source"))}
 
 
 def _directory() -> dict[str, dict]:
@@ -417,7 +413,10 @@ def view() -> dict | None:
         return None
     return {"at": d["at"], "ai_at": d.get("ai_at") if d.get("by") == "ai" else None, "by": d.get("by"),
             "model": d.get("model") if d.get("by") == "ai" else None, "hours": HOURS,
-            "headlines": len(d.get("pool") or []), "issues": d.get("issues") or [], "partial": bool(d.get("errors")),
+            "headlines": len(d.get("pool") or []), "partial": bool(d.get("errors")),
+            # 원문 기사: 영어 화면용 제목·언론사(HE가 뒤에서 번역해 둔 것)
+            "issues": [{**i, "headline_en": i.get("headline_en") or HE.en(i.get("headline")),  # 규칙 묶음: 대표 기사 제목 번역
+                        "articles": [HE.label(a) for a in i.get("articles") or []]} for i in d.get("issues") or []],
             "sources": [{"name": ko, "name_en": en} for ko, en in SOURCE_LIST],
             "categories": [{"key": k, "name": ko, "name_en": en} for k, ko, en, _ in CATEGORIES],
             "sectors": {k: {"name": ko, "name_en": en, "discover": hint} for k, (ko, en, hint, _) in SECTORS.items()}}
