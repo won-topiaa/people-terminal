@@ -950,56 +950,37 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(panel.get_by_role("link", name="DART 원문").get_attribute("href"), EARNINGS_FILING["url"])
         self.assertTrue(panel.locator('a[href$="/listing-Info/"]').first.is_visible())
 
-    def test_market_colors_persist_across_views_themes_and_languages(self):
+    def test_market_colors_are_green_up_red_down_everywhere_without_toggle(self):
         page = self.page
+        page.add_init_script("localStorage.setItem('pt.marketColors', 'korea')")
         page.goto(SITE)
-        toggle = page.locator(".app [data-market-color-toggle]")
         colors = lambda: page.evaluate("""() => {
             const s = getComputedStyle(document.documentElement);
             return [s.getPropertyValue('--up').trim(), s.getPropertyValue('--down').trim(),
                     s.getPropertyValue('--sentiment-up').trim(), s.getPropertyValue('--heat-up').trim()];
         }""")
-        self.assertEqual(colors()[:2], ["#d2323e", "#2156d9"])
-        toggle.click()
         self.assertEqual(colors(), ["#08733f", "#c32c3c", "#d2323e", "#08733f"])
         self.assertEqual(page.locator("#marketTbl .up").first.evaluate("(e) => getComputedStyle(e).color"), "rgb(8, 115, 63)")
-        page.locator("#languageBtn").click()
-        self.assertEqual(toggle.inner_text(), "↑Green ↓Red")
+        self.assertEqual(page.locator("[data-market-color-toggle], .market-colors").count(), 0)
         page.locator("#themeBtn").click()
         self.assertEqual(colors(), ["#43d698", "#ff6a74", "#ff5c68", "#168859"])
-        page.reload()
-        self.assertEqual(colors()[:2], ["#43d698", "#ff6a74"])
-        page.goto(SITE + "etf.html")
-        self.assertEqual(colors()[:2], ["#43d698", "#ff6a74"])
-        self.assertEqual(page.locator("[data-market-color-toggle]").inner_text(), "↑Green ↓Red")
-        page.goto(SITE + "stock.html?code=017670")
-        self.assertEqual(colors()[:2], ["#43d698", "#ff6a74"])
-        for path in ("groups.html", "guide.html"):
+        for path in ("etf.html", "stock.html?code=017670", "groups.html", "guide.html"):
             page.goto(SITE + path)
             self.assertEqual(colors()[:2], ["#43d698", "#ff6a74"])
+            self.assertEqual(page.locator("[data-market-color-toggle], .market-colors").count(), 0)
         page.goto(SITE)
         page.locator('[data-dz="sheet"]').click()
-        page.locator(".xl-tabs button", has_text="Markets").click()
+        page.locator(".xl-tabs button", has_text="시장").click()
         self.assertEqual(page.locator("#disguise .dz-up").first.evaluate("(e) => getComputedStyle(e).color"), "rgb(8, 115, 63)")
         page.keyboard.press("`")
         page.set_viewport_size({"width": 360, "height": 800})
-        mobile = page.locator("#m [data-market-color-toggle]")
-        self.assertEqual(mobile.inner_text(), "↑Green ↓Red")
         page.evaluate("render(DATA)")
-        self.assertEqual(mobile.inner_text(), "↑Green ↓Red")
-        page.get_by_role("button", name="한국어로 전환").click()
-        self.assertEqual(mobile.inner_text(), "↑초록 ↓빨강")
-        self.assertEqual(colors()[:2], ["#43d698", "#ff6a74"])
-        mobile.click()
-        self.assertEqual(colors()[:2], ["#ff5c68", "#5b8cff"])
-        page.reload()
-        self.assertEqual(page.locator("#m [data-market-color-toggle]").inner_text(), "↑빨강 ↓파랑")
+        self.assertEqual(page.locator("#m .market-colors, #m [data-market-color-toggle]").count(), 0)
 
     def test_market_colors_follow_system_dark_unless_theme_is_explicit(self):
         page = self.page
         page.emulate_media(color_scheme="dark")
         page.goto(SITE)
-        page.locator(".app [data-market-color-toggle]").click()
         color = lambda: page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--up').trim()")
         self.assertEqual(color(), "#43d698")
         page.locator("#themeBtn").click()

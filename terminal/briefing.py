@@ -600,8 +600,11 @@ class NewsCluster(BaseModel):
     related_tags: List[str] = Field(description="관련 섹터·종목 태그 1~3개 (예: ['#반도체', '#엔비디아'])")
     article_ids: List[int] = Field(description="이 이슈에 속한 기사 번호들")
     # 영어 칸은 비어도 된다: 모델이 빼먹어도 한국어 브리핑까지 버려지지 않게(빠지면 화면은 한국어 원문)
-    headline_en: str = Field("", description="headline을 영어로 옮긴 것(영어 화면용). 한글 없이")
-    summary_en: str = Field("", description="summary를 영어 한 문장으로 옮긴 것. 한글 없이")
+    headline_en: str = Field("", description="headline을 영어로 옮긴 것(영어 화면용). 한글 없이. "
+                             "한국 시장 고유 용어는 해외 독자가 알 수 있게 짧게 풀어 쓴다(예: 사이드카 → sidecar (program-trading pause), "
+                             "서킷브레이커 → circuit breaker (market-wide halt), 밸류업 → Value-up (shareholder-return reform), "
+                             "재벌 → chaebol (family-run conglomerate), 신용융자 → margin loans)")
+    summary_en: str = Field("", description="summary를 영어 한 문장으로 옮긴 것. 한글 없이. 한국 고유 용어는 headline_en처럼 풀어 쓴다")
     related_tags_en: List[str] = Field(default_factory=list, description="related_tags를 같은 순서로 영어로 (예: ['#Semiconductors', '#Nvidia'])")
 
 

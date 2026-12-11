@@ -47,10 +47,22 @@ def _current(name: str, record: dict) -> dict | None:
     return record.get("data") or seed
 
 
+# UN Comtrade lists Taiwan as "Other Asia, nes" (code 490); show the name readers recognise.
+COUNTRY_LABELS = {"490": {"ko": "대만(기타 아시아)", "en": "Taiwan (Other Asia, nes)"}}
+
+
+def _trade_labels(data: dict | None) -> dict | None:
+    countries = (data or {}).get("countries")
+    if not isinstance(countries, dict) or not COUNTRY_LABELS.keys() & countries.keys():
+        return data
+    fixed = {code: {**info, **COUNTRY_LABELS[code]} if code in COUNTRY_LABELS else info for code, info in countries.items()}
+    return {**data, "countries": fixed}
+
+
 def snapshot(name: str) -> dict | None:
     records = _records
     if name == "trade":
-        return _current(name, records.get(name, {}))
+        return _trade_labels(_current(name, records.get(name, {})))
     if name == "logistics":
         return {key: _current(key, records.get(key, {})) for key in ("ports", "freight")}
     if name in ("industry", "companies"):

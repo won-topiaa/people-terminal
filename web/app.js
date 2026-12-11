@@ -701,7 +701,7 @@ function renderEtf(d) {
   $("#etfTbl").replaceChildren(band("오른 섹터"), ...rows(e.up || []), band("내린 섹터"), ...rows(e.down || []));
 }
 
-// ---------- 대장주 히트맵 (한국식 색: 빨강 상승, 파랑 하락)
+// ---------- 대장주 히트맵 (상승 초록, 하락 빨강)
 // 원화 등락 r% · 원/달러 변화 fx% → 달러 기준 등락%(서버 terminal/foreign.py usd_view와 같은 식)
 const usdPct = (r, fx) => (r == null || fx == null ? r : ((1 + r / 100) / (1 + fx / 100) - 1) * 100);
 let heatCur = "KRW";
@@ -850,20 +850,20 @@ function renderValueup(d) {
   if (!v) return;
   panelTime("#valueDate", v.date, "기준");
   const pair = (label, value) => h("span", null, `${label} `, h("b", { text: value }));
-  $("#valueSum").replaceChildren(pair(t("상위 50 PBR", "Top-50 PBR"), xTimes(v.pbr)), pair("PER", xTimes(v.per)),
-    v.cns_per ? pair(t("추정 PER", "Fwd PER"), xTimes(v.cns_per)) : "", pair(t("배당", "Yield"), v.div == null ? "-" : `${fmt(v.div, 2)}%`),
+  $("#valueSum").replaceChildren(pair(t("상위 50 PBR", "Top-50 P/B"), xTimes(v.pbr)), pair(t("PER", "P/E"), xTimes(v.per)),
+    v.cns_per ? pair(t("추정 PER", "Fwd P/E"), xTimes(v.cns_per)) : "", pair(t("배당", "Yield"), v.div == null ? "-" : `${fmt(v.div, 2)}%`),
     pair(t("PBR 1배 미만", "Below book"), t(`${v.below_book}종목`, `${v.below_book} stocks`)));
   for (const b of document.querySelectorAll("#valueSeg button")) b.setAttribute("aria-selected", String(b.dataset.vs === valueSort));
   const has = (x) => x != null;
   const rows = [...v.rows].filter((r) => (valueSort === "pbr" ? has(r.pbr) : valueSort === "div" ? has(r.div) : r.returns.length));
   rows.sort((a, b) => (valueSort === "pbr" ? a.pbr - b.pbr : valueSort === "div" ? b.div - a.div : b.returns[0].date.localeCompare(a.returns[0].date)));
-  $("#valueTbl").replaceChildren(h("div", { class: "tr head" }, h("span"), h("span", { text: "PBR" }), h("span", { text: "PER" }), h("span", { text: t("배당", "Yield") })),
+  $("#valueTbl").replaceChildren(h("div", { class: "tr head" }, h("span"), h("span", { text: t("PBR", "P/B") }), h("span", { text: t("PER", "P/E") }), h("span", { text: t("배당", "Yield") })),
     ...(rows.length ? rows.slice(0, 10).map((r) => link(stockUrl(r.code) || r.url, { class: "tr" },
       h("span", { class: "nm" }, h("b", { text: nameOf(r) }), ...r.returns.slice(0, 2).map(retTag)),
       cell(`v ${r.pbr != null && r.pbr < 1 ? "down" : ""}`, xTimes(r.pbr)), cell("v", xTimes(r.per)), cell("v", r.div == null ? "-" : `${fmt(r.div, 2)}%`)))
       : [h("p", { class: "empty-note", text: t("최근 90일 주주환원 공시가 없습니다.", "No shareholder-return filings in the last 90 days.") })]));
   $("#valueFoot").textContent = t("코스피 시가총액 상위 50종목 · PBR 1배 미만 = 장부가치보다 싸게 거래 · 이름표 = 최근 90일 자사주·배당·밸류업 공시 · 네이버 증권·DART",
-    "Top 50 KOSPI stocks · PBR below 1 = trades under book value · tags = buyback, dividend or value-up filings in the last 90 days · Naver Finance, DART");
+    "Top 50 KOSPI stocks · P/B below 1 = trades under book value · Value-up = Korea's 2024 program urging listed companies to raise shareholder returns and valuations · tags = buyback, dividend or value-up filings in the last 90 days · Naver Finance, DART");
 }
 
 // ---------- 한국 경제 신호: 수출 잠정치(관세청)
@@ -909,6 +909,8 @@ function marketCreditContent(r) {
   const source = (id, name) => link(`${CREDIT_SOURCE}${id}`, null, name);
   return [
     c ? h("div", null, h("div", { class: "credit-line" }, h("b", { text: t("신용거래융자 잔고", "Margin loan balance") }), dataTime(c.date)),
+      h("small", { class: "muted credit-help", text: t("증권사에서 돈을 빌려 산 주식의 잔고입니다. 늘어나면 빚을 낸 매수가 늘었다는 뜻입니다.",
+        "Money investors borrowed from brokers to buy stocks. A rising balance means more leveraged buying.") }),
       balance(t("전체", "Total"), c),
       balance("KOSPI", c.segments?.kospi || { value: c.kospi }),
       balance("KOSDAQ", c.segments?.kosdaq || { value: c.kosdaq }),
@@ -929,8 +931,8 @@ function marketCreditContent(r) {
         field(t("실제 반대매매", "Actual forced sales"), amount(s.forced_sales)),
         field(t("미수금 대비", "Share of unsettled"), rate(s.forced_sales_pct))) :
         h("small", { class: "muted", text: t("아직 확인된 미수금 자료가 없습니다.", "Unsettled-balance data is not available yet.") }),
-      h("small", { class: "muted", text: t("위탁매매 미수금에 대한 반대매매만 집계하며, 전체 강제매도를 뜻하지 않습니다.",
-        "Covers forced sales for unsettled brokerage balances only, not all forced liquidations.") })),
+      h("small", { class: "muted", text: t("미수금은 결제일(T+2)까지 대금을 내지 못한 매수입니다. 끝내 못 내면 증권사가 주식을 강제로 팝니다(반대매매). 이 미수금에 대한 반대매매만 집계하며, 전체 강제매도를 뜻하지 않습니다.",
+        "Unsettled balance: shares bought but not paid for by settlement (T+2). If still unpaid, the broker force-sells them. Counts only these forced sales, not all forced liquidations.") })),
     h("p", { class: "credit-sources muted" }, t("출처: 금융투자협회", "Source: KOFIA"), " · ",
       source("STATSCU0100000070", t("신용공여 잔고", "Credit balances")), " · ",
       source("STATSCU0100000060", t("증시자금추이", "Market funding")))
@@ -1216,6 +1218,34 @@ function pickPanel(id, scroll = true) {
   history.replaceState(null, "", `#${id}`);
   return true;
 }
+// ---------- 칸 공유: 각 칸 머리의 공유 버튼 = 그 칸으로 바로 열리는 주소(#id) + 칸 이름·기준 시각·핵심 숫자 몇 개
+const PANEL_SUMMARY = {
+  market: (d) => (d.indices || []).filter((q) => ["KOSPI", "KOSDAQ", ".INX", ".IXIC"].includes(q.key))
+    .map((q) => `${t(q.name)} ${fmt(q.value)} (${pct(q.change_pct)})`).join(" · "),
+  flows: (d) => (d.flows || []).map((f) => `${t(f.market === "KOSPI" ? "코스피" : "코스닥")} ${t("외국인")} ${eok(f.foreign)} · ${t("기관")} ${eok(f.institution)} · ${t("개인")} ${eok(f.individual)}`).join("\n"),
+  marketCredit: (d) => {
+    const c = d.retail?.credit;
+    return c?.value == null ? "" : t(`신용거래융자 잔고 ${fmt(c.value / 10000, 2)}조 원 (전 거래일 대비 ${eok(c.d1)}, ${c.date})`,
+      `Margin loan balance ₩${fmt(c.value / 10000, 2)}tn (vs. prior session ${eok(c.d1)}, ${c.date})`);
+  },
+};
+function panelShareInfo(panel) {
+  const title = (panel.querySelector(".ph h2")?.textContent || "").trim();
+  const at = DATA?.now ? `${DATA.now.slice(0, 16).replace("T", " ")} KST` : "";
+  let summary = "";
+  try { summary = DATA && PANEL_SUMMARY[panel.id] ? PANEL_SUMMARY[panel.id](DATA) : ""; } catch (_) { /* 숫자 없이 주소만 */ }
+  return { title: `${title} · worker's terminal`, url: shareUrl("/", `#${panel.id}`),
+    text: [`${title}${at ? t(` (${at} 기준)`, ` (as of ${at})`) : ""}`, summary].filter(Boolean).join("\n") };
+}
+function mountPanelShare() {
+  if (TOSS) return;
+  document.querySelectorAll(".col .panel[id] > .ph").forEach((ph) => {
+    if (ph.querySelector(".share-btn")) return;
+    let act = ph.querySelector(":scope > .act");
+    if (!act) ph.append(act = h("div", { class: "act" }));
+    act.append(shareButton(() => panelShareInfo(ph.parentElement), { label: "이 칸 공유", labelEn: "Share this panel", cls: "icon-btn sm panel-share" }));
+  });
+}
 // 메뉴 하나가 여러 칸을 맡는다(메뉴 = 묶음의 첫 칸). 지수 칩·관심 검색으로 고른 칸도 그 묶음 메뉴가 켜진다
 const NAV_GROUP = { brief: ["brief", "korea", "koreaMore"], watch: ["watch"], market: ["market", "etf", "flows"], marketCredit: ["marketCredit"], foreign: ["foreign", "overnight", "valueup"],
   fg: ["fg", "semi", "apt"], rates: ["rates", "prices", "signals"], heat: ["heat", "themes"], news: ["news", "world", "filings", "krnews"], cal: ["cal"] };
@@ -1262,6 +1292,7 @@ NARROW.addEventListener("change", syncTabs);
 document.querySelectorAll(".tabbar a").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); showTab(a); }));
 
 mountIcons();
+mountPanelShare();
 document.addEventListener("pt:language", () => {
   renderTradeHome();
   if (DATA) render(DATA, true);

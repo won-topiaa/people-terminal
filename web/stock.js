@@ -36,8 +36,8 @@ function render() {
   const range = s.low52 != null && s.high52 != null ? `${won(s.low52)} ~ ${won(s.high52)}` : "-";
   $("#stKey").replaceChildren(
     row(t("시가총액", "Market cap"), capText(s.cap, s.cap_usd_bn)),
-    row("PER", times(s.per), s.cns_per != null ? t(`추정 ${fmt(s.cns_per, 2)}배`, `forward ${fmt(s.cns_per, 2)}x`) : ""),
-    row("PBR", times(s.pbr), s.pbr != null && s.pbr < 1 ? t("장부가치보다 싸게 거래", "trades below book value") : ""),
+    row(t("PER", "P/E (trailing)"), times(s.per), s.cns_per != null ? t(`추정 ${fmt(s.cns_per, 2)}배`, `Forward P/E ${fmt(s.cns_per, 2)}x (consensus)`) : ""),
+    row(t("PBR", "P/B"), times(s.pbr), s.pbr != null && s.pbr < 1 ? t("장부가치보다 싸게 거래", "trades below book value") : ""),
     row(t("배당수익률", "Dividend yield"), s.div == null ? "-" : `${fmt(s.div, 2)}%`, s.dps != null ? t(`주당 ${fmt(s.dps, 0)}원`, `₩${fmt(s.dps, 0)} per share`) : ""),
     row(t("52주 범위", "52-week range"), range),
     ...(s.earnings ? [row(t("다음 실적 발표", "Next earnings"), when(s.earnings))] : []),
@@ -52,7 +52,7 @@ function render() {
     row(t("외국인 순매수(하루)", "Foreign net buy (1D)"), eok(s.net), s.flows?.length ? md(ymd8(s.flows[s.flows.length - 1].date)) : ""),
     row(t("외국인 순매수(5거래일)", "Foreign net buy (5D)"), eok(s.net5)));
   const flows = s.flows || [], max = Math.max(1, ...flows.map((f) => Math.abs(f.net)));
-  // 가운데 선 위로 순매수, 아래로 순매도(한국식 색: 빨강 매수, 파랑 매도)
+  // 가운데 선 위로 순매수, 아래로 순매도(초록 매수, 빨강 매도)
   const bar = (f) => h("span", { class: `bar ${tone(f.net)}`, style: `height:${Math.max(3, (Math.abs(f.net) / max) * 100)}%` });
   $("#stBars").replaceChildren(...flows.map((f) => h("span", { class: "bcol", title: `${md(ymd8(f.date))} ${eok(f.net)}` },
     h("span", { class: "btop" }, f.net > 0 ? bar(f) : null), h("span", { class: "bbot" }, f.net < 0 ? bar(f) : null))));
@@ -138,6 +138,16 @@ function showError(msg) {
   $("#stName").textContent = t(msg);
   $("#stamp").textContent = "";
 }
+// 공유: 종목 이름·가격·등락·기준 시각 한 줄 + 이 종목 주소
+window.ptShareInfo = () => {
+  if (!ST) return {};
+  const name = language === "en" ? ST.name_en || ST.name : ST.name;
+  const at = (ST.as_of || "").slice(0, 16).replace("T", " ");
+  return { title: `${name} · worker's terminal`, url: shareUrl(`stock.html?code=${CODE}`, ""),
+    text: `${name} (${CODE}) ${won(ST.price)} ${pct(ST.change_pct)}${at ? t(` · ${at} KST 기준`, ` · as of ${at} KST`) : ""}` };
+};
+$(".page-head > div").append(shareButton(() => window.ptShareInfo(), { label: "이 종목 공유", labelEn: "Share this stock", cls: "icon-btn sm st-share" }));
+
 let retryTimer = null, loadFails = 0;
 async function load() {
   clearTimeout(retryTimer);

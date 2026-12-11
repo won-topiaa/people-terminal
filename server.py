@@ -25,8 +25,10 @@ import re
 import secrets
 import threading
 import time
+from collections import deque
 from contextlib import asynccontextmanager
 from datetime import datetime
+from html import escape
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -64,6 +66,7 @@ from terminal import watch as WL
 from terminal import world as W
 from terminal import x_publisher as XP
 from terminal import earnings as EARN
+from terminal import agent_data as AGENT
 
 log = logging.getLogger("terminal.server")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -300,9 +303,12 @@ async def lifespan(_: FastAPI):
     R.load()
     G.load()
     RS.load()
-    task = asyncio.create_task(loop())
-    yield
-    task.cancel()
+    async with agent_mcp.session_manager.run():
+        task = asyncio.create_task(loop())
+        try:
+            yield
+        finally:
+            task.cancel()
 
 
 app = FastAPI(title="worker's terminal", lifespan=lifespan)
@@ -756,8 +762,119 @@ def localize(html: str, name: str, lang: str | None) -> str:
     return re.sub(r'(<meta property="og:title" content=")[^"]*(")', rf"\g<1>{title}\g<2>", html)
 
 
-def page_html(name: str, lang: str | None = None) -> str:
+def _stock_name(code: str) -> tuple[str, str | None] | None:
+    """공유 링크 미리보기용 종목 이름. 네트워크 없이 리서치 종목 목록(코스피·코스닥 전체)에서만 찾는다."""
+    for row in (RS.snapshot("companies") or {}).get("rows") or []:
+        if row.get("code") == code and row.get("name"):
+            return row["name"], N.en(row["name"])
+    return None
+
+
+def stock_meta(html: str, code: str | None, lang: str | None) -> str:
+    """stock.html?code=…를 메신저·X에 붙였을 때 미리보기 제목이 종목 이름이 되게(자바스크립트를 안 돌리는 수집기용)."""
+    found = _stock_name(code) if code and len(code) == 6 and WL.KR_CODE.match(code) else None
+    if not found:
+        return html
+    ko, en = found
+    label = f"{en or ko} ({code}) · Korean stock" if lang == "en" else f"{ko}({code})"
+    title = escape(f"{label} · worker's terminal", quote=True)
+    html = re.sub(r"<title>.*?</title>", f"<title>{title}</title>", html, count=1)
+    return re.sub(r'(<meta property="og:title" content=")[^"]*(")', lambda m: f"{m[1]}{title}{m[2]}", html)
+
+
+def _agent_response(response: JSONResponse) -> dict | None:
+    if response.status_code != 200:
+        return None
+    return json.loads(response.body)
+
+
+_agent_slots = threading.BoundedSemaphore(4)
+
+
+def _agent_read(dataset: str, path: str, offset: int) -> dict:
+    if not _agent_slots.acquire(blocking=False):
+        raise AGENT.DataUnavailable("Data service is busy; try again later")
+    try:
+        return AGENT.read(dataset, path, offset, {
+            "market": lambda: _agent_response(terminal()),
+            "research": lambda: _agent_response(korea_research()),
+            "etf": lambda: _agent_response(etf_detail()),
+            "groups": lambda: _agent_response(groups()),
+            "onchain": lambda: _agent_response(onchain_stocks()),
+            "stock": lambda code: _agent_response(stock_page(code)),
+        })
+    finally:
+        _agent_slots.release()
+
+
+agent_mcp = AGENT.create_mcp(_agent_read)
+agent_http = agent_mcp.streamable_http_app()
+
+_agent_requests: dict[str, deque[float]] = {}
+_agent_total: deque[float] = deque()
+_agent_limit_lock = threading.Lock()
+
+
+@app.middleware("http")
+async def agent_guard(request: Request, call_next):
+    if request.url.path == "/mcp" or request.url.path.startswith("/agent-data"):
+        origin = request.headers.get("origin")
+        if origin and origin not in ("https://workersterminal.com", "http://localhost:8787",
+                                     "http://127.0.0.1:8787"):
+            return JSONResponse({"error": "Origin not allowed"}, status_code=403)
+        now = time.monotonic()
+        client = _ip(request) or "unknown"
+        with _agent_limit_lock:
+            while _agent_total and _agent_total[0] <= now - 60:
+                _agent_total.popleft()
+            for key, hits in list(_agent_requests.items()):
+                while hits and hits[0] <= now - 60:
+                    hits.popleft()
+                if not hits:
+                    del _agent_requests[key]
+            hits = _agent_requests.setdefault(client, deque())
+            if len(hits) >= 30 or len(_agent_total) >= 120:
+                if not hits:
+                    del _agent_requests[client]
+                return JSONResponse({"error": "Rate limit exceeded"}, status_code=429,
+                                    headers={"Retry-After": "60"})
+            hits.append(now)
+            _agent_total.append(now)
+    return await call_next(request)
+
+
+@app.get("/agent-data", include_in_schema=False)
+def agent_data_index() -> HTMLResponse:
+    links = "".join(f'<li><a href="{escape(AGENT.citation_url(name), quote=True)}">{escape(name)}</a></li>'
+                    for name in sorted(AGENT.enabled()))
+    availability = "" if links else "<p>No datasets are currently enabled for redistribution.</p>"
+    return HTMLResponse('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+                        '<title>Market data for agents · Workers Terminal</title></head><body><main>'
+                        '<h1>Market data for agents</h1>'
+                        '<p>Snapshots are updated and may be delayed. Check dates, units and sources before citing.</p>'
+                        f'{availability}<ul>{links}</ul><p><a href="/guide.html?lang=en">Korea market guide</a></p>'
+                        '</main></body></html>', headers={"Cache-Control": "no-store"})
+
+
+@app.get("/agent-data/{dataset}", include_in_schema=False)
+def agent_data_page(dataset: str, path: str = Query("", max_length=1024),
+                    offset: int = Query(0, ge=0)) -> HTMLResponse:
+    try:
+        result = _agent_read(dataset, path, offset)
+    except AGENT.DataUnavailable as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(404, detail=str(exc)) from exc
+    return HTMLResponse(AGENT.html(result), headers={"Cache-Control": "no-store"})
+
+
+app.router.routes.extend(agent_http.routes)
+
+
+def page_html(name: str, lang: str | None = None, code: str | None = None) -> str:
     html = localize((WEB / name).read_text(encoding="utf-8"), name, lang)
+    if name == "stock.html":
+        html = stock_meta(html, code, lang)
     return ASSET.sub(lambda m: f'{m[1]}="{m[2]}?v={v}"' if (v := _ver(m[2])) else m[0], html)
 
 
@@ -767,10 +884,10 @@ def home(lang: str | None = None) -> HTMLResponse:
 
 
 @app.get("/{page}.html", include_in_schema=False)
-def page(page: str, lang: str | None = None) -> HTMLResponse:
+def page(page: str, lang: str | None = None, code: str | None = None) -> HTMLResponse:
     if not re.fullmatch(r"[\w-]+", page) or not (WEB / f"{page}.html").is_file():
         raise HTTPException(404)
-    return HTMLResponse(page_html(f"{page}.html", lang), headers={"Cache-Control": "no-cache"})
+    return HTMLResponse(page_html(f"{page}.html", lang, code), headers={"Cache-Control": "no-cache"})
 
 
 class FreshStatic(StaticFiles):

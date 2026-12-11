@@ -17,8 +17,15 @@ function selectTab(tab) {
     document.getElementById(item.getAttribute("aria-controls")).hidden = !active;
   }
 }
+// 고른 탭을 주소(?tab=)에 남긴다: 새로 고침·공유 링크가 같은 탭으로 열리게
+function rememberTab(tab) {
+  const key = ["", "industry", "companies"][tabs.indexOf(tab)];
+  const u = new URL(location.href);
+  if (key) u.searchParams.set("tab", key); else u.searchParams.delete("tab");
+  history.replaceState(null, "", u.pathname + u.search + u.hash);
+}
 for (const tab of tabs) {
-  tab.addEventListener("click", () => selectTab(tab));
+  tab.addEventListener("click", () => { selectTab(tab); rememberTab(tab); });
   tab.addEventListener("keydown", (event) => {
     const i = tabs.indexOf(tab);
     const next = { [sidebar.matches ? "ArrowDown" : "ArrowRight"]: (i + 1) % tabs.length,
@@ -27,6 +34,7 @@ for (const tab of tabs) {
     if (typeof next !== "number") return;
     event.preventDefault();
     selectTab(tabs[next]);
+    rememberTab(tabs[next]);
     tabs[next].focus();
   });
 }
@@ -337,7 +345,7 @@ function renderCompanyRows() {
   };
   $("#researchCompanyRows").replaceChildren(...(total ? [
     h("table", { class: "etf-t research-companies" },
-      h("thead", null, h("tr", null, ...[t("기업", "Company"), t("시총", "Market cap"), "PBR", t("배당률", "Yield")].map((text) => h("th", { scope: "col", text })))),
+      h("thead", null, h("tr", null, ...[t("기업", "Company"), t("시총", "Market cap"), t("PBR", "P/B"), t("배당률", "Yield")].map((text) => h("th", { scope: "col", text })))),
       h("tbody", null, ...matching.slice(start, end).map((row) => h("tr", null,
         h("td", null, companyLink(row, row.name, row.name_en, row.url),
           h("small", { class: "muted", text: `${row.market || "KOSPI"} · ${row.code}` })),
@@ -364,7 +372,7 @@ function renderCompanies() {
     const stamp = dataTime(data.date);
     if (stamp) coverage.append(" · ", stamp);
     if (data.valuation_date && data.directory) coverage.append(h("span", { class: "research-company-note" },
-      t("PBR·배당수익률은 확인된 종목만 표시", "PBR and dividend yield shown where available"), " · ", dataTime(data.valuation_date)));
+      t("PBR·배당수익률은 확인된 종목만 표시", "P/B and dividend yield shown where available"), " · ", dataTime(data.valuation_date)));
     if (delayed && data.directory) coverage.append(h("span", { class: "research-company-note" },
       t("목록 갱신이 지연되어 마지막 확인 자료를 표시합니다.", "Refresh delayed; showing the last verified directory.")));
   }

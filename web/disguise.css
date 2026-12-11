@@ -11,12 +11,10 @@ html.disguise-on #disguise {
 }
 #disguise button { font: inherit; color: inherit; cursor: default; }
 .dz-app { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.dz-up { color: #c00000; }
-.dz-down { color: #0b5394; }
+.dz-up { color: #08733f; }
+.dz-down { color: #c32c3c; }
 .dz-sentiment-up { color: #c00000; }
 .dz-sentiment-down { color: #0b5394; }
-html[data-market-colors="global"] #disguise .dz-up { color: #08733f; }
-html[data-market-colors="global"] #disguise .dz-down { color: #c32c3c; }
 .dz-link { color: #0563c1; text-decoration: underline; }
 .dz-muted { color: #777; }
 
@@ -119,7 +117,7 @@ button.of-tab:hover { background: var(--of-dark); }
 .xl-grid td.xl-num { text-align: right; }
 .xl-grid td.xl-sel { outline: 2px solid #217346; outline-offset: -1px; z-index: 2; }
 .xl-grid td.xl-sel::after { content: ""; position: absolute; right: -4px; bottom: -4px; width: 6px; height: 6px; background: #217346; border: 1px solid #fff; }
-.xl-grid td.dz-up { color: #c00000; } .xl-grid td.dz-down { color: #0b5394; }
+.xl-grid td.dz-up { color: #08733f; } .xl-grid td.dz-down { color: #c32c3c; }
 .xl-tabs { display: flex; align-items: stretch; height: 26px; background: #f3f3f3; border-top: 1px solid #c6c6c6; }
 .xl-tabnav { display: flex; align-items: center; gap: 12px; padding: 0 12px; color: #a0a0a0; font-size: 9px; }
 .xl-tabs button { padding: 0 18px; border: 0; border-right: 1px solid #d5d5d5; background: none; color: #444; font: 12px "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
@@ -150,7 +148,7 @@ button.of-tab:hover { background: var(--of-dark); }
 .pp-canvas .dz-table tbody tr:nth-child(odd) td { background: #cfd5ea; }
 .pp-canvas .dz-table tbody tr:nth-child(even) td { background: #e9ebf5; }
 .pp-canvas .dz-table caption { font-size: 1.3cqw; }
-.pp-canvas .dz-up { color: #c00000; } .pp-canvas .dz-down { color: #1f4e9a; }
+.pp-canvas .dz-up { color: #08733f; } .pp-canvas .dz-down { color: #c32c3c; }
 .pp-notes { width: min(100%, 1000px); flex: none; min-height: 86px; margin-top: 14px; padding: 10px 14px; background: #fff; border-top: 1px solid #c8c8c8; color: #262626; font-size: 13px; white-space: pre-line; }
 .pp-notes.empty { color: #9a9a9a; }
 .pp-shapes { display: grid; grid-template-columns: repeat(6, 18px); gap: 2px; padding: 4px; margin-top: 2px; background: #fff; border: 1px solid #c6c6c6; font-style: normal; }

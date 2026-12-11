@@ -2,7 +2,7 @@
 // Korean is the source language. Only authored interface copy and known indicator
 // names go through this catalog; articles and user-entered text stay untouched.
 const EN_COPY = {
-  "기준": "As of", "수집": "Fetched", "작성": "Written", "마감": "Close:", "기준금리 기준": "Policy rate as of", "일정표 기준": "Calendar as of",
+  "기준": "As of", "마지막 표본": "Last sample", "수집": "Fetched", "작성": "Written", "마감": "Close:", "기준금리 기준": "Policy rate as of", "일정표 기준": "Calendar as of",
   "메뉴": "Menu", "카테고리": "Categories", "브리핑": "Briefing", "관심": "Watchlist", "시장": "Market", "뉴스": "News", "일정": "Calendar",
   "공포탐욕": "Fear & Greed", "금리·물가": "Rates & CPI", "대장주": "Market leaders", "주요 지수": "Key indices",
   "종목·지표 검색 → 관심에 추가": "Find stocks or indicators", "종목 검색": "Search stocks and indicators",
@@ -106,7 +106,7 @@ const EN_COPY = {
   "코스피 시가총액 상위 50종목 · 네이버 증권": "Top 50 KOSPI stocks by market cap · Naver Finance",
   "주요 공시": "Key filings", "코스피 시가총액 상위 50종목 · 최근 7일 · DART": "Top 50 KOSPI stocks · last 7 days · DART (Korean filings)",
   "밤사이 미국에서 본 한국": "Korea in US trading", "공시": "Filings",
-  "밸류업·주주환원": "Value-up & shareholder returns", "정렬": "Sort", "PBR 낮은 순": "Lowest PBR", "배당 높은 순": "Highest yield", "주주환원": "Payouts",
+  "밸류업·주주환원": "Value-up & shareholder returns", "정렬": "Sort", "PBR 낮은 순": "Lowest P/B", "배당 높은 순": "Highest yield", "주주환원": "Payouts",
   "코스피 시가총액 상위 50종목 · 네이버 증권 · DART": "Top 50 KOSPI stocks · Naver Finance · DART",
   "한국 경제 신호": "Korea signals", "관세청 수출입 현황(잠정치) · 금융투자협회": "Korea Customs Service preliminary trade data · KOFIA",
   "지수·휴장": "Index & holidays", "핵심 숫자": "Key numbers", "최근 공시": "Recent filings",

@@ -108,8 +108,8 @@ function mValueCard(d) {
   const row = (r) => mRow(nameOf(r), `PER ${xTimes(r.per)} · ${t("배당", "yield")} ${r.div == null ? "-" : `${fmt(r.div, 2)}%`}`, `PBR ${xTimes(r.pbr)}`, null, stockUrl(r.code));
   return h("article", { class: "m-card" }, mHead("밸류업·주주환원"),
     h("p", { class: "m-aicap", text: t(`상위 50 PBR ${xTimes(v.pbr)} · PER ${xTimes(v.per)} · 배당 ${v.div == null ? "-" : `${fmt(v.div, 2)}%`} · PBR 1배 미만 ${v.below_book}종목`,
-      `Top-50 PBR ${xTimes(v.pbr)} · PER ${xTimes(v.per)} · yield ${v.div == null ? "-" : `${fmt(v.div, 2)}%`} · ${v.below_book} below book`) }),
-    h("small", { class: "m-sub", text: t("PBR 낮은 순", "Lowest PBR") }), h("div", { class: "m-list" }, rows.map(row)),
+      `Top-50 P/B ${xTimes(v.pbr)} · P/E ${xTimes(v.per)} · yield ${v.div == null ? "-" : `${fmt(v.div, 2)}%`} · ${v.below_book} below book`) }),
+    h("small", { class: "m-sub", text: t("PBR 낮은 순", "Lowest P/B") }), h("div", { class: "m-list" }, rows.map(row)),
     ret.length ? h("small", { class: "m-sub", text: t("최근 주주환원 공시", "Recent shareholder-return filings") }) : null,
     ret.length ? h("div", { class: "m-list" }, ret.map((r) => mRow(nameOf(r), r.returns.map((x) => `${language === "en" ? x.kind_en : x.kind_ko} ${md(ymd8(x.date))}`).join(" · "),
       "", null, stockUrl(r.code)))) : null);
@@ -405,6 +405,14 @@ function mFull(on) {
 // auto = 1분 자동 갱신. 그때만 검색 칸에 입력 중이면 건너뛴다(칸이 사라지지 않게).
 // 사람이 누른 것(탭·칩·☆·✕·관심 넣기)은 늘 다시 그린다 — 아이폰은 버튼을 눌러도 검색 칸에 커서가 남아서,
 // 예전처럼 늘 건너뛰면 눌러도 화면이 안 바뀌었다.
+// 휴대폰 공유: 지금 탭의 주소 + 오늘 지수 한 줄(시장 칸 요약과 같은 글)
+function mShareInfo(d) {
+  const at = d?.now ? `${d.now.slice(0, 16).replace("T", " ")} KST` : "";
+  let summary = "";
+  try { summary = d ? PANEL_SUMMARY.market(d) : ""; } catch (_) { /* 주소만 */ }
+  return { title: "worker's terminal", url: shareUrl("/", location.hash),
+    text: [`worker's terminal${at ? t(` (${at} 기준)`, ` (as of ${at})`) : ""}`, summary].filter(Boolean).join("\n") };
+}
 function renderMobile(d, auto = false) {
   const root = $("#m");
   if (!root) return;
@@ -416,7 +424,7 @@ function renderMobile(d, auto = false) {
     h("a", { class: "m-page", href: "research.html", text: t("리서치") }),
     h("a", { class: "m-page", href: "onchain.html", text: t("온체인") }),
     h("span", { class: "m-clock" }, d ? hm(d.now) : "", LIVE && !(d && d.stale) ? h("i", { class: "m-live", title: t("1분마다 갱신", "Updates every minute") }) : null),
-    mLanguage, theme);
+    mLanguage, theme, TOSS ? null : shareButton(() => mShareInfo(d), { cls: "m-icon", relabel: false }));
   const newsTitle = mChip.news === "cal" ? t("주요 일정") : mChip.news === "filings" ? t("주요 공시") : mChip.news === "kren" ? "Korea news in English"
     : mChip.news === "world" && language === "en" ? t("해외 기사") : mustTitle(d);
   const title = mTab === "today"
@@ -429,8 +437,7 @@ function renderMobile(d, auto = false) {
       h("nav", { class: "m-pages", "aria-label": t("페이지", "Pages") },
         h("a", { class: "m-page", href: "groups.html", text: t("그룹 지도") }),
         h("a", { class: "m-page", href: "etf.html", text: t("ETF 섹터") }),
-        TOSS ? null : h("a", { class: "m-page m-backtest", href: "backtest.html", text: t("백테스트") })),
-      h("button", { type: "button", class: "market-colors", "data-market-color-toggle": "" })),
+        TOSS ? null : h("a", { class: "m-page m-backtest", href: "backtest.html", text: t("백테스트") }))),
     h("main", { class: "m-body" }, ...body, h("p", { class: "m-note", text: aiUsed(d) ? `${t(M_NOTE)} ${t(AI_NOTE)}` : t(M_NOTE) }),
       h("div", { class: "m-foot" }, h("p", { "data-visits": true, hidden: !visitsText(VISITS), text: visitsText(VISITS) }),
         // 토스 안에선 PC·웹의 전체 터미널로 가는 길(웹에선 이미 그 사이트라 안 보임). 바깥 링크라 openURL로 열린다
@@ -438,7 +445,6 @@ function renderMobile(d, auto = false) {
     h("nav", { class: "m-nav", "aria-label": t("탭") }, M_TABS.map(([k, label, ic]) => h("button", { type: "button",
       class: k === mTab ? "on" : null, "aria-current": k === mTab ? "page" : null, onclick: () => mGo(k) }, icon(ic), h("span", { text: t(label) })))));
   initTheme(theme);
-  paintMarketColors();
 }
 
 // 전체 터미널을 보다가 간단한 화면으로 돌아오는 버튼

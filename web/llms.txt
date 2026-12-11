@@ -1,0 +1,12 @@
+# Workers Terminal
+
+> Korean and global market data and research.
+
+- [Data for agents](https://workersterminal.com/agent-data): crawlable, linked snapshots explicitly cleared for redistribution.
+- [Korea market guide](https://workersterminal.com/guide.html?lang=en): introduction to Korean market rules.
+- [Research](https://workersterminal.com/research.html?lang=en): Korean companies, trade and industry.
+
+The read-only Streamable HTTP MCP endpoint is https://workersterminal.com/mcp.
+Use list_datasets to find available datasets and read_dataset to navigate them.
+Check the observation dates, units and sources in each result. Citation pages show
+the latest available snapshot, which can change; they are not historical archives.

@@ -177,6 +177,7 @@ const ICONS = {
   chevR: '<path d="m9 18 6-6-6-6"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   grip: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>',
   briefcase: '<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/>',
 };
 function icon(name) {
@@ -210,26 +211,6 @@ function initTheme(btn) {
 }
 initLanguage($("#languageBtn"));
 document.addEventListener("pt:language", initTheme($("#themeBtn")));
-
-function paintMarketColors() {
-  const global = document.documentElement.dataset.marketColors === "global";
-  document.querySelectorAll("[data-market-color-toggle]").forEach((btn) => {
-    btn.textContent = global ? t("↑초록 ↓빨강", "↑Green ↓Red") : t("↑빨강 ↓파랑", "↑Red ↓Blue");
-    btn.setAttribute("aria-label", global
-      ? t("상승 초록, 하락 빨강. 누르면 상승 빨강, 하락 파랑으로 변경", "Green up, red down. Switch to red up, blue down")
-      : t("상승 빨강, 하락 파랑. 누르면 상승 초록, 하락 빨강으로 변경", "Red up, blue down. Switch to green up, red down"));
-    btn.title = btn.getAttribute("aria-label");
-  });
-}
-document.addEventListener("click", (event) => {
-  if (!event.target.closest("[data-market-color-toggle]")) return;
-  const root = document.documentElement;
-  root.dataset.marketColors = root.dataset.marketColors === "global" ? "korea" : "global";
-  try { localStorage.setItem("pt.marketColors", root.dataset.marketColors); } catch (_) { /* preference remains active on this page */ }
-  paintMarketColors();
-});
-document.addEventListener("pt:language", paintMarketColors);
-paintMarketColors();
 
 // ---------- 검색 칸 하나를 살린다(위쪽 검색창, 관심 칸). local(q)가 주는 지표를 먼저, 그 아래 서버 종목 검색. 고르면 onPick(항목)
 function bindSearch(input, list, onPick, local, nation = "") {
@@ -349,3 +330,53 @@ function contactBox() {
   document.addEventListener("pt:language", () => { status.textContent = t(status.dataset.message || ""); });
   return box;
 }
+
+// ---------- 공유: 지금 보는 화면 주소(+언어)를 휴대폰은 공유 시트로, PC는 클립보드로.
+// 받은 사람도 같은 언어·같은 칸(#id)·같은 종목(?code)으로 열린다. 토스 안에선 주소가 서버가 아니라 쓰지 않는다
+function shareUrl(path = location.pathname + location.search, hash = location.hash) {
+  const u = new URL(path, location.href);
+  u.hash = hash || "";
+  u.searchParams.set("lang", language);
+  return u.href;
+}
+let shareToastTimer = null;
+function shareToast(text) {
+  let box = document.getElementById("shareToast");
+  if (!box) document.body.append(box = h("div", { id: "shareToast", class: "share-toast", role: "status" }));
+  box.textContent = text;
+  box.classList.add("on");
+  clearTimeout(shareToastTimer);
+  shareToastTimer = setTimeout(() => box.classList.remove("on"), 2200);
+}
+// opts: { title, text, url } 또는 그걸 돌려주는 함수(누르는 순간의 값을 담게)
+async function sharePage(opts = {}) {
+  const { title = document.title, text = "", url = shareUrl() } = typeof opts === "function" ? opts() : opts;
+  if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+    try { await navigator.share({ title, text, url }); return; } catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  const body = text ? `${text}\n${url}` : url;
+  try {
+    await navigator.clipboard.writeText(body);
+    shareToast(t("링크를 복사했습니다", "Link copied"));
+  } catch (_) {
+    window.prompt(t("아래 링크를 복사하세요", "Copy this link"), body);
+  }
+}
+// relabel=false: 언어가 바뀔 때마다 통째로 다시 그리는 곳(휴대폰 화면)이라 언어 이벤트를 따로 걸지 않는다
+function shareButton(opts, { label = "이 화면 공유", labelEn = "Share this view", cls = "icon-btn", relabel = true } = {}) {
+  const btn = h("button", { type: "button", class: `${cls} share-btn` }, icon("share"));
+  const paint = () => { btn.setAttribute("aria-label", t(label, labelEn)); btn.title = btn.getAttribute("aria-label"); };
+  btn.addEventListener("click", (e) => { e.stopPropagation(); sharePage(opts); });
+  if (relabel) document.addEventListener("pt:language", paint);
+  paint();
+  return btn;
+}
+// 페이지마다 공유 글을 바꾸고 싶으면 window.ptShareInfo = () => ({ title, text, url }) 를 둔다(stock.js)
+(() => {
+  const right = document.querySelector(".topbar .tb-right");
+  if (TOSS || !right) return;
+  const btn = shareButton(() => (typeof window.ptShareInfo === "function" && window.ptShareInfo()) || {},
+    { label: "이 페이지 링크 공유", labelEn: "Share this page" });
+  btn.id = "shareBtn";
+  right.insertBefore(btn, right.querySelector("#themeBtn"));
+})();

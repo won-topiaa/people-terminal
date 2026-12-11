@@ -43,13 +43,17 @@
 @media (max-width: 450px) {
   .m-top .m-brand > span:last-child { display: none; }
 }
+@media (max-width: 374px) {
+  .m-top { gap: 4px; }
+  .m-page { height: 32px; padding-inline: 8px; font-size: 12px; }
+  .m-icon { width: 32px; height: 32px; }
+}
 .m-hello { padding: 10px 2px 14px; }
 .m-hello h1 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.15; }
 .m-hello p { margin: 4px 0 0; color: var(--m-sub); font-size: 14px; }
 .m-body { display: grid; gap: 10px; }
 .m-settings { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .m-pages { display: flex; gap: 6px; margin-right: auto; }
-#m .market-colors { color: var(--m-sub); font-size: 12px; }
 
 /* 카드 */
 .m-card { display: block; padding: 16px; border: 1px solid var(--m-line); border-radius: 20px; background: var(--m-card); }

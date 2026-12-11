@@ -585,6 +585,24 @@ class PageTest(unittest.TestCase):
         self.assertEqual(c.get("/nope.html").status_code, 404)
         self.assertEqual(c.get("/common.js").status_code, 200)  # 파일 자체는 그대로 정적 서빙
 
+    def test_stock_share_preview_title(self):
+        from unittest import mock
+        from fastapi.testclient import TestClient
+        import server
+        c = TestClient(server.app)
+        rows = {"rows": [{"code": "005930", "name": "삼성전자"}, {"code": "000001", "name": "<b>\"x\"</b>"}]}
+        with mock.patch.object(server.RS, "snapshot", return_value=rows):
+            ko = c.get("/stock.html?code=005930").text
+            self.assertIn("<title>삼성전자(005930) · worker&#x27;s terminal</title>", ko)
+            self.assertIn('og:title" content="삼성전자(005930)', ko)
+            en = c.get("/stock.html?code=005930&lang=en").text
+            self.assertIn("<title>Samsung Electronics (005930) · Korean stock", en)
+            self.assertNotIn("<b>", c.get("/stock.html?code=000001").text)  # 이름은 이스케이프
+            for bad in ("999999", "abc", "0059301", ""):
+                r = c.get(f"/stock.html?code={bad}")
+                self.assertEqual(r.status_code, 200)
+                self.assertNotIn("(999999)", r.text)
+
 class ServeSnapshotTest(unittest.TestCase):
     """다시 켠 직후(첫 수집 전)엔 503 대신 지난번 저장본을 준다. 토스 검수 '첫 접속 20초' 대비."""
 
@@ -1883,6 +1901,7 @@ class ResearchRefreshTest(unittest.TestCase):
             for worker in (ports, freight_worker, industry_worker, companies_worker):
                 worker["target"](*worker["args"])
             self.assertEqual(RS.snapshot("trade")["year"], 2025)
+            self.assertEqual(RS.snapshot("trade")["countries"]["490"]["en"], "Taiwan (Other Asia, nes)")  # UN 코드 490 = 대만
             self.assertEqual(RS.snapshot("logistics")["freight"]["month"], "2026-11")
             self.assertFalse(RS.status()["trade"]["error"])                   # 재시도가 남아 있으면 알림 없음
             self.assertFalse(RS.status()["freight"]["error"])
