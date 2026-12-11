@@ -331,6 +331,7 @@ def refresh(now: datetime) -> dict:
             "model": prev.get("model"), "ai_at": prev.get("ai_at"), "asked": prev.get("asked") or [], "ai_error": None,
             "errors": [f"정치 뉴스: {', '.join(errs[:3])}"] if errs else []}
     fresh_keys = set(keys) - set(data["asked"])
+    failed = len(errs) == len(FEEDS)
     if ai.enabled() and cand and (fresh_keys or data["by"] != "ai"):
         try:
             got = _ask(cand)
@@ -340,6 +341,8 @@ def refresh(now: datetime) -> dict:
                 data["ai_error"] = "too few issues"
         except Exception as e:  # 모델 장애·쿼터 초과 때도 직전 정리나 규칙 결과는 나간다
             data["ai_error"] = type(e).__name__
+            failed = True
+    data["retry"] = failed  # AI 오류·출처 전부 실패면 1시간 대신 RETRY 뒤 다시
     try:
         ai_fresh = data["by"] == "ai" and now - datetime.fromisoformat(data["ai_at"]) < AI_KEEP
     except (TypeError, ValueError):
@@ -379,7 +382,7 @@ def stale(now: datetime) -> bool:
     if _tried and now - _tried < RETRY:
         return False
     try:
-        return now - datetime.fromisoformat(_DATA["at"]) >= EVERY
+        return now - datetime.fromisoformat(_DATA["at"]) >= (RETRY if _DATA.get("retry") else EVERY)
     except (TypeError, KeyError, ValueError):
         return True
 

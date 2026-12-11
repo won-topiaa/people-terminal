@@ -979,6 +979,19 @@ class WebLanguageTest(unittest.TestCase):
         page.goto(SITE + "politics.html?lang=en")
         page.get_by_text("Collecting political news. We'll try again shortly.", exact=True).wait_for()
 
+    def test_open_politics_page_picks_up_the_next_digest(self):
+        page = self.page
+        page.clock.install()
+        page.goto(SITE + "politics.html?lang=en")
+        issues = page.locator("#polIssues article")
+        issues.first.wait_for()
+        self.assertEqual(issues.count(), 3)
+        self.politics = {**POLITICS, "at": "2026-12-11T21:30:00+09:00", "ai_at": "2026-12-11T21:30:00+09:00",
+                         "issues": POLITICS["issues"][:1]}
+        page.clock.run_for(10 * 60 * 1000)
+        page.locator("#polStatus", has_text="Updated 2026-12-11 21:30 KST").wait_for()
+        self.assertEqual(issues.count(), 1)
+
     def test_discover_collections_preserve_units_zero_and_missing(self):
         page = self.page
         page.set_viewport_size({"width": 320, "height": 740})

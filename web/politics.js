@@ -151,5 +151,6 @@
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && data && Date.now() - Date.parse(data.at) > 10 * 60 * 1000) load();
   });
+  setInterval(() => { if (data && !document.hidden) load(); }, 10 * 60 * 1000);  // 띄워 둔 화면도 새 정리로
   load();
 })();

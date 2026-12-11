@@ -120,6 +120,21 @@ class PoliticsRefreshTest(unittest.TestCase):
         self.assertEqual(P._DATA["by"], "rules")
         self.assertIn("정부, 반도체 지원 대책 발표", [i["headline"] for i in P._DATA["issues"]])
 
+    def test_failures_retry_after_twenty_minutes_instead_of_an_hour(self):
+        self.addCleanup(setattr, P, "_tried", None)
+        P._tried = None
+        with patch.object(P.ai, "enabled", return_value=True), patch.object(P.ai, "structured", return_value=GOOD) as ask:
+            P._DATA = P.refresh(NOW)
+            self.assertEqual([P.stale(NOW + timedelta(minutes=m)) for m in (20, 60)], [False, True])
+            self.feed.append(item(5, "정부, 반도체 지원 대책 발표", minutes=1))
+            ask.side_effect = RuntimeError("quota")
+            P._DATA = P.refresh(NOW)
+            self.assertEqual([P.stale(NOW + timedelta(minutes=m)) for m in (19, 20)], [False, True])
+            ask.side_effect = None
+            with patch.object(P, "_fetch", side_effect=ConnectionError("down")):
+                P._DATA = P.refresh(NOW)
+            self.assertEqual((P._DATA["by"], len(P._DATA["pool"]), P.stale(NOW + timedelta(minutes=20))), ("ai", 4, True))
+
     def test_api_waits_for_the_first_collection_then_serves_labels(self):
         from fastapi.testclient import TestClient
         import server
