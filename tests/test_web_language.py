@@ -285,14 +285,17 @@ class WebLanguageTest(unittest.TestCase):
         self.assertFalse(other.evaluate(landing_on))
 
     def test_top_search_placeholder_fits_in_both_languages(self):
+        self.chat_status = {"enabled": True, "configured": True}  # 웹 폭에선 AI 버튼도 같은 막대에
         page = self.page
         for language in ("ko", "en"):
             page.goto(f"{SITE}?lang={language}")
             search = page.locator("#q")
             search.wait_for(state="visible")
-            for width in (641, 820, 900, 1024, 1200, 1280, 1440, 1920):
+            page.locator(".ask-launch").wait_for()
+            for width in (641, 820, 900, 960, 1000, 1024, 1099, 1100, 1199, 1200, 1279, 1280, 1440, 1920):
                 with self.subTest(language=language, width=width):
                     page.set_viewport_size({"width": width, "height": 900})
+                    page.wait_for_function("(innerWidth >= 1200) === !!document.querySelector('.ws-utils .ask-launch')")
                     sizes = search.evaluate("""input => {
                         const style = getComputedStyle(input);
                         const context = document.createElement("canvas").getContext("2d");
@@ -302,12 +305,17 @@ class WebLanguageTest(unittest.TestCase):
                                 - parseFloat(style.paddingRight) - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth),
                             text: context.measureText(input.placeholder).width,
                             right: input.getBoundingClientRect().right,
+                            ask: document.querySelector(".ws-utils .ask-launch")?.getBoundingClientRect().toJSON(),
                             controls: document.querySelector("#languageBtn").getBoundingClientRect()
                         };
                     }""")
                     self.assertGreaterEqual(sizes["available"], sizes["text"])
                     self.assertLessEqual(sizes["right"], sizes["controls"]["left"])
                     self.assertLessEqual(sizes["controls"]["right"], width)
+                    if sizes["ask"]:
+                        self.assertLessEqual(sizes["right"], sizes["ask"]["left"])
+                        self.assertLessEqual(sizes["ask"]["right"], sizes["controls"]["left"])
+                        self.assertGreaterEqual(sizes["ask"]["width"] + 1, page.locator(".ask-launch").evaluate("el => el.scrollWidth"))
 
     def test_calendar_source_failure_is_visible_on_desktop_and_mobile(self):
         self.data = {**DATA, "bea_calendar_status": {"state": "unavailable", "at": None}}
@@ -1425,19 +1433,24 @@ class WebLanguageTest(unittest.TestCase):
         page = self.page
         page.set_viewport_size({"width": 1280, "height": 800})
         page.goto(SITE + "?lang=en")
-        page.locator(".ask-launch").click()
+        launcher = page.locator(".ask-launch")
+        # 웹 폭에선 위 막대의 검색창 옆, 대화창은 그 아래 오른쪽에서 열린다
+        self.assertEqual(launcher.evaluate("el => [el.parentElement.className, el.nextElementSibling.id]"), ["ws-utils", "languageBtn"])
+        launcher.click()
         panel = page.locator(".ask-panel")
         start = panel.bounding_box()
+        self.assertLessEqual(abs(start["y"] - 72), 1)
+        self.assertLessEqual(abs(start["x"] + start["width"] - 1260), 1)
         title = page.locator(".ask-head h2").bounding_box()
         page.mouse.move(title["x"] + 5, title["y"] + 5)
         page.mouse.down()
-        page.mouse.move(title["x"] - 395, title["y"] - 195, steps=4)
+        page.mouse.move(title["x"] - 395, title["y"] + 205, steps=4)
         page.mouse.up()
         moved = panel.bounding_box()
         self.assertIn("moved", panel.get_attribute("class"))
         self.assertAlmostEqual(moved["x"], start["x"] - 400, delta=2)
-        self.assertAlmostEqual(moved["y"], start["y"] - 200, delta=2)
-        page.mouse.move(title["x"] - 395, title["y"] - 195)
+        self.assertAlmostEqual(moved["y"], start["y"] + 200, delta=2)
+        page.mouse.move(title["x"] - 395, title["y"] + 205)
         page.mouse.down()
         page.mouse.move(-500, -500, steps=4)
         page.mouse.up()
@@ -1463,6 +1476,7 @@ class WebLanguageTest(unittest.TestCase):
             const rect = document.querySelector('.ask-panel').getBoundingClientRect();
             return rect.left >= 8 && rect.top >= 8 && rect.right <= innerWidth - 8 && rect.bottom <= innerHeight - 8;
         }""")
+        self.assertEqual(launcher.evaluate("el => el.parentElement.className"), "ask-widget")  # 휴대폰 폭은 오른쪽 아래 그대로
 
     def test_local_ai_stream_displays_text_before_completion_and_handles_failure(self):
         self.chat_status = {"enabled": True, "configured": True}

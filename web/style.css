@@ -213,6 +213,10 @@ html.disguise-on .ask-widget { display: none; }
   display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); overflow: hidden; }
 .ask-panel[hidden] { display: none; }
 .ask-panel.moved { position: fixed; right: auto; bottom: auto; }
+.ask-widget.docked { top: calc(var(--top-h) + 8px); bottom: auto; }
+.ask-widget.docked .ask-panel { top: 0; bottom: auto; max-height: min(680px, calc(100dvh - var(--top-h) - 24px)); }
+.ws-utils .ask-launch { flex: none; height: 32px; margin: 0 4px; padding: 0 10px; font-size: 13px; white-space: nowrap; }
+.landing-on .ws-utils .ask-launch { display: none; }
 .ask-head { display: flex; align-items: flex-start; gap: 8px; padding: 16px 16px 8px; cursor: grab; user-select: none; touch-action: none; }
 .ask-head.dragging, .ask-head.dragging .ask-move { cursor: grabbing; }
 .ask-move { border: 0; background: none; color: var(--muted); padding: 4px 0; margin-left: -6px; cursor: grab; }
@@ -1207,6 +1211,12 @@ html.landing-on.workspace .landing { top: var(--top-h); }
 .workspace .board-head { flex-wrap: wrap; }
 .workspace .board-head .bh-right { flex-wrap: wrap; }
 @media (min-width: 960px) and (max-width: 1199px) { .ws-brand span { display: none; } }
+@media (min-width: 960px) and (max-width: 1099px) {  /* 메뉴 7칸 + 검색창이 한 줄에 들어가게 */
+  .ws-bar { gap: 12px; padding: 0 20px; }
+  .ws-links a { padding: 0 5px; }
+  .ws-links a[aria-current]::after { inset: auto 4px 0; }
+}
+@media (min-width: 1200px) and (max-width: 1279px) { .ws-bar:has(.ask-launch) .ws-brand span { display: none; } }
 @media (max-width: 959px) {
   :root.workspace { --top-h: 54px; --ws-bottom: calc(56px + env(safe-area-inset-bottom)); }
   .workspace body { padding-bottom: var(--ws-bottom); }

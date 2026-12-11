@@ -36,6 +36,17 @@
   title.id = "askTitle";
   const wrapper = h("div", { class: "ask-widget" }, launcher, panel);
   document.body.append(wrapper);
+  // 웹(1200px 이상)에선 질문 버튼을 위 막대의 검색창 옆에, 대화창은 그 아래 오른쪽에.
+  // 더 좁으면 메뉴·검색창과 한 줄에 다 들어가지 않아 오른쪽 아래에 띄운 그대로
+  const bar = document.querySelector(".ws-utils"), wide = matchMedia("(min-width: 1200px)");
+  function dock() {
+    const up = Boolean(bar) && wide.matches;
+    wrapper.classList.toggle("docked", up);
+    if (up) bar.insertBefore(launcher, bar.querySelector("#languageBtn"));
+    else wrapper.prepend(launcher);
+  }
+  wide.addEventListener("change", dock);
+  dock();
 
   function open(on) {
     panel.hidden = !on;
