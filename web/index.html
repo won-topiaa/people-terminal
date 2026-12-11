@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary">
 <script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
-<script>try{var m=localStorage.getItem("pt.disguise");var q=new URLSearchParams(location.search).get("lang"),s=localStorage.getItem("pt.lang"),l=(q==="en"||q==="ko")?q:(s==="en"||s==="ko")?s:(/^ko\b/i.test((navigator.languages&&navigator.languages[0])||navigator.language||"ko")?"ko":"en");var n=(l==="en"?{sheet:"Status_Report.xlsx",slides:"Work Report.pptx",mail:"Inbox - Mail"}:{sheet:"업무현황.xlsx",slides:"업무보고.pptx",mail:"받은편지함 - 메일"})[m];if(n){document.documentElement.classList.add("disguise-on");document.title=n;}}catch(e){}</script>
+<script>try{var m=localStorage.getItem("pt.disguise");var q=new URLSearchParams(location.search).get("lang"),s=localStorage.getItem("pt.lang"),l=(q==="en"||q==="ko")?q:(s==="en"||s==="ko")?s:"en";var n=(l==="en"?{sheet:"Status_Report.xlsx",slides:"Work Report.pptx",mail:"Inbox - Mail"}:{sheet:"업무현황.xlsx",slides:"업무보고.pptx",mail:"받은편지함 - 메일"})[m];if(n){document.documentElement.classList.add("disguise-on");document.title=n;}}catch(e){}</script>
 <script>if(new URLSearchParams(location.search).get("view")==="about"||(!new URLSearchParams(location.search).has("view")&&!location.hash&&!document.documentElement.classList.contains("disguise-on")&&!(function(){try{return sessionStorage.getItem("pt.terminal")}catch(e){return null}})()))document.documentElement.classList.add("landing-on");</script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">

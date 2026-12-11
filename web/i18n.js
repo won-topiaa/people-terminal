@@ -120,9 +120,9 @@ const EN_COPY = {
   "코스피 ETF": "KOSPI ETF", "코스닥 ETF": "KOSDAQ ETF", "ETF": "ETF", "지표": "Indicator",
 };
 
-// 언어: 주소의 ?lang=en|ko(공유·검색 노출용, 고르면 기억) → 이 브라우저에 기억한 선택 → 브라우저 언어(한국어가 아니면 영어).
+// 언어: 주소의 ?lang=en|ko(공유·검색 노출용, 고르면 기억) → 이 브라우저에 기억한 선택 → 영어(기본).
 // 토스 미니앱 안에선 늘 한국어로 시작한다(PT_TOSS는 toss-config.js가 먼저 정한다)
-let language = "ko";
+let language = window.PT_TOSS ? "ko" : "en";
 (() => {
   let q = null, stored = null;
   try { q = new URLSearchParams(location.search).get("lang"); } catch (_) { /* 주소 없음 */ }
@@ -131,10 +131,6 @@ let language = "ko";
     language = q;
     try { localStorage.setItem("pt.lang", q); } catch (_) { /* 이번 화면만 */ }
   } else if (stored === "en" || stored === "ko") language = stored;
-  else if (!window.PT_TOSS) {
-    const first = (navigator.languages && navigator.languages[0]) || navigator.language || "ko";
-    language = /^ko\b/i.test(first) ? "ko" : "en";
-  }
 })();
 document.documentElement.lang = language;
 const englishCopy = (ko) => Object.hasOwn(EN_COPY, ko) ? EN_COPY[ko] : ko;

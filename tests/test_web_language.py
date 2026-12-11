@@ -129,6 +129,9 @@ POLITICS = {"at": "2026-12-11T20:30:00+09:00", "ai_at": "2026-12-11T20:30:00+09:
     **POLITICS_LABELS}
 
 
+# 한국어를 고른 방문자(새 방문자는 영어로 시작). 주소의 ?lang과 화면에서 바꾼 선택은 그대로 따른다
+CHOSE_KOREAN = 'try { localStorage.getItem("pt.lang") || localStorage.setItem("pt.lang", "ko"); } catch (e) {}'
+
 # 첫 화면(사이트 소개)은 따로 시험하고, 나머지 시험은 소개를 본 세션으로 대시보드부터 연다
 @unittest.skipUnless(sync_playwright, "optional: install playwright and its Chromium browser")
 class WebLanguageTest(unittest.TestCase):
@@ -140,9 +143,10 @@ class WebLanguageTest(unittest.TestCase):
         cls.addClassCleanup(cls.browser.close)
 
     def setUp(self):
-        # 한국어 브라우저로(언어를 고른 적이 없으면 브라우저 언어를 따른다 — 영어 브라우저 시험은 따로)
+        # 한국어를 고른 적 있는 방문자로(새 방문자의 기본은 영어 — 따로 시험)
         context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
         context.add_init_script(INTRO_SEEN)
+        context.add_init_script(CHOSE_KOREAN)
         self.addCleanup(context.close)
         self.offline = False
         self.data = DATA
@@ -206,6 +210,7 @@ class WebLanguageTest(unittest.TestCase):
 
     def test_first_visit_opens_about_then_dashboard_with_real_quotes(self):
         context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
+        context.add_init_script(CHOSE_KOREAN)
         self.addCleanup(context.close)
         context.route("**/*", self.serve)
         page = context.new_page()
@@ -519,8 +524,8 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("₩3.6bn", market.inner_text())
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
-    def test_english_browser_opens_in_english_and_lang_param_wins(self):
-        context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="en-US")
+    def test_new_visitors_open_in_english_even_on_korean_browsers_and_lang_param_wins(self):
+        context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
         context.add_init_script(INTRO_SEEN)
         self.addCleanup(context.close)
         context.route("**/*", self.serve)
@@ -528,6 +533,9 @@ class WebLanguageTest(unittest.TestCase):
         page.goto(SITE)
         self.assertEqual(page.locator("html").get_attribute("lang"), "en")
         self.assertEqual(page.locator("#boardTitle").inner_text(), "Korea close recap")
+        page.goto(SITE + "politics.html")
+        page.get_by_role("heading", name="Politics & policy", level=1).wait_for()
+        self.assertEqual(page.title(), "Politics & policy · worker's terminal")
         page.goto(SITE + "?lang=ko")
         self.assertEqual(page.locator("html").get_attribute("lang"), "ko")
         page.goto(SITE)  # ?lang=ko를 기억한다
@@ -1688,8 +1696,9 @@ class WebLanguageTest(unittest.TestCase):
         self.offline = True
         page = self.page
         page.add_init_script("Object.defineProperty(window, 'localStorage', {get() { throw new DOMException('Blocked', 'SecurityError'); }});")
-        page.goto(SITE)
-        page.get_by_text("데이터를 불러오지 못했습니다.", exact=True).wait_for()
-        page.locator("#languageBtn").click()
-        self.assertEqual(page.locator("#stamp").inner_text(), "Could not load data.")
+        page.goto(SITE)  # 기억할 수 없으면 기본(영어)으로
+        page.get_by_text("Could not load data.", exact=True).wait_for()
         self.assertEqual(page.locator("#q").get_attribute("placeholder"), "Find stocks or indicators")
+        page.locator("#languageBtn").click()
+        self.assertEqual(page.locator("#stamp").inner_text(), "데이터를 불러오지 못했습니다.")
+        self.assertNotEqual(page.locator("#q").get_attribute("placeholder"), "Find stocks or indicators")
