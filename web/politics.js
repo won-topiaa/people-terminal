@@ -88,6 +88,11 @@
         impacts.length > 0 && h("ul", null, impacts.map(impact))),
       issue.companies?.length > 0 && h("p", {class: "pol-companies"}, h("span", {text: t("기사에 나온 회사", "Companies named")}),
         ...issue.companies.map(c => link(stockUrl(c.code), null, nameOf(c)))),
+      // 영향 업종의 대표주(추천 아님): 이슈에서 종목 한 장으로 바로 넘어간다
+      issue.stocks?.length > 0 && h("div", {class: "pol-stocks", role: "group", "aria-label": t("관련 대표주", "Related stocks")},
+        h("span", {text: t("관련 대표주", "Related stocks")}),
+        ...issue.stocks.map(c => link(stockUrl(c.code), {class: "pol-stock",
+          title: t(`${sectorName(c.sector)} 대표주 · 추천이 아닙니다`, `Large cap in ${sectorName(c.sector)} · not a recommendation`)}, nameOf(c)))),
       h("ul", {class: "pol-sources", "aria-label": t("원문 기사", "Original articles (Korean)")}, (issue.articles || []).map(a =>
         h("li", null, articleLink(a),
           h("small", {text: [language === "en" ? a.source_en : a.source, when(a.published), t("", "in Korean")].filter(Boolean).join(" · ")})))));
@@ -121,7 +126,17 @@
       : active ? t(`${active.kind === "category" ? categoryName(active.key) : sectorName(active.key)} · 이슈 ${shown.length}건`,
         `${active.kind === "category" ? categoryName(active.key) : sectorName(active.key)} · ${shown.length} ${shown.length === 1 ? "issue" : "issues"}`) : "";
     $("#polIssues").replaceChildren(...shown.map(card));
+    top = shown[0] || null;
+    document.dispatchEvent(new Event("pt:ask-context"));
   }
+  // Ask AI 예시 질문: 지금 맨 위 이슈 + 전체 중 증시 영향이 큰 이슈
+  let top = null;
+  window.ptAskSamples = () => {
+    if (!top) return [];
+    const head = textOf(top.headline, top.headline_en).text;
+    return [t(`'${head}' 이슈가 코스피와 관련 업종에 줄 영향은?`, `How could "${head}" affect KOSPI and the related sectors?`),
+      t("지금 정치·정책 이슈 중 증시 영향이 가장 큰 것은?", "Which political issue matters most for Korean stocks right now?")];
+  };
 
   async function load() {
     clearTimeout(timer);

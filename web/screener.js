@@ -43,19 +43,61 @@
       h("td", {class: tone(r.net5), text: r.net5 == null ? "—" : t(fmt(r.net5, 1), fmt(r.net5 / 10, 1))}))));
     $("#screenPrev").disabled = !form.checkValidity() || page === 0;
     $("#screenNext").disabled = !form.checkValidity() || start + size >= rows.length;
+    matches = form.checkValidity() ? rows : [];
+    document.dispatchEvent(new Event("pt:ask-context"));
   }
+  // Ask AI 예시 질문: 지금 건 조건과 걸린 종목(앞 8개 이름·코드). 질문은 800자 이내
+  let matches = [];
+  function filterText() {
+    const parts = [], market = $("#screenMarket").value, flow = $("#screenFlow").value;
+    const val = id => threshold(id);
+    if ($("#screenQuery").value.trim()) parts.push(t(`검색어 '${$("#screenQuery").value.trim().slice(0, 30)}'`, `search "${$("#screenQuery").value.trim().slice(0, 30)}"`));
+    if (market) parts.push(market);
+    if (val("#screenCap") !== null) parts.push(t(`시총 ${val("#screenCap")}조 이상`, `market cap ≥ ₩${val("#screenCap")}tn`));
+    if (val("#screenPb") !== null) parts.push(t(`PBR ${val("#screenPb")}배 이하`, `P/B ≤ ${val("#screenPb")}`));
+    if (val("#screenYield") !== null) parts.push(t(`배당률 ${val("#screenYield")}% 이상`, `yield ≥ ${val("#screenYield")}%`));
+    if (val("#screenHold") !== null) parts.push(t(`외국인 지분 ${val("#screenHold")}% 이상`, `foreign ownership ≥ ${val("#screenHold")}%`));
+    if (flow) parts.push(flow === "buy" ? t("5일 외국인 순매수", "5-day foreign net buying") : t("5일 외국인 순매도", "5-day foreign net selling"));
+    return parts.join(", ");
+  }
+  window.ptAskSamples = () => {
+    if (!directory || !matches.length) return [];
+    const names = matches.slice(0, 8).map(r => `${nameOf(r)}(${r.code})`).join(", ");
+    const filters = filterText();
+    const sample = filters
+      ? t(`스크리너 조건(${filters})에 ${fmt(matches.length, 0)}종목이 걸렸어요. 상위 종목 ${names}의 공통 특징과 주의할 점은?`,
+        `My screener filters (${filters}) match ${fmt(matches.length, 0)} ${matches.length === 1 ? "stock" : "stocks"}. What do the top names — ${names} — have in common, and what are the risks?`)
+      : t(`시총 상위 ${names}의 최근 외국인 수급 흐름을 비교해 줘`, `Compare recent foreign investor flows for the largest caps: ${names}`);
+    return [sample];
+  };
+  // 종목 목록: 가벼운 /api/screener(칸 이름 + 배열 행)를 받고, 이 브라우저에 저장한 직전 목록으로 먼저 그린다
+  const SAVED = "pt.screener.v1";
+  const unpack = d => ({...d, rows: d.rows.map(r => Object.fromEntries(d.fields.map((f, i) => [f, r[i]])))});
+  function use(companies) {
+    directory = companies;
+    pbCount = directory.rows.filter(row => Number.isFinite(row.pbr)).length;
+    yieldCount = directory.rows.filter(row => Number.isFinite(row.div)).length;
+    flowCount = directory.rows.filter(row => Number.isFinite(row.net5)).length;
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem(SAVED) || "null");
+    if (Array.isArray(saved?.fields) && Array.isArray(saved.rows) && saved.rows.length) use(unpack(saved));
+  } catch (_) { /* 저장본 없음 */ }
   async function load() {
     failed = false; paint();
     try {
-      let r = await getJSON(`${API}api/research`);
-      archived = !API && r.status === 404;
-      if (archived) r = await getJSON("data/research.json");
-      if (!r.ok || !Array.isArray(r.data?.companies?.rows) || !r.data.companies.rows.length) throw new Error(`Missing directory (${r.status})`);
-      directory = r.data.companies;
-      pbCount = directory.rows.filter(row => Number.isFinite(row.pbr)).length;
-      yieldCount = directory.rows.filter(row => Number.isFinite(row.div)).length;
-      flowCount = directory.rows.filter(row => Number.isFinite(row.net5)).length;
-    } catch (e) { console.warn("Screener:", e.message); failed = true; }
+      const light = await getJSON(`${API}api/screener`);
+      if (light.ok && Array.isArray(light.data?.fields) && Array.isArray(light.data.rows) && light.data.rows.length) {
+        use(unpack(light.data));
+        try { localStorage.setItem(SAVED, JSON.stringify(light.data)); } catch (_) { /* 저장 공간이 없으면 이번만 */ }
+      } else {
+        let r = await getJSON(`${API}api/research`);
+        archived = !API && r.status === 404;
+        if (archived) r = await getJSON("data/research.json");
+        if (!r.ok || !Array.isArray(r.data?.companies?.rows) || !r.data.companies.rows.length) throw new Error(`Missing directory (${r.status})`);
+        use(r.data.companies);
+      }
+    } catch (e) { console.warn("Screener:", e.message); failed = !directory; }
     paint();
   }
   form.addEventListener("submit", e => e.preventDefault());

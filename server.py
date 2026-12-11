@@ -35,7 +35,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
@@ -419,6 +419,21 @@ def politics() -> JSONResponse:
 def korea_research() -> JSONResponse:
     data = build.research_view(S.now_kst().date(), state["life"])
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+SCREENER_TTL = 300  # 종목 목록은 하루 한 번, 수급은 1시간마다 바뀐다: 5분이면 충분히 새롭다
+_screener = {"at": 0.0, "body": None}
+
+
+@app.get("/api/screener")
+def screener_directory() -> Response:
+    """스크리너 첫 화면용 가벼운 종목 목록(build.screener_view). 만든 JSON을 5분 동안 그대로 주고 브라우저도 5분 캐시."""
+    if not _screener["body"] or time.monotonic() - _screener["at"] >= SCREENER_TTL:
+        data = build.screener_view()
+        if not data:
+            return JSONResponse({"error": "종목 목록을 모으는 중입니다."}, status_code=503, headers={"Cache-Control": "no-store"})
+        _screener.update(at=time.monotonic(), body=json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+    return Response(_screener["body"], media_type="application/json", headers={"Cache-Control": "public, max-age=300"})
 
 
 @app.get("/api/onchain")

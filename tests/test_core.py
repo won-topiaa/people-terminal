@@ -2338,6 +2338,29 @@ class SecondTierTest(unittest.TestCase):
         self.assertFalse(data["partial"])
         self.assertTrue(data["return_partial"])
 
+    def test_screener_list_is_compact_cached_and_waits_for_data(self):
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        import server
+
+        companies = {"date": "2026-11-24", "valuation_date": "2026-11-24", "directory": True, "metrics": {"pbr": 1},
+                     "rows": [{"code": "005930", "name": "삼성전자", "name_en": "Samsung Electronics", "market": "KOSPI", "cap": 2500,
+                               "per": 10, "pbr": 1.1, "div": 2.0, "hold": 50.1, "net5": 120.0, "url": "https://x"}]}
+        client = TestClient(server.app)
+        with patch.dict(server._screener, at=0.0, body=""), patch.object(server.build, "_research_companies", return_value=None):
+            self.assertEqual(client.get("/api/screener").status_code, 503)
+        with patch.dict(server._screener, at=0.0, body=""), \
+                patch.object(server.build, "_research_companies", return_value=companies) as source:
+            first = client.get("/api/screener")
+            second = client.get("/api/screener")
+        self.assertEqual(source.call_count, 1)
+        self.assertEqual(first.headers["cache-control"], "public, max-age=300")
+        self.assertEqual(first.json(), second.json())
+        data = first.json()
+        self.assertEqual(data["fields"], ["code", "name", "name_en", "market", "cap", "pbr", "div", "hold", "net5"])
+        self.assertEqual(data["rows"], [["005930", "삼성전자", "Samsung Electronics", "KOSPI", 2500, 1.1, 2.0, 50.1, 120.0]])
+        self.assertEqual((data["date"], data["directory"]), ("2026-11-24", True))
+
     def test_research_supplements_exist_without_market_cache(self):
         from unittest.mock import patch
         from fastapi.testclient import TestClient

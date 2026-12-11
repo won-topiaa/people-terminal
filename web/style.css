@@ -1141,7 +1141,14 @@ html.landing-on .landing { position: fixed; inset: 0; z-index: 1000; display: fl
 .ph .panel-share { background: none; color: var(--muted); opacity: 0.7; }
 .ph .panel-share:hover, .ph .panel-share:focus-visible { opacity: 1; background: var(--hover); color: var(--ink); }
 .ph .panel-share .ic { width: 14px; height: 14px; }
-.st-share { margin-top: 6px; }
+.st-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.st-watch { display: inline-flex; align-items: center; gap: 6px; }
+.st-watch svg { width: 15px; height: 15px; }
+.st-watch[aria-pressed="true"] { color: var(--up, inherit); }
+.st-watch-msg:empty { display: none; }
+.st-toprow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.st-toprow .back { margin-bottom: 0; }
+.st-toprow .clock { margin: 0; }
 .share-toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 1000; transform: translate(-50%, 12px);
   padding: 9px 16px; border-radius: 999px; background: var(--ink); color: var(--bg); font-size: 13px; font-weight: 600;
   opacity: 0; pointer-events: none; transition: opacity 0.18s, transform 0.18s; }
@@ -1310,7 +1317,7 @@ html.landing-on.workspace .landing { top: var(--top-h); }
 .forum-body { white-space: pre-wrap; }
 .forum-meta, .forum-item small { color: var(--muted); font-size: 12px; }
 .forum-meta { margin-block: 4px; }
-.forum-badge { margin-left: 6px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; }
+.forum-badge { margin-left: 2px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; }
 .forum [role="status"]:empty { margin: 0; }
 @media (min-width: 760px) {
   .forum-layout { grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); grid-template-areas: "discussions account"; }

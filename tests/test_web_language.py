@@ -121,7 +121,8 @@ POLITICS = {"at": "2026-12-11T20:30:00+09:00", "ai_at": "2026-12-11T20:30:00+09:
             "hours": 24, "headlines": 170, "partial": False, "issues": [
     politics_issue("a1", "markets", "상속세법 개정 논의", "Inheritance-tax revision debated",
                    [{"sector": "holding", "direction": "positive", "why": "주주환원이 늘 수 있습니다.", "why_en": "Payouts could rise."}],
-                   companies=[{"code": "028260", "name": "삼성물산", "name_en": "Samsung C&T"}]),
+                   companies=[{"code": "028260", "name": "삼성물산", "name_en": "Samsung C&T"}],
+                   stocks=[{"code": "034730", "name": "SK", "name_en": "SK Inc.", "sector": "holding"}]),
     politics_issue("b2", "security", "북한 탄도미사일 발사", "North Korea fires ballistic missiles",
                    [{"sector": "defense", "direction": "mixed", "why": "관심이 커질 수 있습니다.", "why_en": "Attention could rise."},
                     {"sector": "market", "direction": "negative", "why": "위험 회피가 커질 수 있습니다.", "why_en": None}]),
@@ -189,6 +190,8 @@ class WebLanguageTest(unittest.TestCase):
         self.demo = None
         self.chat_status = None
         self.chat_requests = []
+        self.stock = STOCK
+        self.screener = None
         context.route("**/*", self.serve)
         self.page = context.new_page()
         errors = []
@@ -231,9 +234,10 @@ class WebLanguageTest(unittest.TestCase):
                 "site_sources": [{"title": "Samsung", "url": "https://example.org/stock", "as_of": NOW}], **quota}]
             route.fulfill(content_type="application/x-ndjson", body="\n".join(map(json.dumps, events)) + "\n")
             return
-        payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": [], "api/stock": STOCK, "api/groups": GROUPS,
+        payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": [], "api/stock": self.stock, "api/groups": GROUPS,
                    "api/research": self.research, "data/research.json": self.research_snapshot,
-                   "api/onchain": self.onchain, "api/politics": self.politics, "api/portfolio/demo": self.demo}.get(path)
+                   "api/onchain": self.onchain, "api/politics": self.politics, "api/portfolio/demo": self.demo,
+                   "api/screener": self.screener}.get(path)
         if payload is not None and not self.offline:
             route.fulfill(content_type="application/json", body=json.dumps(payload))
         elif path == "" or path in {p.name for p in WEB.iterdir() if p.is_file()}:
@@ -253,7 +257,8 @@ class WebLanguageTest(unittest.TestCase):
         page.set_default_timeout(5000)
         self.data = {**DATA, "leaders": {"KR": [
             {"name": "삼성전자", "name_en": "Samsung Electronics", "code": "005930", "price": 186700, "change_pct": 2.36},
-            {"name": "SK하이닉스", "name_en": "SK hynix", "code": "000660", "price": 1253000, "change_pct": -1.2}], "US": []},
+            {"name": "SK하이닉스", "name_en": "SK hynix", "code": "000660", "price": 1253000, "change_pct": -1.2},
+            {"name": "기아", "name_en": "Kia", "code": "000270", "price": 120000, "change_pct": 0.0}], "US": []},
             "flows": [{"market": "KOSPI", "date": "2026-11-24", "foreign": -5429, "rise": 432, "fall": 426}]}
 
         page.goto(SITE)
@@ -262,17 +267,17 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.locator(".ws-brand").get_attribute("aria-current"), "page")
         self.assertEqual(page.locator("#lpTitle").inner_text(), "한국 주식, 한눈에.")
         page.locator("#lpGrid .lp-cell").first.wait_for()
-        self.assertEqual(page.locator("#lpGrid .lp-cell").count(), 2)
+        self.assertEqual(page.locator("#lpGrid .lp-cell").count(), 3)
         self.assertIn("+2.36%", page.locator("#lpGrid").inner_text())
         self.assertIn("코스피", page.locator("#lpTrack .lp-run").first.inner_text())
-        self.assertIn("상승 1 · 하락 1", page.locator("#lpCap").inner_text())
+        self.assertIn("상승 1 · 하락 1 · 보합 1", page.locator("#lpCap").inner_text())
         self.assertIn("코스피 외국인", page.locator("#lpFoot").inner_text())
         self.assertTrue(page.locator(".app").evaluate("el => el.inert"))
 
         page.locator("#languageBtn").click()
         self.assertEqual(page.locator("#lpTitle").inner_text(), "Korean stocks, decoded.")
         self.assertIn("Samsung Electronics", page.locator("#lpGrid").inner_text())
-        self.assertIn("1 up · 1 down", page.locator("#lpCap").inner_text())
+        self.assertIn("1 up · 1 down · 1 flat", page.locator("#lpCap").inner_text())
         page.locator("#languageBtn").click()
 
         for width, height in ((1440, 480), (390, 844), (320, 640)):
@@ -889,7 +894,11 @@ class WebLanguageTest(unittest.TestCase):
         self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 320)
         self.assertLessEqual(page.locator("#m .m-backtest").bounding_box()["x"] + page.locator("#m .m-backtest").bounding_box()["width"], 320)
 
-        for path in ("stock.html?code=017670", "guide.html", "research.html", "onchain.html", "backtest.html"):
+        page.set_viewport_size({"width": 1280, "height": 800})
+        page.goto(SITE + "stock.html?code=017670")
+        self.assertEqual(page.locator(".topbar, .tb-nav").count(), 0)
+        self.assertTrue(page.locator(".st-toprow #stamp").is_visible())
+        for path in ("guide.html", "research.html", "onchain.html", "backtest.html"):
             with self.subTest(path=path):
                 page.set_viewport_size({"width": 1280, "height": 800})
                 page.goto(SITE + path)
@@ -1043,6 +1052,9 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("Possible tailwind", first.inner_text())
         self.assertIn("Payouts could rise.", first.inner_text())
         self.assertEqual(first.get_by_role("link", name="Samsung C&T").get_attribute("href"), "stock.html?code=028260")
+        chip = first.get_by_role("group", name="Related stocks").get_by_role("link")
+        self.assertEqual((chip.inner_text(), chip.get_attribute("href")), ("SK Inc.", "stock.html?code=034730"))
+        self.assertIn("not a recommendation", chip.get_attribute("title"))
         # 원문 기사: 영어 화면은 번역 제목(없으면 '한국어 기사')과 영어 언론사 이름, 한국어 제목은 안 보인다
         self.assertEqual(first.get_by_role("link", name="Inheritance-tax revision debated report").get_attribute("lang"), "en")
         self.assertIn("Yonhap", first.locator(".pol-sources").inner_text())
@@ -1192,6 +1204,60 @@ class WebLanguageTest(unittest.TestCase):
         page.wait_for_url("**/screener.html?q=005930")
         self.assertEqual(page.get_by_label("Name or code").input_value(), "005930")
         self.assertEqual(page.locator("#screenRows tr").count(), 1)
+
+    def test_screener_uses_light_list_saved_copy_and_ask_ai_samples(self):
+        self.chat_status = {"enabled": True, "configured": True}
+        self.research = None
+        self.screener = {"date": "2026-11-24", "valuation_date": "2026-11-24", "directory": True,
+                         "fields": ["code", "name", "name_en", "market", "cap", "pbr", "div", "hold", "net5"],
+                         "rows": [["005930", "삼성전자", "Samsung Electronics", "KOSPI", 2500, 1.1, 2.0, 50.1, 120.0],
+                                  ["123456", "기타", None, "KOSDAQ", 300, None, None, None, -5.0]]}
+        page = self.page
+        page.goto(SITE + "screener.html?lang=en")
+        page.get_by_text("2 matches", exact=False).wait_for()
+        self.assertIn("Samsung Electronics", page.locator("#screenRows").inner_text())
+        page.get_by_role("combobox", name="Foreign flow, 5 sessions").select_option("buy")
+        page.locator(".ask-launch").click()
+        sample = page.locator(".ask-examples button")
+        self.assertEqual(sample.count(), 1)
+        self.assertIn("filters (5-day foreign net buying) match 1 stock.", sample.inner_text())
+        self.assertIn("Samsung Electronics(005930)", sample.inner_text())
+        # 다음 방문: 서버가 늦어도 이 브라우저에 저장한 목록으로 바로 그린다
+        self.screener = None
+        page.route("**/api/screener", lambda route: None)  # 응답 없음(멈춘 서버)
+        page.goto(SITE + "screener.html?lang=en")
+        page.get_by_text("2 matches", exact=False).wait_for()
+
+    def test_stock_page_watchlist_button_dedupes_filings_and_asks_about_the_stock(self):
+        self.chat_status = {"enabled": True, "configured": True}
+        old = STOCK["filings"][0]
+        new = {**old, "rcept_no": "2", "date": "20261120", "url": "https://dart.fss.or.kr/y"}
+        self.stock = {**STOCK, "filings": [new, old]}
+        page = self.page
+        page.goto(SITE + "stock.html?code=017670&lang=en")
+        page.locator("#stKey .tr").first.wait_for()
+        self.assertEqual(page.locator("#stRecent .rc-fl").count(), 1)
+        self.assertEqual(page.locator("#stFilT").inner_text(), "Earlier filings")
+        self.assertEqual(page.locator("#stFil li").count(), 1)
+        self.assertEqual(page.locator("#stFil a").first.get_attribute("href"), "https://dart.fss.or.kr/x")
+
+        add = page.get_by_role("button", name="Add to watchlist")
+        add.click()
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('pt.watch.v1'))"),
+                         [{"code": "017670", "name": "SK텔레콤", "name_en": "SK Telecom", "market": "KOSPI"}])
+        self.assertEqual(page.get_by_role("link", name="View watchlist").get_attribute("href"), "./?view=watchlist")
+        page.get_by_role("button", name="On watchlist").click()
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('pt.watch.v1'))"), [])
+
+        page.locator(".ask-launch").click()
+        samples = page.locator(".ask-examples button").all_inner_texts()
+        self.assertEqual(samples[0], "Summarize foreign investor flows and recent filings for SK Telecom (017670)")
+        self.assertEqual(len(samples), 2)
+
+        self.stock = {**STOCK, "filings": [new]}  # 위 칸에 다 보이면 아래 목록은 숨긴다
+        page.goto(SITE + "stock.html?code=017670&lang=en")
+        page.locator("#stKey .tr").first.wait_for()
+        self.assertFalse(page.locator("#stFil").is_visible())
 
     def test_portfolio_demo_tabs_then_create_flow_saves_only_in_browser(self):
         page, tracked = self.page, []

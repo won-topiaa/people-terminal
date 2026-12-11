@@ -50,7 +50,7 @@
   }
   function meta(item) {
     const when = new Date(item.created * 1000);
-    return h("p", {class: "forum-meta"}, item.author, item.official ? h("span", {class: "forum-badge", text: t("자동 게시", "Auto post")}) : "",
+    return h("p", {class: "forum-meta"}, item.author, item.official ? [" ", h("span", {class: "forum-badge", text: t("자동 게시", "Auto post")})] : "",
       " · ", h("time", {datetime: when.toISOString(),
       text: when.toLocaleString(t("ko-KR", "en-US"), {dateStyle: "medium", timeStyle: "short"})}));
   }
@@ -168,6 +168,9 @@
   for (const form of [$("#topicForm"), $("#replyForm")]) form.addEventListener("submit", submit);
   $("#boardRetry").addEventListener("click", () => load(items.length > 0 && next !== null));
   $("#older").addEventListener("click", () => load(true));
+  // Ask AI 예시 질문: 토론 거리가 되는 오늘 장 정리
+  window.ptAskSamples = () => [t("오늘 한국 증시 마감을 세 줄로 요약해 줘", "Summarize today's Korean market close in three lines"),
+    t("이번 주 외국인 수급에서 눈에 띄는 점은?", "What stands out in foreign investor flows this week?")];
   function paint() {
     document.title = `${t("커뮤니티", "Community")} · worker's terminal`;
     board();

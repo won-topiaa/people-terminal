@@ -66,6 +66,18 @@ def _research_companies() -> dict | None:
             "rows": [_company(row, metrics.get(row["code"], {})) for row in rows]}
 
 
+SCREENER_FIELDS = ("code", "name", "name_en", "market", "cap", "pbr", "div", "hold", "net5")
+
+
+def screener_view() -> dict | None:
+    """스크리너 전용 종목 목록: 화면이 쓰는 칸만 표(fields + rows 배열)로. 연구 자료 전체(/api/research)보다 몇 배 작다."""
+    companies = _research_companies()
+    if not companies:
+        return None
+    return {**{k: companies[k] for k in ("date", "valuation_date", "directory", "metrics")}, "fields": list(SCREENER_FIELDS),
+            "rows": [[row.get(k) for k in SCREENER_FIELDS] for row in companies["rows"]]}
+
+
 def _company(row: dict, top: dict) -> dict:
     """종목 목록 한 줄: 전 종목 지표(네이버 순위 표·투자자 동향)가 없으면 시총 상위 50의 밸류업 판 값으로 채운다."""
     pick = lambda k: row.get(k) if row.get(k) is not None else top.get(k)

@@ -95,6 +95,21 @@ SECTORS = {
     "inter_korea": ("남북 경협", "Inter-Korean projects", None, r"남북 경협|개성공단|금강산|대북 제재"),
 }
 _SECTOR_RX = {k: re.compile(v[3]) for k, v in SECTORS.items()}
+# 업종별 대표주(시가총액이 큰 상장사, 손으로 고름 · 2026-12): 이슈 카드의 '관련 대표주' 칩(stock.html).
+# 추천이 아니라 그 업종을 대표하는 종목이다. 남북 경협은 테마주 성격이 강해 고르지 않는다
+SECTOR_STOCKS = {
+    "market": ["005930", "000660", "005380"], "semiconductors": ["005930", "000660", "042700"],
+    "batteries": ["373220", "006400", "247540"], "autos": ["005380", "000270", "012330"],
+    "shipbuilding": ["329180", "009540", "042660"], "defense": ["012450", "064350", "079550"],
+    "nuclear_power": ["034020", "052690", "267260"], "energy": ["015760", "036460", "096770"],
+    "construction": ["000720", "028260", "006360"], "banks": ["105560", "055550", "086790"],
+    "brokers": ["006800", "071050", "032830"], "holding": ["028260", "034730", "003550"],
+    "platforms": ["035420", "035720", "377300"], "telecom": ["017670", "030200", "032640"],
+    "bio": ["207940", "068270", "000100"], "consumer": ["139480", "023530", "004170"],
+    "content": ["352820", "041510", "259960"], "travel": ["090430", "008770", "039130"],
+    "materials": ["005490", "004020", "051910"], "transport": ["003490", "011200", "086280"],
+}
+RELATED = 3
 # 규칙 모드에서 정치·정책 기사로 보는 낱말(구글 검색엔 해외 증시 기사도 섞인다)
 POLITICAL = re.compile(r"대통령|李|尹|청와대|대통령실|정부|당정|총리|장관|국회|여야|與|野|민주당|국민의힘|정당|의원|특위|위원회|"
                        r"법안|개정|입법|정책|규제|대책|예산|세제|세법|선거|탄핵|외교|통상|관세|협상|북한|北|국방|안보")
@@ -407,15 +422,32 @@ def refresh_soon(now: datetime) -> None:
     threading.Thread(target=run, name="politics", daemon=True).start()
 
 
+def related_stocks(issue: dict, by_code: dict[str, dict]) -> list[dict]:
+    """영향 업종의 대표주를 업종마다 돌아가며 최대 3개(기사에 이름이 나온 회사는 따로 보이므로 뺀다)."""
+    named = {c.get("code") for c in issue.get("companies") or []}
+    lists = [(m["sector"], SECTOR_STOCKS.get(m["sector"], [])) for m in issue.get("impacts") or []]
+    out, seen = [], set(named)
+    for rank in range(RELATED):
+        for sector, codes in lists:
+            code = codes[rank] if rank < len(codes) else None
+            row = by_code.get(code)
+            if row and code not in seen and len(out) < RELATED:
+                seen.add(code)
+                out.append({"code": code, "name": row["name"], "name_en": row.get("name_en") or N.en(row["name"]), "sector": sector})
+    return out
+
+
 def view() -> dict | None:
     d = _DATA
     if not d.get("at"):
         return None
+    by_code = {r["code"]: r for r in _directory().values()}
     return {"at": d["at"], "ai_at": d.get("ai_at") if d.get("by") == "ai" else None, "by": d.get("by"),
             "model": d.get("model") if d.get("by") == "ai" else None, "hours": HOURS,
             "headlines": len(d.get("pool") or []), "partial": bool(d.get("errors")),
             # 원문 기사: 영어 화면용 제목·언론사(HE가 뒤에서 번역해 둔 것)
             "issues": [{**i, "headline_en": i.get("headline_en") or HE.en(i.get("headline")),  # 규칙 묶음: 대표 기사 제목 번역
+                        "stocks": related_stocks(i, by_code),
                         "articles": [HE.label(a) for a in i.get("articles") or []]} for i in d.get("issues") or []],
             "sources": [{"name": ko, "name_en": en} for ko, en in SOURCE_LIST],
             "categories": [{"key": k, "name": ko, "name_en": en} for k, ko, en, _ in CATEGORIES],

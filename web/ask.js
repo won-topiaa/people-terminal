@@ -151,13 +151,19 @@
     };
     status.textContent = !availability.configured ? errors.not_configured
       : (errors[errorCode] || (usedUp ? errors.rate_limited : ""));
-    const samples = [t("오늘 코스피는 어땠나요?", "How did KOSPI do today?"),
+    // 화면별 예시 질문: 페이지가 window.ptAskSamples = () => [질문, …]을 두면 그것(지금 보는 종목·조건이 든 질문),
+    // 없으면 기본 2개. 보는 내용이 바뀌면 페이지가 pt:ask-context 이벤트를 보낸다
+    let custom = [];
+    try { custom = typeof window.ptAskSamples === "function" ? (window.ptAskSamples() || []) : []; } catch (_) { custom = []; }
+    custom = custom.filter((q) => typeof q === "string" && q.trim()).map((q) => q.trim().slice(0, 800)).slice(0, 3);
+    const samples = custom.length ? custom : [t("오늘 코스피는 어땠나요?", "How did KOSPI do today?"),
       t("삼성전자에 영향을 줄 주요 이슈는?", "What are the key issues for Samsung Electronics?")];
     examples.hidden = busy || history.length > 0;
     examples.replaceChildren(...samples.map((sample) => h("button", { type: "button", disabled: locked,
       onclick: () => { input.value = sample; input.focus(); }, text: sample })));
   }
   document.addEventListener("pt:language", paint);
+  document.addEventListener("pt:ask-context", paint);
   paint();
 
   const progressText = {

@@ -54,6 +54,11 @@ a.pol-sector:hover { text-decoration: underline; text-underline-offset: 3px; }
 .pol-companies { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; font-size: 13px; }
 .pol-companies span { color: var(--muted); }
 .pol-companies a { font-weight: 650; text-underline-offset: 3px; }
+.pol-stocks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.pol-stocks > span { margin-right: 2px; color: var(--muted); }
+.pol-stock { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); background: var(--surface);
+  font-weight: 650; text-decoration: none; }
+.pol-stock:hover { border-color: var(--ink-2); }
 .pol-sources { display: grid; gap: 7px; margin: auto 0 0; padding: 10px 0 0; border-top: 1px solid var(--line); list-style: none; font-size: 13px; }
 .pol-sources a { color: var(--ink); text-decoration: none; }
 .pol-sources a:hover { text-decoration: underline; text-underline-offset: 3px; }

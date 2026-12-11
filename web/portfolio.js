@@ -370,9 +370,18 @@
     const [msg, fixable] = messages[failed] || [data ? "" : t("불러오는 중…", "Loading…"), false];
     $("#pfStatus").replaceChildren(msg, fixable ? h("a", { href: "portfolio.html?view=new&step=2", text: t(" 거래 수정 →", " Edit transactions →") }) : "");
     for (const id of ["holdings", "returns", "updates"]) $(`#${id}`).classList.toggle("pf-empty", !data);
+    document.dispatchEvent(new Event("pt:ask-context"));
     if (!data) return;
     paintStats(); paintCards(); paintTable(); paintReturns(); paintNews(); drawChart();
   }
+  // Ask AI 예시 질문: 이 포트폴리오의 큰 종목(이름·티커·비중) 6개
+  window.ptAskSamples = () => {
+    if (!data?.holdings?.length || !data.value) return [];
+    const top = [...data.holdings].sort((a, b) => b.value - a.value).slice(0, 6)
+      .map((x) => `${nameOf(x)}(${ticker(x)}) ${fmt(x.value / data.value * 100, 0)}%`).join(", ");
+    return [t(`이 포트폴리오(${top})에 이번 주 영향을 줄 이슈는?`, `What could move this portfolio this week? Holdings: ${top}`),
+      t(`이 포트폴리오(${top})의 쏠림 위험과 분산 방법은?`, `How concentrated is this portfolio (${top}), and how could it diversify?`)];
+  };
 
   // ---------- 내 포트폴리오 만들기·고치기(1: 종목 고르기, 2: 주식 수·평균가·매수일)
   let draft = (mine?.lots || []).map((x) => ({ ...x }));

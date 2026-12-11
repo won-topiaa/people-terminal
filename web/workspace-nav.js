@@ -57,6 +57,14 @@
     $(".board-head").append($(".dz-pick"));
   }
   for (const a of document.querySelectorAll('.back[href="./"], .tb-link[href="./"]')) a.href = "./?view=terminal";
+  // 종목 한 장: 위 메뉴와 겹치는 예전 메뉴 줄은 빼고, 갱신 시각만 뒤로 가기 옆으로 옮긴다
+  const stockBack = page === "stock" && $(".page.stock > .back"), stamp = $(".topbar #stamp");
+  if (stockBack && stamp) {
+    const row = h("div", { class: "st-toprow" });
+    stockBack.before(row);
+    row.append(stockBack, stamp);
+    $(".topbar").remove();
+  }
   document.addEventListener("pt:language", paint);
   document.addEventListener("pt:open-dashboard", paint);
   if (watch) {

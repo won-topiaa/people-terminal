@@ -68,7 +68,11 @@ function render() {
 
   renderRecent(s);
 
-  const fil = s.filings || [];
+  // 위 '최근 변화'에 이미 보인 공시는 아래 목록에서 빼고(같은 공시가 두 번 나오지 않게) 그보다 이전 것만
+  const above = new Set(recentFilings(s).map((x) => x.url));
+  const fil = (s.filings || []).filter((x) => !above.has(x.url));
+  $("#stFilT").textContent = above.size ? t("이전 공시", "Earlier filings") : t("최근 공시", "Recent filings");
+  $("#stFil").closest("section").hidden = above.size > 0 && !fil.length;
   $("#stFil").replaceChildren(...(fil.length ? fil.slice(0, 10).map((x) => {
     const line = filingLine(x);
     return h("li", { class: "fi" }, h("div", { class: "fi-top" }, h("span", { class: "ci-tag", text: language === "en" ? x.kind_en : x.kind_ko }),
@@ -149,7 +153,47 @@ window.ptShareInfo = () => {
   return { title: `${name} · worker's terminal`, url: shareUrl(`stock.html?code=${CODE}`, ""),
     text: `${name} (${CODE}) ${won(ST.price)} ${pct(ST.change_pct)}${at ? t(` · ${at} KST 기준`, ` · as of ${at} KST`) : ""}` };
 };
-$(".page-head > div").append(shareButton(() => window.ptShareInfo(), { label: "이 종목 공유", labelEn: "Share this stock", cls: "icon-btn sm st-share" }));
+// Ask AI 예시 질문: 지금 보는 종목(이름 + 코드: 서버 stock_lookup이 코드로 바로 찾는다)
+window.ptAskSamples = () => {
+  if (!ST) return [];
+  const name = language === "en" ? ST.name_en || ST.name : ST.name;
+  return [t(`${name}(${CODE}) 외국인 수급과 최근 공시를 요약해 줘`, `Summarize foreign investor flows and recent filings for ${name} (${CODE})`),
+    t(`${name}(${CODE}) 밸류에이션은 업종 대비 어떤가요?`, `How is ${name} (${CODE}) valued versus its sector peers?`)];
+};
+// 관심(왓치리스트)에 바로 담기: 대시보드와 같은 저장 칸(pt.watch.v1 · 이 브라우저 · 10개까지)
+const WATCH_KEY = "pt.watch.v1", WATCH_MAX = 10;
+function watchList() {
+  try { const v = JSON.parse(localStorage.getItem(WATCH_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch (_) { return []; }
+}
+const watchBtn = h("button", { type: "button", class: "text-btn st-watch", disabled: true });
+const watchMsg = h("small", { class: "muted st-watch-msg", role: "status" });
+function paintWatch() {
+  const on = watchList().some((w) => w.code === CODE);
+  watchBtn.disabled = !ST;
+  watchBtn.setAttribute("aria-pressed", String(on));
+  watchBtn.replaceChildren(icon(on ? "check" : "plus"), on ? t("관심에 있음", "On watchlist") : t("관심에 추가", "Add to watchlist"));
+  watchBtn.title = on ? t("누르면 관심에서 뺍니다", "Click to remove from your watchlist") : "";
+}
+watchBtn.addEventListener("click", () => {
+  if (!ST) return;
+  let list = watchList();
+  if (list.some((w) => w.code === CODE)) {
+    list = list.filter((w) => w.code !== CODE);
+    watchMsg.textContent = t("관심에서 뺐습니다", "Removed from watchlist");
+  } else if (list.length >= WATCH_MAX) {
+    watchMsg.textContent = t(`관심은 ${WATCH_MAX}개까지입니다`, `Watchlist limit: ${WATCH_MAX}`);
+    return;
+  } else {
+    list.push({ code: CODE, name: ST.name, ...(ST.name_en ? { name_en: ST.name_en } : {}), market: ST.market || "" });
+    watchMsg.replaceChildren(t("관심에 넣었습니다 · ", "Added · "), h("a", { href: "./?view=watchlist", text: t("왓치리스트 보기", "View watchlist") }));
+  }
+  try { localStorage.setItem(WATCH_KEY, JSON.stringify(list)); } catch (_) { /* 이번 화면만 */ }
+  paintWatch();
+});
+addEventListener("storage", (e) => { if (e.key === WATCH_KEY) paintWatch(); });  // 다른 탭에서 바꾸면
+$(".page-head > div").append(h("div", { class: "st-actions" }, watchBtn,
+  shareButton(() => window.ptShareInfo(), { label: "이 종목 공유", labelEn: "Share this stock", cls: "icon-btn sm st-share" }), watchMsg));
+paintWatch();
 
 let retryTimer = null, loadFails = 0;
 async function load() {
@@ -158,8 +202,11 @@ async function load() {
   try {
     const r = await getJSON(`${API}api/stock?code=${encodeURIComponent(CODE)}`, { cache: "no-store" });
     if (r.ok) {
+      const first = !LIVE;
       ST = r.data; LIVE = true; loadFails = 0; errorMsg = null;
       render();
+      paintWatch();
+      if (first) document.dispatchEvent(new Event("pt:ask-context"));
       const live = t("1분마다 갱신", "Updates every minute");
       $("#stamp").replaceChildren(stampText(ST.as_of), h("span", { class: "live", title: live, "aria-label": live }));
       return;
@@ -171,6 +218,6 @@ async function load() {
 }
 
 mountIcons();
-document.addEventListener("pt:language", () => { if (ST) render(); else if (errorMsg) showError(errorMsg); });
+document.addEventListener("pt:language", () => { paintWatch(); watchMsg.textContent = ""; if (ST) render(); else if (errorMsg) showError(errorMsg); });
 load();
 setInterval(() => { if (LIVE && document.visibilityState === "visible") load(); }, 60000);

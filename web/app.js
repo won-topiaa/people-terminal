@@ -522,6 +522,14 @@ async function refreshWatch(auto = false) {
   if (typeof renderDisguise === "function") renderDisguise(DATA);
   if (typeof renderMobile === "function") renderMobile(DATA, auto);
 }
+// Ask AI 예시 질문: 왓치리스트 화면이면 담은 종목(이름·코드). 대시보드는 기본 질문
+window.ptAskSamples = () => {
+  const stocks = WATCH.filter((w) => w.kind !== "ind");
+  if (!watchOnly || !stocks.length) return [];
+  const names = stocks.map((w) => `${language === "en" ? w.name_en || w.name : w.name}(${w.code})`).join(", ");
+  return [t(`내 관심 종목(${names})의 오늘 움직임과 이유를 요약해 줘`, `Summarize today's moves for my watchlist (${names}) and what drove them`),
+    t(`내 관심 종목(${names}) 중 외국인 수급이 가장 좋은 곳은?`, `Which of my watchlist stocks (${names}) has the strongest foreign investor flows?`)];
+};
 // 자주 찾는 지표 칩(아직 안 넣은 것만)
 function indChips(onAdd) {
   return IND_POPULAR.filter((id) => !isWatched(`ind:${id}`)).slice(0, 6)
@@ -531,9 +539,10 @@ function renderWatch() {
   if (!TOSS) $("#deskWatch").textContent = WATCH.length
     ? t(`저장한 종목·지표 ${WATCH.length}개`, `${WATCH.length} saved ${WATCH.length === 1 ? "item" : "items"}`)
     : t("관심 종목과 지표를 추가하세요", "Add stocks and indicators to follow");
-  $("#watchAdd").hidden = WATCH.length >= WMAX;
+  $("#watchAdd").hidden = WATCH.length >= WMAX || !WATCH.length;  // 비면 검색 칸이 늘 열려 있어 '+ 추가'는 겹친다
   if (!WATCH.length) toggleWatchSearch(true, false);
   $("#watchChips").replaceChildren(...indChips(addWatch));
+  document.dispatchEvent(new Event("pt:ask-context"));
   $("#watchTbl").replaceChildren(...(WATCH.length
     ? [h("div", { class: "tr head" }, h("span"), h("span", { text: t("값") }), h("span", { text: t("등락") }), h("span", { text: t("30일") }), h("span")),
       ...WATCH.map((w) => {

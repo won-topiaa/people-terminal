@@ -91,6 +91,7 @@
     $("#discoverStatus").textContent = [busy && t("불러오는 중"), fail.length && t(`${fail.join(" · ")}를 불러오지 못했습니다.`, `Could not load ${fail.join(" / ")}.`),
       ...Object.entries(feeds).filter(([, f]) => f.saved).map(([k]) => k === "terminal" ? t("시세: 저장본", "Market data: saved snapshot") : t("리서치: 저장본", "Research: saved snapshot"))].filter(Boolean).join(" · ");
     heading.replaceChildren(); grid.replaceChildren(); more.hidden = true;
+    document.dispatchEvent(new Event("pt:ask-context"));
     if (!ideas.length) return;
     const title = text => h("h2", {id: "ideaTitle", tabindex: "-1", text});
     if (!validGroup || (id && !idea)) {
@@ -123,6 +124,17 @@
       grid.append(...list.map(s => tile(s, group)));
     }
   }
+  // Ask AI 예시 질문: 연 묶음(이름·규칙 + 앞 6종목), 목록 화면이면 오늘의 외국인 수급
+  window.ptAskSamples = () => {
+    const {group, id} = route();
+    const idea = id && ideas.find(x => x.id === id && (group === "all" || x.group === group));
+    if (idea?.rows?.length) {
+      const names = idea.rows.slice(0, 6).map(r => `${nameOf(r)}(${r.code})`).join(", ");
+      return [t(`'${idea.title}' 묶음(${names})의 공통점과 지금 주의할 점은?`,
+        `What ties the "${idea.title}" collection together (${names}), and what should I watch out for now?`)];
+    }
+    return ideas.length ? [t("오늘 외국인 순매수가 몰린 종목과 그 이유는?", "Which stocks are foreign investors buying today, and why?")] : [];
+  };
   function rebuild() {
     ideas = feeds.terminal.data || feeds.research.data ? discoverIdeas(feeds.terminal.data, feeds.research.data) : [];
     paint();

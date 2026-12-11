@@ -98,7 +98,11 @@ class PoliticsRefreshTest(unittest.TestCase):
         patcher = patch.object(P, "_fetch", side_effect=lambda feed, now: self.feed if feed is P.FEEDS[0] else [])
         patcher.start()
         self.addCleanup(patcher.stop)
-        for target, value in (("_directory", {"SK": {"code": "034730", "name": "SK", "name_en": "SK Inc."}}),):
+        directory = {r["name"]: r for r in ({"code": "034730", "name": "SK", "name_en": "SK Inc."},
+                                            {"code": "028260", "name": "삼성물산", "name_en": "Samsung C&T"},
+                                            {"code": "003550", "name": "LG", "name_en": "LG Corp."},
+                                            {"code": "012450", "name": "한화에어로스페이스", "name_en": "Hanwha Aerospace"})}
+        for target, value in (("_directory", directory),):
             p = patch.object(P, target, return_value=value)
             p.start()
             self.addCleanup(p.stop)
@@ -135,6 +139,14 @@ class PoliticsRefreshTest(unittest.TestCase):
                 P._DATA = P.refresh(NOW)
             self.assertEqual((P._DATA["by"], len(P._DATA["pool"]), P.stale(NOW + timedelta(minutes=20))), ("ai", 4, True))
 
+    def test_related_stocks_rotate_through_sectors_and_skip_named_companies(self):
+        by_code = {c: {"code": c, "name": f"종목{c}", "name_en": f"Stock {c}"} for c in ("005930", "000660", "012450", "064350", "079550")}
+        issue = {"impacts": [{"sector": "semiconductors"}, {"sector": "defense"}, {"sector": "inter_korea"}],
+                 "companies": [{"code": "005930"}]}
+        self.assertEqual([(s["code"], s["sector"], s["name_en"]) for s in P.related_stocks(issue, by_code)],
+                         [("012450", "defense", "Stock 012450"), ("000660", "semiconductors", "Stock 000660"), ("064350", "defense", "Stock 064350")])
+        self.assertEqual(P.related_stocks({"impacts": [{"sector": "inter_korea"}], "companies": []}, by_code), [])
+
     def test_api_waits_for_the_first_collection_then_serves_labels(self):
         from fastapi.testclient import TestClient
         import server
@@ -149,6 +161,9 @@ class PoliticsRefreshTest(unittest.TestCase):
         data = r.json()
         self.assertEqual(data["by"], "ai")
         self.assertEqual(data["issues"][0]["companies"], [{"code": "034730", "name": "SK", "name_en": "SK Inc."}])
+        # 관련 대표주: 영향 업종(지주사)의 대표주 중 기사에 이름이 나온 SK는 빼고
+        self.assertEqual([(s["code"], s["sector"]) for s in data["issues"][0]["stocks"]], [("028260", "holding"), ("003550", "holding")])
+        self.assertEqual(data["issues"][1]["stocks"], [{"code": "012450", "name": "한화에어로스페이스", "name_en": "Hanwha Aerospace", "sector": "defense"}])
         self.assertEqual(data["sectors"]["defense"], {"name": "방산", "name_en": "Defense", "discover": "industry/theme-defense"})
         self.assertNotIn("pool", data)
         self.assertEqual(client.get("/api/health").json()["politics"]["issues"], 2)

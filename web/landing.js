@@ -51,10 +51,11 @@ function renderLanding(d) {
       h("i", { text: nameOf(r) }), h("b", { text: pct(r.change_pct) }));
   }));
   const up = leaders.filter((r) => r.change_pct > 0).length, down = leaders.filter((r) => r.change_pct < 0).length;
+  const flat = leaders.filter((r) => r.change_pct === 0).length;  // 보합(0.00%)도 세어야 합계가 맞는다
   const quoted = stampText(d.updated?.quotes);
   $("#lpCap").replaceChildren(
     h("b", { text: t(`코스피 시가총액 상위 ${leaders.length}종목`, `Top ${leaders.length} Korean stocks by market cap`) }),
-    h("span", { text: [t(`상승 ${up} · 하락 ${down}`, `${up} up · ${down} down`), quoted && t(`${quoted} 수집`, `as of ${quoted}`)].filter(Boolean).join(" · ") }));
+    h("span", { text: [t(`상승 ${up} · 하락 ${down}${flat ? ` · 보합 ${flat}` : ""}`, `${up} up · ${down} down${flat ? ` · ${flat} flat` : ""}`), quoted && t(`${quoted} 수집`, `as of ${quoted}`)].filter(Boolean).join(" · ") }));
 
   const kospi = (d.flows || []).find((f) => f.market === "KOSPI");
   const filings = (d.filings?.items || []).length;
