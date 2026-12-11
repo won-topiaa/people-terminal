@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>정치·정책 · worker's terminal</title>
+<meta name="description" content="코스피를 움직일 수 있는 정치·정책 뉴스를 이슈별로 묶고, 이슈마다 영향을 받을 수 있는 업종을 정리합니다.">
+<meta property="og:title" content="정치·정책 · worker's terminal">
+<meta property="og:description" content="코스피를 움직일 수 있는 정치·정책 뉴스를 이슈별로 묶고, 이슈마다 영향을 받을 수 있는 업종을 정리합니다.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="discover.css">
+<link rel="stylesheet" href="politics.css">
+<script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
+</head>
+<body>
+<header class="topbar ws-tools"><div class="tb-pill tb-right"><button class="icon-btn language-btn" id="languageBtn" type="button">EN</button><button class="icon-btn" id="themeBtn" type="button"></button></div></header>
+<main class="ws-page pol-page">
+  <header class="ws-hero"><small class="ws-eyebrow">POLICY WATCH / KR</small>
+    <h1><span data-l="ko">정치·정책</span><span data-l="en">Politics &amp; policy</span></h1>
+    <p><span data-l="ko">한국 증시는 정책과 정치 일정에 민감합니다. 최근 24시간 정치·정책 뉴스를 이슈별로 묶고, 이슈마다 영향을 받을 수 있는 업종을 정리했습니다.</span><span data-l="en">Korean stocks are sensitive to politics and policy. We group the last 24 hours of Korean political and policy news by issue, and note the sectors each one could affect.</span></p>
+  </header>
+  <p id="polStatus" class="muted small" role="status">불러오는 중</p>
+  <button type="button" id="polRetry" class="text-btn" hidden><span data-l="ko">다시 시도</span><span data-l="en">Retry</span></button>
+  <section class="pol-focus" id="polFocus" aria-labelledby="polFocusT" hidden>
+    <h2 id="polFocusT"><span data-l="ko">영향 업종 한눈에</span><span data-l="en">Sectors in focus</span></h2>
+    <div class="pol-legend" aria-hidden="true"><span class="pol-dot positive"></span><span data-l="ko">수혜 가능</span><span data-l="en">Possible tailwind</span>
+      <span class="pol-dot negative"></span><span data-l="ko">부담 가능</span><span data-l="en">Possible headwind</span>
+      <span class="pol-dot mixed"></span><span data-l="ko">엇갈림</span><span data-l="en">Mixed</span></div>
+    <div class="pol-sectors" id="polSectors"></div>
+  </section>
+  <nav id="polFilters" class="idea-filters" aria-label="정치·정책 분류"></nav>
+  <div class="pol-heading" id="polHeading" hidden><p id="polCount" role="status"></p><a href="#" id="polClear" class="idea-back" hidden><span data-l="ko">전체 이슈 보기</span><span data-l="en">Show all issues</span></a></div>
+  <div class="pol-grid" id="polIssues"></div>
+  <p class="pol-note"><span data-l="ko">영향 업종은 기사 제목·요약을 바탕으로 정리한 참고 정보이며, 투자 권유나 주가 예측이 아닙니다. 판단 전에 원문 기사를 확인하세요.</span><span data-l="en">Sector notes summarize headlines for reference only. They are not investment advice or price forecasts. Check the original articles before acting.</span></p>
+</main>
+<script src="i18n.js"></script>
+<script src="common.js"></script>
+<script src="workspace-nav.js"></script>
+<script src="politics.js"></script>
+</body>
+</html>

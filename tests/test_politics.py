@@ -1,0 +1,143 @@
+import unittest
+from datetime import datetime, timedelta
+from unittest.mock import patch
+
+from terminal import politics as P
+from terminal import sources as S
+
+NOW = datetime(2026, 12, 11, 20, 0, tzinfo=S.KST)
+
+
+def item(i, title, feed="press", source="연합뉴스", minutes=0, summary=None):
+    return {"key": P._key(title), "title": title, "source": source, "feed": feed, "link": f"https://example.org/{i}",
+            "published": (NOW - timedelta(minutes=minutes)).isoformat(timespec="minutes"), "summary": summary}
+
+
+ITEMS = [
+    item(0, "상속세법 개정에 지주사 주주환원 확대 기대…SK·삼성물산 주목", feed="google", source="Chosunbiz", minutes=30),
+    item(1, "국회, 상법 개정안 본회의 처리 예고", minutes=10),
+    item(2, "北, 동해상으로 탄도미사일 발사…국방부 대응", minutes=5),
+]
+
+
+# AI에는 새것부터 보낸다: [0] 北 미사일, [1] 상법, [2] 상속세법(SK)
+def digest(*issues):
+    return P.PoliticsDigest(issues=[P.PoliticalIssue(**x) for x in issues])
+
+
+GOOD = digest(
+    {"category": "markets", "headline": "상속세법·상법 개정 논의", "headline_en": "Tax and Commercial Act revisions",
+     "summary": "지주사 주주환원 확대 기대가 나옵니다.", "summary_en": "Holding companies may pay out more.",
+     "impacts": [{"sector": "holding", "direction": "positive", "why": "주주환원이 늘 수 있습니다.", "why_en": "Payouts could rise."}],
+     "companies": ["SK"], "article_ids": [1, 2]},
+    {"category": "security", "headline": "북한 탄도미사일 발사", "summary": "북한이 미사일을 쐈습니다.",
+     "impacts": [{"sector": "defense", "direction": "mixed", "why": "관심이 커질 수 있습니다."}], "article_ids": [0]},
+)
+
+
+class PoliticsFeedTest(unittest.TestCase):
+    def test_google_items_use_the_outlet_and_notices_are_dropped(self):
+        xml = """<rss><channel>
+          <item><title>상속세법 개정에 지주사 주주환원 기대 - 조선비즈</title><source url="https://biz.chosun.com">조선비즈</source>
+            <link>https://news.google.com/rss/articles/a</link><pubDate>Fri, 11 Dec 2026 10:00:00 GMT</pubDate>
+            <description>&lt;a href="x"&gt;link list&lt;/a&gt;</description></item>
+          <item><title>[게시판] 국방부 예비전력 세미나</title><link>https://example.org/b</link>
+            <pubDate>Fri, 11 Dec 2026 10:00:00 GMT</pubDate></item>
+        </channel></rss>""".encode()
+        got = P.parse("google", xml, 10, NOW)
+        self.assertEqual([(x["title"], x["source"], x["feed"], x["summary"], x["published"]) for x in got],
+                         [("상속세법 개정에 지주사 주주환원 기대", "조선비즈", "google", None, "2026-12-11T19:00+09:00")])
+
+    def test_pool_keeps_one_copy_of_recent_headlines_newest_first(self):
+        old = [item(1, "A 법안 통과", minutes=60), item(2, "오래된 기사", minutes=60 * 25)]
+        fresh = [item(3, "A 법안 통과!", minutes=5), item(4, "B 관세 협상", minutes=1)]
+        self.assertEqual([x["title"] for x in P.merge(old, fresh, NOW)], ["B 관세 협상", "A 법안 통과!"])
+
+
+class PoliticsDigestTest(unittest.TestCase):
+    def test_ai_answer_keeps_only_known_labels_real_articles_and_named_companies(self):
+        answer = digest(
+            {"category": "markets", "headline": "상속세법 개정 논의", "headline_en": "Inheritance-tax revision",
+             "summary": "지주사 주주환원 기대가 나옵니다.", "summary_en": "지주사 payouts",
+             "impacts": [{"sector": "holding", "direction": "Positive", "why": "주주환원이 늘 수 있습니다.", "why_en": "Payouts could rise."},
+                         {"sector": "holding", "direction": "negative", "why": "중복"},
+                         {"sector": "crypto", "direction": "positive", "why": "목록 밖"},
+                         {"sector": "brokers", "direction": "up", "why": "방향 밖"}],
+             "companies": ["SK", "삼성물산", "LG"], "article_ids": [0, 1, 0, 9]},
+            {"category": "unknown", "headline": "북한 미사일", "summary": "북한이 미사일을 쐈습니다.", "article_ids": [2]},
+            {"category": "policy", "headline": "근거 없는 이슈", "summary": "없음", "article_ids": [42]},
+        )
+        directory = {"SK": {"code": "034730", "name": "SK", "name_en": "SK Inc."},
+                     "삼성물산": {"code": "028260", "name": "삼성물산", "name_en": "Samsung C&T"},
+                     "LG": {"code": "003550", "name": "LG", "name_en": "LG Corp."}}
+        first, second = P.sanitize(answer, ITEMS, directory)
+        self.assertEqual(first["category"], "markets")
+        self.assertEqual(first["headline_en"], "Inheritance-tax revision")
+        self.assertIsNone(first["summary_en"])
+        self.assertEqual(first["impacts"], [{"sector": "holding", "direction": "positive",
+                                             "why": "주주환원이 늘 수 있습니다.", "why_en": "Payouts could rise."}])
+        self.assertEqual([c["code"] for c in first["companies"]], ["034730", "028260"])
+        self.assertEqual(first["count"], 2)
+        self.assertEqual([a["link"] for a in first["articles"]], ["https://example.org/1", "https://example.org/0"])
+        self.assertEqual(second["category"], "politics")
+        self.assertEqual(second["impacts"], [])
+
+    def test_rules_need_a_political_word_and_a_sector_word(self):
+        pool = [item(1, "정부, 원전 수출 지원 대책 발표"), item(2, "뉴욕증시 급락…나스닥 3%↓"), item(3, "여야, 예산안 처리 합의")]
+        issues = P.rules(pool)
+        self.assertEqual([i["headline"] for i in issues], ["정부, 원전 수출 지원 대책 발표"])
+        self.assertEqual(issues[0]["category"], "policy")
+        self.assertEqual(issues[0]["impacts"], [{"sector": "nuclear_power", "direction": "watch", "why": None, "why_en": None}])
+
+
+class PoliticsRefreshTest(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(setattr, P, "_DATA", P._DATA)
+        P._DATA = {"at": None, "pool": [], "issues": [], "by": None, "errors": []}
+        self.feed = list(ITEMS)
+        patcher = patch.object(P, "_fetch", side_effect=lambda feed, now: self.feed if feed is P.FEEDS[0] else [])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for target, value in (("_directory", {"SK": {"code": "034730", "name": "SK", "name_en": "SK Inc."}}),):
+            p = patch.object(P, target, return_value=value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_ai_is_asked_only_for_new_headlines_and_rules_replace_a_stale_digest(self):
+        with patch.object(P.ai, "enabled", return_value=True), patch.object(P.ai, "structured", return_value=GOOD) as ask:
+            P._DATA = P.refresh(NOW)
+            self.assertEqual((P._DATA["by"], len(P._DATA["issues"]), ask.call_count), ("ai", 2, 1))
+            P._DATA = P.refresh(NOW + timedelta(hours=1))
+            self.assertEqual(ask.call_count, 1)
+
+            self.feed.append(item(5, "정부, 반도체 지원 대책 발표", minutes=-50))
+            ask.side_effect = RuntimeError("quota")
+            P._DATA = P.refresh(NOW + timedelta(hours=1))
+            self.assertEqual((P._DATA["by"], P._DATA["ai_error"], ask.call_count), ("ai", "RuntimeError", 2))
+
+        with patch.object(P.ai, "enabled", return_value=False):
+            P._DATA = P.refresh(NOW + timedelta(hours=13))
+        self.assertEqual(P._DATA["by"], "rules")
+        self.assertIn("정부, 반도체 지원 대책 발표", [i["headline"] for i in P._DATA["issues"]])
+
+    def test_api_waits_for_the_first_collection_then_serves_labels(self):
+        from fastapi.testclient import TestClient
+        import server
+
+        client = TestClient(server.app)
+        self.assertEqual(client.get("/api/politics").status_code, 503)
+        with patch.object(P.ai, "enabled", return_value=True), patch.object(P.ai, "structured", return_value=GOOD):
+            P._DATA = P.refresh(NOW)
+        r = client.get("/api/politics")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers["cache-control"], "no-store")
+        data = r.json()
+        self.assertEqual(data["by"], "ai")
+        self.assertEqual(data["issues"][0]["companies"], [{"code": "034730", "name": "SK", "name_en": "SK Inc."}])
+        self.assertEqual(data["sectors"]["defense"], {"name": "방산", "name_en": "Defense", "discover": "industry/theme-defense"})
+        self.assertNotIn("pool", data)
+        self.assertEqual(client.get("/api/health").json()["politics"]["issues"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

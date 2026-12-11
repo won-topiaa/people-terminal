@@ -1210,7 +1210,7 @@ html.landing-on.workspace .landing { top: var(--top-h); }
 @media (max-width: 959px) {
   :root.workspace { --top-h: 54px; --ws-bottom: calc(56px + env(safe-area-inset-bottom)); }
   .workspace body { padding-bottom: var(--ws-bottom); }
-  .ws-links { position: fixed; inset: auto 0 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0;
+  .ws-links { position: fixed; inset: auto 0 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0;
     padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); border-top: 1px solid var(--line); background: var(--surface); }
   .ws-links a { display: flex; flex-direction: column; justify-content: center; gap: 2px; height: 55px; padding: 0; font: 600 clamp(9px, 2.6vw, 12px) var(--font); }
   .ws-links .ic { display: block; width: 19px; height: 19px; }
@@ -1245,6 +1245,7 @@ html.landing-on.workspace .landing { top: var(--top-h); }
   .workspace .board-head .bh-right { flex: 1 1 200px; gap: 6px; }
 }
 @media (max-width: 374px) { .ws-brand span { display: none; } }
+@media (max-width: 359px) { .ws-links a { letter-spacing: -.03em; } }
 .ws-eyebrow { color: var(--ws-key); font: 650 10px/1.5 var(--font); letter-spacing: .12em; text-transform: uppercase; }
 .ws-action { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 10px 18px; border-radius: 10px;
   border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); font: 650 14px var(--font); text-decoration: none; cursor: pointer; }

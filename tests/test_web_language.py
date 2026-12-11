@@ -97,6 +97,37 @@ ONCHAIN = {"at": NOW, "usdkrw": 1319.4, "errors": [], "source": "Hyperliquid",
                                          {"symbol": "xyz:SKHX", "crypto_long": {"ready": True, "accounts": 5, "median_change_pct": -12.0},
                                           "no_crypto_long": {"ready": True, "accounts": 6, "median_change_pct": -2.0}}]}]}}
 
+POLITICS_LABELS = {
+    "categories": [{"key": "security", "name": "북한·안보", "name_en": "North Korea & security"},
+                   {"key": "diplomacy", "name": "외교·통상", "name_en": "Diplomacy & trade"},
+                   {"key": "markets", "name": "증시 제도", "name_en": "Market rules"}],
+    "sectors": {"market": {"name": "증시 전반", "name_en": "Broad market", "discover": None},
+                "defense": {"name": "방산", "name_en": "Defense", "discover": "industry/theme-defense"},
+                "holding": {"name": "지주사·주주환원", "name_en": "Holding cos & shareholder returns", "discover": None},
+                "travel": {"name": "화장품·여행", "name_en": "Cosmetics & travel", "discover": "industry/theme-beauty"}},
+    "sources": [{"name": "연합뉴스", "name_en": "Yonhap"}, {"name": "구글 뉴스 검색", "name_en": "Google News search"}]}
+
+
+def politics_issue(iid, category, headline, headline_en, impacts, **extra):
+    return {"id": iid, "category": category, "headline": headline, "headline_en": headline_en,
+            "summary": f"{headline} 요약입니다.", "summary_en": f"{headline_en} summary." if headline_en else None,
+            "count": 2, "sources": ["연합뉴스"], "impacts": impacts, "companies": [], "latest": "2026-12-11T18:56+09:00",
+            "articles": [{"title": f"{headline} 원문", "source": "연합뉴스", "source_en": "Yonhap",
+                          "link": f"https://example.org/{iid}", "published": "2026-12-11T18:56+09:00"}], **extra}
+
+
+POLITICS = {"at": "2026-12-11T20:30:00+09:00", "ai_at": "2026-12-11T20:30:00+09:00", "by": "ai", "model": "gemini-test",
+            "hours": 24, "headlines": 170, "partial": False, "issues": [
+    politics_issue("a1", "markets", "상속세법 개정 논의", "Inheritance-tax revision debated",
+                   [{"sector": "holding", "direction": "positive", "why": "주주환원이 늘 수 있습니다.", "why_en": "Payouts could rise."}],
+                   companies=[{"code": "028260", "name": "삼성물산", "name_en": "Samsung C&T"}]),
+    politics_issue("b2", "security", "북한 탄도미사일 발사", "North Korea fires ballistic missiles",
+                   [{"sector": "defense", "direction": "mixed", "why": "관심이 커질 수 있습니다.", "why_en": "Attention could rise."},
+                    {"sector": "market", "direction": "negative", "why": "위험 회피가 커질 수 있습니다.", "why_en": None}]),
+    politics_issue("c3", "diplomacy", "한중 FTA 후속 협상 타결", None,
+                   [{"sector": "travel", "direction": "positive", "why": "중국 관광 수요가 늘 수 있습니다.", "why_en": None}])],
+    **POLITICS_LABELS}
+
 
 # 첫 화면(사이트 소개)은 따로 시험하고, 나머지 시험은 소개를 본 세션으로 대시보드부터 연다
 @unittest.skipUnless(sync_playwright, "optional: install playwright and its Chromium browser")
@@ -118,6 +149,7 @@ class WebLanguageTest(unittest.TestCase):
         self.research = RESEARCH
         self.research_snapshot = None
         self.onchain = ONCHAIN
+        self.politics = POLITICS
         self.chat_status = None
         self.chat_requests = []
         context.route("**/*", self.serve)
@@ -164,7 +196,7 @@ class WebLanguageTest(unittest.TestCase):
             return
         payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": [], "api/stock": STOCK, "api/groups": GROUPS,
                    "api/research": self.research, "data/research.json": self.research_snapshot,
-                   "api/onchain": self.onchain}.get(path)
+                   "api/onchain": self.onchain, "api/politics": self.politics}.get(path)
         if payload is not None and not self.offline:
             route.fulfill(content_type="application/json", body=json.dumps(payload))
         elif path == "" or path in {p.name for p in WEB.iterdir() if p.is_file()}:
@@ -802,7 +834,7 @@ class WebLanguageTest(unittest.TestCase):
         page.locator("#watchTbl .del").click()
         self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('pt.watch.v1'))"), [])
         self.assertTrue(page.locator("#watchInput").is_visible())
-        self.assertEqual(workspace.locator(".ws-links a:visible").count(), 6)
+        self.assertEqual(workspace.locator(".ws-links a:visible").count(), 7)
         self.assertEqual(workspace.locator(".ws-links").bounding_box()["y"], 664)
         self.assertEqual(workspace.get_by_role("link", name="Community").get_attribute("href"), "community.html")
         workspace.get_by_role("link", name="About Workers Terminal").click()
@@ -889,6 +921,63 @@ class WebLanguageTest(unittest.TestCase):
         page.locator("#deskQuotes button").first.click()
         self.assertEqual(page.locator('.m-nav [aria-current="page"]').inner_text(), "Market")
         self.assertEqual(page.locator(".ws-links a[aria-current]").inner_text(), "Dashboard")
+
+    def test_politics_page_groups_issues_by_type_and_sector(self):
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 740})
+        page.goto(SITE + "politics.html?lang=en")
+        page.get_by_role("heading", name="Politics & policy", level=1).wait_for()
+        issues = page.locator("#polIssues article")
+        issues.first.wait_for()
+        workspace = page.get_by_role("navigation", name="Workspace", exact=True)
+        self.assertEqual(workspace.locator(".ws-links a:visible").count(), 7)
+        self.assertEqual(page.locator(".ws-links a[aria-current]").inner_text(), "Politics")
+        self.assertIn("AI digest · 170 headlines in the last 24 hours · Yonhap, Google News search", page.locator("#polStatus").inner_text())
+        self.assertEqual(issues.count(), 3)
+        first = issues.first
+        self.assertEqual(first.get_by_role("heading", level=2).inner_text(), "Inheritance-tax revision debated")
+        self.assertIn("Possible tailwind", first.inner_text())
+        self.assertIn("Payouts could rise.", first.inner_text())
+        self.assertEqual(first.get_by_role("link", name="Samsung C&T").get_attribute("href"), "stock.html?code=028260")
+        self.assertEqual(first.get_by_role("link", name="상속세법 개정 논의 원문").get_attribute("lang"), "ko")
+        # 영어 칸이 비면 한국어 원문을 그대로(한국어로 표시)
+        third = issues.nth(2).get_by_role("heading", level=2)
+        self.assertEqual((third.inner_text(), third.get_attribute("lang")), ("한중 FTA 후속 협상 타결", "ko"))
+        self.assertEqual(issues.nth(1).get_by_role("link", name="Defense").get_attribute("href"), "discover.html#industry/theme-defense")
+
+        focus = page.locator("#polSectors a")
+        self.assertEqual(focus.count(), 4)
+        self.assertEqual(focus.filter(has_text="Defense").get_attribute("aria-label"), "Defense: 1 issue (Mixed 1)")
+        focus.filter(has_text="Defense").click()
+        page.get_by_text("Defense · 1 issue", exact=True).wait_for()
+        self.assertIn("#sector/defense", page.url)
+        self.assertEqual(issues.count(), 1)
+        page.get_by_role("link", name="Show all issues").click()
+        self.assertEqual(issues.count(), 3)
+        page.locator("#polFilters").get_by_role("link", name="Diplomacy & trade 1").click()
+        page.get_by_text("Diplomacy & trade · 1 issue", exact=True).wait_for()
+        self.assertEqual(issues.count(), 1)
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+        page.locator("#languageBtn").click()
+        self.assertEqual(page.get_by_role("heading", level=1).inner_text(), "정치·정책")
+        self.assertEqual(issues.first.get_by_role("heading", level=2).inner_text(), "한중 FTA 후속 협상 타결")
+        self.assertIsNone(issues.first.get_by_role("heading", level=2).get_attribute("lang"))
+
+        self.politics = {**POLITICS_LABELS, "at": "2026-12-11T20:30:00+09:00", "ai_at": None, "by": "rules", "model": None,
+                         "hours": 24, "headlines": 12, "partial": True, "issues": [politics_issue(
+                             "d4", "policy", "정부, 원전 수출 지원 대책", None,
+                             [{"sector": "defense", "direction": "watch", "why": None, "why_en": None}], summary=None)]}
+        page.goto(SITE + "politics.html?lang=en")
+        issues.first.wait_for()
+        self.assertIn("Keyword match · not an AI digest", page.locator("#polStatus").inner_text())
+        self.assertIn("Some sources unavailable", page.locator("#polStatus").inner_text())
+        self.assertIn("Related", issues.first.inner_text())
+        self.assertEqual(page.locator("#polSectors a").get_attribute("aria-label"), "Defense: 1 issue")
+
+        page.route("**/api/politics", lambda route: route.fulfill(status=503, json={"error": "collecting"}))
+        page.goto(SITE + "politics.html?lang=en")
+        page.get_by_text("Collecting political news. We'll try again shortly.", exact=True).wait_for()
 
     def test_discover_collections_preserve_units_zero_and_missing(self):
         page = self.page

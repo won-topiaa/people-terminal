@@ -59,6 +59,7 @@ from terminal import retail as R
 from terminal import life as L
 from terminal import names as N
 from terminal import onchain as OC
+from terminal import politics as PO
 from terminal import onchain_trends as OT
 from terminal import fomc_calendar as FC
 from terminal import bea_calendar as BC
@@ -189,6 +190,7 @@ def tick(now: datetime) -> None:
     X.refresh_soon(now)     # 수출 잠정치(관세청 보도자료): 6시간(발표일 낮엔 1시간)마다
     R.refresh_soon(now)     # 개인 투자자 온도(금융투자협회 예탁금·신용융자): 6시간마다
     K.refresh_soon(now)     # 영어로 읽는 한국 뉴스(한국 언론 영문판 RSS): 30분마다
+    PO.refresh_soon(now)    # 정치·정책 이슈와 영향 업종(정치면 RSS + AI 정리): 1시간마다
     G.refresh_soon(now)     # 그룹 지도(DART 최대주주 현황): 1주일마다
     SP.refresh_soon(now)    # 코인 충격 → 주식 DEX 포지션 관측: 5분 표본, 주소는 메모리에만
     FC.refresh_soon(now)
@@ -305,6 +307,7 @@ async def lifespan(_: FastAPI):
     X.load()
     R.load()
     G.load()
+    PO.load()
     RS.load()
     async with agent_mcp.session_manager.run():
         task = asyncio.create_task(loop())
@@ -384,6 +387,14 @@ def etf_detail() -> JSONResponse:
     if _fresh(state["etf_snap"], "at"):
         return JSONResponse(state["etf_snap"], headers={"Cache-Control": "no-store"})
     return JSONResponse({"error": "ETF 시세를 모으는 중입니다."}, status_code=503)
+
+
+@app.get("/api/politics")
+def politics() -> JSONResponse:
+    data = PO.view()
+    if not data:
+        return JSONResponse({"error": "정치·정책 뉴스를 모으는 중입니다."}, status_code=503, headers={"Cache-Control": "no-store"})
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/research")
@@ -704,7 +715,7 @@ def health() -> dict:
     return {"quotes": m.get("fetched_at"), "news": state["news_at"],
             "briefing": (state["brief"] or {}).get("at"), "world": (state["world"] or {}).get("at"),
             "earnings": EARN.status(), "foreign": F.status(), "filings": FL.status(), "exports": X.status(), "retail": R.status(), "groups": G.status(),
-            "research": RS.status(), "errors": m.get("errors", []), "x": x,
+            "politics": PO.status(), "research": RS.status(), "errors": m.get("errors", []), "x": x,
             # 생활 경제 항목마다 마지막으로 새로 받은 시각(주기대로 갱신되는지 보려고) + 못 받은 것
             "life": {k: datetime.fromtimestamp(t, S.KST).isoformat(timespec="seconds") for k, t in sorted(L.stamps().items(), key=lambda x: x[1])},
             "life_errors": (state["life"] or {}).get("errors", [])}
@@ -802,6 +813,8 @@ EN_META = {
     "discover.html": ("Discover · worker's terminal", "Explore Korean stock collections by industry, valuation, dividends, price moves, foreign flows and shareholder filings."),
     "screener.html": ("Stock screener · worker's terminal", "Filter KOSPI and KOSDAQ stocks by market cap, P/B and dividend yield."),
     "community.html": ("Community · worker's terminal", "Read investor discussions on Workers Terminal. Sign in with Google to start a topic or reply."),
+    "politics.html": ("Korean politics & policy · worker's terminal",
+                      "Korean political and policy news that can move KOSPI, grouped by issue, with the sectors each could affect."),
 }
 
 
