@@ -235,7 +235,7 @@ class KospiTarget(BaseModel):
     target: int = Field(description="코스피 목표치 또는 전망 밴드 상단(포인트, 정수). 예: 1만 → 10000, 5천 → 5000")
     low: Optional[int] = Field(None, description="전망 밴드 하단(포인트, 정수). 없으면 비운다")
     horizon: str = Field("", description="제목에 나온 시점(예: 2027년, 12개월, 연말, 상반기). 없으면 빈 문자열")
-    scenario: str = Field("base", description="base(기본), bull(강세·낙관 시나리오), bear(약세·비관 시나리오) 중 하나")
+    scenario: str = Field("base", description="base(기본), bull(제목에 강세·낙관 시나리오라고 쓴 경우), bear(약세·비관 시나리오) 중 하나. '상단'·'밴드'만 있으면 base")
 
 
 class Extracted(BaseModel):
@@ -307,6 +307,16 @@ def _article(x: dict) -> dict:
     return {"date": x["published"][:10], "title": x["title"], "source": x["source"], "link": x["link"]}
 
 
+_BULL = re.compile(r"강세|낙관|최대|불\s*케이스|bull", re.I)
+_BEAR = re.compile(r"약세|비관|최악|베어|bear", re.I)
+
+
+def _scenario(value: str, title: str) -> str:
+    """강세·약세는 제목에 그 말이 있을 때만(밴드 '상단'을 강세로 잘못 붙이는 것을 막는다)."""
+    v = (value or "").strip().lower()
+    return v if (v == "bull" and _BULL.search(title)) or (v == "bear" and _BEAR.search(title)) else "base"
+
+
 def sanitize(got: Extracted, items: list[dict], directory: dict[str, dict]) -> tuple[list[dict], list[dict]]:
     """AI가 뽑은 것 중 증권사 이름·종목·숫자가 실제 제목에 있는 것만."""
     stocks, kospi = [], []
@@ -338,7 +348,7 @@ def sanitize(got: Extracted, items: list[dict], directory: dict[str, dict]) -> t
         if not broker or not 1000 <= k.target <= 30000 or not _in_title(k.target, title):
             continue
         low = k.low if k.low and k.low < k.target and _in_title(k.low, title) else None
-        scenario = k.scenario.strip().lower() if k.scenario.strip().lower() in ("base", "bull", "bear") else "base"
+        scenario = _scenario(k.scenario, title)
         kospi.append({"broker": broker, "target": k.target, "low": low, "horizon": k.horizon.strip()[:20],
                       "scenario": scenario, **_article(x)})
     return stocks, kospi
@@ -432,7 +442,7 @@ def kospi_view(today: date, level: float | None = None) -> dict | None:
         if rec["date"] < cut or (level and not 0.4 <= rec["target"] / level <= 3):
             continue
         ko, en, region = _name(key)
-        items.append({"broker": ko, "broker_en": en, "region": region, **_label(rec)})
+        items.append({"broker": ko, "broker_en": en, "region": region, **_label(rec), "scenario": _scenario(rec.get("scenario"), rec["title"])})
     if not items:
         return None
     HE.want(x["title"] for x in items)
