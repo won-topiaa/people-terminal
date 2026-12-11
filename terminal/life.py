@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import os
 import time
 from datetime import date, timedelta
@@ -41,6 +42,9 @@ BROAD_DOLLAR = "DTWEXBGS"  # 연준 무역가중 광의 달러지수(재화·서
 FRED_UA = "workers-terminal/1.0 (+https://workersterminal.com)"
 
 _CACHE = S.TTLCache(100)
+# BLS v1은 IP당 하루 25번. 배포·재시작 때마다 다시 묻다가 한도에 걸린 적이 있어 마지막 값을 파일에 둔다
+US_PRICES_PATH = S.CACHE / "us_prices.json"
+US_PRICES_TTL = 6 * 3600
 _FAILED: dict[str, tuple[float, str]] = {}  # 항목 → (못 받은 시각, 오류 이름). 곧바로 다시 두드리지 않게
 
 
@@ -208,6 +212,30 @@ def us_prices(today: date) -> dict:
     return {"cpi": pack("소비자물가", BLS_CPI), "items": [pack("근원물가", BLS_CORE)], "source": "미 노동통계국(BLS)"}
 
 
+def _saved_us_prices() -> tuple[float, dict] | None:
+    try:
+        d = json.loads(US_PRICES_PATH.read_text(encoding="utf-8"))
+        return float(d["fetched"]), d["data"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def us_prices_kept(today: date) -> dict:
+    """파일에 둔 값이 6시간 안이면 그것을, 아니면 BLS에 묻고 파일을 바꾼다(다시 켜도 한도를 쓰지 않게)."""
+    saved = _saved_us_prices()
+    if saved and time.time() - saved[0] < US_PRICES_TTL:
+        return saved[1]
+    data = us_prices(today)
+    try:
+        US_PRICES_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = US_PRICES_PATH.with_name(US_PRICES_PATH.name + ".tmp")
+        tmp.write_text(json.dumps({"fetched": time.time(), "data": data}, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, US_PRICES_PATH)
+    except OSError:
+        pass
+    return data
+
+
 def broad_dollar_from_csv(text: str) -> dict:
     """FRED CSV의 광의 달러지수를 날짜순으로 정리하고 최근 30거래일 값을 돌려준다."""
     series = []
@@ -310,12 +338,12 @@ def stamps() -> dict[str, float]:
 def collect(today: date) -> dict:
     errors: list[str] = []
 
-    def safe(label: str, ttl: float, fn):
+    def safe(label: str, ttl: float, fn, fallback=None):
         now = time.time()
         fail = _FAILED.get(label)
         if fail and now - fail[0] < retry_after(ttl):
             errors.append(f"{label}: {fail[1]}")
-            return _CACHE.peek(label)
+            return _CACHE.peek(label) or (fallback and fallback())
         try:
             val = cached(label, ttl, fn)
             _FAILED.pop(label, None)
@@ -323,7 +351,7 @@ def collect(today: date) -> dict:
         except Exception as e:  # 못 받으면 직전 값을 계속 보여 준다
             _FAILED[label] = (now, type(e).__name__)
             errors.append(f"{label}: {type(e).__name__}")
-            return _CACHE.peek(label)
+            return _CACHE.peek(label) or (fallback and fallback())
 
     return {"rates": safe("금리", 3 * 3600, lambda: rates(today)),
             "prices": safe("물가", 6 * 3600, lambda: prices(today)),
@@ -336,7 +364,8 @@ def collect(today: date) -> dict:
             "us2y": safe("미 국채 2년", 50, lambda: S.market_index("bond", "US2YT=RR", "us2y", "미 국채 2년", "%")),
             "usd_broad": safe("미 연준 광의 달러지수", 6 * 3600, lambda: broad_dollar(today)),
             "semiconductor_exports": safe("반도체 수출금액지수", 6 * 3600, lambda: semiconductor_exports(today)),
-            "us_prices": safe("미국 물가", 6 * 3600, lambda: us_prices(today)),
+            "us_prices": safe("미국 물가", US_PRICES_TTL, lambda: us_prices_kept(today),
+                              lambda: (_saved_us_prices() or (0, None))[1]),  # 다시 켠 뒤 실패해도 파일의 마지막 값
             "fomc_market": safe("FOMC 예측시장", 300, PR.fomc),
             "cpi_market": safe("미국 CPI 예측시장", 300, PR.cpi),
             "errors": errors}

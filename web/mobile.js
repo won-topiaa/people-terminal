@@ -323,7 +323,7 @@ function mMarket(d) {
 // ---------------------------------------------------------------- 뉴스
 
 // 이슈 태그: 영어 화면이면 영어 태그(영어 제목은 있는데 영어 태그가 없으면 한국어 태그는 빼고)
-const mTags = (c) => (language === "en" ? ((c.tags_en || []).length ? c.tags_en : c.headline_en ? [] : c.tags || []) : c.tags || []);
+const mTags = (c) => (language === "en" ? c.tags_en || [] : c.tags || []);
 function mNews(d) {
   const chips = [["kr", "국내 이슈"], ["world", "해외 기사"], ["filings", "공시"], ["cal", "일정·실적"]];
   if (language === "en" && (d.kr_en || {}).items) chips.splice(1, 0, ["kren", "Korea (EN)"]);  // 한국 언론 영문판(영어 화면만)

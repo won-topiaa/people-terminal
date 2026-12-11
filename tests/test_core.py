@@ -1,6 +1,8 @@
 """네트워크 없이 도는 순수 로직 시험.  .venv/bin/python -m unittest -v"""
+import tempfile
 import unittest
 from datetime import date, datetime
+from pathlib import Path
 
 from terminal import briefing as B
 from terminal import news as N
@@ -204,8 +206,33 @@ class SurgeTest(unittest.TestCase):
         self.assertIn("d:KOSPI:down:0", m1)
         m2 = B.surge_marks(market(kospi=-2.6), "d")
         self.assertIn("d:KOSPI:down:1", m2)
-        self.assertIn("d:foreign:sell:1", B.surge_marks(market(foreign=-5200), "d"))
-        self.assertEqual(B.surge_marks(market(foreign=-4900), "d"), {})
+        self.assertIn("2026-11-18:foreign:sell:1", B.surge_marks(market(foreign=-5200), "2026-11-18"))
+        self.assertEqual(B.surge_marks(market(foreign=-4900), "2026-11-18"), {})
+
+    def test_previous_session_numbers_are_not_todays_surge(self):
+        # 장 전엔 네이버가 지난 거래일 등락·수급을 그대로 준다. 오늘 표시로 남기면 장중 급변 때 긴급 브리핑이 막힌다
+        m = market(kospi=-2.0, foreign=-5200)
+        m["indices"][0]["as_of"] = "2026-11-18T15:30:00+09:00"
+        self.assertEqual(B.surge_marks(m, "2026-11-19"), {})
+        self.assertEqual(set(B.surge_marks(m, "2026-11-18")), {"2026-11-18:KOSPI:down:0", "2026-11-18:foreign:sell:1"})
+
+
+class GoogleNewsPauseTest(unittest.TestCase):
+    def test_429_pauses_every_google_news_caller(self):
+        import requests
+        from unittest import mock
+        from terminal import sources as S
+        self.addCleanup(setattr, S._GNEWS, "paused_until", 0.0)
+        limited = requests.Response()
+        limited.status_code = 429
+        with mock.patch("requests.adapters.HTTPAdapter.send", return_value=limited) as send:
+            self.assertEqual(S._S.get("https://news.google.com/rss/search?q=a").status_code, 429)
+            self.assertTrue(S.gnews_paused())
+            with self.assertRaises(requests.ConnectionError):
+                W._S.get("https://news.google.com/rss/search?q=b")  # 해외 기사도 같은 세션: 15분 동안 묻지 않는다
+            self.assertEqual(send.call_count, 1)
+            S._S.get("https://m.stock.naver.com/x")  # 다른 곳은 그대로
+            self.assertEqual(send.call_count, 2)
 
 
 class TemperatureTest(unittest.TestCase):
@@ -906,6 +933,8 @@ class UsLifeTest(unittest.TestCase):
         names = ["rates", "prices", "house", "fear_greed", "fx", "fed", "us_mortgage", "us_prices", "broad_dollar"]
         saved = {n: getattr(L, n) for n in names}
         saved_semi, saved_mi, saved_lt, saved_st = L.SEMI.semis, S.market_index, L.time, S.time
+        tmp = tempfile.TemporaryDirectory()
+        saved_path, L.US_PRICES_PATH = L.US_PRICES_PATH, Path(tmp.name) / "us_prices.json"
         try:
             for n in names:
                 setattr(L, n, lambda *a: {})
@@ -936,7 +965,19 @@ class UsLifeTest(unittest.TestCase):
             self.assertEqual((calls["bls"], got["us_prices"]["cpi"]["value"]), (n + 1, n + 1))  # 1시간 뒤 다시 받음
             self.assertNotIn("미국 물가: EcosError", got["errors"])
             self.assertEqual(set(L.stamps()) >= {"미국 기준금리", "미국 물가", "환율"}, True)
+            # 다시 켠 뒤(메모리 캐시가 빈 상태): 6시간 안이면 BLS에 묻지 않고 파일 값, 실패해도 파일의 마지막 값
+            L._CACHE.clear(); L._FAILED.clear()
+            got = L.collect(today)
+            self.assertEqual((calls["bls"], got["us_prices"]["cpi"]["value"]), (n + 1, n + 1))
+            L._CACHE.clear(); L._FAILED.clear()
+            clock.t += 7 * 3600
+            fail["bls"] = True
+            got = L.collect(today)
+            self.assertEqual((calls["bls"], got["us_prices"]["cpi"]["value"]), (n + 2, n + 1))
+            self.assertIn("미국 물가: EcosError", got["errors"])
         finally:
+            L.US_PRICES_PATH = saved_path
+            tmp.cleanup()
             for n, f in saved.items():
                 setattr(L, n, f)
             L.SEMI.semis, S.market_index, L.time, S.time = saved_semi, saved_mi, saved_lt, saved_st
@@ -1871,7 +1912,7 @@ class EnglishTest(unittest.TestCase):
         self.assertEqual(b["reason_en"], "Scheduled")
         self.assertEqual(len(b["lines_en"]), len(b["lines"]))
         self.assertNoHangul(b["lines_en"])
-        marks = B.surge_marks(market(kospi=-1.6, foreign=-5200), "d", "en")
+        marks = B.surge_marks(market(kospi=-1.6, foreign=-5200), "2026-11-18", "en")
         self.assertEqual(sorted(marks.values()), ["Foreign investors net sold ₩520.0bn", "KOSPI -1.60%"])
 
     def test_ai_clusters_drop_english_with_hangul(self):
@@ -2694,6 +2735,22 @@ class OnchainTest(unittest.TestCase):
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["markets"]["SKHX"]["oi_usd"], 2000)
             self.assertNotIn("wallet", repr(rows))
+
+    def test_onchain_missing_market_keeps_last_hourly_chart(self):
+        from unittest import mock
+        from terminal import onchain_trends as OT
+        cache = OT.S.TTLCache(1)
+        cache.put("hourly", [{"at": "kept"}])
+        cache._d["hourly"] = (0, cache._d["hourly"][1])  # 15분이 지나 다시 읽을 때
+
+        def candles(body):
+            if body["req"]["coin"] == "ETH":
+                raise OSError("down")
+            return [{"t": 0, "c": "1"}]
+        with mock.patch.object(OT.OC, "_post", side_effect=candles), mock.patch.object(OT, "_cache", cache), \
+                mock.patch.object(OT, "_read", return_value=[]):
+            self.assertEqual(OT.view()["prices"], [{"at": "kept"}])
+        self.assertEqual(cache._d["hourly"][0], 0)  # 빈 차트로 덮지 않았다
 
     def test_spillover_shock_threshold_and_freshness(self):
         from terminal import spillover as SP

@@ -99,15 +99,20 @@ def _prices() -> list[dict]:
                     and row["t"] < closed_before]
         except Exception as error:
             log.warning("On-chain hourly candles unavailable (%s): %s", symbol, type(error).__name__)
-            return []
+            return None
     symbols = ("BTC", "ETH", "xyz:SKHX", "xyz:SMSN")
     with ThreadPoolExecutor(max_workers=4) as pool:
         series = dict(zip(symbols, pool.map(fetch, symbols)))
+    if any(rows is None for rows in series.values()):  # 한 시장이라도 빠지면 겹치는 시간이 없다: 빈 차트를 15분 두지 않는다
+        raise RuntimeError("hourly candles incomplete")
     return aligned_prices(series)
 
 
 def view() -> dict:
-    prices = _cache.get("hourly", 15 * 60, _prices)
+    try:
+        prices = _cache.get("hourly", 15 * 60, _prices)
+    except RuntimeError:
+        prices = _cache.peek("hourly", [])
     with _lock:
         history = _read()
     cutoff = datetime.now(timezone.utc) - timedelta(hours=48)

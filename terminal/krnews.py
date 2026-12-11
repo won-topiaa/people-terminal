@@ -11,7 +11,6 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
-from . import sources as S
 from . import world as W
 
 FEEDS = [  # (이름, 주소, 거르기: True면 증시·경제 말이 든 제목만)

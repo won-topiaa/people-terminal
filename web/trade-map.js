@@ -40,8 +40,10 @@ const syncTradeMapTheme = () => document.querySelectorAll(".trade-map image").fo
 new MutationObserver(syncTradeMapTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncTradeMapTheme);
 // view({x, y, w}) = 지도에서 보이는 칸. 점·화살표·이름은 화면 좌표로 다시 그려서 확대해도 크기가 그대로다
+let flowMapSeq = 0;
 function flowMap(rows, countries, { flow = "X", partner = null, onSelect = null, view = { x: 0, y: 0, w: mapWidth } } = {}) {
   const out = flow === "X";
+  const uid = `${flow}-${++flowMapSeq}`;
   const title = out ? t("한국에서 교역국으로 향하는 수출 화살표", "Arrows showing exports from Korea to trading partners")
     : t("교역국에서 한국으로 향하는 수입 화살표", "Arrows showing imports from trading partners into Korea");
   const marker = (id, width, height) => svg("marker", { id, viewBox: "0 0 24 20", markerWidth: width,
@@ -52,7 +54,7 @@ function flowMap(rows, countries, { flow = "X", partner = null, onSelect = null,
   const layer = svg("g", { class: "trade-layer" });
   const map = svg("svg", { class: `trade-map ${out ? "export" : "import"}`, viewBox: `0 0 ${mapWidth} ${mapHeight}`,
     role: "img", "aria-label": title },
-  svg("defs", {}, marker(`tradeArrow${flow}`, 24, 20), marker(`tradeArrowNear${flow}`, 17, 14)), image, layer);
+  svg("defs", {}, marker(`tradeArrow${uid}`, 24, 20), marker(`tradeArrowNear${uid}`, 17, 14)), image, layer);
   map.setView = (next) => { view = next; draw(); };
   draw();
   return map;
@@ -99,7 +101,7 @@ function flowMap(rows, countries, { flow = "X", partner = null, onSelect = null,
         d: `M ${out ? origin : dest} Q ${control} ${out ? dest : origin}`,
         class: `trade-route${active ? " selected" : outside ? "" : " secondary"}`,
         "stroke-width": (1.6 + 7.4 * Math.sqrt(row.usd / rows[0].usd)).toFixed(2),
-        "marker-end": length < 56 ? `url(#tradeArrowNear${flow})` : `url(#tradeArrow${flow})`, "data-partner": row.code
+        "marker-end": length < 56 ? `url(#tradeArrowNear${uid})` : `url(#tradeArrow${uid})`, "data-partner": row.code
       });
       if (active) routes.push(route);
       else routes.unshift(route);

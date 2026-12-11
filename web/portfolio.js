@@ -249,7 +249,7 @@
           h("td", null, h("span", { text: local(x, x.price) }), h("small", { text: `${t("평균", "Avg")} ${local(x, x.avg_price)} · ${shares(x.shares)}${t("주", " sh")}` })),
           h("td", { text: `${fmt(x.weight_pct, 1)}%` }),
           h("td", { class: "pf-last" }, latest ? [h("span", { text: `${latest.kind === "filing" ? t("공시", "Filing") : t("뉴스", "News")} · ${ago(latest.at)}` }),
-            h("a", { href: latest.url, target: "_blank", rel: "noopener noreferrer", text: newsTitle(latest) })] : h("small", { text: news ? "-" : "…" })),
+            link(latest.url, null, newsTitle(latest))] : h("small", { text: news ? "-" : "…" })),
           h("td", { class: "pf-trend" }, partSpark(i)));
       })));
   }
@@ -338,7 +338,7 @@
           h("div", { class: "pf-feed-top" }, who.map(([holding, i]) => badge(holding, i)),
             h("b", { text: who.map(([holding]) => nameOf(holding)).join(" · ") }),
             h("small", { text: [x.kind === "filing" ? t(x.label || "공시", x.label_en || "Filing") : t("뉴스", "Live News"), x.source, ago(x.at)].filter(Boolean).join(" · ") })),
-          h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer", class: "pf-feed-title", text: newsTitle(x) }),
+          link(x.url, { class: "pf-feed-title" }, newsTitle(x)),
           (language === "en" ? x.summary_en : x.summary) ? h("p", { class: "muted small", text: language === "en" ? x.summary_en : x.summary }) : null);
       })),
       h("p", { class: "muted small", text: t("출처: 네이버 증권 종목 뉴스, DART 공시. 원문은 한국어입니다.",

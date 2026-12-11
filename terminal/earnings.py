@@ -324,6 +324,7 @@ def kr_events(today: date, prev: list[dict]) -> tuple[list[dict], list[str]]:
             out += [e for e in prev if e.get("country") == "KR" and e.get("name") == name]
             continue
         found: dict[str, dict] = {}
+        doc_failed = False
         for it in sorted(rows.get("list") or [], key=lambda x: x["rcept_no"]):
             if "기업설명회" not in it["report_nm"]:
                 continue
@@ -332,6 +333,7 @@ def kr_events(today: date, prev: list[dict]) -> tuple[list[dict], list[str]]:
                 ir, err = _try(_ir_doc, rno)
                 if err:
                     errs.append(f"{name} 본문 {err}")
+                    doc_failed = True
                     continue
                 cache[rno] = ir
             ir = cache[rno]
@@ -345,6 +347,9 @@ def kr_events(today: date, prev: list[dict]) -> tuple[list[dict], list[str]]:
                               "calendar_as_of": today.isoformat(),
                               "country": "KR", "kind": "earnings", "stars": stars, "why": why, "what": ir["purpose"],
                               "source": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={rno}"}
+        if doc_failed and not found:  # 설명회 본문을 못 읽었으면 직전에 알던 일정을 그대로 둔다
+            out += [e for e in prev if e.get("country") == "KR" and e.get("name") == name]
+            continue
         out += list(found.values())
     cut = (today - timedelta(days=120)).strftime("%Y%m%d")
     cache = {k: v for k, v in cache.items() if k[:8] >= cut}

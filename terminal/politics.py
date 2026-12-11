@@ -342,7 +342,7 @@ def refresh(now: datetime) -> dict:
             "model": prev.get("model"), "ai_at": prev.get("ai_at"), "asked": prev.get("asked") or [], "ai_error": None,
             "errors": [f"정치 뉴스: {', '.join(errs[:3])}"] if errs else []}
     fresh_keys = set(keys) - set(data["asked"])
-    failed = len(errs) == len(FEEDS)
+    failed = len(errs) * 2 > len(FEEDS)  # 절반 넘게 실패(대개 구글 뉴스 429)면 1시간 대신 RETRY 뒤 다시
     if ai.enabled() and cand and (fresh_keys or data["by"] != "ai"):
         try:
             got = _ask(cand)

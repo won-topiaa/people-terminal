@@ -47,6 +47,33 @@ _S.mount(COINBASE + "/", HTTPAdapter(max_retries=Retry(
     allowed_methods=frozenset({"GET"}), backoff_factor=0.3,
 )))
 
+GNEWS_PAUSE = 15 * 60
+
+
+class _GoogleNews(HTTPAdapter):
+    """구글 뉴스는 시장 뉴스·해외 기사·정치·목표가·X 후보가 이 세션으로 같이 묻는다. 한꺼번에 몰려 429를 받지 않게
+    동시에 4개까지만 묻고(나머지는 기다린다), 429를 받으면 15분 동안 아무도 묻지 않는다(그동안 모듈마다 직전 값)."""
+
+    def __init__(self):
+        super().__init__(pool_maxsize=4, pool_block=True)
+        self.paused_until = 0.0
+
+    def send(self, request, **kwargs):
+        if time.monotonic() < self.paused_until:
+            raise requests.ConnectionError("Google News paused after 429")
+        r = super().send(request, **kwargs)
+        if r.status_code == 429:
+            self.paused_until = time.monotonic() + GNEWS_PAUSE
+        return r
+
+
+_GNEWS = _GoogleNews()
+_S.mount("https://news.google.com/", _GNEWS)
+
+
+def gnews_paused() -> bool:
+    return time.monotonic() < _GNEWS.paused_until
+
 
 
 class TTLCache:

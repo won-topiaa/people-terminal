@@ -374,7 +374,7 @@ def refresh(now: datetime) -> dict:
     todo = [x for x in pool if x["key"] not in asked and relevant(x)]
     stocks = {c: dict(v) for c, v in (prev.get("stocks") or {}).items()}
     kospi = dict(prev.get("kospi") or {})
-    failed = len(errs) == len(FEEDS)
+    failed = len(errs) * 2 > len(FEEDS)  # 절반 넘게 실패(대개 구글 뉴스 429)면 6시간 대신 30분 뒤 다시
     if ai.enabled() and todo:
         directory = _directory()
         for i in range(0, len(todo), BATCH):

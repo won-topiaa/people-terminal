@@ -27,7 +27,7 @@ import requests
 from pydantic import BaseModel, Field
 
 from . import ai
-from .sources import KST, _S
+from .sources import KST, _S, gnews_paused
 
 log = logging.getLogger("terminal.world")
 
@@ -183,7 +183,7 @@ def _safe_fetch(feed):
         try:
             return _fetch(feed)
         except requests.RequestException as e:  # 구글 뉴스가 가끔(갱신의 7%쯤) 한 번 거절한다: 잠깐 쉬고 한 번 더
-            if attempt:
+            if attempt or gnews_paused():  # 429로 쉬는 중이면 다시 묻지 않는다
                 return e
             time.sleep(RETRY_AFTER)
         except Exception as e:  # 한 곳이 막혀도 나머지는 보여 준다

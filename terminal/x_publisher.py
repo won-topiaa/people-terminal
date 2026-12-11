@@ -98,6 +98,7 @@ STORE = S.CACHE / "x" / "publish.json"
 TOKENS = S.CACHE / "x" / "oauth2.json"   # 갱신될 때마다 바뀌는 OAuth 2.0 토큰(0600). 지우면 .env의 갱신 토큰부터 다시
 _lock = threading.Lock()
 _tok_lock = threading.Lock()
+_collect_lock = threading.Lock()
 _DATA: dict = {"at": None, "candidates": [], "errors": []}
 
 
@@ -613,27 +614,28 @@ def post_tweet(text: str) -> str:
 def collect(now: datetime | None = None, force: bool = False) -> dict:
     """후보를 모아 10분 재사용한다. 바깥이 죽어도 예외 없이 그때까지의 결과와 오류를 돌려준다."""
     global _DATA
-    now = now or S.now_kst()
-    cached = _DATA
-    if not force and cached.get("at"):
+    with _collect_lock:  # 두 요청이 겹쳐도 바깥(구글 뉴스 등 32곳)엔 한 번만 묻는다
+        now = now or S.now_kst()
+        cached = _DATA
+        if not force and cached.get("at"):
+            try:
+                if now - datetime.fromisoformat(cached["at"]) < TTL:
+                    return cached
+            except (TypeError, ValueError):
+                pass
+        items, errors = fetch_all()
         try:
-            if now - datetime.fromisoformat(cached["at"]) < TTL:
-                return cached
-        except (TypeError, ValueError):
-            pass
-    items, errors = fetch_all()
-    try:
-        posts = _recent(_load()["posts"], now, days=DEDUPE_DAYS)  # 중복은 최근 이틀만 본다
-        cands = stories(items, now, posts, limit=LIMIT)
-        _with_excerpts(cands)  # 새 후보가 없으면 옛 후보를 다시 보여 주지 않는다(시간 지난 기사가 올라가지 않게)
-    except Exception as e:
-        log.exception("X 후보 만들기 실패")
-        errors.append(f"후보: {type(e).__name__}")
-        cands = []
-    data = {"at": now.isoformat(timespec="seconds"), "candidates": cands, "errors": errors,
-            "count": len(items)}
-    _DATA = data
-    return data
+            posts = _recent(_load()["posts"], now, days=DEDUPE_DAYS)  # 중복은 최근 이틀만 본다
+            cands = stories(items, now, posts, limit=LIMIT)
+            _with_excerpts(cands)  # 새 후보가 없으면 옛 후보를 다시 보여 주지 않는다(시간 지난 기사가 올라가지 않게)
+        except Exception as e:
+            log.exception("X 후보 만들기 실패")
+            errors.append(f"후보: {type(e).__name__}")
+            cands = []
+        data = {"at": now.isoformat(timespec="seconds"), "candidates": cands, "errors": errors,
+                "count": len(items)}
+        _DATA = data
+        return data
 
 
 def candidates(now: datetime | None = None, limit: int = LIMIT, force: bool = False) -> dict:

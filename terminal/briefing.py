@@ -805,13 +805,13 @@ def surge_marks(market: dict, today: str, lang: str = "ko") -> dict[str, str]:
     for code in ("KOSPI", "KOSDAQ"):
         q = find(market["indices"], code)
         p = (q or {}).get("change_pct")
-        if p is None or abs(p) < SURGE_PCT:
+        if p is None or abs(p) < SURGE_PCT or (q.get("as_of") or today)[:10] != today:  # 지난 거래일 등락은 급변이 아니다
             continue
         level = int(abs(p) - SURGE_PCT)  # 1.5%, 2.5%, 3.5% … 마다 한 번
         marks[f"{today}:{code}:{'up' if p > 0 else 'down'}:{level}"] = f"{EN_INDEX[code] if lang == 'en' else q['name']} {pct(p)}"
     fl = find(market["flows"], "KOSPI")
     f = (fl or {}).get("foreign")
-    if f is not None and abs(f) >= FOREIGN_EOK:
+    if f is not None and abs(f) >= FOREIGN_EOK and (fl.get("date") or today) == today:
         level = int(abs(f) // FOREIGN_EOK)
         marks[f"{today}:foreign:{'buy' if f > 0 else 'sell'}:{level}"] = (
             f"Foreign investors net {'bought' if f > 0 else 'sold'} {eok_en(f)}" if lang == "en"

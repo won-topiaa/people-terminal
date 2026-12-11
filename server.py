@@ -255,7 +255,8 @@ def tick(now: datetime) -> None:
             log.warning("해외 기사 수집 실패, 직전 목록 유지: %s", e)
 
     today = now.date().isoformat()
-    marks = B.surge_marks(market, today) if quotes_ok else {}
+    # 장중에만 본다: 장 전엔 네이버가 지난 거래일 등락을 그대로 줘서, 그걸 오늘 표시로 남기면 정작 장중 급변에 긴급 브리핑이 안 나간다
+    marks = B.surge_marks(market, today) if quotes_ok and mode == "LIVE" else {}
     new_marks = {k: v for k, v in marks.items() if k not in state["fired"]}
     if new_marks or any(not k.startswith(today) for k in state["fired"]):
         state["fired"] = {k for k in state["fired"] | set(marks) if k.startswith(today)}  # 지난날 표시는 버린다

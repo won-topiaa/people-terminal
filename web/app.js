@@ -1326,7 +1326,7 @@ document.querySelectorAll("#calSeg button").forEach((b) => b.addEventListener("c
 
 // 못 읽은 출처 한 줄('코스피 수급: HTTPError', '해외 The Guardian: HTTPError')의 이름 부분만 옮긴다
 const errText = (e) => language === "ko" ? e : String(e).replace(/^해외 /, "World news: ").replace(/^실적\((국내|미국)\)/, (_, c) => `Earnings (${c === "국내" ? "Korea" : "US"})`)
-  .replace(/^([^:]+)(?=:)/, (label) => t(label));
+  .replace(/^([^:]+)(?=:)/, (label) => (/[가-힣]/.test(t(label)) ? "Data source" : t(label)));
 function renderFoot(d) {
   const u = d.updated || {};
   $("#updated").textContent = `${t("시세", "Quotes")} ${hm(u.quotes)} · ${t("뉴스")} ${hm(u.news)} · ${t("브리핑")} ${hm(u.briefing)}${t("", " KST")}`;
