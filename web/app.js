@@ -395,7 +395,8 @@ const IND = [
   ["us10y", "미 국채 10년", "금리", "미국 금리 채권"], ["us10y2y", "미 국채 장단기 금리차 (10Y-2Y)", "금리", "미국 장단기 금리 역전 채권"],
   ["usd_broad", "미 연준 광의 달러지수", "환율", "미국 달러 지수 broad fred dtwexbgs"],
   ["base", "기준금리", "금리", "한국은행 금통위"], ["deposit", "예금 금리", "금리", "정기예금"],
-  ["mortgage", "주담대 금리", "금리", "주택담보대출 대출"], ["credit", "신용대출 금리", "금리", "대출"], ["ktb3y", "국고채 3년", "금리", "채권"],
+  ["mortgage", "주담대 금리", "금리", "주택담보대출 대출"], ["credit", "신용대출 금리", "금리", "대출"], ["ktb3y", "국고채 3년", "금리", "채권"], ["ktb10y", "국고채 10년", "금리", "채권 장기"],
+  ["krus10y", "한미 10년 금리차", "금리", "한국 미국 금리차 환율 원달러"],
   ["cpi", "소비자물가", "물가", "cpi 인플레이션"], ["living", "생활물가", "물가", "인플레이션"], ["core", "근원물가", "물가", "인플레이션"],
   ["fed", "미국 기준금리", "금리", "연준 fomc 미국 금리"], ["us2y", "미 국채 2년", "금리", "미국 금리 채권"],
   ["us_mortgage", "미국 30년 주담대", "금리", "미국 모기지 주택담보대출"],
@@ -435,7 +436,7 @@ function indView(id, d) {
   const r = L.rates;
   if (id === "base") return r ? { value: `${r.base.value.toFixed(2)}%`, chg: r.next_mpc ? `${t("금통위", "BOK")} D-${r.next_mpc.d_day}` : "", tone: "flat", at: r.base.as_of } : none;
   const ri = r && r.items.find((x) => x.key === id);
-  if (ri) { const dd = id === "ktb3y" ? 3 : 2; return { value: `${ri.value.toFixed(dd)}%`, chg: pp(ri.change, dd), tone: tone(ri.change), at: ri.as_of }; }
+  if (ri) { const dd = bondDd(id); return { value: rateText(ri, dd), chg: pp(ri.change, dd), tone: tone(ri.change), at: ri.as_of }; }
   const U = L.us_rates;
   if (id === "fed") return U?.policy ? { value: fedRange(U.policy), chg: "", tone: "flat", at: U.policy.as_of } : none;  // 범위가 길어 등락 칸까지 쓴다
   const ui = U && U.items.find((x) => x.key === id);
@@ -647,7 +648,10 @@ function kv(name, when, value, chg, cls) {
 // 금리·물가 칸의 [국내·미국]. 둘 다 있을 때만 버튼을 보이고, 한쪽만 있으면 그쪽을 보인다
 const lifeC = { rates: "KR", prices: "KR" };
 const fedRange = (p) => `${p.low.toFixed(2)}~${p.high.toFixed(2)}%`;
-const bondDd = (key) => (["ktb3y", "us2y", "us10y", "us10y2y"].includes(key) ? 3 : 2);
+const bondDd = (key) => (["ktb3y", "ktb10y", "krus10y", "us2y", "us10y", "us10y2y"].includes(key) ? 3 : 2);
+const DAILY_RATE = new Set(["ktb3y", "ktb10y", "krus10y"]);
+// 한미 금리차는 %p(부호 붙여), 나머지 금리는 %
+const rateText = (x, dd) => (x.key === "krus10y" ? `${x.value > 0 ? "+" : ""}${x.value.toFixed(dd)}%p` : `${x.value.toFixed(dd)}%`);
 function lifeSeg(id, kr, us) {
   const s = $(`#${id}Seg`);
   s.hidden = !(kr && us);
@@ -713,7 +717,7 @@ function renderLife(d) {
     if (r.next_mpc) $("#mpcChip").textContent = `${t("금통위", "BOK")} ${md(r.next_mpc.date)} · D-${r.next_mpc.d_day}`;
     $("#ratesTbl").replaceChildren(...r.items.map((x) => {
       const dd = bondDd(x.key);
-      return kv(x.name, x.key === "ktb3y" ? md(x.as_of) : mon(x.as_of), `${x.value.toFixed(dd)}%`, pp(x.change, dd), tone(x.change));
+      return kv(x.name, DAILY_RATE.has(x.key) ? md(x.as_of) : mon(x.as_of), rateText(x, dd), pp(x.change, dd), tone(x.change));
     }));
   }
   $("#prices").hidden = !L.prices && !L.us_prices;

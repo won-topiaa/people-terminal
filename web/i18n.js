@@ -44,7 +44,7 @@ const EN_COPY = {
   "유로 환율": "EUR/KRW", "위안 환율": "CNY/KRW", "원": "KRW", "원/엔(100엔)": "100 JPY/KRW", "원/유로": "EUR/KRW", "원/위안": "CNY/KRW",
   "미 국채 10년": "US 10Y Treasury", "미 국채 2년": "US 2Y Treasury", "미 국채 장단기 금리차 (10Y-2Y)": "US Treasury 10Y–2Y spread",
   "미 연준 광의 달러지수": "Fed broad dollar index", "기준금리": "BOK policy rate",
-  "예금 금리": "Deposit rate", "주담대 금리": "Mortgage rate", "신용대출 금리": "Personal loan rate", "국고채 3년": "Korea 3Y Treasury",
+  "예금 금리": "Deposit rate", "주담대 금리": "Mortgage rate", "신용대출 금리": "Personal loan rate", "국고채 3년": "Korea 3Y Treasury", "국고채 10년": "Korea 10Y Treasury", "한미 10년 금리차": "KR–US 10Y spread",
   "소비자물가": "CPI", "생활물가": "Living costs", "근원물가": "Core CPI", "미국 기준금리": "Fed funds rate",
   "미국 30년 주담대": "US 30Y mortgage", "미국 소비자물가": "US CPI", "미국 근원물가": "US core CPI", "유가(WTI)": "WTI crude", "비트코인": "Bitcoin",
   "공포탐욕지수(CNN)": "CNN Fear & Greed", "실질 공포탐욕 S&P 500": "Real Fear & Greed: S&P 500", "실질 공포탐욕 나스닥 100": "Real Fear & Greed: Nasdaq 100",

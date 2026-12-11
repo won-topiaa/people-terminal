@@ -91,12 +91,24 @@ def _life(market: dict, life: dict | None, checkpoints: list[dict]) -> dict:
     rates = life.get("rates")
     if rates:
         mpc = next((e for e in checkpoints if "금통위" in e["title"]), None)
-        rates = {**rates, "next_mpc": {"date": mpc["date"], "d_day": mpc["d_day"]} if mpc else None}
+        rates = {**rates, "next_mpc": {"date": mpc["date"], "d_day": mpc["d_day"]} if mpc else None,
+                 "items": rates["items"] + _kr_us_spread(rates, B.find(market["macro"], "us10y"))}
     return {"rates": rates, "fx": [{k: q.get(k) for k in ("key", "name", "value", "change", "change_pct", "spark", "url", "status", "as_of")} for q in fx],
             "usd_broad": life.get("usd_broad"), "semiconductor_exports": life.get("semiconductor_exports"),
             "house": life.get("house"), "prices": life.get("prices"), "fear_greed": life.get("fg"),
             "semi": life.get("semi"), **_us_rates_keys(_us_rates(market, life, rates, checkpoints)), "us_prices": life.get("us_prices"),
             "us_fomc_market": life.get("fomc_market"), "us_cpi_market": life.get("cpi_market")}
+
+
+def _kr_us_spread(rates: dict, us10y: dict | None) -> list[dict]:
+    """한미 10년 금리차(국고채 10년 − 미 국채 10년, %p). 국고채는 전 거래일 종가(ECOS), 미 국채는 지금 시세라
+    날짜가 하루 어긋날 수 있어 변화폭은 내지 않는다. 음수면 미국 금리가 더 높다(원화 약세 압력으로 읽는다)."""
+    kr = next((x for x in rates.get("items", []) if x["key"] == "ktb10y"), None)
+    us = (us10y or {}).get("value")
+    if not kr or us is None:
+        return []
+    return [{"key": "krus10y", "name": "한미 10년 금리차", "value": round(kr["value"] - us, 3), "change": None,
+             "as_of": kr["as_of"], "us10y": us}]
 
 
 def _us_rates_keys(u: dict | None) -> dict:

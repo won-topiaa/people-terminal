@@ -971,6 +971,16 @@ class UsLifeTest(unittest.TestCase):
         self.assertIsNone(build._us_rates(m, life, None, [])["gap"])
 
 
+    def test_kr_rates_add_ten_year_and_spread_against_us_ten_year(self):
+        from terminal import build
+        rates = {"base": {"value": 2.5}, "items": [{"key": "ktb3y", "name": "국고채 3년", "value": 3.555, "change": 0.01, "as_of": "2026-12-10"},
+                                                   {"key": "ktb10y", "name": "국고채 10년", "value": 3.878, "change": -0.05, "as_of": "2026-12-10"}]}
+        spread = build._kr_us_spread(rates, {"key": "us10y", "value": 4.901})
+        self.assertEqual(spread, [{"key": "krus10y", "name": "한미 10년 금리차", "value": -1.023, "change": None,
+                                   "as_of": "2026-12-10", "us10y": 4.901}])
+        self.assertEqual(build._kr_us_spread(rates, None), [])
+        self.assertEqual(build._kr_us_spread({"items": rates["items"][:1]}, {"value": 4.9}), [])
+
 class WatchTest(unittest.TestCase):
     def test_codes(self):
         self.assertEqual(WL.nation("005930"), "KOR")

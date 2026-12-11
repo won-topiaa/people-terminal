@@ -103,7 +103,16 @@ def rates(today: date) -> dict:
         return {"key": key, "name": name, "value": s[-1][1], "change": round(s[-1][1] - s[-2][1], 2),
                 "as_of": _ym(s[-1][0])}
 
-    ktb = ecos("817Y002", "D", (today - timedelta(days=20)).strftime("%Y%m%d"), d1, "010200000")
+    recent = (today - timedelta(days=20)).strftime("%Y%m%d")
+    ktb = ecos("817Y002", "D", recent, d1, "010200000")
+
+    def ktb10() -> list[dict]:
+        try:
+            s = ecos("817Y002", "D", recent, d1, "010210000")
+        except Exception:  # 10년물만 못 읽으면 3년물까지는 보인다
+            return []
+        return [{"key": "ktb10y", "name": "국고채 10년", "value": s[-1][1], "change": round(s[-1][1] - s[-2][1], 3),
+                 "as_of": _iso(s[-1][0])}]
     return {
         "base": {"value": base[-1][1], "as_of": _iso(base[-1][0]),
                  "changed_at": _iso(ch[0]) if ch else None, "delta": ch[1] if ch else None},
@@ -113,6 +122,7 @@ def rates(today: date) -> dict:
             monthly("credit", "신용대출", "121Y006", "BECBLA03051"),
             {"key": "ktb3y", "name": "국고채 3년", "value": ktb[-1][1], "change": round(ktb[-1][1] - ktb[-2][1], 3),
              "as_of": _iso(ktb[-1][0])},
+            *ktb10(),
         ],
         "source": "한국은행 ECOS",
     }

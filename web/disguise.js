@@ -103,7 +103,7 @@ function sections(d) {
   if (L.rates) {
     const r = L.rates;
     lf.push([c(t("금리")), c(t("기준금리")), c(`${r.base.value.toFixed(2)}%`), c(changed(r.base.changed_at)), c("")]);
-    r.items.forEach((x) => { const dd = x.key === "ktb3y" ? 3 : 2; lf.push([c(t("금리")), c(t(x.name)), c(`${x.value.toFixed(dd)}%`), c(pp(x.change, dd), tone(x.change)), c(x.key === "ktb3y" ? md(x.as_of) : mon(x.as_of))]); });
+    r.items.forEach((x) => { const dd = bondDd(x.key); lf.push([c(t("금리")), c(t(x.name)), c(rateText(x, dd)), c(pp(x.change, dd), tone(x.change)), c(DAILY_RATE.has(x.key) ? md(x.as_of) : mon(x.as_of))]); });
   }
   const u = L.us_rates;
   if (u) {
