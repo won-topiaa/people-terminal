@@ -1294,6 +1294,7 @@ html.landing-on.workspace .landing { top: var(--top-h); }
 .forum-body { white-space: pre-wrap; }
 .forum-meta, .forum-item small { color: var(--muted); font-size: 12px; }
 .forum-meta { margin-block: 4px; }
+.forum-badge { margin-left: 6px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; }
 .forum [role="status"]:empty { margin: 0; }
 @media (min-width: 760px) {
   .forum-layout { grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); grid-template-areas: "discussions account"; }

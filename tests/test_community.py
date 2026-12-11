@@ -167,3 +167,40 @@ class CommunityTest(unittest.TestCase):
             alias = db.execute("SELECT alias FROM members").fetchone()[0]
         self.assertRegex(alias, r"^Investor-[0-9a-f]{8}$")
         self.assertNotIn("hashed-subject", alias)
+
+    def test_auto_posts_are_bilingual_once_per_key_and_marked_official(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from terminal import community_seed as CS
+
+        brief = {"mode": "EVENING", "slot": "2026-12-11 15:50", "kr_open": False,
+                 "lines": ["코스피 -5.36%·코스닥 -3.53% 하락 마감.", "외국인 2조 6,647억 순매도."],
+                 "lines_en": ["KOSPI -5.36%, KOSDAQ -3.53%: lower at the close.", "Foreign investors net sold ₩2,664.7bn."]}
+        issue = {"headline": "체코 원전 협력 논의", "headline_en": "Czech nuclear talks", "summary": "원전 협력을 논의했습니다.",
+                 "summary_en": "Leaders discussed nuclear cooperation.", "impacts": [{"sector": "nuclear_power", "direction": "positive"}]}
+        politics = {"by": "ai", "issues": [issue, {**issue, "headline": "관세 협상", "headline_en": "Tariff talks", "impacts": []}],
+                    "sectors": {"nuclear_power": {"name": "원전·전력기기", "name_en": "Nuclear & power grid"}}}
+        kst = ZoneInfo("Asia/Seoul")
+        self.assertIsNone(CS.close_topic(brief, "2026-12-11", "2026-12-10"))          # 휴장일(마지막 거래일이 오늘이 아님)
+        self.assertIsNone(CS.close_topic({**brief, "kr_open": True}, "2026-12-11", "2026-12-11"))  # 장 마감 전에 쓴 브리핑
+        self.assertIsNone(CS.politics_topic({**politics, "by": "rules"}, "2026-12-11"))
+        with patch.object(CS, "_done", set()):
+            early = CS.run(datetime(2026, 12, 11, 7, 0, tzinfo=kst), None, "2026-12-11", politics)
+            made = CS.run(datetime(2026, 12, 11, 16, 0, tzinfo=kst), brief, "2026-12-11", politics)
+        with patch.object(CS, "_done", set()):  # 재시작해도 같은 날 같은 글은 다시 안 올린다
+            again = CS.run(datetime(2026, 12, 11, 17, 0, tzinfo=kst), brief, "2026-12-11", politics)
+        self.assertEqual((early, len(made), again), ([], 2, []))
+
+        listing = self.client.get("/api/community/topics").json()["items"]
+        self.assertEqual([x["official"] for x in listing], [True, True])
+        self.assertEqual(listing[1]["title"], "[장 마감] 12월 11일 · 코스피 -5.36%·코스닥 -3.53% 하락 마감")
+        self.assertEqual(listing[1]["title_en"], "[Market close] Dec 11 · KOSPI -5.36%, KOSDAQ -3.53%: lower at the close")
+        self.assertEqual({x["author"] for x in listing}, {community.SYSTEM_ALIAS})
+        detail = self.client.get(f"/api/community/topics/{listing[0]['id']}").json()["topic"]
+        self.assertIn("영향 업종: 원전·전력기기 (긍정)", detail["body"])
+        self.assertIn("Sectors: Nuclear & power grid (positive)", detail["body_en"])
+
+        self.sign_in()  # 회원 글은 자동 글 표시가 없고 영어 칸도 비어 있다
+        self.post("/api/community/topics", {"title": "My view", "body": "Rebound next week."})
+        mine = self.client.get("/api/community/topics").json()["items"][0]
+        self.assertEqual((mine["official"], mine["title_en"]), (False, None))

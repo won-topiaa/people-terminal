@@ -33,6 +33,10 @@ SESSION_TTL = 7 * 86400
 CHALLENGE_TTL = 300
 PAGE = 20
 MAX_ID = 2**63 - 1
+# 자동 글(장 마감 브리핑·정치 이슈)을 올리는 계정. 구글 회원 subject는 sub의 SHA-256(64자 16진수)이라 겹치지 않고,
+# 회원 별칭은 'Investor-…'로만 만들어 이 이름과도 겹치지 않는다. 세션이 없어 로그인·탈퇴할 수 없다.
+SYSTEM_SUBJECT = "system:workers-terminal"
+SYSTEM_ALIAS = "Workers Terminal"
 ItemId = Annotated[int, PathParam(gt=0, le=MAX_ID)]
 Cursor = Annotated[int | None, Query(gt=0, le=MAX_ID)]
 _challenge_lock = threading.Lock()
@@ -96,6 +100,12 @@ def _init(path: Path) -> None:
         for (member,) in db.execute("SELECT id FROM members WHERE alias IS NULL OR alias=''").fetchall():
             db.execute("UPDATE members SET alias=? WHERE id=?", (_new_alias(db), member))
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS members_alias ON members(alias)")
+        # 자동 글: seed = 같은 글을 두 번 올리지 않는 열쇠, title_en·body_en = 영어 화면용
+        topic_columns = {row[1] for row in db.execute("PRAGMA table_info(topics)")}
+        for column in ("seed", "title_en", "body_en"):
+            if column not in topic_columns:
+                db.execute(f"ALTER TABLE topics ADD COLUMN {column} TEXT")
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS topics_seed ON topics(seed)")
 
 
 def _new_alias(db) -> str:
@@ -268,6 +278,8 @@ def _public(row) -> dict:
     item = dict(row)
     item["author"] = item.pop("alias")
     item.pop("member", None)
+    if "official" in item:
+        item["official"] = bool(item["official"])
     return item
 
 
@@ -278,7 +290,7 @@ def _page(rows) -> dict:
 @router.get("/topics")
 def topics(before: Cursor = None):
     with connection() as db:
-        rows = db.execute("""SELECT t.id,t.title,m.alias,t.created,
+        rows = db.execute("""SELECT t.id,t.title,t.title_en,m.alias,t.created,t.seed IS NOT NULL AS official,
             (SELECT count(*) FROM replies r WHERE r.topic=t.id) AS replies
             FROM topics t JOIN members m ON m.id=t.member WHERE t.id<=? ORDER BY t.id DESC LIMIT ?""",
                           (before - 1 if before else MAX_ID, PAGE + 1)).fetchall()
@@ -288,7 +300,7 @@ def topics(before: Cursor = None):
 @router.get("/topics/{topic}")
 def discussion(topic: ItemId, before: Cursor = None):
     with connection() as db:
-        row = db.execute("""SELECT t.id,t.title,t.body,t.created,m.alias
+        row = db.execute("""SELECT t.id,t.title,t.body,t.title_en,t.body_en,t.created,m.alias,t.seed IS NOT NULL AS official
             FROM topics t JOIN members m ON m.id=t.member WHERE t.id=?""", (topic,)).fetchone()
         if not row:
             raise HTTPException(404, "topic_not_found")
@@ -320,3 +332,15 @@ def reply(topic: ItemId, data: Reply, request: Request):
         key = db.execute("INSERT INTO replies(topic,member,body,created) VALUES(?,?,?,?)",
                          (topic, member, data.body, now)).lastrowid
     return {"id": key}
+
+
+def seed_topic(key: str, title: str, body: str, title_en: str | None = None, body_en: str | None = None,
+               created: int | None = None) -> int | None:
+    """자동 글 하나. 같은 key는 한 번만 올린다(재시작·여러 번 불려도). 새로 올렸으면 글 번호, 이미 있으면 None."""
+    with connection(write=True) as db:
+        db.execute("INSERT INTO members(subject,alias) VALUES(?,?) ON CONFLICT(subject) DO NOTHING", (SYSTEM_SUBJECT, SYSTEM_ALIAS))
+        member = db.execute("SELECT id FROM members WHERE subject=?", (SYSTEM_SUBJECT,)).fetchone()[0]
+        cur = db.execute("""INSERT INTO topics(member,title,body,created,seed,title_en,body_en) VALUES(?,?,?,?,?,?,?)
+            ON CONFLICT(seed) DO NOTHING""", (member, title[:140], body[:3000], created or int(time.time()), key,
+                                              title_en[:140] if title_en else None, body_en[:3000] if body_en else None))
+        return cur.lastrowid if cur.rowcount else None

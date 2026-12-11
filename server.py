@@ -46,6 +46,7 @@ from terminal import portfolio as PF
 from terminal import build
 from terminal import contact as CT
 from terminal import community
+from terminal import community_seed as CS
 from terminal import sources as S
 from terminal import etf as E
 from terminal import filings as FL
@@ -266,6 +267,8 @@ def tick(now: datetime) -> None:
         state["brief"] = b
         _save_brief(b)
         log.info("브리핑 생성(%s, %s): %s", b["by"], reason, b["label"])
+    if quotes_ok:  # 커뮤니티 자동 글: 거래일 장 마감 브리핑 · 하루 한 번 정치·정책 이슈
+        CS.run(now, state["brief"], build.kr_last_trade_day(market), PO.view())
     # 시세는 맨 끝에 바꾼다. 첫 수집이 다 끝나야 새 자료로 바뀐다(그 전엔 지난번 저장본, 그것도 없으면 503).
     state["market"] = market
     if not market["indices"] or not state["brief"]:

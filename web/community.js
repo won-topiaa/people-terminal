@@ -50,21 +50,25 @@
   }
   function meta(item) {
     const when = new Date(item.created * 1000);
-    return h("p", {class: "forum-meta"}, item.author, " · ", h("time", {datetime: when.toISOString(),
+    return h("p", {class: "forum-meta"}, item.author, item.official ? h("span", {class: "forum-badge", text: t("자동 게시", "Auto post")}) : "",
+      " · ", h("time", {datetime: when.toISOString(),
       text: when.toLocaleString(t("ko-KR", "en-US"), {dateStyle: "medium", timeStyle: "short"})}));
   }
+  // 자동 글은 한국어·영어를 같이 갖고 있어 화면 언어에 맞춰 고른다(회원 글은 쓴 그대로)
+  const titleOf = (item) => (language === "en" && item.title_en) || item.title;
+  const bodyOf = (item) => (language === "en" && item.body_en) || item.body;
   function board() {
     const inTopic = topic !== null;
     $("#allTopics").hidden = !inTopic;
     $("#boardHeading").hidden = inTopic;
     $("#thread").replaceChildren(...(post ? [
-      h("h2", {text: post.title}), meta(post), h("p", {class: "forum-body", text: post.body}),
+      h("h2", {text: titleOf(post)}), meta(post), h("p", {class: "forum-body", text: bodyOf(post)}),
       h("a", {class: "small", href: `mailto:wontopiaaa@gmail.com?subject=Workers%20Terminal%20community%20topic%20${post.id}`,
         text: t("운영자에게 신고", "Report to moderator")}),
       h("h3", {text: t("댓글 · 최신순", "Replies · newest first")})] : []));
     $("#discussionList").replaceChildren(...items.map(item => inTopic
       ? h("article", {class: "forum-item"}, meta(item), h("p", {class: "forum-body", text: item.body}))
-      : h("article", {class: "forum-item"}, h("a", {href: topicUrl(item.id), text: item.title}), meta(item),
+      : h("article", {class: "forum-item"}, h("a", {href: topicUrl(item.id), text: titleOf(item)}), meta(item),
         h("small", {text: t(`댓글 ${item.replies}개`, `${item.replies} ${item.replies === 1 ? "reply" : "replies"}`)}))));
     $("#boardStatus").textContent = loadError ? text(loadError) : fetching ? t("불러오는 중") : items.length ? "" : inTopic
       ? t("아직 댓글이 없습니다.", "No replies yet.") : t("아직 토론이 없습니다. 첫 주제를 열어 보세요.", "No discussions yet. Start the first one.");
