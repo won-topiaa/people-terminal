@@ -1,7 +1,9 @@
 """종목·ETF의 영어 이름(영어 화면용).
 
 - 미국 종목: 네이버가 주는 영어 이름(stockNameEng)에서 Inc.·Corporation 같은 꼬리를 뗀다. 몇 곳은 흔히 부르는 짧은 이름.
-- 국내 종목: 코스피 대형주는 SEED(손으로 적음). 그 밖(ETF 포함)은 CACHE/names_en.json — 공개 서버가 화면 목록
+- 국내 종목: 코스피 대형주는 SEED(손으로 적음). 그 밖 상장사는 DART 회사 목록(corpCode.xml)의 공식 영문 이름
+  (official — 종목 목록을 새로 받을 때 research가 채운다. 우선주는 보통주 이름 + Pref).
+  그래도 없는 이름(ETF 등)은 CACHE/names_en.json — 공개 서버가 화면 목록
   (시총 상위·ETF)에 나온 이름만 모아 Gemini에 한 번에 묻고 적어 둔다. 사용자가 검색창에 친 말은 묻지 않는다
   (아무 글이나 AI에 보내 요금이 늘지 않게).
 - 모르는 이름은 None → 화면은 한국어 이름 그대로.
@@ -64,7 +66,17 @@ US_SHORT = {"GOOGL": "Alphabet", "GOOG": "Alphabet", "AMZN": "Amazon", "META": "
             "BRK A": "Berkshire Hathaway", "PG": "Procter & Gamble", "AMD": "AMD"}
 _TAIL = re.compile(r"(,?\s+(Inc\.?|Incorporated|Corporation|Corp\.?|Co\.?|Company|Limited|Ltd\.?|PBC|plc|PLC|N\.V\.|S\.A\.|AG|SE))+$")
 
+_ACRONYMS = {"POSCO", "NAVER", "HYBE", "KEPCO", "KOGAS", "NCSOFT"}
+_SMALL = {"AND": "and", "OF": "of", "THE": "the", "FOR": "for"}
+_LEGAL = re.compile(r"(?:[\s,.]+(?:co\s*\.?\s*,?\s*\.?\s*ltd|company(?:\s+(?:limited|ltd))?|co|corp|corporation|inc|incorporated"
+                    r"|ltd|limited|plc)\.?)+\s*$", re.I)
+# 띄어쓰기 없이 붙은 꼬리('OSCOTECInc.' · 'SeoulAuctionCo.Ltd'). 대문자 꼬리는 소문자 뒤에서만(ESCO·SAMCO는 이름)
+_GLUED = re.compile(r"(?:(?<=[A-Za-z0-9])(?:Co\.?,?\s*Ltd|Corporation|Corp|Inc|Co|Ltd)|(?<=[a-z])(?:CO\.?,?\s*LTD|CORP|INC|CO|LTD))\.?$")
+_CAMEL = re.compile(r"([A-Z][a-z]{3,})(?=[A-Z][a-z]{3,})")
+_PREF = re.compile(r"(\d)?우([A-Z])?(\(전환\))?$")
+
 _lock = threading.Lock()
+_official: dict[str, str] = {}          # 한국어 종목명 → DART 공식 영문 이름(종목 목록에서)
 _known: dict[str, str] | None = None   # 한국어 이름 → 영어 이름(SEED 제외, 파일에 적는 것)
 _pending: set[str] = set()
 _skipped: set[str] = set()              # 물었는데 답이 없던 이름(서버를 다시 켤 때까지 다시 묻지 않는다)
@@ -87,6 +99,41 @@ def us_name(eng: str | None, symbol: str | None = None) -> str | None:
     return s or None
 
 
+def official_name(raw: str | None) -> str | None:
+    """DART 영문 회사명 → 화면용: 법인 꼬리를 떼고, 전부 대문자인 단어는 첫 글자만 대문자로(약어·짧은 단어는 그대로).
+    'SAMSUNG ELECTRONICS CO,.LTD' → 'Samsung Electronics' · 'SK hynix Inc.' → 'SK hynix' · 'POSCO INTERNATIONAL' → 'POSCO International'."""
+    s = re.sub(r"\s+", " ", raw or "").strip(" ,.;")
+    for _ in range(3):
+        s = _GLUED.sub("", _LEGAL.sub("", s)).strip(" ,.;")
+    s = _CAMEL.sub(r"\1 ", s)  # 'SeoulAuction' → 'Seoul Auction'
+    if not s or HANGUL.search(s):
+        return None
+
+    def word(i, w):
+        if not w.isupper() or re.search(r"\d", w):
+            return w
+        if i and w in _SMALL:
+            return _SMALL[w]
+        return re.sub(r"[A-Z]+", lambda m: m.group(0) if len(m.group(0)) <= 3 or m.group(0) in _ACRONYMS
+                      else m.group(0).capitalize(), w)
+    return " ".join(word(i, w) for i, w in enumerate(s.split(" ")))
+
+
+def pref_name(name: str, code: str, common_en: str | None) -> str | None:
+    """우선주(삼성전자우·현대차2우B): 보통주 영문 이름 + Pref(B·2B…). 코드 끝자리가 0이면 보통주."""
+    m = _PREF.search(name or "")
+    if not m or not common_en or code.endswith("0"):
+        return None
+    tail = f"{m.group(1) or ''}{m.group(2) or ''}"
+    return f"{common_en} Pref{' ' + tail if tail else ''}{' (Conv.)' if m.group(3) else ''}"
+
+
+def set_official(pairs: dict[str, str]) -> None:
+    """종목 목록에서 받은 공식 영문 이름(한국어 → 영어)을 en()이 쓰게 한다."""
+    global _official
+    _official = {k: v for k, v in pairs.items() if k and v and HANGUL.search(k) and not HANGUL.search(v)}
+
+
 def _load() -> dict[str, str]:
     global _known
     if _known is None:
@@ -106,6 +153,8 @@ def en(ko: str | None) -> str | None:
         return SEED[ko]
     if not HANGUL.search(ko):
         return ko
+    if ko in _official:
+        return _official[ko]
     with _lock:
         return _load().get(ko)
 

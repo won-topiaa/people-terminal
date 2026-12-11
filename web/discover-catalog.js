@@ -28,6 +28,11 @@ function discoverIdeas(market, research) {
     : t("네이버 증권 · 대형주 부분 목록", "Naver Finance · partial large-cap directory"), directory?.date);
   const valSource = source(t("네이버 증권 · 코스피 시총 상위 50종목", "Naver Finance · top 50 KOSPI stocks by size"), valuations?.date);
   const flowSource = source(t("네이버 증권 · 코스피 시총 상위 50종목", "Naver Finance · top 50 KOSPI stocks by size"), flows?.date);
+  // 종목 목록에 전 종목 PER·PBR·배당·외국인 수급이 있으면 그걸로, 없으면(예전 자료) 시총 상위 50종목으로 고른다
+  const allSource = source(t("네이버 증권 · 코스피·코스닥 전 종목", "Naver Finance · all KOSPI & KOSDAQ stocks"), directory?.date);
+  const full = key => listed.filter(r => finite(r[key])).length > 100;
+  const valuePool = full("pbr") ? listed : priced, valueScope = full("pbr") ? allSource : valSource;
+  const flowPool = full("net5") ? listed : owned, flowScope = full("net5") ? allSource : flowSource;
 
   function add(id, group, art, title, rule, rows, cols, scope, available = true, summary = null) {
     ideas.push({id, group, art, title, rule, rows, cols, scope, available, summary});
@@ -67,8 +72,12 @@ function discoverIdeas(market, research) {
   size("one-trillion", "시총 1조~10조원", "The next tier", "시가총액 1조원 이상, 10조원 미만.", "Market cap from ₩1tn to under ₩10tn.", r => r.cap >= 10000 && r.cap < 100000);
   size("mid-size", "시총 1천억~1조원", "Mid-sized listings", "시가총액 1천억원 이상, 1조원 미만.", "Market cap from ₩100bn to under ₩1tn.", r => r.cap >= 1000 && r.cap < 10000);
   size("small-size", "시총 1천억원 미만", "Below ₩100 billion", "시가총액이 0보다 크고 1천억원 미만.", "Positive market cap below ₩100bn.", r => r.cap > 0 && r.cap < 1000);
-  const fundamental = (id, group, ko, en, why, whyEn, keys, match, order) =>
-    screen(id, group, {value: "book", income: "coins", estimates: "lens"}[group], ko, en, why, whyEn, priced, keys, match, metrics[group], valSource, order);
+  const fundamental = (id, group, ko, en, why, whyEn, keys, match, order) => {
+    const pool = group === "estimates" ? priced : valuePool, scope = group === "estimates" ? valSource : valueScope;
+    // 전 종목에서 고르면 극단값(초소형주의 P/B 0.02배 등)이 앞에 오지 않게 시가총액 큰 순으로
+    screen(id, group, {value: "book", income: "coins", estimates: "lens"}[group], ko, en, why, whyEn, pool, keys, match, metrics[group], scope,
+      pool === listed ? desc("cap") : order);
+  };
   fundamental("below-book", "value", "장부가 아래", "Below book value", "P/B가 0배 초과, 1배 미만.", "Positive P/B below 1×.", ["pbr"], r => r.pbr > 0 && r.pbr < 1, asc("pbr"));
   fundamental("low-pe", "value", "한 자릿수 PER", "Single-digit P/E", "후행 PER이 0배 초과, 10배 미만.", "Positive trailing P/E below 10×.", ["per"], r => r.per > 0 && r.per < 10, asc("per"));
   fundamental("dual-discount", "value", "이익·장부가 함께 보기", "Two valuation lenses", "0 < PER < 10, 0 < PBR < 1을 모두 충족.", "Both a positive P/E below 10× and a positive P/B below 1×.", ["per", "pbr"], r => r.per > 0 && r.per < 10 && r.pbr > 0 && r.pbr < 1, asc("pbr"));
@@ -87,7 +96,7 @@ function discoverIdeas(market, research) {
   move("weekly-pullback", "상승 뒤 주간 조정", "Momentum on pause", "20거래일 등락률은 양수, 5거래일은 음수.", "Up over 20 sessions but down over the last five.", ["m1", "w1"], r => r.m1 > 0 && r.w1 < 0, asc("w1"));
   move("month-slide", "한 달 두 자릿수 하락", "Double-digit declines", "20거래일 가격 하락률 10% 이상.", "Price down at least 10% over 20 sessions.", ["m1"], r => r.m1 <= -10, asc("m1"));
   const flow = (id, ko, en, why, whyEn, keys, match, order) => screen(id, "flows", "tides", ko, en, why, whyEn,
-    owned, keys, match, metrics.flows, flowSource, order);
+    flowPool, keys, match, metrics.flows, flowScope, order);
   flow("foreign-buy", "외국인 주간 순매수", "Foreign net buying", "최근 5거래일 외국인 누적 순매수액이 양수.", "Positive cumulative foreign net purchases over five sessions.", ["net5"], r => r.net5 > 0, desc("net5"));
   flow("foreign-sell", "외국인 주간 순매도", "Foreign net selling", "최근 5거래일 외국인 누적 순매수액이 음수.", "Negative cumulative foreign net purchases over five sessions.", ["net5"], r => r.net5 < 0, asc("net5"));
   flow("ownership-rising", "외국인 지분 확대", "Rising foreign ownership", "외국인 보유 비중이 20거래일 전보다 1%p 이상 증가.", "Foreign ownership increased by at least 1 percentage point over 20 sessions.", ["hold_chg20"], r => r.hold_chg20 >= 1, desc("hold_chg20"));

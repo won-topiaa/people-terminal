@@ -51,16 +51,26 @@ def _research_companies() -> dict | None:
     directory = RS.snapshot("companies")
     valuation = F.valuation() or {}
     metrics = {row["code"]: row for row in valuation.get("rows", [])}
+    for row in (F.flows() or {}).get("rows", []):
+        if row["code"] in metrics:
+            metrics[row["code"]].update({k: row.get(k) for k in ("net5", "hold", "hold_chg20")})
     if not directory and not metrics:
         return None
     rows = directory["rows"] if directory else [
         {**r, "market": "KOSPI"} for r in sorted(metrics.values(), key=lambda r: r["cap"], reverse=True)]
     return {"date": directory["through"] if directory else valuation["date"],
             "valuation_date": valuation.get("date"), "directory": directory is not None,
-            "rows": [{**{k: row[k] for k in ("code", "name", "market", "cap")},
-                      "name_en": metrics.get(row["code"], {}).get("name_en") or N.en(row["name"]),
-                      "pbr": metrics.get(row["code"], {}).get("pbr"), "div": metrics.get(row["code"], {}).get("div"),
-                      "url": f"{S.NAVER_M}/domestic/stock/{row['code']}/total"} for row in rows]}
+            "metrics": bool(directory and directory.get("metrics")),
+            "rows": [_company(row, metrics.get(row["code"], {})) for row in rows]}
+
+
+def _company(row: dict, top: dict) -> dict:
+    """종목 목록 한 줄: 전 종목 지표(네이버 순위 표·투자자 동향)가 없으면 시총 상위 50의 밸류업 판 값으로 채운다."""
+    pick = lambda k: row.get(k) if row.get(k) is not None else top.get(k)
+    return {**{k: row[k] for k in ("code", "name", "market", "cap")},
+            "name_en": row.get("name_en") or top.get("name_en") or N.en(row["name"]),
+            **{k: pick(k) for k in ("per", "pbr", "roe", "div", "hold", "net5", "hold_chg20")},
+            "url": f"{S.NAVER_M}/domestic/stock/{row['code']}/total"}
 
 
 def research_view(today: date, life: dict | None) -> dict:

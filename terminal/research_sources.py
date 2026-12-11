@@ -9,13 +9,17 @@ import re
 import time
 import xml.etree.ElementTree as ET
 from datetime import date
+from html import unescape as html_unescape
 from pathlib import Path
 from urllib.parse import urlencode
 from zipfile import ZipFile
 
 import requests
+from concurrent.futures import ThreadPoolExecutor
 
 from . import exports as X
+from . import foreign as F
+from . import names as N
 from . import sources as S
 
 log = logging.getLogger(__name__)
@@ -185,6 +189,106 @@ def listed_companies(session: requests.Session, today: date) -> dict:
         raise SourceError("Incomplete KOSPI/KOSDAQ stock directory")
     return {"through": through, "source": "Naver Finance",
             "rows": sorted(rows.values(), key=lambda r: (-(r["cap"] or 0), r["code"]))}
+
+
+RANKING = "https://stock.naver.com/api/domestic/market/stock/ranking"
+DART_CORPS = "https://opendart.fss.or.kr/api/corpCode.xml"
+FLOW_WORKERS = 4
+MAX_FLOW_FAILURES = 100
+
+
+def _finite(value) -> float | None:
+    number = S.num(value)
+    return number if number is not None and math.isfinite(number) else None
+
+
+def stock_metrics(session: requests.Session) -> dict[str, dict]:
+    """P/E, P/B, ROE, dividend yield and foreign ownership for every listed stock (Naver ranking, 100 a page)."""
+    out, index, total = {}, 0, None
+    while True:
+        data = json.loads(get(session, RANKING, {"exchangeType": "krx", "index": index, "size": 100,
+                                                  "listingType": "marketCapDesc"}))
+        items, count = data.get("items"), int(_finite(data.get("totalCount")) or 0)
+        if not isinstance(items, list) or not 1 <= count <= 10000 or (total is not None and count != total):
+            raise SourceError(f"Incomplete ranking page {index}")
+        total = count
+        for item in items:
+            code = item.get("itemCode")
+            if isinstance(code, str) and re.fullmatch(r"[0-9][0-9A-Z]{5}", code):
+                out[code] = {"per": _finite(item.get("per")), "pbr": _finite(item.get("pbr")), "roe": _finite(item.get("roe")),
+                             "div": _finite(item.get("dividendRate")), "hold": _finite(item.get("foreignHoldRatio"))}
+        index += 1
+        if not data.get("hasNext"):
+            break
+        if index * 100 > total + 100:
+            raise SourceError("Ranking pages do not end")
+    if len(out) < total * 0.95:
+        raise SourceError("Incomplete stock metrics")
+    return out
+
+
+def english_names(session: requests.Session, rows: list[dict]) -> dict[str, str]:
+    """Official English names from DART's company list; preferred shares take the common share's name + Pref."""
+    key = os.environ.get("DART_KEY")
+    if not key:
+        return {}
+    response = session.get(DART_CORPS, params={"crtfc_key": key}, timeout=(5, 30))
+    response.raise_for_status()
+    archive = ZipFile(io.BytesIO(response.content))
+    text = archive.read(archive.namelist()[0]).decode("utf-8")
+    official = {}
+    for block in re.finditer(r"<list>(.*?)</list>", text, re.S):
+        body = block.group(1)
+        code = re.search(r"<stock_code>\s*([0-9][0-9A-Z]{5})\s*</stock_code>", body)
+        eng = re.search(r"<corp_eng_name>(.*?)</corp_eng_name>", body, re.S)
+        if code and eng and (name := N.official_name(html_unescape(eng.group(1)))):
+            official[code.group(1)] = name
+    out = {}
+    for row in rows:
+        common = row["code"][:5] + "0"
+        name = official.get(row["code"]) or N.pref_name(row["name"], row["code"], official.get(common))
+        if name:
+            out[row["code"]] = name
+    return out
+
+
+def foreign_flows(codes: list[str]) -> dict[str, dict]:
+    """Per stock: 5-session foreign net buying (KRW 100m) and 20-session ownership change (Naver investor trend)."""
+    failures = 0
+
+    def one(code):
+        nonlocal failures
+        if failures > MAX_FLOW_FAILURES:
+            return code, None
+        try:
+            row = F.stock_row({"code": code, "name": ""}, F._trend(code))
+        except Exception:
+            failures += 1
+            return code, None
+        return code, row and {"net5": row["net5"], "hold_chg20": row["hold_chg20"], "flow_date": row["date"]}
+    with ThreadPoolExecutor(max_workers=FLOW_WORKERS) as pool:
+        found = {code: row for code, row in pool.map(one, codes) if row}
+    if failures:
+        log.warning("Foreign flows unavailable for %d stocks", failures)
+    return found
+
+
+def enrich_companies(session: requests.Session, data: dict) -> dict:
+    """Add valuation, foreign ownership/flows and English names to the directory. Metrics must load; names and flows
+    are best-effort (a missing DART key or a slow trend page leaves those fields empty)."""
+    metrics = stock_metrics(session)
+    try:
+        names = english_names(session, data["rows"])
+    except Exception as error:  # the request URL carries the DART key: log the type only
+        log.warning("DART English names unavailable: %s", type(error).__name__)
+        names = {}
+    flows = foreign_flows([row["code"] for row in data["rows"]])
+    rows = []
+    for row in data["rows"]:
+        code = row["code"]
+        rows.append({**row, **metrics.get(code, {}), **flows.get(code, {}),
+                     "name_en": N.SEED.get(row["name"]) or names.get(code)})
+    return {**data, "rows": rows, "metrics": len(metrics), "flows": len(flows)}
 
 
 def save_json(path: Path, data: dict) -> None:

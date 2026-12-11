@@ -1935,6 +1935,57 @@ class ResearchRefreshTest(unittest.TestCase):
             with self.assertRaisesRegex(feeds.SourceError, "Incomplete listing page"):
                 feeds.listed_companies(None, date(2026, 12, 11))
 
+    def test_stock_metrics_pages_until_end_and_rejects_short_listings(self):
+        import json
+        from unittest.mock import patch
+        from terminal import research_sources as feeds
+
+        def page(items, total=3, more=False):
+            return json.dumps({"totalCount": str(total), "hasNext": more, "items": items}).encode()
+        item = lambda code, pbr: {"itemCode": code, "per": "5.64", "pbr": pbr, "roe": "N/A", "dividendRate": None, "foreignHoldRatio": "45.98"}
+        with patch.object(feeds, "get", side_effect=[page([item("005930", "1.93"), item("000660", None)], more=True),
+                                                     page([item("196170", "9.1")])]) as get:
+            data = feeds.stock_metrics(None)
+        self.assertEqual([c.args[2]["index"] for c in get.call_args_list], [0, 1])
+        self.assertEqual(data["005930"], {"per": 5.64, "pbr": 1.93, "roe": None, "div": None, "hold": 45.98})
+        self.assertIsNone(data["000660"]["pbr"])
+        with patch.object(feeds, "get", return_value=page([item("005930", "1.93")], total=50)):
+            with self.assertRaisesRegex(feeds.SourceError, "Incomplete stock metrics"):
+                feeds.stock_metrics(None)
+
+    def test_official_english_names_drop_legal_suffixes_and_name_preferred_shares(self):
+        from terminal import names as N
+        for raw, name in [("SAMSUNG ELECTRONICS CO,.LTD", "Samsung Electronics"), ("POSCO INTERNATIONAL", "POSCO International"),
+                          ("NONGSHIM CO.,LTD", "Nongshim"), ("SK hynix Inc.", "SK hynix"), ("OSCOTECInc.", "Oscotec"),
+                          ("SeoulAuctionCo.Ltd..", "Seoul Auction"), ("SAMSUNG C&T CORPORATION", "Samsung C&T"),
+                          ("UNION SEMICONDUCTOR EQUIPMENT  CO.,LTD;", "Union Semiconductor Equipment"), ("e-STARCO", "e-STARCO")]:
+            self.assertEqual(N.official_name(raw), name)
+        self.assertEqual(N.pref_name("삼성전자우", "005935", "Samsung Electronics"), "Samsung Electronics Pref")
+        self.assertEqual(N.pref_name("현대차2우B", "005387", "Hyundai Motor"), "Hyundai Motor Pref 2B")
+        self.assertIsNone(N.pref_name("대우", "000000", "Daewoo"))
+
+    def test_enriched_directory_prefers_curated_names_and_feeds_other_screens(self):
+        from unittest.mock import patch
+        from terminal import research_sources as feeds
+        from terminal import names as N
+        data = {"through": "2026-12-11", "source": "Naver Finance",
+                "rows": [{"code": "005930", "name": "삼성전자", "market": "KOSPI", "cap": 1000},
+                         {"code": "082920", "name": "비츠로셀", "market": "KOSDAQ", "cap": 10}]}
+        with patch.object(feeds, "stock_metrics", return_value={"082920": {"pbr": 1.2, "div": 2.5, "hold": 9.1}}), \
+                patch.object(feeds, "english_names", return_value={"005930": "SAMSUNG", "082920": "Vitzrocell"}), \
+                patch.object(feeds, "foreign_flows", return_value={"082920": {"net5": 45.5, "hold_chg20": 1.9}}):
+            out = feeds.enrich_companies(None, data)
+        self.assertEqual([r["name_en"] for r in out["rows"]], ["Samsung Electronics", "Vitzrocell"])
+        self.assertEqual({k: out["rows"][1][k] for k in ("pbr", "div", "hold", "net5")}, {"pbr": 1.2, "div": 2.5, "hold": 9.1, "net5": 45.5})
+        with patch.object(feeds, "stock_metrics", return_value={}), patch.object(feeds, "foreign_flows", return_value={}), \
+                patch.object(feeds, "english_names", side_effect=RuntimeError("https://x?crtfc_key=secret")), \
+                self.assertLogs(feeds.log, level="WARNING") as logs:
+            self.assertIsNone(feeds.enrich_companies(None, data)["rows"][1]["name_en"])
+        self.assertNotIn("secret", "".join(logs.output))
+        with patch.object(N, "_official", {}):
+            N.set_official({"비츠로셀": "Vitzrocell"})
+            self.assertEqual(N.en("비츠로셀"), "Vitzrocell")
+
     def test_ecos_industry_cycle_computes_yoy_and_preserves_missing_inventory(self):
         from datetime import date
         from unittest.mock import patch
@@ -2060,6 +2111,7 @@ class ResearchRefreshTest(unittest.TestCase):
                     "series": {key: {"rows": [{"month": "2026-10", "production_yoy_pct": 1.0,
                                                "inventory_yoy_pct": None}]}
                                for key in RS.feeds.INDUSTRY_CYCLE}}), \
+                patch.object(RS.feeds, "enrich_companies", side_effect=lambda session, data: {**data, "metrics": 2}), \
                 patch.object(RS.feeds, "listed_companies", return_value={"through": "2026-12-07", "source": "Naver Finance",
                     "rows": [{"code": "005930", "name": "삼성전자", "market": "KOSPI", "cap": 1000},
                              {"code": "196170", "name": "알테오젠", "market": "KOSDAQ", "cap": 500}]}):

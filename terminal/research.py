@@ -11,6 +11,7 @@ from zipfile import BadZipFile
 
 import requests
 
+from . import names as N
 from . import research_sources as feeds
 from . import sources as S
 
@@ -116,12 +117,21 @@ def load() -> None:
                             or len({r["code"] for r in data["rows"]}) != len(data["rows"])
                             or any(not r["name"] or "cap" not in r for r in data["rows"])):
                         raise ValueError("Incomplete stock directory cache")
+                    if "metrics" not in data:  # 예전 목록(가치 지표·영문 이름 없음)이면 곧 다시 받는다
+                        record = {**record, "next_check_at": None}
             loaded[name] = record
         except FileNotFoundError:
             continue
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             log.warning("Research %s cache ignored: %s", name, error)
     _records = loaded
+    _publish_names()
+
+
+def _publish_names() -> None:
+    """종목 목록의 공식 영문 이름을 다른 화면(테마·검색·정치 탭 등)도 쓰게 한다."""
+    rows = (snapshot("companies") or {}).get("rows") or []
+    N.set_official({r["name"]: r["name_en"] for r in rows if r.get("name_en")})
 
 
 def _retry_after(value: str | None, now: datetime) -> timedelta:
@@ -158,7 +168,7 @@ def _refresh(name: str, now: datetime) -> None:
             elif name == "industry":
                 fresh = feeds.industry_cycle(session, now.date())
             elif name == "companies":
-                fresh = feeds.listed_companies(session, now.date())
+                fresh = feeds.enrich_companies(session, feeds.listed_companies(session, now.date()))
             else:
                 fresh = getattr(feeds, name)(session, now.date(), current)
         if current is not None and _period(name, fresh) < _period(name, current):
@@ -186,6 +196,8 @@ def _refresh(name: str, now: datetime) -> None:
                "next_check_at": (finished + max(wait if new["failures"] else timedelta(0),
                                                 _backoff(name, failures))).isoformat(timespec="seconds")}
     _records[name] = new
+    if name == "companies":
+        _publish_names()
     if data is not None and updated != record.get("updated_at") and new["failures"] == 0:
         log.info("Research %s updated to %s", name, _period(name, data))
 
