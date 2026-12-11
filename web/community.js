@@ -123,7 +123,8 @@
       const google = await loadGoogle(), r = await send("challenge", "POST");
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       google.initialize({client_id: session.google_client_id, nonce: r.data.nonce, callback: finishLogin, auto_select: false});
-      google.renderButton($("#googleButton"), {type: "standard", size: "large", locale: language});
+      const dark = (document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
+      google.renderButton($("#googleButton"), {type: "standard", size: "large", locale: language, theme: dark ? "filled_black" : "outline"});
     } catch (e) { console.warn("Community sign-in:", e.message); accountMessage = "google"; }
     finally { clientLoading = false; account(); }
   });

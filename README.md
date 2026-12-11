@@ -21,7 +21,7 @@
 
 ### 커뮤니티 운영 설정
 
-Google Cloud Console에서 웹 애플리케이션 OAuth 클라이언트를 만들고 승인된 JavaScript 출처에 `https://workersterminal.com`을 등록합니다. 클라이언트 ID를 로컬 `.env`의 `COMMUNITY_GOOGLE_CLIENT_ID`에 설정하고 `scripts/cloud.sh env`로 서버 환경을 갱신하세요. 클라이언트 시크릿은 필요하지 않으며, 로그인 토큰의 이메일·이름은 사용하거나 저장하지 않습니다. 커뮤니티 DB는 `TERMINAL_CACHE/community/board.sqlite3`에 저장됩니다. 회원 인증용 Google `sub`와 세션 토큰은 해시해 저장하며, Google 로그인 검증은 최대 5초 제한입니다. 공개 글에는 무작위 커뮤니티 별칭만 표시하고, 글·댓글은 작성자가 탈퇴할 때 함께 삭제됩니다. Google 로그인은 7일 뒤 만료되고, 게시 한도는 회원당 시간당 새 글 5개·댓글 30개, 로그인 시작은 IP당 10분에 10회입니다.
+Google Cloud Console(프로젝트 `ai-creater-assistant-512012` → Google 인증 플랫폼, 외부 · 프로덕션 게시)에서 웹 애플리케이션 OAuth 클라이언트 'Workers Terminal community'를 만들고 승인된 JavaScript 출처에 `https://workersterminal.com`(로컬 시험용 `http://localhost:8787`)을 등록합니다. 기본 로그인 정보만 쓰므로 Google 심사는 필요 없습니다. 어두운 화면에서는 Google 버튼도 어두운 모양(`filled_black`)으로 그립니다. 클라이언트 ID를 로컬 `.env`의 `COMMUNITY_GOOGLE_CLIENT_ID`에 설정하고 `scripts/cloud.sh env`로 서버 환경을 갱신하세요. 클라이언트 시크릿은 필요하지 않으며, 로그인 토큰의 이메일·이름은 사용하거나 저장하지 않습니다. 커뮤니티 DB는 `TERMINAL_CACHE/community/board.sqlite3`에 저장됩니다. 회원 인증용 Google `sub`와 세션 토큰은 해시해 저장하며, Google 로그인 검증은 최대 5초 제한입니다. 공개 글에는 무작위 커뮤니티 별칭만 표시하고, 글·댓글은 작성자가 탈퇴할 때 함께 삭제됩니다. Google 로그인은 7일 뒤 만료되고, 게시 한도는 회원당 시간당 새 글 5개·댓글 30개, 로그인 시작은 IP당 10분에 10회입니다.
 
 ## 대시보드 (기획서 3장의 4대 모듈)
 
