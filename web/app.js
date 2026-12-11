@@ -526,7 +526,7 @@ async function refreshWatch(auto = false) {
 window.ptAskSamples = () => {
   const stocks = WATCH.filter((w) => w.kind !== "ind");
   if (!watchOnly || !stocks.length) return [];
-  const names = stocks.map((w) => `${language === "en" ? w.name_en || w.name : w.name}(${w.code})`).join(", ");
+  const names = stocks.map((w) => `${language === "en" ? w.name_en || w.name : w.name} (${w.code})`).join(", ");
   return [t(`내 관심 종목(${names})의 오늘 움직임과 이유를 요약해 줘`, `Summarize today's moves for my watchlist (${names}) and what drove them`),
     t(`내 관심 종목(${names}) 중 외국인 수급이 가장 좋은 곳은?`, `Which of my watchlist stocks (${names}) has the strongest foreign investor flows?`)];
 };

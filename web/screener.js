@@ -62,7 +62,7 @@
   }
   window.ptAskSamples = () => {
     if (!directory || !matches.length) return [];
-    const names = matches.slice(0, 8).map(r => `${nameOf(r)}(${r.code})`).join(", ");
+    const names = matches.slice(0, 8).map(r => `${nameOf(r)} (${r.code})`).join(", ");
     const filters = filterText();
     const sample = filters
       ? t(`스크리너 조건(${filters})에 ${fmt(matches.length, 0)}종목이 걸렸어요. 상위 종목 ${names}의 공통 특징과 주의할 점은?`,

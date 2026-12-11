@@ -129,7 +129,7 @@
     const {group, id} = route();
     const idea = id && ideas.find(x => x.id === id && (group === "all" || x.group === group));
     if (idea?.rows?.length) {
-      const names = idea.rows.slice(0, 6).map(r => `${nameOf(r)}(${r.code})`).join(", ");
+      const names = idea.rows.slice(0, 6).map(r => `${nameOf(r)} (${r.code})`).join(", ");
       return [t(`'${idea.title}' 묶음(${names})의 공통점과 지금 주의할 점은?`,
         `What ties the "${idea.title}" collection together (${names}), and what should I watch out for now?`)];
     }

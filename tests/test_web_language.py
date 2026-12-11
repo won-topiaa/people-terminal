@@ -1221,7 +1221,7 @@ class WebLanguageTest(unittest.TestCase):
         sample = page.locator(".ask-examples button")
         self.assertEqual(sample.count(), 1)
         self.assertIn("filters (5-day foreign net buying) match 1 stock.", sample.inner_text())
-        self.assertIn("Samsung Electronics(005930)", sample.inner_text())
+        self.assertIn("Samsung Electronics (005930)", sample.inner_text())
         # 다음 방문: 서버가 늦어도 이 브라우저에 저장한 목록으로 바로 그린다
         self.screener = None
         page.route("**/api/screener", lambda route: None)  # 응답 없음(멈춘 서버)

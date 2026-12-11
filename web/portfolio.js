@@ -378,7 +378,7 @@
   window.ptAskSamples = () => {
     if (!data?.holdings?.length || !data.value) return [];
     const top = [...data.holdings].sort((a, b) => b.value - a.value).slice(0, 6)
-      .map((x) => `${nameOf(x)}(${ticker(x)}) ${fmt(x.value / data.value * 100, 0)}%`).join(", ");
+      .map((x) => `${nameOf(x)} (${ticker(x)}) ${fmt(x.value / data.value * 100, 0)}%`).join(", ");
     return [t(`이 포트폴리오(${top})에 이번 주 영향을 줄 이슈는?`, `What could move this portfolio this week? Holdings: ${top}`),
       t(`이 포트폴리오(${top})의 쏠림 위험과 분산 방법은?`, `How concentrated is this portfolio (${top}), and how could it diversify?`)];
   };
