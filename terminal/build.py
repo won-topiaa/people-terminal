@@ -25,6 +25,7 @@ from . import life as L
 from . import names as N
 from . import research as RS
 from . import retail as R
+from . import shorts as SH
 from . import world as W
 from . import bea_calendar as BC
 from . import economic_calendar as ECON
@@ -218,12 +219,13 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         "valuation": F.valuation(FL.returns_by_code(now.date())),
         "exports": X.latest(),
         "retail": R.view(),
+        "shorts": SH.view(),  # 공매도 거래·순보유잔고(거래소) · 대차잔고(금융투자협회)
         # 영어 테마 지도(대표 종목) · 한국 언론 영문판 뉴스
         "themes": themes,
         "kr_en": K.latest(),
         "updated": {"quotes": market["fetched_at"], "news": news_at, "briefing": brief["at"], "world": world["at"], "etf": etf_at},
         "errors": market.get("errors", []) + [f"해외 {e}" for e in world.get("errors", [])]
-        + list((life or {}).get("errors", [])) + EARN.errors() + F.errors() + FL.errors() + X.errors() + R.errors() + K.errors(),
+        + list((life or {}).get("errors", [])) + EARN.errors() + F.errors() + FL.errors() + X.errors() + R.errors() + SH.errors() + K.errors(),
         "sources": [
             {"name": "네이버 증권", "what": "지수·환율·금리·유가·수급·시총 상위", "url": "https://m.stock.naver.com"},
             {"name": "업비트", "what": "비트코인 원화 시세", "url": "https://upbit.com"},

@@ -56,6 +56,7 @@ from terminal import krnews as K
 from terminal import research as RS
 from terminal import themes as TH
 from terminal import retail as R
+from terminal import shorts as SH
 from terminal import life as L
 from terminal import names as N
 from terminal import onchain as OC
@@ -189,6 +190,7 @@ def tick(now: datetime) -> None:
     FL.refresh_soon(now)    # 주요 공시(DART + AI 요약): 20분마다 뒤에서
     X.refresh_soon(now)     # 수출 잠정치(관세청 보도자료): 6시간(발표일 낮엔 1시간)마다
     R.refresh_soon(now)     # 개인 투자자 온도(금융투자협회 예탁금·신용융자): 6시간마다
+    SH.refresh_soon(now)    # 공매도 거래·잔고(거래소) · 대차잔고(금융투자협회): 3시간마다
     K.refresh_soon(now)     # 영어로 읽는 한국 뉴스(한국 언론 영문판 RSS): 30분마다
     PO.refresh_soon(now)    # 정치·정책 이슈와 영향 업종(정치면 RSS + AI 정리): 1시간마다
     G.refresh_soon(now)     # 그룹 지도(DART 최대주주 현황): 1주일마다
@@ -306,6 +308,7 @@ async def lifespan(_: FastAPI):
     FL.load()
     X.load()
     R.load()
+    SH.load()
     G.load()
     PO.load()
     RS.load()
@@ -798,7 +801,7 @@ def health() -> dict:
         x = {"enabled": XP.enabled()}
     return {"quotes": m.get("fetched_at"), "news": state["news_at"],
             "briefing": (state["brief"] or {}).get("at"), "world": (state["world"] or {}).get("at"),
-            "earnings": EARN.status(), "foreign": F.status(), "filings": FL.status(), "exports": X.status(), "retail": R.status(), "groups": G.status(),
+            "earnings": EARN.status(), "foreign": F.status(), "filings": FL.status(), "exports": X.status(), "retail": R.status(), "shorts": SH.status(), "groups": G.status(),
             "politics": PO.status(), "research": RS.status(), "errors": m.get("errors", []), "x": x,
             # 생활 경제 항목마다 마지막으로 새로 받은 시각(주기대로 갱신되는지 보려고) + 못 받은 것
             "life": {k: datetime.fromtimestamp(t, S.KST).isoformat(timespec="seconds") for k, t in sorted(L.stamps().items(), key=lambda x: x[1])},

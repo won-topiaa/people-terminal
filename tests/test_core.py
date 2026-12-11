@@ -2454,6 +2454,39 @@ class SecondTierTest(unittest.TestCase):
         with patch.object(R, "_DATA", refreshed), patch.object(R, "_tried", None):
             self.assertFalse(R.stale(now))
 
+    def test_shorts_parse_krx_rows_and_keep_last_good_market_on_failure(self):
+        from unittest.mock import patch
+        from terminal import shorts as SH
+
+        trade_rows = [{"TRD_DD": f"2026/11/{d:02d}", "CVSRTSELL_TRDVAL": "1,000,000,000,000", "TRDVAL_WT": "4.00"} for d in range(1, 21)]
+        trade_rows.insert(0, {"TRD_DD": "2026/12/11", "CVSRTSELL_TRDVAL": "1,268,962,650,873", "TRDVAL_WT": "6.43"})
+        bal_rows = [{"RPT_DUTY_OCCR_DD": "2026/12/09", "BAL_AMT": "15,607,126,280,222", "BAL_RTO2": "0.36"},
+                    {"RPT_DUTY_OCCR_DD": "2026/12/08", "BAL_AMT": "15,535,136,188,031", "BAL_RTO2": "0.36"},
+                    {"RPT_DUTY_OCCR_DD": "-", "BAL_AMT": "-", "BAL_RTO2": "-"}]
+        lending = [{"TMPV1": "20261211", "TMPV2": "전체", "TMPV3": 21331163, "TMPV4": 35071510, "TMPV5": 3301053275, "TMPV6": 136616494},
+                   {"TMPV1": "20261210", "TMPV2": "전체", "TMPV3": 39153821, "TMPV4": 44567280, "TMPV5": 3314793622, "TMPV6": 143655473}]
+        kosdaq_before = [{"date": "2026-12-10", "value": 4066, "share": 3.35}]
+        previous = {"at": None, "trades": {"KOSDAQ": kosdaq_before}, "balance": {}, "lending": [], "errors": []}
+
+        def krx(screen, bld, market, start, end):
+            if market == "KOSDAQ" and screen == "MDCSTAT302":
+                raise TimeoutError
+            return trade_rows if screen == "MDCSTAT302" else bal_rows
+        with patch.object(SH, "_DATA", previous), patch.object(SH, "_krx", side_effect=krx), \
+                patch.object(SH.R, "_query", return_value=lending):
+            fresh = SH.refresh(at("2026-12-11T19:00:00"))
+        self.assertEqual(fresh["trades"]["KOSDAQ"], kosdaq_before)            # 실패한 시장은 지난 자료
+        self.assertEqual(fresh["errors"], ["공매도·대차: trades KOSDAQ TimeoutError"])
+        self.assertEqual(fresh["balance"]["KOSPI"][-1], {"date": "2026-12-09", "value": 156071, "ratio": 0.36})
+        with patch.object(SH, "_DATA", fresh):
+            v = SH.view()
+        self.assertEqual({k: v["trades"]["KOSPI"][k] for k in ("date", "value", "share", "avg20")},
+                         {"date": "2026-12-11", "value": 12690, "share": 6.43, "avg20": 4.0})  # 평소 = 오늘을 뺀 직전 20거래일
+        self.assertEqual((v["balance"]["KOSPI"]["d1"], v["balance"]["KOSPI"]["ratio"]), (720, 0.36))
+        self.assertEqual((v["lending"]["date"], v["lending"]["value"], v["lending"]["d1"]), ("2026-12-11", 1366165, -70390))
+        with patch.object(SH, "_DATA", {"trades": {}, "balance": {}, "lending": []}):
+            self.assertIsNone(SH.view())
+
     def test_shareholder_returns_by_code(self):
         from datetime import date
         from terminal import filings as FL

@@ -996,6 +996,63 @@ function marketCreditContent(r) {
 function renderMarketCredit(d) {
   $("#marketCredit").hidden = false;
   $("#marketCreditBody").replaceChildren(...marketCreditContent(d.retail).filter(Boolean));
+  $("#shorts").hidden = !d.shorts;
+  if (d.shorts) $("#shortsBody").replaceChildren(...shortsContent(d.shorts).filter(Boolean));
+}
+
+// ---------- 공매도·대차: 시장별 공매도 금액·거래대금 대비 비중(평소 = 직전 20거래일 평균) · 공매도 순보유잔고(T+2) · 대차잔고
+const SHORT_SOURCE = "https://data.krx.co.kr/comm/srt/srtLoader/index.cmd?screenId=";
+function shortsContent(s) {
+  const rate = (v, signed = false) => v == null ? "—" : `${signed && v > 0 ? "+" : ""}${fmt(v, 1)}%`;
+  const ppt = (v) => v == null ? "—" : `${v > 0 ? "+" : ""}${fmt(v, 2)}%p`;
+  const money = (v) => v == null ? "—" : v >= 10000 ? t(`${fmt(v / 10000, 2)}조 원`, `₩${fmt(v / 10000, 2)}tn`) : t(`${fmt(v, 0)}억 원`, `₩${fmt(v / 10, 1)}bn`);
+  const field = (label, text, cls) => h("div", null, h("dt", { text: label }), h("dd", { class: cls, text }));
+  const line = (label, value) => h("div", { class: "credit-line" }, h("b", { text: label }), h("span", { class: "num", text: value }));
+  const markets = (o) => ["KOSPI", "KOSDAQ"].filter((m) => o?.[m]);
+  const tr = s.trades || {}, bal = s.balance || {}, lend = s.lending;
+  const first = (o) => o[markets(o)[0]];
+  const trade = (m) => {
+    const x = tr[m], gap = x.avg20 == null ? null : x.share - x.avg20;
+    return h("div", { class: "credit-balance" }, line(m, money(x.value)),
+      h("dl", { class: "credit-stats" },
+        field(t("거래대금 대비", "Share of turnover"), rate(x.share)),
+        field(t("평소(20거래일)", "20-session avg"), rate(x.avg20)),
+        field(t("평소보다", "Vs. average"), ppt(gap), tone(gap))),
+      x.spark?.length > 1 ? spark(x.spark) : null);
+  };
+  const balance = (m) => {
+    const x = bal[m];
+    return h("div", { class: "credit-balance" }, line(m, money(x.value)),
+      h("dl", { class: "credit-stats" },
+        field(t("시가총액 대비", "Of market cap"), `${fmt(x.ratio, 2)}%`),
+        field(t("5거래일", "5 sessions"), rate(x.w1, true), tone(x.w1)),
+        field(t("20거래일", "20 sessions"), rate(x.m1, true), tone(x.m1))));
+  };
+  return [
+    markets(tr).length ? h("div", null, h("div", { class: "credit-line" }, h("b", { text: t("공매도 거래", "Short selling") }), dataTime(first(tr).date)),
+      h("small", { class: "muted credit-help", text: t("빌린 주식을 먼저 파는 거래입니다. 거래대금에서 차지하는 비중이 평소보다 높으면 하락에 거는 매도가 몰렸다는 뜻입니다.",
+        "Selling borrowed shares to bet on a fall. A share of turnover above its recent average means bearish selling is crowding in.") }),
+      ...markets(tr).map(trade),
+      h("small", { class: "muted", text: t("추세선: 거래대금 대비 공매도 비중, 최근 최대 60거래일", "Trend: short selling as a share of turnover, up to 60 sessions") })) : null,
+    markets(bal).length ? h("div", { class: "credit-side" },
+      h("div", { class: "credit-line" }, h("b", { text: t("공매도 순보유잔고", "Net short positions") }), dataTime(first(bal).date)),
+      h("small", { class: "muted credit-help", text: t("아직 갚지 않은 공매도 규모입니다. 보고 의무 때문에 거래일보다 이틀 늦게 나옵니다.",
+        "Short positions still open. Reported with a two-session lag.") }),
+      ...markets(bal).map(balance)) : null,
+    lend ? h("div", { class: "credit-side" },
+      h("div", { class: "credit-line" }, h("b", { text: t("대차잔고", "Stock lending balance") }), dataTime(lend.date)),
+      h("small", { class: "muted credit-help", text: t("기관·외국인이 빌려 간 주식입니다. 공매도에 쓰일 수 있는 대기 물량으로 읽으며, 늘면 공매도 압력이 커질 수 있습니다.",
+        "Shares borrowed by institutions and foreign investors — often read as ammunition for short selling. A rising balance can mean more short pressure ahead.") }),
+      line(t("전체 종목", "All listed stocks"), money(lend.value)),
+      h("dl", { class: "credit-stats" },
+        field(t("전 거래일 대비", "Vs. prior session"), lend.d1 == null ? "—" : eok(lend.d1), tone(lend.d1)),
+        field(t("5거래일", "5 sessions"), rate(lend.w1, true), tone(lend.w1)),
+        field(t("20거래일", "20 sessions"), rate(lend.m1, true), tone(lend.m1))),
+      lend.spark?.length > 1 ? spark(lend.spark) : null) : null,
+    h("p", { class: "credit-sources muted" }, t("출처: ", "Sources: "),
+      link(`${SHORT_SOURCE}MDCSTAT302`, null, t("한국거래소 공매도 종합포털", "KRX short-selling portal")), " · ",
+      link(`${CREDIT_SOURCE}STATSCU0100000140`, null, t("금융투자협회 대차거래추이", "KOFIA stock lending")))
+  ];
 }
 
 // ---------- 테마 지도: 테마별 대표 종목(평균 등락) · 오늘/1주/1개월
@@ -1290,6 +1347,11 @@ const PANEL_SUMMARY = {
     return c?.value == null ? "" : t(`신용거래융자 잔고 ${fmt(c.value / 10000, 2)}조 원 (전 거래일 대비 ${eok(c.d1)}, ${c.date})`,
       `Margin loan balance ₩${fmt(c.value / 10000, 2)}tn (vs. prior session ${eok(c.d1)}, ${c.date})`);
   },
+  shorts: (d) => ["KOSPI", "KOSDAQ"].filter((m) => d.shorts?.trades?.[m]).map((m) => {
+    const x = d.shorts.trades[m];
+    return t(`${m} 공매도 ${fmt(x.value, 0)}억 원 · 거래대금의 ${fmt(x.share, 1)}% (평소 ${fmt(x.avg20, 1)}%, ${x.date})`,
+      `${m} short selling ₩${fmt(x.value / 10, 1)}bn · ${fmt(x.share, 1)}% of turnover (avg ${fmt(x.avg20, 1)}%, ${x.date})`);
+  }).join("\n"),
 };
 function panelShareInfo(panel) {
   const title = (panel.querySelector(".ph h2")?.textContent || "").trim();
@@ -1309,7 +1371,7 @@ function mountPanelShare() {
   });
 }
 // 메뉴 하나가 여러 칸을 맡는다(메뉴 = 묶음의 첫 칸). 지수 칩·관심 검색으로 고른 칸도 그 묶음 메뉴가 켜진다
-const NAV_GROUP = { brief: ["brief", "korea", "koreaMore"], watch: ["watch"], market: ["market", "etf", "flows"], marketCredit: ["marketCredit"], foreign: ["foreign", "overnight", "valueup"],
+const NAV_GROUP = { brief: ["brief", "korea", "koreaMore"], watch: ["watch"], market: ["market", "etf", "flows"], marketCredit: ["marketCredit", "shorts"], foreign: ["foreign", "overnight", "valueup"],
   fg: ["fg", "semi", "apt"], rates: ["rates", "prices", "signals"], heat: ["heat", "themes"], news: ["news", "world", "filings", "krnews"], cal: ["cal"] };
 const homeSectionLinks = document.querySelectorAll('.home-nav a[href^="#"]');
 function navOn(id) {

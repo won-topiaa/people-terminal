@@ -113,7 +113,7 @@ const EN_COPY = {
   "한국 경제 신호": "Korea signals", "관세청 수출입 현황(잠정치) · 금융투자협회": "Korea Customs Service preliminary trade data · KOFIA",
   "지수·휴장": "Index & holidays", "핵심 숫자": "Key numbers", "최근 공시": "Recent filings",
   "최근 20거래일 외국인 순매수(억 원)": "Foreign net buying, last 20 sessions", "종목 코드가 없습니다.": "No stock code given.",
-  "종목을 찾지 못했습니다.": "Stock not found.", "밸류업": "Value-up", "수출": "Exports", "주식시장 신용": "Market credit",
+  "종목을 찾지 못했습니다.": "Stock not found.", "밸류업": "Value-up", "수출": "Exports", "주식시장 신용": "Market credit", "공매도·대차": "Short selling & lending",
   "테마 지도": "Korea themes", "1주": "1W", "테마 값 = 대표 종목 등락의 평균 · 네이버 증권": "Theme value = average move of its representative stocks · Naver Finance",
   "한국 시장 101": "Korea 101", "그룹 지도": "Groups", "테마": "Themes",
   "달러로 본 지수": "Indices in US dollars", "외국인 순매수·순매도": "Foreign buying & selling",

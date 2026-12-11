@@ -277,6 +277,8 @@ function mMarket(d) {
   }
   if (show("credit") && (d.retail || c === "credit")) out.push(h("article", { class: "m-card" }, mHead("주식시장 신용"),
     h("div", { class: "market-credit" }, ...marketCreditContent(d.retail))));
+  if (show("credit") && d.shorts) out.push(h("article", { class: "m-card" }, mHead("공매도·대차"),
+    h("div", { class: "market-credit" }, ...shortsContent(d.shorts).filter(Boolean))));
   if (show("sector") && (d.themes || []).length) {
     out.push(h("article", { class: "m-card" }, mHead("테마 지도"),
       h("div", { class: "m-list" }, [...d.themes].sort((a, b) => (b.today ?? -99) - (a.today ?? -99)).map((th) => {
