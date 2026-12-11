@@ -795,9 +795,7 @@ def _ver(name: str) -> str | None:
 
 # 검색 노출: ?lang=en으로 열면 자바스크립트가 돌기 전 HTML부터 영어(html lang·제목·설명)
 EN_META = {
-    "index.html": ("worker's terminal — Korean stock market terminal in English",
-                   "KOSPI and KOSDAQ in one screen: AI market briefing, Korean stocks in US dollars, foreign investor flows, "
-                   "Korean ADRs overnight, filings summarized in English, value-up and export data."),
+    "index.html": ("worker's terminal — Korean stock market terminal in English", None),  # 링크 미리보기는 이름만
     "etf.html": ("Korean ETF sectors · worker's terminal", "Sector returns and volatility of Korean ETFs: today, 1 month, 3 months."),
     "stock.html": ("Korean stock · worker's terminal", "A Korean stock on one page: price in won and dollars, valuation, foreign ownership and flows, recent filings."),
     "guide.html": ("Korea market 101 · worker's terminal", "Trading hours, price limits, settlement, taxes, accounts and short selling for foreign investors in Korean stocks."),
@@ -824,6 +822,8 @@ def localize(html: str, name: str, lang: str | None) -> str:
     title, desc = EN_META[name]
     html = html.replace('<html lang="ko">', '<html lang="en">', 1)
     html = re.sub(r"<title>.*?</title>", f"<title>{title}</title>", html, count=1)
+    if desc is None:
+        return html
     html = re.sub(r'(<meta (?:name="description"|property="og:description") content=")[^"]*(")', rf"\g<1>{desc}\g<2>", html)
     return re.sub(r'(<meta property="og:title" content=")[^"]*(")', rf"\g<1>{title}\g<2>", html)
 

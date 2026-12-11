@@ -2360,6 +2360,9 @@ class ThirdTierTest(unittest.TestCase):
         self.assertIn("Korean stock market terminal in English", html)
         self.assertIn('hreflang="en"', html)
         self.assertIn('<html lang="ko">', server.page_html("index.html"))
+        for page in (html, server.page_html("index.html")):  # 링크 미리보기는 이름만
+            self.assertIn('<meta property="og:title" content="worker\'s terminal">', page)
+            self.assertNotRegex(page, r'<meta (name|property)="(og:)?description"')
         self.assertIn("Korea market 101", server.page_html("guide.html", "en"))
         research = server.page_html("research.html", "en")
         self.assertIn('<html lang="en">', research)
