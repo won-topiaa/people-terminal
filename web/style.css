@@ -1194,6 +1194,18 @@ html.landing-on.workspace .landing { top: var(--top-h); }
 .desk-shortcut b { font-size: clamp(15px, 1.6vw, 20px); letter-spacing: -.025em; }
 .desk-shortcut small { display: block; color: var(--muted); font-size: 13px; }
 .desk-shortcut i { margin-left: auto; color: var(--muted); font: 20px var(--font); }
+.desk-shortcut.demo-on { display: grid; align-content: start; align-items: start; gap: 5px; }
+.demo-logos { display: flex; align-items: center; gap: 5px; margin-bottom: 4px; }
+.demo-logo { display: grid; place-items: center; min-width: 32px; height: 32px; padding: 0 6px; border-radius: 8px;
+  font: 800 10px/1 var(--font); letter-spacing: -.02em; color: #fff; }
+.demo-more { margin-left: 3px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.demo-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.demo-value strong { font-size: clamp(25px, 2.5vw, 34px); line-height: 1.1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.demo-value span { font-size: 15px; font-weight: 700; }
+.demo-move { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.desk-shortcut .demo-move b { min-width: 2.4em; color: var(--muted); font-size: 13px; letter-spacing: 0; }
+.desk-shortcut.demo-on .spark { height: clamp(44px, 5vw, 64px); margin: 4px 0; }
+.desk-shortcut .demo-note { margin-top: 4px; font-size: 12px; }
 .desk-section-head { margin: 23px 0 10px; align-items: baseline; flex-wrap: wrap; }
 .desk-section-head h2 { margin: 0; font-size: clamp(19px, 2vw, 24px); letter-spacing: -.035em; }
 #deskStamp { font-size: 12px; color: var(--muted); }
@@ -1248,6 +1260,8 @@ html.landing-on.workspace .landing { top: var(--top-h); }
   .desk-symbol { width: 29px; height: 29px; }
   .desk-symbol .ic { width: 16px; height: 16px; }
   .desk-shortcut i { display: none; }
+  .desk-shortcuts:has(.demo-on) { grid-template-columns: minmax(0, 1fr); }
+  .desk-shortcuts:has(.demo-on) .desk-shortcut:not(.demo-on) { display: flex; align-items: center; }
   .desk-section-head { margin-top: 18px; }
   #deskStamp { font-size: 10px; }
   #deskQuotes .bh-chips { grid-auto-columns: minmax(133px, 41%); }

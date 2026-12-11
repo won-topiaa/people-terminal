@@ -486,6 +486,27 @@ def portfolio_backtest(basket: PortfolioRequest) -> JSONResponse:
         _portfolio_slots.release()
 
 
+_demo_cache, _demo_lock = S.TTLCache(1), threading.Lock()
+
+
+@app.get("/api/portfolio/demo")
+def portfolio_demo() -> JSONResponse:
+    """대시보드 데모 계좌 카드(5분마다 다시 계산, 못 읽으면 직전 값)."""
+    def load():
+        now = S.now_kst()
+        usd = next((q for q in (state["market"] or {}).get("macro", []) if q.get("key") == "usdkrw"), None) or {}
+        return {**PF.demo(now.date(), usd.get("value"), usd.get("change_pct")), "as_of": now.isoformat(timespec="seconds")}
+    with _demo_lock:
+        try:
+            data = _demo_cache.get("demo", 300, load)
+        except Exception as e:
+            log.warning("데모 계좌 계산 실패: %s", type(e).__name__)
+            data = _demo_cache.peek("demo")
+    if data is None:
+        return JSONResponse({"error": "history_unavailable"}, status_code=502)
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/stock")
 def stock_page(code: str = Query("", max_length=6)) -> JSONResponse:
     """종목 한 장(web/stock.html): 국내 6자리 코드만."""

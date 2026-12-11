@@ -1049,6 +1049,46 @@ class PortfolioTest(unittest.TestCase):
                 P._closes("JPM", date(2024, 1, 9))
             history.assert_not_called()
 
+    def test_demo_account_values_shares_at_live_prices_and_daily_fx(self):
+        from unittest.mock import patch
+        from terminal import portfolio as P
+        today = date(2026, 12, 11)
+        d0, d1, d1b, d2 = date(2026, 9, 1), date(2026, 10, 1), date(2026, 10, 2), date(2026, 12, 10)
+        bars = {"005930": {d0: 500, d1: 1500, d2: 2000, today: 2900},
+                "JPM": {d0: 5, d1: 20, d1b: 25, d2: 30, today: 36}}
+        demo = (("005930", "삼성전자", "Samsung Electronics", "SEC", 2, 1000), ("JPM", "JP모건", "JPMorgan", "JPM", 1, 10))
+        with patch.object(P, "DEMO", demo), patch.object(P, "DEMO_FX", 1000), \
+                patch.object(P.BT, "_history", side_effect=lambda m, c, e: {k: (v, v) for k, v in bars[c].items()}), \
+                patch.object(P, "_fx_daily", return_value={d0: 1000, d1: 1000, d2: 2000}), \
+                patch.object(P.WL, "quotes", return_value=[{"code": "005930", "price": 3000, "change_pct": 50},
+                                                          {"code": "JPM", "error": "Timeout"}]):
+            r = P.demo(today, 2500, 25)
+            # 3개월 안의 날만, 빠진 종가·환율은 직전 값, 오늘 장중 봉 대신 지금 값
+            self.assertEqual(r["curve"], [23, 28, 32, 38.4])
+            self.assertEqual((r["invested"], r["value"], r["m3"]["from"]), (12, 38.4, d1.isoformat()))
+            self.assertAlmostEqual(r["return_pct"], 220)
+            self.assertAlmostEqual(r["day"]["change"], 0.4)
+            self.assertAlmostEqual(r["m3"]["change_pct"], (38.4 / 23 - 1) * 100)
+            self.assertEqual([(x["code"], x["value"]) for x in r["holdings"]], [("JPM", 36), ("005930", 2.4)])
+            self.assertAlmostEqual(r["holdings"][1]["return_pct"], 20)
+            self.assertAlmostEqual(P.demo(today)["value"], 2 * 3000 / 2000 + 36)
+
+    def test_demo_api_caches_and_keeps_last_value_when_sources_fail(self):
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        import server
+        client = TestClient(server.app)
+        with patch.object(server, "_demo_cache", server.S.TTLCache(1)), \
+                patch.object(server.PF, "demo", side_effect=TimeoutError()) as demo:
+            self.assertEqual(client.get("/api/portfolio/demo").status_code, 502)
+            demo.side_effect, demo.return_value = None, {"value": 1.0, "holdings": []}
+            self.assertEqual(client.get("/api/portfolio/demo").json()["value"], 1.0)
+            self.assertIn("as_of", client.get("/api/portfolio/demo").json())
+            self.assertEqual(demo.call_count, 2)
+            server._demo_cache._d["demo"] = (0, {"value": 2.0})  # 5분 지난 직전 값
+            demo.side_effect = TimeoutError()
+            self.assertEqual(client.get("/api/portfolio/demo").json(), {"value": 2.0})
+
 
 class BacktestTest(unittest.TestCase):
     @staticmethod

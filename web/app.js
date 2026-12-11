@@ -349,6 +349,41 @@ function renderTickers(d) {
   }
 }
 
+// ---------- 대시보드 데모 계좌 카드: 2025-01-02에 한국·미국 대형주 10종목을 1만 달러어치씩 산 가상 계좌(서버가 5분마다 계산).
+// 서버가 없거나(정적 호스팅) 못 받으면 원래 바로가기 문구를 그대로 둔다
+let DEMO = null;
+const DEMO_TINT = { SEC: "#1428a0", SKH: "#ea002c", HMC: "#002c5f", NAVER: "#03a94e", KB: "#8a6d00", AAPL: "#1d1d1f",
+  NVDA: "#5f9600", MSFT: "#0078d4", GOOGL: "#4285f4", JPM: "#5a4636" };
+const demoArrow = (v) => (v > 0 ? "↗" : v < 0 ? "↘" : "→");
+const demoUsd = (v) => `US$${fmt(Math.abs(Math.round(v)), 0)}`;
+const demoMove = (label, m) => h("span", { class: "demo-move" }, h("b", { text: label }),
+  h("span", { class: tone(m.change), text: `${demoArrow(m.change)} ${demoUsd(m.change)} (${fmt(Math.abs(m.change_pct), 1)}%)` }));
+function renderDemo() {
+  const card = $("#deskDemo");
+  if (!DEMO || !card) return;
+  const top = DEMO.holdings.slice(0, 2), more = DEMO.holdings.length - top.length;
+  const start = new Date(`${DEMO.start}T00:00:00`).toLocaleDateString(t("ko-KR", "en-US"), { year: "numeric", month: "short", day: "numeric" });
+  card.classList.add("demo-on");
+  card.title = DEMO.holdings.map((x) => `${t(x.name, x.name_en)} ${fmt(x.weight_pct, 1)}%`).join(" · ");
+  card.replaceChildren(
+    h("span", { class: "demo-logos", "aria-hidden": "true" },
+      top.map((x) => h("span", { class: "demo-logo", style: `background:${DEMO_TINT[x.label] || "#56606e"}`, text: x.label })),
+      more > 0 ? h("span", { class: "demo-more", text: `+${more}` }) : null),
+    h("b", { class: "demo-title", text: t("데모 포트폴리오", "Demo portfolio") }),
+    h("span", { class: "demo-value" }, h("strong", { text: demoUsd(DEMO.value) }),
+      h("span", { class: tone(DEMO.return_pct), text: `${demoArrow(DEMO.return_pct)} ${fmt(Math.abs(DEMO.return_pct), 1)}%` })),
+    demoMove(t("1일", "1D"), DEMO.day),
+    spark(DEMO.curve),
+    demoMove(t("3개월", "3M"), DEMO.m3),
+    h("small", { class: "demo-note", text: t(`${start}에 한국·미국 10종목을 1만 달러씩 샀다면`, `10 Korean & US stocks, US$10k each since ${start}`) }));
+}
+async function loadDemo() {
+  try {
+    const r = await getJSON(`${API}api/portfolio/demo`, { cache: "no-store" }, 20000);
+    if (r.ok && r.data?.holdings?.length) { DEMO = r.data; renderDemo(); }
+  } catch (_) { /* 원래 바로가기 문구 그대로 */ }
+}
+
 // ---------- 관심: 종목과 지표를 함께. 목록은 이 브라우저에만(localStorage). 종목 검색·시세는 서버가 있을 때만.
 const WKEY = "pt.watch.v1", WMAX = 10;
 // 관심에 넣을 수 있는 지표: [id, 이름, 묶음, 검색에 걸리는 말]. 값은 그때그때 DATA에서 꺼낸다(indView).
@@ -1330,6 +1365,7 @@ mountIcons();
 mountPanelShare();
 document.addEventListener("pt:language", () => {
   renderTradeHome();
+  renderDemo();
   if (DATA) render(DATA, true);
   else showLoadState(loadStamp, LOAD_MSG);
 });
@@ -1358,5 +1394,9 @@ if (watchOnly) refreshWatch();
 else if (!TOSS) renderWatch();
 load();
 if (!watchOnly) loadTradeHome();
+if (!TOSS && !watchOnly) {
+  loadDemo();
+  setInterval(() => { if (document.visibilityState === "visible") loadDemo(); }, 300000);
+}
 countVisit();
 setInterval(() => { if (LIVE && document.visibilityState === "visible") load(); }, 60000);

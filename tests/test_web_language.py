@@ -129,6 +129,17 @@ POLITICS = {"at": "2026-12-11T20:30:00+09:00", "ai_at": "2026-12-11T20:30:00+09:
     **POLITICS_LABELS}
 
 
+DEMO_ACCOUNT = {
+    "start": "2025-01-02", "currency": "USD", "invested": 98994.82, "value": 217225.91, "return_pct": 119.43,
+    "day": {"change": -9981.94, "change_pct": -4.39}, "m3": {"from": "2026-09-11", "change": -79055.46, "change_pct": -26.68},
+    "curve": [296281.37, 284746.65, 301368.55, 223051.31, 217225.91], "as_of": NOW,
+    "holdings": [{"code": "000660", "name": "SK하이닉스", "name_en": "SK hynix", "label": "SKH", "nation": "KOR",
+                  "shares": 86, "value": 77462.28, "return_pct": 674.7, "weight_pct": 35.66},
+                 {"code": "005930", "name": "삼성전자", "name_en": "Samsung Electronics", "label": "SEC", "nation": "KOR",
+                  "shares": 275, "value": 37237.85, "return_pct": 273.4, "weight_pct": 17.14}] + [
+                 {"code": f"T{i}", "name": f"종목{i}", "name_en": f"Stock {i}", "label": f"T{i}", "nation": "USA",
+                  "shares": 1, "value": 12815.7, "return_pct": 1.0, "weight_pct": 5.9} for i in range(8)]}
+
 # 한국어를 고른 방문자(새 방문자는 영어로 시작). 주소의 ?lang과 화면에서 바꾼 선택은 그대로 따른다
 CHOSE_KOREAN = 'try { localStorage.getItem("pt.lang") || localStorage.setItem("pt.lang", "ko"); } catch (e) {}'
 
@@ -154,6 +165,7 @@ class WebLanguageTest(unittest.TestCase):
         self.research_snapshot = None
         self.onchain = ONCHAIN
         self.politics = POLITICS
+        self.demo = None
         self.chat_status = None
         self.chat_requests = []
         context.route("**/*", self.serve)
@@ -200,7 +212,7 @@ class WebLanguageTest(unittest.TestCase):
             return
         payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": [], "api/stock": STOCK, "api/groups": GROUPS,
                    "api/research": self.research, "data/research.json": self.research_snapshot,
-                   "api/onchain": self.onchain, "api/politics": self.politics}.get(path)
+                   "api/onchain": self.onchain, "api/politics": self.politics, "api/portfolio/demo": self.demo}.get(path)
         if payload is not None and not self.offline:
             route.fulfill(content_type="application/json", body=json.dumps(payload))
         elif path == "" or path in {p.name for p in WEB.iterdir() if p.is_file()}:
@@ -922,6 +934,33 @@ class WebLanguageTest(unittest.TestCase):
             ("api/community/topics/42/replies", {"body": "A member reply"}),
         ])
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_dashboard_demo_account_card_in_both_languages_and_without_server(self):
+        page = self.page
+        page.goto(SITE)
+        card = page.locator("#deskDemo")
+        card.get_by_text("한국·미국 종목으로 과거 수익률 비교").wait_for()  # 계좌를 못 받으면 원래 바로가기
+        self.demo = DEMO_ACCOUNT
+        page.reload()
+        page.locator("#deskDemo.demo-on").wait_for()
+        self.assertEqual(card.get_attribute("href"), "portfolio.html")
+        self.assertEqual(card.locator(".demo-logos").inner_text().split(), ["SKH", "SEC", "+8"])
+        self.assertEqual(card.locator(".demo-value").inner_text().split(), ["US$217,226", "↗", "119.4%"])
+        self.assertEqual([m.inner_text().split("\n") for m in card.locator(".demo-move").all()],
+                         [["1일", "↘ US$9,982 (4.4%)"], ["3개월", "↘ US$79,055 (26.7%)"]])
+        self.assertEqual(card.locator(".demo-move .down").count(), 2)
+        self.assertEqual(card.locator(".spark polyline").count(), 1)
+        self.assertIn("SK하이닉스 35.7%", card.get_attribute("title"))
+        page.locator("#languageBtn").click()
+        self.assertEqual(card.locator(".demo-title").inner_text(), "Demo portfolio")
+        self.assertEqual(card.locator(".demo-move b").all_inner_texts(), ["1D", "3M"])
+        self.assertIn("since Jan 2, 2025", card.locator(".demo-note").inner_text())
+        self.assertIn("SK hynix 35.7%", card.get_attribute("title"))
+        page.set_viewport_size({"width": 320, "height": 740})
+        widths = page.evaluate("""() => [...document.querySelectorAll('.desk-shortcut')]
+            .map((e) => [e.getBoundingClientRect().width, e.scrollWidth, e.clientWidth])""")
+        self.assertEqual(widths[0][0], widths[1][0])  # 휴대폰에선 한 줄에 하나씩
+        self.assertTrue(all(scroll <= client for _, scroll, client in widths))
 
     def test_mobile_dashboard_deep_link_opens_market_and_can_return_to_overview(self):
         page = self.page
