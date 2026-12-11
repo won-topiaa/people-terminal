@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import csv
+import html
 import io
 import math
+import re
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from requests import HTTPError
 
@@ -111,7 +113,8 @@ DEMO = (  # 코드, 이름, 영어 이름, 약칭, 주식 수, 산 값(현지 �
     ("GOOGL.O", "알파벳", "Alphabet", "GOOGL", 52, 189.43),
     ("JPM", "JP모건 체이스", "JPMorgan Chase", "JPM", 41, 240.0),
 )
-DEMO_DAYS = 91  # 그래프·'3M' 변동 기간
+DEMO_DAYS = 91  # 대시보드 카드의 그래프·'3M' 변동 기간
+MAX_LOTS = 20     # 내 포트폴리오 거래 수(브라우저에 저장한 목록을 서버가 계산만)
 
 
 def _fx_daily() -> dict[date, float]:
@@ -131,62 +134,212 @@ def _fx_daily() -> dict[date, float]:
     return out
 
 
+def _fx_series(start: date, today: date) -> dict[date, float]:
+    """매수일부터의 원/달러: 예전은 FRED(1주쯤 늦게 올라온다), 최근 120거래일은 네이버 종가가 덮는다."""
+    out, failed = {}, None
+    for load in (lambda: _exchange_rates(start - timedelta(days=10), today), _fx_daily):
+        try:
+            out.update(load())
+        except Exception as e:  # 한쪽만 살아도 그 범위 안이면 계산한다
+            failed = e
+    if not out or (failed and min(out) > start):
+        raise InsufficientHistory("no exchange rates") from failed
+    return out
+
+
 def _on(series: dict[date, float], day: date) -> float | None:
     """그날 또는 그 전 마지막 값(휴장일은 직전 종가)."""
     past = [d for d in series if d <= day]
     return series[max(past)] if past else None
 
 
-def demo(today: date, fx_now: float | None = None, fx_change_pct: float | None = None) -> dict:
-    """데모 계좌의 지금 평가액(USD)·누적 수익률·1일·3개월 변동·3개월 추이. 원화 종목은 그날 환율로 달러 환산."""
-    codes = [row[0] for row in DEMO]
+def _fill(series: dict[date, float], days: list[date]) -> list[float | None]:
+    """정렬된 날짜마다 그날 또는 직전 값(한 번 훑기)."""
+    keys, out, i, last = sorted(series), [], 0, None
+    for day in days:
+        while i < len(keys) and keys[i] <= day:
+            last = series[keys[i]]
+            i += 1
+        out.append(last)
+    return out
+
+
+def _irr(flows: list[tuple[date, float]], today: date) -> float | None:
+    """연환산 내부수익률(XIRR, %). 매수(음수)와 오늘 평가액(양수). 30일이 안 되면 연환산하지 않는다."""
+    first = min(d for d, _ in flows)
+    if (today - first).days < 30 or not any(a > 0 for _, a in flows):
+        return None
+
+    def npv(rate):
+        return sum(a / (1 + rate) ** ((d - first).days / 365) for d, a in flows)
+    lo, hi = -0.9999, 100.0
+    if npv(lo) * npv(hi) > 0:
+        return None
+    for _ in range(200):
+        mid = (lo + hi) / 2
+        if npv(lo) * npv(mid) <= 0:
+            hi = mid
+        else:
+            lo = mid
+    return (lo + hi) / 2 * 100
+
+
+def track(lots: list[dict], today: date, fx_now: float | None = None, fx_change_pct: float | None = None) -> dict:
+    """산 주식(lots: code, shares, price=현지 통화 평균가, date=매수일, fx=선택)을 그날그날 종가·환율로 달러 평가.
+
+    배당·수수료·세금·매도는 없다(사서 들고 있는 가격 수익). 원화 종목은 매수일 환율로 원가를, 그 뒤는 그날 환율로 평가한다.
+    """
+    codes = list(dict.fromkeys(lot["code"] for lot in lots))
     korean = {c for c in codes if WL.KR_CODE.fullmatch(c)}
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        fx_job = pool.submit(_fx_daily)
+    start = min(lot["date"] for lot in lots)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        fx_job = pool.submit(_fx_series, start, today) if korean else None
+        quotes_job = pool.map(WL.quote, codes)
         bars = dict(zip(codes, pool.map(lambda c: BT._history("domestic" if c in korean else "foreign", c, today), codes)))
-        fx = fx_job.result()
-    if not fx:
-        raise InsufficientHistory("no exchange rates")
+        live = dict(zip(codes, quotes_job))
+        fx = fx_job.result() if fx_job else {}
     closes = {c: {d: close for d, (_, close) in bars[c].items()} for c in codes}
-    live = {q["code"]: q for q in WL.quotes(codes) if q.get("price")}
-    if not fx_now:
-        fx_now, fx_change_pct = fx[max(fx)], None
-    fx_prev = fx_now / (1 + fx_change_pct / 100) if fx_change_pct is not None else fx_now
+    for c in codes:
+        if not closes[c] and not (live[c] or {}).get("price"):
+            raise InsufficientHistory(f"no prices for {c}")
+    if korean:
+        if not fx_now:
+            fx_now, fx_change_pct = fx[max(fx)], None
+        fx_prev = fx_now / (1 + fx_change_pct / 100) if fx_change_pct is not None else fx_now
+    else:
+        fx_now = fx_prev = 1.0
 
-    def usd(code, price, rate):
-        return price / rate if code in korean else price
+    def rate(code, value):
+        return value if code in korean else 1.0
 
-    curve, first = [], None
-    since = today - timedelta(days=DEMO_DAYS)
-    for day in sorted({d for c in codes for d in closes[c] if since <= d < today}):
-        prices, rate = [_on(closes[c], day) for c in codes], _on(fx, day)
-        if rate is None or None in prices:
-            continue
-        curve.append(sum(row[4] * usd(c, p, rate) for row, c, p in zip(DEMO, codes, prices)))
-        first = first or day
-    if not curve:
-        raise InsufficientHistory("no common closes")
+    def paid(lot):
+        buy_fx = lot.get("fx") or _on(fx, lot["date"]) if lot["code"] in korean else 1.0
+        if not buy_fx:
+            raise InsufficientHistory("no exchange rate on purchase date")
+        return lot["shares"] * lot["price"] / buy_fx, buy_fx
 
-    holdings, value, prev, cost = [], 0.0, 0.0, 0.0
-    for code, name, name_en, label, shares, bought in DEMO:
-        q = live.get(code) or {}
-        price = q.get("price") or _on(closes[code], today)
-        if price is None:
-            raise InsufficientHistory(f"no price for {code}")
+    costs = [paid(lot) for lot in lots]
+    days = sorted({d for c in codes for d in closes[c] if start <= d < today})
+    filled = {c: _fill(closes[c], days) for c in codes}
+    fx_days = _fill(fx, days) if korean else [1.0] * len(days)
+    history = {"dates": [], "value": [], "cost": [], "parts": []}
+    for i, day in enumerate(days):
+        parts = dict.fromkeys(codes, 0.0)
+        cost = 0.0
+        for lot, (usd_cost, _) in zip(lots, costs):
+            if lot["date"] > day:
+                continue
+            price = filled[lot["code"]][i] or lot["price"]
+            parts[lot["code"]] += lot["shares"] * price / rate(lot["code"], fx_days[i] or fx_now)
+            cost += usd_cost
+        if cost:
+            history["dates"].append(day.isoformat())
+            history["value"].append(round(sum(parts.values()), 2))
+            history["cost"].append(round(cost, 2))
+            history["parts"].append(parts)
+
+    holdings = []
+    for code in codes:
+        q = live[code] or {}
+        mine = [(lot, cost) for lot, cost in zip(lots, costs) if lot["code"] == code]
+        price = q.get("price") or (filled[code][-1] if days else None) or mine[0][0]["price"]
         change = q.get("change_pct")
-        now_usd, paid = shares * usd(code, price, fx_now), shares * usd(code, bought, DEMO_FX)
-        value += now_usd
-        cost += paid
-        prev += shares * usd(code, price / (1 + change / 100) if change is not None else price, fx_prev)
-        holdings.append({"code": code, "name": name, "name_en": name_en, "label": label,
-                         "nation": "KOR" if code in korean else "USA", "shares": shares,
-                         "value": round(now_usd, 2), "return_pct": (now_usd / paid - 1) * 100})
+        prev_price = price / (1 + change / 100) if change is not None else price
+        shares = sum(lot["shares"] for lot, _ in mine)
+        value = shares * price / rate(code, fx_now)
+        prev = shares * prev_price / rate(code, fx_prev)
+        cost = sum(usd for _, (usd, _) in mine)
+        fx_gain = sum(lot["shares"] * price * (1 / fx_now - 1 / buy_fx) for lot, (_, buy_fx) in mine) if code in korean else 0.0
+        holdings.append({
+            "code": code, "name": q.get("name") or code, "name_en": q.get("name_en") or q.get("name") or code,
+            "nation": "KOR" if code in korean else "USA", "currency": "KRW" if code in korean else "USD",
+            "shares": shares, "price": price, "change_pct": change,
+            "avg_price": sum(lot["shares"] * lot["price"] for lot, _ in mine) / shares,
+            "value": value, "day_change": value - prev, "cost": cost, "gain": value - cost,
+            "gain_pct": (value / cost - 1) * 100, "fx_gain": fx_gain,
+            "irr_pct": _irr([(lot["date"], -usd) for lot, (usd, _) in mine] + [(today, value)], today),
+            "lots": [{"date": lot["date"].isoformat(), "shares": lot["shares"], "price": lot["price"], "cost": usd}
+                     for lot, (usd, _) in sorted(mine, key=lambda x: x[0]["date"])]})
+    holdings.sort(key=lambda x: -x["value"])
+    value, cost = sum(x["value"] for x in holdings), sum(x["cost"] for x in holdings)
+    prev = value - sum(x["day_change"] for x in holdings)
+    fx_gain = sum(x["fx_gain"] for x in holdings)
     for x in holdings:
         x["weight_pct"] = x["value"] / value * 100
-    holdings.sort(key=lambda x: -x["value"])
-    curve.append(value)
-    return {"start": DEMO_START.isoformat(), "currency": "USD", "invested": round(cost, 2), "value": round(value, 2),
-            "return_pct": (value / cost - 1) * 100,
-            "day": {"change": value - prev, "change_pct": (value / prev - 1) * 100},
-            "m3": {"from": first.isoformat(), "change": value - curve[0], "change_pct": (value / curve[0] - 1) * 100},
-            "curve": [round(v, 2) for v in curve], "holdings": holdings}
+    order = [x["code"] for x in holdings]
+    history["parts"] = [[round(p[c], 2) for c in order] for p in history["parts"]]
+    history["dates"].append(today.isoformat())  # 지금(실시간 시세·환율) 값으로 끝낸다
+    history["value"].append(round(value, 2))
+    history["cost"].append(round(cost, 2))
+    history["parts"].append([round(x["value"], 2) for x in holdings])
+    return {"currency": "USD", "start": start.isoformat(), "value": value, "cost": cost,
+            "day": {"change": value - prev, "change_pct": (value / prev - 1) * 100 if prev else None},
+            "gain": value - cost, "gain_pct": (value / cost - 1) * 100,
+            "price_gain": value - cost - fx_gain, "fx_gain": fx_gain, "fx": fx_now if korean else None,
+            "irr_pct": _irr([(lot["date"], -usd) for lot, (usd, _) in zip(lots, costs)] + [(today, value)], today),
+            "holdings": holdings, "history": history}
+
+
+def demo(today: date, fx_now: float | None = None, fx_change_pct: float | None = None) -> dict:
+    """대시보드 데모 계좌(카드 요약 + 포트폴리오 화면 전체)."""
+    names = {code: (name, name_en, label) for code, name, name_en, label, *_ in DEMO}
+    r = track([{"code": code, "shares": shares, "price": bought, "date": DEMO_START, "fx": DEMO_FX}
+               for code, _, _, _, shares, bought in DEMO], today, fx_now, fx_change_pct)
+    for x in r["holdings"]:
+        x["name"], x["name_en"], x["label"] = names[x["code"]]
+    hist = r["history"]
+    since = (today - timedelta(days=DEMO_DAYS)).isoformat()
+    first = next(i for i, d in enumerate(hist["dates"]) if d >= since)
+    curve = hist["value"][first:]
+    return {**r, "invested": round(r["cost"], 2), "return_pct": r["gain_pct"],
+            "m3": {"from": hist["dates"][first], "change": r["value"] - curve[0], "change_pct": (r["value"] / curve[0] - 1) * 100},
+            "curve": curve}
+
+
+# ---------------------------------------------------------------- 보유 종목 소식(네이버 증권 종목 뉴스)
+_NEWS = S.TTLCache(256)
+NEWS_TTL = 10 * 60
+
+
+def _when(raw: str) -> str | None:
+    """네이버 '202612112151'·'20261211022735'(한국 시각) → ISO."""
+    raw = re.sub(r"\D", "", str(raw or ""))
+    try:
+        return datetime.strptime(raw[:12], "%Y%m%d%H%M").replace(tzinfo=S.KST).isoformat()
+    except ValueError:
+        return None
+
+
+def _clean(text) -> str:
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", str(text or "")))).strip()
+
+
+def _stock_news(code: str) -> list[dict]:
+    if WL.KR_CODE.fullmatch(code):
+        rows = S._json(f"{S.NAVER_M}/api/news/stock/{code}?pageSize=5&page=1") or []
+        items = [x for cluster in rows for x in (cluster.get("items") or [])[:1]]
+        return [{"code": code, "kind": "news", "title": _clean(x.get("title")), "summary": _clean(x.get("body"))[:220],
+                 "source": x.get("officeName"), "at": _when(x.get("datetime")),
+                 "url": f"https://n.news.naver.com/mnews/article/{x.get('officeId')}/{x.get('articleId')}"}
+                for x in items if x.get("title") and x.get("officeId") and x.get("articleId")]
+    rows = S._json(f"{S.NAVER_API}/news/worldStock/{code}?pageSize=5&page=1") or []
+    return [{"code": code, "kind": "news", "title": _clean(x.get("tit")), "summary": _clean(x.get("subcontent"))[:220],
+             "source": x.get("ohnm"), "at": _when(x.get("dt")),
+             "url": f"https://m.stock.naver.com/worldstock/stock/{code}/total"}
+            for x in rows if x.get("tit")]
+
+
+def news(codes: list[str], now: datetime) -> list[dict]:
+    """종목마다 최근 뉴스 몇 건(10분 캐시). 못 읽은 종목은 건너뛴다."""
+    def one(code):
+        try:
+            return _NEWS.get(code, NEWS_TTL, lambda: _stock_news(code))
+        except Exception:
+            return _NEWS.peek(code, [])
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        rows = [x for found in pool.map(one, codes) for x in found if x.get("at") and x["at"] <= now.isoformat()]
+    merged = {}  # 한 기사가 여러 보유 종목에 걸리면 한 번만, 종목을 모아서
+    for x in rows:
+        hit = merged.setdefault(x["url"] if x["code"] not in x["url"] else (x["url"], x["title"]), {**x, "codes": []})
+        hit["codes"].append(x["code"])
+    return [{k: v for k, v in x.items() if k != "code"} for x in merged.values()]

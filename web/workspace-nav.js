@@ -12,7 +12,7 @@
     ["politics", "정치", "Politics", "landmark", "politics.html"],
     ["community", "커뮤니티", "Community", "users", "community.html"],
   ];
-  const page = location.pathname.split("/").pop().replace(".html", "");
+  const page = location.pathname.split("/").pop().replace(".html", "").replace(/^basket$/, "portfolio");
   const watch = (!page || page === "index") && new URLSearchParams(location.search).get("view") === "watchlist";
   if (watch) document.documentElement.classList.add("watch-only");
   const menu = h("div", { class: "ws-links", id: "wsLinks" });

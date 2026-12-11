@@ -489,12 +489,16 @@ def portfolio_backtest(basket: PortfolioRequest) -> JSONResponse:
 _demo_cache, _demo_lock = S.TTLCache(1), threading.Lock()
 
 
+def _usdkrw() -> dict:
+    return next((q for q in (state["market"] or {}).get("macro", []) if q.get("key") == "usdkrw"), None) or {}
+
+
 @app.get("/api/portfolio/demo")
-def portfolio_demo() -> JSONResponse:
-    """대시보드 데모 계좌 카드(5분마다 다시 계산, 못 읽으면 직전 값)."""
+def portfolio_demo(full: bool = False) -> JSONResponse:
+    """데모 계좌(5분마다 다시 계산, 못 읽으면 직전 값). 대시보드 카드는 요약만, 포트폴리오 화면은 full=1로 추이·종목까지."""
     def load():
         now = S.now_kst()
-        usd = next((q for q in (state["market"] or {}).get("macro", []) if q.get("key") == "usdkrw"), None) or {}
+        usd = _usdkrw()
         return {**PF.demo(now.date(), usd.get("value"), usd.get("change_pct")), "as_of": now.isoformat(timespec="seconds")}
     with _demo_lock:
         try:
@@ -504,7 +508,66 @@ def portfolio_demo() -> JSONResponse:
             data = _demo_cache.peek("demo")
     if data is None:
         return JSONResponse({"error": "history_unavailable"}, status_code=502)
+    if not full:
+        data = {k: v for k, v in data.items() if k != "history"}
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+class Lot(BaseModel):
+    code: str = Field(min_length=1, max_length=13)
+    shares: float = Field(gt=0, le=1e9, allow_inf_nan=False)
+    price: float = Field(gt=0, le=1e9, allow_inf_nan=False)
+    date: date
+
+
+class TrackRequest(BaseModel):
+    lots: list[Lot] = Field(min_length=1, max_length=PF.MAX_LOTS)
+
+    @model_validator(mode="after")
+    def validate_lots(self):
+        today = S.now_kst().date()
+        for lot in self.lots:
+            if not WL.nation(lot.code):
+                raise ValueError("invalid symbol")
+            if not 0 <= (today - lot.date).days < BT.MAX_DAYS:
+                raise ValueError("purchase date must be within the last 1,095 days")
+        return self
+
+
+@app.post("/api/portfolio/track")
+def portfolio_track(body: TrackRequest) -> JSONResponse:
+    """내 포트폴리오: 브라우저에 저장한 거래(종목·주식 수·평균가·매수일)를 지금 시세·환율로 평가(서버엔 저장 안 함)."""
+    if not _portfolio_slots.acquire(blocking=False):
+        return JSONResponse({"error": "busy"}, status_code=429)
+    try:
+        usd = _usdkrw()
+        data = PF.track([lot.model_dump() for lot in body.lots], S.now_kst().date(), usd.get("value"), usd.get("change_pct"))
+        return JSONResponse({**data, "as_of": S.now_kst().isoformat(timespec="seconds")}, headers={"Cache-Control": "no-store"})
+    except PF.InsufficientHistory:
+        return JSONResponse({"error": "insufficient_history"}, status_code=422)
+    except Exception as e:
+        log.warning("내 포트폴리오 계산 실패: %s", type(e).__name__)
+        return JSONResponse({"error": "history_unavailable"}, status_code=502)
+    finally:
+        _portfolio_slots.release()
+
+
+@app.get("/api/portfolio/news")
+def portfolio_news(codes: str = Query("", max_length=300)) -> JSONResponse:
+    """보유 종목 소식: 종목별 최근 뉴스(네이버 증권)와 한국 종목 공시(DART)."""
+    picked = [c for c in dict.fromkeys(codes.split(",")) if WL.nation(c)][:PF.MAX_LOTS]
+    if not picked:
+        return JSONResponse({"error": "종목 코드가 없습니다."}, status_code=400)
+    now = S.now_kst()
+    items = PF.news(picked, now)
+    for code in picked:
+        if WL.KR_CODE.fullmatch(code):
+            items += [{"codes": [code], "kind": "filing", "title": f["title"], "summary": f.get("summary_ko"),
+                       "summary_en": f.get("summary_en"), "label": f.get("kind_ko"), "label_en": f.get("kind_en"),
+                       "at": f"{f['date'][:4]}-{f['date'][4:6]}-{f['date'][6:8]}T18:00:00+09:00", "url": f["url"]}
+                      for f in FL.for_code(code, now.date(), days=30)[:3]]
+    items.sort(key=lambda x: x["at"], reverse=True)
+    return JSONResponse({"items": items[:60], "as_of": now.isoformat(timespec="seconds")})
 
 
 @app.get("/api/stock")
@@ -828,7 +891,9 @@ EN_META = {
     "backtest.html": ("Korea–US stock backtest · worker's terminal",
                       "Test whether a US stock's regular-session move carried over to a Korean stock the next session."),
     "portfolio.html": ("Demo portfolio · worker's terminal",
-                       "Backtest Korean and US stocks alone or together, with historical exchange rates and buy-and-hold returns in USD."),
+                       "Track a demo or your own portfolio of Korean and US stocks in USD: value over time, cost basis, returns, currency impact and holding news."),
+    "basket.html": ("Basket backtest · worker's terminal",
+                    "Backtest Korean and US stocks alone or together, with historical exchange rates and buy-and-hold returns in USD."),
     "discover.html": ("Discover · worker's terminal", "Explore Korean stock collections by industry, valuation, dividends, price moves, foreign flows and shareholder filings."),
     "screener.html": ("Stock screener · worker's terminal", "Filter KOSPI and KOSDAQ stocks by market cap, P/B and dividend yield."),
     "community.html": ("Community · worker's terminal", "Read investor discussions on Workers Terminal. Sign in with Google to start a topic or reply."),

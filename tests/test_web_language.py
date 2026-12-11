@@ -140,6 +140,23 @@ DEMO_ACCOUNT = {
                  {"code": f"T{i}", "name": f"종목{i}", "name_en": f"Stock {i}", "label": f"T{i}", "nation": "USA",
                   "shares": 1, "value": 12815.7, "return_pct": 1.0, "weight_pct": 5.9} for i in range(8)]}
 
+def holding(code, name, name_en, label, nation, price, value):
+    return {"code": code, "name": name, "name_en": name_en, "label": label, "nation": nation,
+            "currency": "KRW" if nation == "KOR" else "USD", "shares": 10, "price": price, "change_pct": -2.0,
+            "avg_price": price * 0.8, "value": value, "day_change": -1.0, "cost": 50.0, "gain": value - 50, "gain_pct": (value / 50 - 1) * 100,
+            "fx_gain": 4.0 if nation == "KOR" else 0.0, "irr_pct": 12.0, "weight_pct": 50.0,
+            "lots": [{"date": "2025-01-02", "shares": 10, "price": price * 0.8, "cost": 50.0}]}
+
+
+# 포트폴리오 화면(데모·내 포트폴리오 같은 모양): 추이(history)와 종목별 거래까지
+TRACKED = {"currency": "USD", "start": "2025-01-02", "value": 130.0, "cost": 100.0, "day": {"change": -2.0, "change_pct": -1.5},
+           "gain": 30.0, "gain_pct": 30.0, "price_gain": 26.0, "fx_gain": 4.0, "fx": 1400.0, "irr_pct": 15.5, "as_of": NOW,
+           "holdings": [holding("005930", "삼성전자", "Samsung Electronics", "SEC", "KOR", 84000, 70.0),
+                        holding("AAPL.O", "애플", "Apple", "AAPL", "USA", 120.0, 60.0)],
+           "history": {"dates": ["2025-01-02", "2025-06-02", "2026-11-25"], "value": [100, 110, 130],
+                       "cost": [100, 100, 100], "parts": [[50, 50], [55, 55], [70, 60]]}}
+
+
 # 한국어를 고른 방문자(새 방문자는 영어로 시작). 주소의 ?lang과 화면에서 바꾼 선택은 그대로 따른다
 CHOSE_KOREAN = 'try { localStorage.getItem("pt.lang") || localStorage.setItem("pt.lang", "ko"); } catch (e) {}'
 
@@ -1139,6 +1156,59 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.get_by_label("Name or code").input_value(), "005930")
         self.assertEqual(page.locator("#screenRows tr").count(), 1)
 
+    def test_portfolio_demo_tabs_then_create_flow_saves_only_in_browser(self):
+        page, tracked = self.page, []
+        page.set_viewport_size({"width": 360, "height": 800})
+        self.demo = TRACKED
+        news = {"items": [{"codes": ["005930"], "kind": "filing", "title": "Quarterly report", "label": "분기보고서",
+                           "label_en": "Quarterly report", "url": "https://dart.fss.or.kr/x", "at": "2026-11-24T18:00:00+09:00"},
+                          {"codes": ["AAPL.O"], "kind": "news", "title": "Apple news", "source": "Wire",
+                           "url": "https://example.org/apple", "at": "2026-11-24T09:00:00+09:00"}]}
+        page.route("**/api/portfolio/news?*", lambda r: r.fulfill(json=news))
+        page.route("**/api/search?*", lambda r: r.fulfill(json=[{"code": "JPM", "name": "JP모건", "name_en": "JPMorgan Chase", "nation": "USA"}]))
+        page.route("**/api/quotes?*", lambda r: r.fulfill(json=[{"code": "JPM", "price": 300.5}]))
+
+        def track(route):
+            tracked.append(route.request.post_data_json)
+            route.fulfill(json={**TRACKED, "holdings": [holding("JPM", "JP모건", "JPMorgan Chase", None, "USA", 300.5, 130.0)]})
+        page.route("**/api/portfolio/track", track)
+
+        page.goto(SITE + "portfolio.html?lang=en")
+        page.get_by_role("heading", name="Demo portfolio").wait_for()
+        stats = page.locator("#pfStats")
+        stats.get_by_text("US$130").wait_for()
+        self.assertIn("Annualised (IRR)", stats.inner_text())
+        self.assertEqual(page.locator("#pfChart svg .pf-layer").count(), 2)
+        self.assertEqual(page.locator("#pfTable tbody tr").count(), 2)
+        page.get_by_role("tab", name="Returns").click()
+        returns = page.get_by_role("tabpanel", name="Returns")
+        returns.get_by_role("heading", name="Detailed Returns").wait_for()
+        self.assertIn("Not included", returns.inner_text())
+        page.get_by_role("tab", name="Updates").click()
+        page.get_by_role("link", name="Apple news").wait_for()
+        page.get_by_role("button", name="Filings").click()
+        self.assertEqual(page.locator(".pf-feed li").count(), 1)
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+        page.get_by_role("link", name="Create my portfolio").click()
+        page.get_by_role("heading", name="Add all your current holdings").wait_for()
+        page.get_by_placeholder("Search for a company or ticker").fill("JPM")
+        page.get_by_role("button", name="JPMorgan Chase").click()
+        page.get_by_role("button", name="Continue").click()
+        page.get_by_role("heading", name="Add your holding details").wait_for()
+        page.locator('[placeholder="300.50"]').wait_for()  # 지금 시세를 평균가 자리표시로
+        save = page.get_by_role("button", name="Create portfolio")
+        self.assertTrue(save.is_disabled())
+        page.get_by_label("JPMorgan Chase · shares").fill("2.5")
+        page.get_by_label("JPMorgan Chase · average price (USD)").fill("250")
+        page.get_by_label("JPMorgan Chase · purchase date").fill("2025-03-04")
+        save.click()
+        page.get_by_role("heading", name="My portfolio").wait_for()
+        self.assertEqual(tracked[-1], {"lots": [{"code": "JPM", "shares": 2.5, "price": 250, "date": "2025-03-04"}]})
+        saved = json.loads(page.evaluate("localStorage.getItem('pt.portfolio')"))
+        self.assertEqual(saved["lots"][0]["name_en"], "JPMorgan Chase")
+        self.assertIn("JPM", page.locator("#pfTable").inner_text())
+
     def test_portfolio_mixed_request_results_and_changing_basket_invalidates_output(self):
         page, runs = self.page, []
         page.set_viewport_size({"width": 320, "height": 740})
@@ -1151,7 +1221,7 @@ class WebLanguageTest(unittest.TestCase):
                                 "holdings": [{"code": h["code"], "weight_pct": h["weight_bps"] / 100, "return_pct": 5} for h in request["holdings"]]})
         page.route("**/api/portfolio/backtest", simulate)
         page.route("**/api/search?*", lambda r: r.fulfill(json=[{"code": "JPM", "name": "JP모건", "name_en": "JPMorgan Chase", "nation": "USA"}]))
-        page.goto(SITE + "portfolio.html?lang=en")
+        page.goto(SITE + "basket.html?lang=en")
         page.get_by_role("tab", name="Holdings").focus()
         page.keyboard.press("ArrowRight")
         page.get_by_role("heading", name="No backtest yet").wait_for()

@@ -1049,29 +1049,90 @@ class PortfolioTest(unittest.TestCase):
                 P._closes("JPM", date(2024, 1, 9))
             history.assert_not_called()
 
-    def test_demo_account_values_shares_at_live_prices_and_daily_fx(self):
+    def track_fixture(self):
         from unittest.mock import patch
+        from contextlib import ExitStack
         from terminal import portfolio as P
-        today = date(2026, 12, 11)
-        d0, d1, d1b, d2 = date(2026, 9, 1), date(2026, 10, 1), date(2026, 10, 2), date(2026, 12, 10)
-        bars = {"005930": {d0: 500, d1: 1500, d2: 2000, today: 2900},
-                "JPM": {d0: 5, d1: 20, d1b: 25, d2: 30, today: 36}}
+        self.today = date(2026, 12, 11)
+        a, b, c, d = date(2026, 9, 1), date(2026, 10, 1), date(2026, 10, 2), date(2026, 12, 10)
+        self.days = (a, b, c, d)
+        bars = {"005930": {a: 1000, b: 1500, d: 2000, self.today: 2900},
+                "JPM": {a: 5, b: 20, c: 25, d: 30, self.today: 36}}
+        live = {"005930": {"code": "005930", "name": "삼성전자", "price": 3000, "change_pct": 50},
+                "JPM": {"code": "JPM", "error": "Timeout"}}
+        stack = ExitStack()
+        stack.enter_context(patch.object(P.BT, "_history", side_effect=lambda m, code, e: {k: (v, v) for k, v in bars[code].items()}))
+        stack.enter_context(patch.object(P, "_fx_series", return_value={a: 1000, b: 1000, d: 2000}))
+        stack.enter_context(patch.object(P.WL, "quote", side_effect=lambda code: live[code]))
+        self.addCleanup(stack.close)
+        return P
+
+    def test_track_values_lots_from_purchase_date_at_daily_prices_and_fx(self):
+        P = self.track_fixture()
+        a, b, c, d = self.days
+        r = P.track([{"code": "005930", "shares": 2, "price": 1000, "date": a},
+                     {"code": "005930", "shares": 1, "price": 1500, "date": b},
+                     {"code": "JPM", "shares": 1, "price": 20, "date": c}], self.today, 2500, 25)
+        hist = r["history"]
+        # 매수일부터, 빠진 종가·환율은 직전 값, 오늘 장중 봉 대신 지금 시세(없으면 마지막 종가)·환율
+        self.assertEqual(hist["dates"], [x.isoformat() for x in (a, b, c, d, self.today)])
+        self.assertEqual(hist["value"], [2, 4.5, 29.5, 33, 33.6])
+        self.assertEqual(hist["cost"], [2, 3.5, 23.5, 23.5, 23.5])
+        self.assertEqual(hist["parts"][0], [0, 2])
+        self.assertEqual([(x["code"], x["value"]) for x in r["holdings"]], [("JPM", 30), ("005930", 3.6)])
+        kr = r["holdings"][1]
+        self.assertEqual((kr["shares"], kr["cost"], kr["avg_price"]), (3, 3.5, 3500 / 3))
+        self.assertAlmostEqual(kr["fx_gain"], 3 * 3000 * (1 / 2500 - 1 / 1000))
+        self.assertAlmostEqual(r["price_gain"] + r["fx_gain"], r["gain"])
+        self.assertAlmostEqual(r["day"]["change"], 0.6)
+        self.assertEqual(r["fx"], 2500)
+        self.assertGreater(r["irr_pct"], 0)
+        self.assertEqual(kr["lots"][0], {"date": a.isoformat(), "shares": 2, "price": 1000, "cost": 2})
+
+    def test_track_rejects_codes_without_any_price(self):
+        from unittest.mock import patch
+        P = self.track_fixture()
+        with patch.object(P.BT, "_history", return_value={}), self.assertRaises(P.InsufficientHistory):
+            P.track([{"code": "JPM", "shares": 1, "price": 20, "date": self.days[0]}], self.today)
+
+    def test_irr_annualises_and_skips_short_holdings(self):
+        from terminal import portfolio as P
+        a = date(2025, 1, 1)
+        self.assertAlmostEqual(P._irr([(a, -100), (date(2026, 1, 1), 110)], date(2026, 1, 1)), 10, places=4)
+        self.assertIsNone(P._irr([(a, -100), (date(2025, 1, 20), 110)], date(2025, 1, 20)))
+
+    def test_demo_labels_holdings_and_summarises_last_three_months(self):
+        from unittest.mock import patch
+        P = self.track_fixture()
+        a, b, c, d = self.days
         demo = (("005930", "삼성전자", "Samsung Electronics", "SEC", 2, 1000), ("JPM", "JP모건", "JPMorgan", "JPM", 1, 10))
-        with patch.object(P, "DEMO", demo), patch.object(P, "DEMO_FX", 1000), \
-                patch.object(P.BT, "_history", side_effect=lambda m, c, e: {k: (v, v) for k, v in bars[c].items()}), \
-                patch.object(P, "_fx_daily", return_value={d0: 1000, d1: 1000, d2: 2000}), \
-                patch.object(P.WL, "quotes", return_value=[{"code": "005930", "price": 3000, "change_pct": 50},
-                                                          {"code": "JPM", "error": "Timeout"}]):
-            r = P.demo(today, 2500, 25)
-            # 3개월 안의 날만, 빠진 종가·환율은 직전 값, 오늘 장중 봉 대신 지금 값
-            self.assertEqual(r["curve"], [23, 28, 32, 38.4])
-            self.assertEqual((r["invested"], r["value"], r["m3"]["from"]), (12, 38.4, d1.isoformat()))
-            self.assertAlmostEqual(r["return_pct"], 220)
-            self.assertAlmostEqual(r["day"]["change"], 0.4)
-            self.assertAlmostEqual(r["m3"]["change_pct"], (38.4 / 23 - 1) * 100)
-            self.assertEqual([(x["code"], x["value"]) for x in r["holdings"]], [("JPM", 36), ("005930", 2.4)])
-            self.assertAlmostEqual(r["holdings"][1]["return_pct"], 20)
-            self.assertAlmostEqual(P.demo(today)["value"], 2 * 3000 / 2000 + 36)
+        with patch.object(P, "DEMO", demo), patch.object(P, "DEMO_FX", 1000), patch.object(P, "DEMO_START", a):
+            r = P.demo(self.today, 2500, 25)
+        self.assertEqual([(x["label"], x["name_en"]) for x in r["holdings"]], [("JPM", "JPMorgan"), ("SEC", "Samsung Electronics")])
+        self.assertEqual(r["invested"], 12)
+        self.assertEqual(r["curve"], [23, 28, 32, 32.4])  # 9/11 이후(10/1부터)
+        self.assertEqual(r["m3"]["from"], b.isoformat())
+        self.assertAlmostEqual(r["return_pct"], (32.4 / 12 - 1) * 100)
+
+    def test_track_and_news_api_validate_before_lookup(self):
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        import server
+        client = TestClient(server.app)
+        today = server.S.now_kst().date()
+        lot = {"code": "JPM", "shares": 1, "price": 10, "date": today.isoformat()}
+        with patch.object(server.PF, "track", side_effect=server.PF.InsufficientHistory("x")) as track:
+            for lots in ([], [{**lot, "code": "../JPM"}], [{**lot, "shares": 0}], [{**lot, "price": -1}],
+                         [{**lot, "date": "2000-01-01"}], [{**lot, "date": "2999-01-01"}], [lot] * 21):
+                with self.subTest(lots=lots):
+                    self.assertEqual(client.post("/api/portfolio/track", json={"lots": lots}).status_code, 422)
+            track.assert_not_called()
+            self.assertEqual(client.post("/api/portfolio/track", json={"lots": [lot]}).json(), {"error": "insufficient_history"})
+        self.assertEqual(client.get("/api/portfolio/news?codes=../x").status_code, 400)
+        item = {"codes": ["JPM"], "kind": "news", "title": "t", "url": "u", "at": "2026-12-11T09:00:00+09:00"}
+        with patch.object(server.PF, "news", return_value=[item]) as news, patch.object(server.FL, "for_code", return_value=[]):
+            self.assertEqual(client.get("/api/portfolio/news?codes=JPM,../x").json()["items"], [item])
+            self.assertEqual(news.call_args.args[0], ["JPM"])
 
     def test_demo_api_caches_and_keeps_last_value_when_sources_fail(self):
         from unittest.mock import patch

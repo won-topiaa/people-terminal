@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>비중 백테스트 · worker's terminal</title>
+<meta name="description" content="한국과 미국 종목을 원하는 비중으로 조합하고 과거 달러 기준 성과를 비교하세요.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
+</head>
+<body>
+<header class="topbar ws-tools"><div class="tb-pill tb-right"><button class="icon-btn language-btn" id="languageBtn" type="button">EN</button><button class="icon-btn" id="themeBtn" type="button"></button></div></header>
+<main class="ws-page">
+  <header class="ws-hero"><small class="ws-eyebrow"><span data-l="ko">투자 도구</span><span data-l="en">Investment tools</span> / KR + US</small>
+    <h1 id="portfolioTitle"><span data-l="ko">비중 백테스트</span><span data-l="en">Basket backtest</span></h1>
+    <p><span data-l="ko">한국·미국 종목을 조합해 과거 달러 기준 수익률을 비교하세요.</span><span data-l="en">Build a basket of Korean and US stocks and compare historical returns in USD.</span></p>
+  </header>
+  <div class="ws-tabs" role="tablist" aria-labelledby="portfolioTitle">
+    <button role="tab" id="holdingsTab" aria-controls="holdings" aria-selected="true"><span data-l="ko">보유 종목</span><span data-l="en">Holdings</span></button>
+    <button role="tab" id="returnsTab" aria-controls="returns" aria-selected="false" tabindex="-1"><span data-l="ko">수익률</span><span data-l="en">Returns</span></button>
+    <button role="tab" id="methodologyTab" aria-controls="methodology" aria-selected="false" tabindex="-1"><span data-l="ko">계산 기준</span><span data-l="en">Methodology</span></button>
+  </div>
+  <div class="ws-lab" role="tabpanel" id="holdings" aria-labelledby="holdingsTab">
+  <form class="ws-card" id="basketForm"><fieldset id="basketControls">
+    <legend><span data-l="ko">종목과 시작 비중</span><span data-l="en">Holdings &amp; starting weights</span></legend>
+    <div class="ws-samples"><small><span data-l="ko">예시로 교체:</span><span data-l="en">Load a sample:</span></small>
+      <button type="button" class="text-btn" data-basket="kr"><span data-l="ko">한국</span><span data-l="en">Korea</span></button>
+      <button type="button" class="text-btn" data-basket="us"><span data-l="ko">미국</span><span data-l="en">US</span></button>
+      <button type="button" class="text-btn" data-basket="mixed"><span data-l="ko">한·미 혼합</span><span data-l="en">Korea + US</span></button></div>
+    <div class="ws-search"><label for="basketSearch"><span data-l="ko">한국·미국 종목 추가</span><span data-l="en">Add a Korean or US stock</span></label>
+      <input type="search" id="basketSearch" autocomplete="off" maxlength="30" placeholder="이름 또는 티커 검색"><ul class="results" id="basketMatches" hidden></ul></div>
+    <div id="allocations"></div>
+    <button class="text-btn" type="button" id="equalWeights"><span data-l="ko">동일 비중으로</span><span data-l="en">Equal weights</span></button>
+    <p id="basketTotal" role="status"></p>
+    <div class="ws-fields"><label><span data-l="ko">시작일</span><span data-l="en">Start date</span><input type="date" id="basketFrom" required></label>
+      <label><span data-l="ko">종료일</span><span data-l="en">End date</span><input type="date" id="basketTo" required></label>
+      <button class="ws-action" type="submit"><span data-l="ko">포트폴리오 백테스트</span><span data-l="en">Run portfolio backtest</span></button></div>
+  </fieldset><p id="basketMessage" role="status"></p></form>
+  <section class="ws-card" id="basketAllocation"></section>
+  </div>
+  <div role="tabpanel" id="returns" aria-labelledby="returnsTab" hidden>
+    <div class="ws-card" id="basketEmpty"><h2><span data-l="ko">아직 계산한 수익률이 없습니다</span><span data-l="en">No backtest yet</span></h2>
+      <p class="muted"><span data-l="ko">보유 종목에서 기간과 비중을 정하고 백테스트를 실행하세요.</span><span data-l="en">Set the dates and weights in Holdings, then run your backtest.</span></p>
+      <a class="text-btn" href="#holdings"><span data-l="ko">보유 종목으로 →</span><span data-l="en">Edit holdings →</span></a></div>
+    <section class="ws-card" id="basketResult" aria-labelledby="performanceTitle" tabindex="-1" hidden></section>
+  </div>
+  <section class="ws-card" role="tabpanel" id="methodology" aria-labelledby="methodologyTab" tabindex="0" hidden><h2><span data-l="ko">계산 기준 및 한계</span><span data-l="en">Methodology &amp; limitations</span></h2>
+    <p data-l="ko">1~8종목, 시작 비중 합계 100%, 최대 1,095일입니다. 각 종목의 정규장 종가(네이버 증권)와 필요한 원/달러 환율(FRED DEXKOUS)이 모두 관측된 날짜만 비교합니다. 첫 공통 관측일에 소수 단위 매수가 가능하다고 가정하고 비중을 다시 맞추지 않습니다. 한국·미국 종가는 같은 날짜라도 시각이 다릅니다.</p>
+    <p data-l="en">Choose 1–8 holdings, 100% in total, over up to 1,095 days. We compare dates with every regular-session close (Naver Finance) and, for Korean stocks, a USD/KRW observation (FRED DEXKOUS). We assume fractional purchases at the first common close and no rebalancing. Same-date local closes are not simultaneous.</p>
+    <p data-l="ko">가격 수익률이며 현금 배당, 세금, 수수료, 환전 비용은 포함하지 않습니다. 주식 분할 등은 공급자 가격에 반영된 범위에서만 포함됩니다. 휴장일이나 자료 지연은 비교 기간을 줄일 수 있습니다. 최대 낙폭은 공통 관측일 종가 기준입니다. 과거 결과가 미래 수익을 보장하지 않습니다.</p>
+    <p data-l="en">Price returns exclude cash dividends, taxes, fees and FX spreads. Splits and other corporate actions are reflected only as supplied in the price history. Holidays or delayed data can shorten the period. Drawdown uses common-date closes only. Past returns do not predict future returns.</p>
+    <a href="https://fred.stlouisfed.org/series/DEXKOUS" target="_blank" rel="noopener noreferrer">FRED · DEXKOUS ↗</a>
+  </section>
+  <a class="ws-demo-link" href="portfolio.html"><span data-l="ko">← 데모 포트폴리오·내 포트폴리오</span><span data-l="en">← Demo portfolio &amp; my portfolio</span></a>
+  <a class="ws-demo-link" href="backtest.html"><span data-l="ko">다른 방식: 미국 신호 → 한국장 전략 백테스트 →</span><span data-l="en">Compare a different strategy: US signal → Korean session →</span></a>
+</main>
+<script src="i18n.js"></script>
+<script src="common.js"></script>
+<script src="workspace-nav.js"></script>
+<script src="basket.js"></script>
+</body>
+</html>
