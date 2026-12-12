@@ -935,6 +935,69 @@ class UsLifeTest(unittest.TestCase):
         self.assertNotIn("202513", dict(s))       # 연평균
         self.assertEqual(L.yoy(s)[-1], ("202609", 3.7))  # 2026년 10월은 1년 전 값이 없어 9월이 최신
 
+    def test_us_prices_prefers_bls_when_available(self):
+        from datetime import date
+        from unittest.mock import Mock, patch
+
+        rows = [{"year": str(year), "period": period, "value": str(value)}
+                for year, period, value in [(2025, "M09", 100), (2025, "M11", 100),
+                                            (2026, "M09", 104), (2026, "M11", 105)]]
+        response = Mock()
+        response.json.return_value = {"status": "REQUEST_SUCCEEDED", "Results": {
+            "series": [{"seriesID": sid, "data": rows} for sid in (L.BLS_CPI, L.BLS_CORE)]}}
+        with patch.object(L.S._S, "post", return_value=response), patch.object(L.S._S, "get") as get:
+            got = L.us_prices(date(2026, 12, 12))
+        self.assertEqual((got["cpi"]["value"], got["cpi"]["change"], got["cpi"]["as_of"]), (5.0, 1.0, "2026-11"))
+        self.assertEqual(got["source"], "미 노동통계국(BLS)")
+        get.assert_not_called()
+
+    def test_us_prices_fred_fallback_matches_indices_and_survives_restart(self):
+        import json
+        from datetime import date
+        from unittest.mock import Mock, patch
+
+        csv = ("\ufeffobservation_date,CPIAUCNS,CPILFENS\n1957-01-01,,28.5\n"
+               "2025-09-01,100,200\n2025-10-01,.,.\n2025-11-01,100,200\n2025-12-01,100,200\n"
+               "2026-11-01,105,208\n2026-10-01,106,210\n2026-09-01,104,206\n"
+               "2026-12-01,NaN,Infinity\ninvalid,900,900\n2027-01-01,900,900\n")
+        bls = Mock()
+        bls.json.return_value = {"status": "REQUEST_NOT_PROCESSED", "Results": {}}
+        for failure in (None, L.requests.ReadTimeout("BLS timed out")):
+            with self.subTest(failure=type(failure).__name__), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "us_prices.json"
+                with patch.object(L, "US_PRICES_PATH", path), \
+                        patch.object(L.S._S, "post", return_value=bls, side_effect=failure) as post, \
+                        patch.object(L.S._S, "get", return_value=Mock(text=csv)) as get, self.assertLogs(L.log, "WARNING"):
+                    got = L.us_prices_kept(date(2026, 12, 12))
+                    self.assertEqual(L.us_prices_kept(date(2026, 12, 12)), got)
+                self.assertEqual(got["cpi"], {"name": "소비자물가", "value": 5.0, "change": 1.0,
+                                             "as_of": "2026-11", "spark": [4.0, 5.0]})
+                self.assertEqual(got["items"][0]["value"], 4.0)
+                self.assertEqual(got["source"], "미 노동통계국(BLS) · FRED")
+                self.assertEqual(json.loads(path.read_text())["data"], got)
+                self.assertEqual(post.call_count, 1)
+                self.assertEqual(get.call_count, 1)
+                self.assertEqual(get.call_args.kwargs["params"]["id"], "CPIAUCNS,CPILFENS")
+                self.assertEqual(get.call_args.kwargs["headers"]["User-Agent"], L.FRED_UA)
+
+    def test_us_prices_failed_fallback_does_not_replace_saved_data(self):
+        import json
+        from datetime import date
+        from unittest.mock import Mock, patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "us_prices.json"
+            saved = json.dumps({"fetched": 1, "data": {"cpi": {"value": 3.0}}})
+            path.write_text(saved)
+            for text in ("<html>Service unavailable</html>",
+                         "observation_date,CPIAUCNS,CPILFENS\n2026-11-01,105,208\n"):
+                with self.subTest(text=text), patch.object(L, "US_PRICES_PATH", path), \
+                        patch.object(L.S._S, "post", side_effect=L.requests.ReadTimeout), \
+                        patch.object(L.S._S, "get", return_value=Mock(text=text)), self.assertLogs(L.log, "WARNING"):
+                    with self.assertRaisesRegex(ValueError, "observations are insufficient"):
+                        L.us_prices_kept(date(2026, 12, 12))
+                self.assertEqual(path.read_text(), saved)
+
     def test_broad_dollar_uses_last_valid_daily_observations(self):
         csv = "\ufeffobservation_date,DTWEXBGS\n2026-11-20,120.0\n2026-11-24,121.2\n2026-11-21,120.4\n2026-11-23,.\n"
         got = L.broad_dollar_from_csv(csv)
@@ -972,7 +1035,7 @@ class UsLifeTest(unittest.TestCase):
         def bls(today):
             calls["bls"] += 1
             if fail["bls"]:
-                raise L.EcosError("REQUEST_NOT_PROCESSED")
+                raise L.BlsError("REQUEST_NOT_PROCESSED")
             return {"cpi": {"value": calls["bls"]}, "items": []}
 
         def fed(today):
@@ -1001,17 +1064,17 @@ class UsLifeTest(unittest.TestCase):
             fail["bls"] = True
             got = L.collect(today)
             self.assertEqual(got["us_prices"]["cpi"]["value"], 1)             # 못 받으면 직전 값
-            self.assertIn("미국 물가: EcosError", got["errors"])
+            self.assertIn("미국 물가: BlsError", got["errors"])
             n = calls["bls"]
             clock.t += 59 * 60
             got = L.collect(today)
             self.assertEqual(calls["bls"], n)                                 # 1시간 안엔 다시 안 감(한도 보호)
-            self.assertIn("미국 물가: EcosError", got["errors"])              # 화면엔 계속 알림
+            self.assertIn("미국 물가: BlsError", got["errors"])               # 화면엔 계속 알림
             fail["bls"] = False
             clock.t += 2 * 60
             got = L.collect(today)
             self.assertEqual((calls["bls"], got["us_prices"]["cpi"]["value"]), (n + 1, n + 1))  # 1시간 뒤 다시 받음
-            self.assertNotIn("미국 물가: EcosError", got["errors"])
+            self.assertNotIn("미국 물가: BlsError", got["errors"])
             self.assertEqual(set(L.stamps()) >= {"미국 기준금리", "미국 물가", "환율"}, True)
             # 다시 켠 뒤(메모리 캐시가 빈 상태): 6시간 안이면 BLS에 묻지 않고 파일 값, 실패해도 파일의 마지막 값
             L._CACHE.clear(); L._FAILED.clear()
@@ -1022,7 +1085,7 @@ class UsLifeTest(unittest.TestCase):
             fail["bls"] = True
             got = L.collect(today)
             self.assertEqual((calls["bls"], got["us_prices"]["cpi"]["value"]), (n + 2, n + 1))
-            self.assertIn("미국 물가: EcosError", got["errors"])
+            self.assertIn("미국 물가: BlsError", got["errors"])
         finally:
             L.US_PRICES_PATH = saved_path
             tmp.cleanup()
@@ -2653,12 +2716,47 @@ class SecondTierTest(unittest.TestCase):
         self.assertEqual(fresh["balance"]["KOSPI"][-1], {"date": "2026-12-09", "value": 156071, "ratio": 0.36})
         with patch.object(SH, "_DATA", fresh):
             v = SH.view()
+        self.assertEqual(v["errors"], fresh["errors"])
         self.assertEqual({k: v["trades"]["KOSPI"][k] for k in ("date", "value", "share", "avg20")},
                          {"date": "2026-12-11", "value": 12690, "share": 6.43, "avg20": 4.0})  # 평소 = 오늘을 뺀 직전 20거래일
         self.assertEqual((v["balance"]["KOSPI"]["d1"], v["balance"]["KOSPI"]["ratio"]), (720, 0.36))
         self.assertEqual((v["lending"]["date"], v["lending"]["value"], v["lending"]["d1"]), ("2026-12-11", 1366165, -70390))
         with patch.object(SH, "_DATA", {"trades": {}, "balance": {}, "lending": []}):
             self.assertIsNone(SH.view())
+
+    def test_shorts_reports_http_status_without_exposing_response_url(self):
+        from unittest.mock import patch
+        from terminal import shorts as SH
+
+        response = SH.requests.Response()
+        response.status_code = 500
+        error = SH.requests.HTTPError("https://example.test/?private=value", response=response)
+        previous = {"at": None, "trades": {"KOSPI": [{"date": "2026-12-11", "value": 12690, "share": 6.43}]},
+                    "balance": {}, "lending": [], "errors": []}
+        with patch.object(SH, "_DATA", previous), patch.object(SH, "_krx", side_effect=error), \
+                patch.object(SH.R, "_query", return_value=[{"TMPV1": "20261211", "TMPV6": 136616494}]):
+            fresh = SH.refresh(at("2026-12-12T12:00:00"))
+        self.assertEqual(fresh["trades"], previous["trades"])
+        self.assertEqual(fresh["errors"], ["공매도·대차: trades KOSPI HTTP 500, balance KOSPI HTTP 500, "
+                                          "trades KOSDAQ HTTP 500, balance KOSDAQ HTTP 500"])
+        self.assertTrue(fresh["lending"])
+
+    def test_shorts_retries_errors_in_thirty_minutes_and_success_in_three_hours(self):
+        from datetime import timedelta
+        from unittest.mock import patch
+        from terminal import shorts as SH
+
+        now = at("2026-12-12T12:00:00")
+        data = {"at": now.isoformat(), "errors": ["공매도·대차: trades KOSPI HTTP 500"]}
+        with patch.object(SH, "_DATA", data), patch.object(SH, "_tried", None):
+            self.assertFalse(SH.stale(now + timedelta(minutes=30) - timedelta(seconds=1)))
+            self.assertTrue(SH.stale(now + timedelta(minutes=30)))
+            with patch.object(SH, "_tried", now + timedelta(minutes=30)):
+                self.assertFalse(SH.stale(now + timedelta(minutes=60) - timedelta(seconds=1)))
+                self.assertTrue(SH.stale(now + timedelta(minutes=60)))
+            data["errors"] = []
+            self.assertFalse(SH.stale(now + timedelta(hours=3) - timedelta(seconds=1)))
+            self.assertTrue(SH.stale(now + timedelta(hours=3)))
 
     def test_shareholder_returns_by_code(self):
         from datetime import date

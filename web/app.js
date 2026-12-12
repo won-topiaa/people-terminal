@@ -821,6 +821,7 @@ function renderLife(d) {
     const s = spark(c.spark);
     s.classList.add("wide");
     $("#pricesTbl").replaceChildren(s, ...pr.items.map((x) => kv(x.name, mon(x.as_of), `${x.value.toFixed(1)}%`, pp(x.change, 1), tone(x.change))),
+      ...(pr.source ? [h("small", { class: "muted", text: t(pr.source) })] : []),
       ...(pus ? cpiMarket(L.us_cpi_market) : []));
   }
   const hs = L.house;
@@ -1120,6 +1121,9 @@ function shortsContent(s) {
         field(t("20거래일", "20 sessions"), rate(x.m1, true), tone(x.m1))));
   };
   return [
+    s.errors?.length ? h("p", { class: "muted small", role: "status", text: t(
+      "일부 자료 갱신이 지연되어 마지막 정상 자료를 표시합니다. 각 기준일을 확인하세요. 30분 간격으로 재시도합니다.",
+      "Some updates are delayed. Showing last available data; check each date. Retrying every 30 minutes.") }) : null,
     markets(tr).length ? h("div", null, h("div", { class: "credit-line" }, h("b", { text: t("공매도 거래", "Short selling") }), dataTime(first(tr).date)),
       h("small", { class: "muted credit-help", text: t("빌린 주식을 먼저 파는 거래입니다. 거래대금에서 차지하는 비중이 평소보다 높으면 하락에 거는 매도가 몰렸다는 뜻입니다.",
         "Selling borrowed shares to bet on a fall. A share of turnover above its recent average means bearish selling is crowding in.") }),

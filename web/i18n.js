@@ -92,6 +92,7 @@ const EN_COPY = {
   "1000자 안으로 줄여 주세요.": "Use 1,000 characters or fewer.", "데이터 없음": "No data",
   "엔(100엔)": "JPY (100 yen)", "유로": "EUR", "위안": "CNY", "업비트": "Upbit", "코인베이스": "Coinbase", "구글 뉴스": "Google News",
   "한국은행 ECOS": "Bank of Korea ECOS", "뉴욕 연준": "New York Fed", "미 노동통계국(BLS)": "US Bureau of Labor Statistics", "프레디맥": "Freddie Mac",
+  "한국은행 ECOS(통계청 소비자물가지수)": "Bank of Korea ECOS (Statistics Korea CPI)", "미 노동통계국(BLS) · FRED": "US Bureau of Labor Statistics via FRED",
   "원토피아 아파트 공포탐욕지수": "Wontopia Apartment Fear & Greed Index", "실질 공포탐욕지수": "Real Fear & Greed Index",
   "코스피 vs 20일 평균": "KOSPI vs. 20-day average", "S&P 500 vs 20일 평균": "S&P 500 vs. 20-day average",
   "코스피 상승 종목 비율": "Share of KOSPI advancers", "상승 ÷ (상승 + 하락)": "Advancers ÷ (advancers + decliners)",

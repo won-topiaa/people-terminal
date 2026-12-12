@@ -6,7 +6,7 @@
   BAL_AMT 잔고 금액(원), BAL_RTO2 시가총액 대비(%).
 - 대차잔고: FreeSIS 대차거래추이(STATSCU0100000140BO). 빌려 간 주식 = 공매도 대기 물량으로 많이 읽는다.
   TMPV3 체결·TMPV4 상환(주), TMPV6 잔고 금액(백만 원).
-- 금액은 모두 억 원으로 바꿔 둔다. 3시간마다 뒤에서 받아 CACHE/shorts.json에 두고, 한쪽이 실패하면 그쪽은 지난 자료를 쓴다.
+- 금액은 모두 억 원으로 바꿔 둔다. 3시간마다 받아 CACHE/shorts.json에 두고, 실패한 쪽은 지난 자료와 지연 안내를 보이며 30분 뒤 재시도한다.
 """
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ import logging
 import os
 import threading
 from datetime import datetime, timedelta
+
+import requests
 
 from . import retail as R
 from . import sources as S
@@ -77,6 +79,12 @@ def balances(rows: list[dict]) -> list[dict]:
     return sorted(out, key=lambda x: x["date"])
 
 
+def _error_name(error: Exception) -> str:
+    if isinstance(error, requests.HTTPError) and error.response is not None:
+        return f"HTTP {error.response.status_code}"
+    return type(error).__name__
+
+
 def refresh(now: datetime) -> dict:
     end = now.strftime("%Y%m%d")
     start = (now - timedelta(days=DAYS)).strftime("%Y%m%d")
@@ -93,7 +101,7 @@ def refresh(now: datetime) -> dict:
                 else:
                     errs.append(f"{name} {market} 빈 응답")
             except Exception as e:
-                errs.append(f"{name} {market} {type(e).__name__}")
+                errs.append(f"{name} {market} {_error_name(e)}")
     try:
         s = R.series(R._query(LENDING, start, end), "TMPV6")
         if s:
@@ -101,7 +109,7 @@ def refresh(now: datetime) -> dict:
         else:
             errs.append("lending 빈 응답")
     except Exception as e:
-        errs.append(f"lending {type(e).__name__}")
+        errs.append(f"lending {_error_name(e)}")
     out.update(at=now.isoformat(timespec="seconds"), errors=[f"공매도·대차: {', '.join(errs)}"] if errs else [])
     return out
 
@@ -127,7 +135,8 @@ def stale(now: datetime) -> bool:
     if _tried and now - _tried < RETRY:
         return False
     try:
-        return now - datetime.fromisoformat(_DATA["at"]) >= EVERY
+        interval = RETRY if _DATA.get("errors") else EVERY
+        return now - datetime.fromisoformat(_DATA["at"]) >= interval
     except (TypeError, KeyError, ValueError):
         return True
 
@@ -165,7 +174,7 @@ def view() -> dict | None:
     tr, bal, lend = _DATA.get("trades") or {}, _DATA.get("balance") or {}, _DATA.get("lending") or []
     if not tr and not bal and not lend:
         return None
-    out: dict = {"at": _DATA.get("at"), "trades": {}, "balance": {}}
+    out: dict = {"at": _DATA.get("at"), "trades": {}, "balance": {}, "errors": errors()}
     for m, s in tr.items():
         if s:
             last = s[-1]

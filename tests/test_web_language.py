@@ -1956,6 +1956,24 @@ class WebLanguageTest(unittest.TestCase):
         self.assertFalse(page.locator(".m-hero .brief-change").is_visible())
         self.assertFalse(page.locator("#marketDate time").count())
 
+    def test_source_fallback_and_short_update_delay_are_localized(self):
+        self.data = {**DATA, "life": {"us_prices": {
+            "cpi": {"value": 3.0, "change": 0.1, "as_of": "2026-11", "spark": [2.9, 3.0]},
+            "items": [], "source": "미 노동통계국(BLS) · FRED"}},
+            "shorts": {"trades": {"KOSPI": {"date": "2026-12-11", "value": 12690, "share": 6.43, "avg20": 4.39}},
+                       "balance": {}, "errors": ["공매도·대차: trades KOSPI HTTP 500"]}}
+        page = self.page
+        page.goto(SITE + "?lang=en#shorts")
+        self.assertIn("US Bureau of Labor Statistics via FRED", page.locator("#pricesTbl").inner_text())
+        self.assertIn("Showing last available data", page.locator("#shortsBody [role=status]").inner_text())
+        self.assertNotRegex(page.locator("#shortsBody").inner_text(), "[가-힣]")
+        page.locator("#languageBtn").click()
+        self.assertIn("미 노동통계국(BLS) · FRED", page.locator("#pricesTbl").inner_text())
+        self.assertIn("마지막 정상 자료", page.locator("#shortsBody [role=status]").inner_text())
+        page.evaluate("render({...DATA, shorts: {...DATA.shorts, errors: []}})")
+        self.assertEqual(page.locator("#shortsBody [role=status]").count(), 0)
+        self.assertIn("KOSPI", page.locator("#shortsBody").inner_text())
+
     def test_bitcoin_shows_upbit_won_in_korean_and_coinbase_dollars_in_english(self):
         btc = {"key": "btc", "name": "비트코인", "value": 71098000.0, "change_pct": -1.2, "value_text": "7,110만 원",
                "change_text": "-1.20%", "as_of": NOW, "spark": [1, 2, 3], "url": "https://upbit.com/x",

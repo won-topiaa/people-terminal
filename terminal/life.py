@@ -2,8 +2,8 @@
 
 - 금리·물가: 한국은행 ECOS(.env의 ECOS_KEY). 기준금리·국고채는 매일, 예금·대출 금리와 소비자물가는 매달 바뀐다.
 - 미국 금리·물가(키 없음): 기준금리 = 뉴욕 연준 EFFR 자료의 목표 범위(상·하단), 30년 주담대 = 프레디맥 주간 조사(PMMS),
-  미 국채 2년 = 네이버 증권, 소비자물가·근원물가 = 미 노동통계국(BLS) 공개 API v1(하루 25번 한도라 6시간 캐시).
-  BLS 2025년 10월 지수는 셧다운으로 없다('-'). 그래서 2026년 10월 상승률은 못 구하고 9월이 최신으로 남는다(11월부터 다시 이어짐).
+  미 국채 2년 = 네이버 증권, 소비자물가·근원물가 = 미 노동통계국(BLS) 공개 API v1(하루 25번 한도라 6시간 파일 캐시).
+  BLS를 못 읽으면 FRED의 같은 비계절조정 지수(CPIAUCNS·CPILFENS)를 쓴다. 없는 달은 보간하지 않는다.
 - 환율: 네이버 증권(하나은행 고시) — 엔(100엔)·유로·위안. 달러는 매크로 칸 값을 같이 쓴다.
 - 집: 원토피아 아파트 공포탐욕지수 공개 API(키 없음, 매달 갱신). 화면에 '자료: 원토피아 아파트 공포탐욕지수'를 적는다.
 - 공포탐욕지수: 실질 공포탐욕지수(RFG) 공개 snapshot.json 한 장에서 CNN 공포·탐욕 지수(기존)와
@@ -17,13 +17,19 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
+import math
 import os
 import time
 from datetime import date, timedelta
 
+import requests
+
 from . import predict as PR
 from . import semi as SEMI
 from . import sources as S
+
+log = logging.getLogger("terminal.life")
 
 ECOS = "https://ecos.bok.or.kr/api/StatisticSearch"
 APT = "https://aptfeargreed.com/api/v1/latest.json"
@@ -37,6 +43,7 @@ PMMS = "https://www.freddiemac.com/pmms/docs/PMMS_history.csv"
 BLS = "https://api.bls.gov/publicAPI/v1/timeseries/data/"
 BLS_CPI, BLS_CORE = "CUUR0000SA0", "CUUR0000SA0L1E"  # 도시 소비자물가(계절 조정 전) 전체 · 식품·에너지 뺀 근원
 FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+FRED_PRICES = {BLS_CPI: "CPIAUCNS", BLS_CORE: "CPILFENS"}
 BROAD_DOLLAR = "DTWEXBGS"  # 연준 무역가중 광의 달러지수(재화·서비스)
 # GCE 서버에서 FRED CSV는 크롬 흉내 UA면 응답이 멈추고 우리 이름 UA면 바로 온다
 FRED_UA = "workers-terminal/1.0 (+https://workersterminal.com)"
@@ -196,20 +203,55 @@ def bls_series(data: list[dict]) -> list[tuple[str, float]]:
     return sorted(out)
 
 
-def us_prices(today: date) -> dict:
-    r = S._S.post(BLS, json={"seriesid": [BLS_CPI, BLS_CORE], "startyear": str(today.year - 2), "endyear": str(today.year)}, timeout=20)
-    r.raise_for_status()
-    d = r.json()
-    if d.get("status") != "REQUEST_SUCCEEDED":
-        raise EcosError(d.get("status") or "BLS")  # 하루 한도(REQUEST_NOT_PROCESSED) 등 → 직전 값
-    by = {x["seriesID"]: x["data"] for x in d["Results"]["series"]}
+class BlsError(RuntimeError):
+    pass
 
+
+def _us_prices_pack(series: dict[str, list[tuple[str, float]]], source: str) -> dict:
     def pack(name: str, sid: str) -> dict:
-        s = yoy(bls_series(by.get(sid) or []))
+        s = yoy(sorted((month, value) for month, value in series.get(sid, []) if math.isfinite(value) and value > 0))
+        if len(s) < 2:
+            raise ValueError("US CPI observations are insufficient")
         return {"name": name, "value": s[-1][1], "change": round(s[-1][1] - s[-2][1], 1), "as_of": _ym(s[-1][0]),
                 "spark": [v for _, v in s[-13:]]}
 
-    return {"cpi": pack("소비자물가", BLS_CPI), "items": [pack("근원물가", BLS_CORE)], "source": "미 노동통계국(BLS)"}
+    return {"cpi": pack("소비자물가", BLS_CPI), "items": [pack("근원물가", BLS_CORE)], "source": source}
+
+
+def fred_us_prices(today: date) -> dict:
+    first = date(today.year - 2, 1, 1)
+    r = S._S.get(FRED_CSV, params={"id": ",".join(FRED_PRICES.values()), "cosd": first.isoformat(), "coed": today.isoformat()},
+                 headers={"User-Agent": FRED_UA}, timeout=20)
+    r.raise_for_status()
+    series: dict[str, list[tuple[str, float]]] = {sid: [] for sid in FRED_PRICES}
+    for row in csv.DictReader(io.StringIO(r.text.lstrip("\ufeff"))):
+        try:
+            day = date.fromisoformat(row.get("observation_date", ""))
+        except (TypeError, ValueError):
+            continue
+        if not first <= day <= today:
+            continue
+        for sid, column in FRED_PRICES.items():
+            try:
+                value = float(row.get(column, ""))
+            except (TypeError, ValueError):
+                continue
+            series[sid].append((day.strftime("%Y%m"), value))
+    return _us_prices_pack(series, "미 노동통계국(BLS) · FRED")
+
+
+def us_prices(today: date) -> dict:
+    try:
+        r = S._S.post(BLS, json={"seriesid": [BLS_CPI, BLS_CORE], "startyear": str(today.year - 2), "endyear": str(today.year)}, timeout=20)
+        r.raise_for_status()
+        d = r.json()
+        if not isinstance(d, dict) or d.get("status") != "REQUEST_SUCCEEDED":
+            raise BlsError("BLS request not processed")
+        series = {x["seriesID"]: bls_series(x["data"]) for x in d["Results"]["series"]}
+        return _us_prices_pack(series, "미 노동통계국(BLS)")
+    except (requests.RequestException, BlsError, KeyError, TypeError, ValueError) as e:
+        log.warning("BLS 미국 물가 조회 실패: %s; FRED의 같은 비계절조정 지수로 재시도", type(e).__name__)
+    return fred_us_prices(today)
 
 
 def _saved_us_prices() -> tuple[float, dict] | None:
@@ -221,7 +263,7 @@ def _saved_us_prices() -> tuple[float, dict] | None:
 
 
 def us_prices_kept(today: date) -> dict:
-    """파일에 둔 값이 6시간 안이면 그것을, 아니면 BLS에 묻고 파일을 바꾼다(다시 켜도 한도를 쓰지 않게)."""
+    """파일 값이 6시간 안이면 재사용, 아니면 BLS/FRED에서 받은 값으로 바꾼다(재시작 때 한도 보호)."""
     saved = _saved_us_prices()
     if saved and time.time() - saved[0] < US_PRICES_TTL:
         return saved[1]
@@ -231,8 +273,8 @@ def us_prices_kept(today: date) -> dict:
         tmp = US_PRICES_PATH.with_name(US_PRICES_PATH.name + ".tmp")
         tmp.write_text(json.dumps({"fetched": time.time(), "data": data}, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, US_PRICES_PATH)
-    except OSError:
-        pass
+    except OSError as e:
+        log.warning("미국 물가 캐시 저장 실패: %s", type(e).__name__)
     return data
 
 
