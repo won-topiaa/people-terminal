@@ -6,7 +6,7 @@
   const validTopic = topic === null || /^[1-9]\d{0,18}$/.test(topic);
   let session = null, accountFailed = false, clientLoading = false, googleScript = null;
   let post = null, items = [], next = null, fetching = false, loadError = "", editing = false;
-  let accountMessage = "", writeMessage = "";
+  let accountMessage = "", writeMessage = "", renaming = false, firstName = false;
   const messages = {
     load: ["게시판을 불러오지 못했습니다.", "Could not load discussions."],
     missing: ["이 토론이 없거나 삭제되었습니다.", "This discussion does not exist or has been removed."],
@@ -16,6 +16,12 @@
     limit: ["작성 한도에 도달했습니다. 나중에 다시 시도하세요.", "You have reached the posting limit. Try again later."],
     invalid: ["내용과 글자 수를 확인하세요.", "Check the text and its length."],
     posted: ["댓글을 게시했습니다.", "Reply posted."],
+    renamed: ["이름을 저장했습니다.", "Your name was saved."],
+    aliasTaken: ["이미 쓰는 이름이거나 사이트·운영자로 보일 수 있는 이름입니다. 다른 이름을 고르세요.",
+      "That name is taken or could be mistaken for the site or its moderators. Choose another."],
+    aliasInvalid: ["2~20자의 한글·영문·숫자로 정하세요. 사이에 공백·_·-·.을 넣을 수 있습니다.",
+      "Use 2–20 letters or numbers. Spaces, _, - and . are allowed in between."],
+    aliasLimit: ["이름은 하루 3번까지 바꿀 수 있습니다. 내일 다시 시도하세요.", "You can change your name 3 times a day. Try again tomorrow."],
   };
   const text = key => key ? t(...messages[key]) : "";
   const topicUrl = id => `community.html?topic=${encodeURIComponent(id)}`;
@@ -26,12 +32,19 @@
     const member = session?.member;
     $("#memberTitle").textContent = member || t("토론 참여하기", "Join the discussion");
     $("#memberNote").textContent = accountFailed ? t("로그인 상태를 확인하지 못했습니다.", "Could not check your sign-in status.") :
-      !session ? t("불러오는 중") : member ? t("이 별칭으로 글과 댓글이 공개됩니다.", "Your posts and replies appear under this alias.") :
+      !session ? t("불러오는 중") : member ? (session.named ? t("이 이름으로 글과 댓글이 공개됩니다.", "Your posts and replies appear under this name.")
+        : t("자동으로 정해진 이름입니다. '이름 바꾸기'로 직접 정할 수 있습니다.", "This name was assigned automatically. Use Change name to pick your own.")) :
       session.google_client_id ? t("누구나 읽을 수 있습니다. Google 로그인 후 전용 별칭으로 작성하세요.", "Anyone can read. Sign in with Google to post under a community alias.") :
       t("누구나 읽을 수 있습니다. Google 로그인 설정 전에는 글쓰기가 열리지 않습니다.", "Discussions are public. Posting opens once Google sign-in is configured.");
     $("#signIn").hidden = !session?.google_client_id || !!member || !!$("#googleButton").childElementCount;
-    for (const id of ["#signIn", "#signOut", "#withdraw"]) $(id).disabled = clientLoading;
+    for (const id of ["#signIn", "#signOut", "#withdraw", "#renameBtn"]) $(id).disabled = clientLoading;
     $("#signOut").hidden = $("#withdraw").hidden = !member;
+    $("#renameBtn").hidden = !member || renaming;
+    $("#renameBtn").setAttribute("aria-expanded", String(renaming && !!member));
+    $("#aliasForm").hidden = !member || !renaming;
+    $("#aliasAsk").hidden = !firstName;
+    $("#aliasCancel").textContent = firstName ? t("나중에", "Later") : t("취소", "Cancel");
+    $("#aliasInput").placeholder = t("예: 여의도 개미", "e.g. Seoul Value");
     $("#retrySession").hidden = !accountFailed;
     $("#accountStatus").textContent = text(accountMessage);
     $("#newTopic").hidden = !member || topic !== null;
@@ -113,10 +126,48 @@
     try {
       const r = await send("login", "POST", {credential});
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      session.member = r.data.member; accountMessage = ""; writeMessage = "";
+      session.member = r.data.member; session.named = r.data.named; accountMessage = ""; writeMessage = "";
+      if (!r.data.named) openRename(true);  // 처음 들어온 회원: 바로 이름부터 정하게(건너뛸 수 있음)
     } catch (e) { console.warn("Community login:", e.message); accountMessage = "google"; }
-    finally { clientLoading = false; account(); }
+    finally { clientLoading = false; account(); if (renaming) $("#aliasInput").focus(); }
   }
+  function openRename(first = false) {
+    renaming = true; firstName = first; accountMessage = "";
+    $("#aliasInput").value = first ? "" : session?.member || "";
+    account();
+    $("#aliasInput").focus();
+  }
+  function closeRename() {
+    renaming = false; firstName = false; account();
+    $("#renameBtn").focus();
+  }
+  $("#renameBtn").addEventListener("click", () => openRename(false));
+  $("#aliasCancel").addEventListener("click", closeRename);
+  $("#aliasInput").addEventListener("input", () => {  // 고쳐 쓰기 시작하면 지난 오류는 지운다
+    if (accountMessage.startsWith("alias")) { accountMessage = ""; account(); }
+  });
+  $("#aliasForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const controls = event.currentTarget.querySelector("fieldset"), alias = $("#aliasInput").value.trim();
+    if (controls.disabled) return;
+    if ([...alias].length < 2) { accountMessage = "aliasInvalid"; account(); return; }
+    controls.disabled = true; accountMessage = ""; account();
+    try {
+      const r = await send("profile", "PUT", {alias});
+      if (r.ok) {
+        session.member = r.data.member; session.named = r.data.named;
+        accountMessage = "renamed"; renaming = false; firstName = false;
+        load();  // 지난 글·댓글의 이름도 새 이름으로
+      } else {
+        accountMessage = ({401: "expired", 409: "aliasTaken", 422: "aliasInvalid", 429: "aliasLimit"})[r.status] || "save";
+        if (r.status === 401) { renaming = false; await checkSession(); }
+      }
+    } catch (e) { console.warn("Community name:", e.message); accountMessage = "save"; }
+    finally {
+      controls.disabled = false; account();
+      if (renaming) $("#aliasInput").focus(); else if (!$("#renameBtn").hidden) $("#renameBtn").focus();
+    }
+  });
   $("#signIn").addEventListener("click", async () => {
     clientLoading = true; accountMessage = ""; account();
     try {

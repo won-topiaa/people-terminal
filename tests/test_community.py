@@ -147,6 +147,43 @@ class CommunityTest(unittest.TestCase):
         self.assertEqual(self.client.get("/api/community/topics").json()["items"], [])
         self.assertEqual(self.client.get(f"/api/community/topics/{topic_id}").status_code, 404)
 
+    def test_members_choose_their_own_unique_name(self):
+        put = lambda alias, origin=ORIGIN: self.client.put("/api/community/profile", json={"alias": alias},
+                                                         headers={"Origin": origin} if origin else {})
+        self.assertEqual(put("여의도 개미").status_code, 401)  # 로그인 전
+        auto = self.sign_in()
+        self.assertFalse(self.last_login.json()["named"])
+        self.assertFalse(self.client.get("/api/community/session").json()["named"])
+        self.assertEqual(put("여의도 개미", origin=None).status_code, 403)
+
+        renamed = put("  여의도   개미 ")
+        self.assertEqual(renamed.status_code, 200, renamed.text)
+        self.assertEqual(renamed.json(), {"member": "여의도 개미", "named": True})
+        self.assertEqual(self.client.get("/api/community/session").json()["member"], "여의도 개미")
+        self.assertTrue(self.client.get("/api/community/session").json()["named"])
+        topic = self.post("/api/community/topics", {"title": "Named", "body": "Posted under my name"}).json()["id"]
+        self.assertEqual(self.client.get(f"/api/community/topics/{topic}").json()["topic"]["author"], "여의도 개미")
+        self.assertNotIn(auto, str(self.client.get("/api/community/topics").json()))
+
+        for bad in ("a", "x" * 21, "-dash", "ends_", "name😀", "two\u200bparts"):
+            self.assertEqual(put(bad).status_code, 422, bad)
+        for taken in ("Workers Terminal", "workers_terminal", "운영자 김", "Admin", "Investor-0a1b2c3d"):
+            self.assertEqual(put(taken).status_code, 409, taken)
+
+        self.sign_in("google-subject-2")  # 두 번째 회원
+        self.assertEqual(put("여의도_개미").status_code, 409)  # 띄어쓰기·기호만 다르면 같은 이름
+        self.assertEqual(put("ＹＥＯＵＩＤＯ").json()["member"], "YEOUIDO")
+        self.assertEqual(put("Badminton").status_code, 200)
+        self.assertEqual(put("Badminton").status_code, 200)  # 같은 이름으로 다시: 바꾼 횟수에 안 들어간다
+        self.assertEqual(put("Seoul Value").status_code, 200)
+        self.assertEqual(put("Busan Value").status_code, 429)  # 하루 3번
+        self.assertEqual(put("seoul value").status_code, 429)
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM alias_changes").fetchone()[0], 4)
+        self.assertEqual(self.client.delete("/api/community/membership", headers={"Origin": ORIGIN}).status_code, 200)
+        with closing(sqlite3.connect(self.db)) as db:  # 탈퇴하면 바꾼 기록도 지운다
+            self.assertEqual(db.execute("SELECT count(*) FROM alias_changes").fetchone()[0], 1)
+
     def test_login_disabled_keeps_public_reads_open(self):
         with patch.dict("os.environ", {"COMMUNITY_GOOGLE_CLIENT_ID": ""}):
             state = self.client.get("/api/community/session").json()

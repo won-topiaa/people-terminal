@@ -68,10 +68,10 @@
   <h2 id="community"><span data-l="ko">커뮤니티 로그인과 게시글</span><span data-l="en">Community sign-in and posts</span></h2>
   <div data-l="ko">
   <ul>
-    <li>받는 항목: 로그인 확인을 위해 브라우저에서 전달되는 Google ID 토큰(검증 후 저장하지 않음), 토큰의 고유 계정 식별자(해시해 저장), 무작위 커뮤니티 별칭, 로그인 세션. 토큰에 이메일·이름이 포함될 수 있지만 사용하거나 저장하지 않습니다.</li>
+    <li>받는 항목: 로그인 확인을 위해 브라우저에서 전달되는 Google ID 토큰(검증 후 저장하지 않음), 토큰의 고유 계정 식별자(해시해 저장), 커뮤니티 별칭(처음엔 무작위로 정하고 회원이 직접 바꿀 수 있음), 별칭을 바꾼 시각(하루 3번 제한을 세려고 24시간만 보관), 로그인 세션. 토큰에 이메일·이름이 포함될 수 있지만 사용하거나 저장하지 않습니다.</li>
     <li>쓰는 곳: 회원 로그인 확인, 글·댓글 작성 및 게시판 운영</li>
     <li>보관 항목: Google 식별자는 해시해 저장하고, 세션은 7일 동안 유효한 토큰의 해시로 저장합니다. 세션 원문과 Google ID 토큰은 저장하지 않습니다.</li>
-    <li>공개 범위: 별칭·작성 시각·글 제목과 내용·댓글은 누구나 볼 수 있습니다. Google 이메일과 실명은 공개하지 않습니다. 개인 식별 정보나 계좌번호를 글에 적지 마세요.</li>
+    <li>공개 범위: 별칭·작성 시각·글 제목과 내용·댓글은 누구나 볼 수 있습니다. Google 이메일과 실명은 공개하지 않습니다. 실명·연락처 같은 개인 식별 정보나 계좌번호를 별칭이나 글에 적지 마세요.</li>
     <li>보관 기간: 글과 댓글은 회원 탈퇴 때까지 보관합니다. 탈퇴하면 본인이 쓴 글·댓글과 본인 글에 달린 댓글도 삭제됩니다. 로그아웃은 세션만 종료하며 게시물은 지우지 않습니다.</li>
     <li>보관 장소: 서비스 서버(Google Cloud 서울)의 커뮤니티 데이터베이스. Google 로그인은 Google Identity Services를 사용하며 <a href="https://policies.google.com/privacy" rel="noopener noreferrer">Google 개인정보처리방침</a>이 적용됩니다.</li>
   </ul>
@@ -79,10 +79,10 @@
   </div>
   <div data-l="en">
   <ul>
-    <li>What we receive: the Google ID token your browser passes for sign-in (verified, not stored), the token's unique account identifier (stored hashed), a random Community nickname, and a sign-in session. The token may contain your email and name, but we don't use or store them.</li>
+    <li>What we receive: the Google ID token your browser passes for sign-in (verified, not stored), the token's unique account identifier (stored hashed), a Community nickname (random at first; you can change it), the times you changed the nickname (kept 24 hours to enforce the limit of 3 changes a day), and a sign-in session. The token may contain your email and name, but we don't use or store them.</li>
     <li>What it's for: confirming members' sign-in, publishing posts and comments, and running the board</li>
     <li>What we keep: the Google identifier is stored hashed, and the session is stored as a hash of a token valid for 7 days. We don't store the raw session or the Google ID token.</li>
-    <li>Who can see it: anyone can see nicknames, posting times, post titles and text, and comments. Your Google email and real name are never shown. Please don't post personal identifiers or account numbers.</li>
+    <li>Who can see it: anyone can see nicknames, posting times, post titles and text, and comments. Your Google email and real name are never shown. Please don't put personal identifiers such as your real name or contact details, or account numbers, in your nickname or posts.</li>
     <li>How long we keep it: posts and comments are kept until you delete your account. Deleting your account also deletes your posts and comments and the comments on your posts. Signing out only ends the session and doesn't delete posts.</li>
     <li>Where it's stored: the Community database on the service server (Google Cloud, Seoul). Google sign-in uses Google Identity Services, covered by the <a href="https://policies.google.com/privacy" rel="noopener noreferrer">Google Privacy Policy</a>.</li>
   </ul>

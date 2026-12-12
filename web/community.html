@@ -21,6 +21,14 @@
       <small class="ws-eyebrow"><span data-l="ko">참여 안내</span><span data-l="en">Participation</span></small>
       <h2 id="memberTitle"></h2>
       <p class="muted" id="memberNote"></p>
+      <button type="button" class="text-btn" id="renameBtn" aria-controls="aliasForm" aria-expanded="false" hidden><span data-l="ko">이름 바꾸기</span><span data-l="en">Change name</span></button>
+      <form id="aliasForm" class="forum-form forum-alias" hidden><fieldset>
+        <p class="forum-alias-ask" id="aliasAsk" hidden><span data-l="ko">커뮤니티에서 쓸 이름을 정하세요. 정하지 않으면 지금 이름으로 글이 올라갑니다.</span><span data-l="en">Choose the name to show in the Community. If you skip, your posts use the current name.</span></p>
+        <label><span data-l="ko">커뮤니티 이름</span><span data-l="en">Community name</span><input id="aliasInput" required minlength="2" maxlength="20" autocomplete="off" spellcheck="false" aria-describedby="aliasRules"></label>
+        <small class="muted" id="aliasRules"><span data-l="ko">2~20자. 한글·영문·숫자로 쓰고 사이에 공백·_·-·.을 넣을 수 있습니다. 실명·연락처는 피하세요. 하루 3번까지 바꿀 수 있고, 지난 글에도 새 이름이 보입니다.</span><span data-l="en">2–20 characters: letters and numbers, with spaces, _, - or . in between. Avoid real names and contact details. You can change it up to 3 times a day, and past posts show the new name.</span></small>
+        <div class="forum-actions"><button class="ws-action" type="submit"><span data-l="ko">이름 저장</span><span data-l="en">Save name</span></button>
+          <button type="button" class="text-btn" id="aliasCancel"></button></div>
+      </fieldset></form>
       <button type="button" class="ws-action" id="signIn" hidden><span data-l="ko">로그인</span><span data-l="en">Sign in</span></button>
       <div id="googleButton"></div>
       <button type="button" class="text-btn" id="retrySession" hidden><span data-l="ko">다시 시도</span><span data-l="en">Retry</span></button>

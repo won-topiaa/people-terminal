@@ -4,10 +4,12 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import os
+import re
 import secrets
 import sqlite3
 import threading
 import time
+import unicodedata
 from collections import defaultdict, deque
 from contextlib import closing, contextmanager
 from functools import lru_cache, partial
@@ -37,6 +39,13 @@ MAX_ID = 2**63 - 1
 # 회원 별칭은 'Investor-…'로만 만들어 이 이름과도 겹치지 않는다. 세션이 없어 로그인·탈퇴할 수 없다.
 SYSTEM_SUBJECT = "system:workers-terminal"
 SYSTEM_ALIAS = "Workers Terminal"
+# 회원이 직접 정하는 이름: 2~20자, 글자·숫자로 시작·끝(사이엔 공백·_·-·.). 대소문자·공백·기호만 다른 이름은 같은 이름으로 본다.
+# 사이트·운영자로 보일 이름과 자동 별칭 꼴(Investor-8자리)은 못 쓰고, 하루(24시간)에 3번까지 바꾼다
+AUTO_ALIAS = re.compile(r"Investor-[0-9a-f]{8}")
+ALIAS_MIN, ALIAS_MAX, ALIAS_CHANGES_PER_DAY = 2, 20, 3
+_ALIAS = re.compile(r"[^\W_](?:[\w .\-]*[^\W_])?")
+_RESERVED = ("workersterminal", "워커스터미널", "관리자", "운영자", "운영진", "공식")  # 붙여 써도 막는다
+_RESERVED_WORD = re.compile(r"(?<![a-z])(?:admin|administrator|moderator|official)(?![a-z])")  # 낱말일 때만(Badminton은 됨)
 ItemId = Annotated[int, PathParam(gt=0, le=MAX_ID)]
 Cursor = Annotated[int | None, Query(gt=0, le=MAX_ID)]
 _challenge_lock = threading.Lock()
@@ -93,6 +102,8 @@ def _init(path: Path) -> None:
             CREATE INDEX IF NOT EXISTS topics_member ON topics(member,created);
             CREATE INDEX IF NOT EXISTS replies_member ON replies(member,created);
             CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires);
+            CREATE TABLE IF NOT EXISTS alias_changes(member INTEGER NOT NULL REFERENCES members ON DELETE CASCADE, at INTEGER NOT NULL);
+            CREATE INDEX IF NOT EXISTS alias_changes_member ON alias_changes(member,at);
         """)
         columns = {row[1] for row in db.execute("PRAGMA table_info(members)")}
         if "alias" not in columns:
@@ -126,7 +137,31 @@ def connection(write=False):
             now = int(time.time())
             db.execute("DELETE FROM sessions WHERE expires<=?", (now,))
             db.execute("DELETE FROM challenges WHERE expires<=?", (now,))
+            db.execute("DELETE FROM alias_changes WHERE at<=?", (now - 86400,))
         yield db
+
+
+def alias_key(alias: str) -> str:
+    """같은 이름인지 볼 때 쓰는 꼴: 호환 문자 정리·대소문자 무시, 공백·_·-·. 빼기."""
+    return re.sub(r"[\s_.\-]", "", unicodedata.normalize("NFKC", alias).casefold())
+
+
+def clean_alias(raw: str) -> str:
+    """회원이 적은 이름을 정리한다(전각→반각, 겹친 공백 하나로). 규칙에 안 맞으면 422."""
+    alias = re.sub(r"\s+", " ", unicodedata.normalize("NFKC", raw)).strip()
+    if not ALIAS_MIN <= len(alias) <= ALIAS_MAX or not _ALIAS.fullmatch(alias):
+        raise HTTPException(422, "invalid_alias")
+    return alias
+
+
+def reserved_alias(alias: str) -> bool:
+    key = alias_key(alias)
+    return (any(word in key for word in _RESERVED) or re.fullmatch(r"investor[0-9a-f]{8}", key) is not None
+            or _RESERVED_WORD.search(unicodedata.normalize("NFKC", alias).casefold()) is not None)
+
+
+def _named(alias: str | None) -> bool:
+    return bool(alias) and not AUTO_ALIAS.fullmatch(alias)
 
 
 def _digest(value: str) -> str:
@@ -209,7 +244,7 @@ def session(request: Request, response: Response):
     with connection() as db:
         member = _member(db, request, required=False)
         alias = db.execute("SELECT alias FROM members WHERE id=?", (member,)).fetchone()[0] if member else None
-    return {"member": alias, "google_client_id": _client_id() or None}
+    return {"member": alias, "named": _named(alias), "google_client_id": _client_id() or None}
 
 
 @router.post("/challenge", dependencies=[Depends(same_origin)])
@@ -255,7 +290,37 @@ def login(data: Credential, request: Request, response: Response):
     response.headers["Cache-Control"] = "no-store"
     response.delete_cookie(CHALLENGE, path=COOKIE_PATH)
     _cookie(response, request, SESSION, token, SESSION_TTL)
-    return {"member": member["alias"]}
+    return {"member": member["alias"], "named": _named(member["alias"])}
+
+
+class Profile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    alias: str = Field(min_length=1, max_length=60)
+
+
+@router.put("/profile", dependencies=[Depends(same_origin)])
+def profile(data: Profile, request: Request, response: Response):
+    """회원 이름 바꾸기. 지난 글·댓글에도 새 이름이 보인다. 쓰는 이름·못 쓰는 이름 409, 하루 3번 넘으면 429."""
+    alias = clean_alias(data.alias)
+    response.headers["Cache-Control"] = "no-store"
+    with connection(write=True) as db:  # BEGIN IMMEDIATE: 두 사람이 같은 이름을 동시에 가져가지 못한다
+        member, now = _member(db, request), int(time.time())
+        current = db.execute("SELECT alias FROM members WHERE id=?", (member,)).fetchone()[0]
+        if alias == current:
+            return {"member": alias, "named": _named(alias)}
+        key = alias_key(alias)
+        if reserved_alias(alias) or any(alias_key(other) == key for (other,) in
+                                        db.execute("SELECT alias FROM members WHERE id<>?", (member,))):
+            raise HTTPException(409, "alias_unavailable")
+        if db.execute("SELECT count(*) FROM alias_changes WHERE member=? AND at>?",
+                      (member, now - 86400)).fetchone()[0] >= ALIAS_CHANGES_PER_DAY:
+            raise HTTPException(429, "alias_change_limit")
+        try:
+            db.execute("UPDATE members SET alias=? WHERE id=?", (alias, member))
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(409, "alias_unavailable") from exc
+        db.execute("INSERT INTO alias_changes VALUES(?,?)", (member, now))
+    return {"member": alias, "named": True}
 
 
 @router.post("/logout", dependencies=[Depends(same_origin)])

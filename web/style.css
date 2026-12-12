@@ -1355,6 +1355,8 @@ html.landing-on.workspace .landing { top: var(--top-h); }
 .forum-form fieldset, .forum-form label { display: grid; gap: 6px; }
 .forum-form fieldset { gap: 12px; }
 .forum-form button { justify-self: start; }
+.forum-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.forum-alias-ask { margin: 0; font-weight: 600; }
 .forum-form textarea { resize: vertical; width: 100%; padding: 9px; font: inherit; color: var(--ink); background: var(--band);
   border: 1px solid var(--line-2); border-radius: 8px; }
 .forum-item { padding: 12px 0; border-top: 1px solid var(--line); }
