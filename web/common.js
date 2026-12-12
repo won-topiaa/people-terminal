@@ -292,6 +292,8 @@ async function countVisit() {
     showVisits();
   } catch (_) { /* 위와 같음 */ }
 }
+// 모든 화면에서 센다(공유 링크로 종목 화면에 바로 온 사람도 방문자). 운영자 통계 화면(data-no-visit)은 빼고
+if (!document.body || !document.body.hasAttribute("data-no-visit")) countVisit();
 
 // ---------- 문의하기: 누르면 펼쳐지는 작은 양식. 서버(/api/contact)에 저장되고 운영자가 읽는다(terminal/contact.py)
 // 토스 묶음엔 개인정보처리방침이 없어 서버 주소로 연다(바깥 링크라 토스에선 openURL)

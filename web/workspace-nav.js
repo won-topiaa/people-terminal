@@ -29,7 +29,7 @@
   const nav = h("nav", {class: "ws-nav"}, h("div", {class: "ws-bar"}, brand, menu, tools));
   function paint() {
     const active = document.documentElement.classList.contains("landing-on") ? "about" :
-      watch ? "watchlist" : views.some(v => v[0] === page) ? page : "dashboard";
+      watch ? "watchlist" : views.some(v => v[0] === page) ? page : page === "visitors" ? null : "dashboard";
     nav.setAttribute("aria-label", t("전체 메뉴", "Workspace"));
     brand.setAttribute("aria-label", t("Workers Terminal 사이트 소개", "About Workers Terminal"));
     brand.title = brand.getAttribute("aria-label");

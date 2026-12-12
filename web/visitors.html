@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>방문 통계 · worker's terminal</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
+</head>
+<body data-no-visit>
+<header class="topbar ws-tools"><div class="tb-pill tb-right"><button class="icon-btn language-btn" id="languageBtn" type="button">EN</button><button class="icon-btn" id="themeBtn" type="button"></button></div></header>
+<main class="ws-page visitors">
+  <header class="ws-hero"><small class="ws-eyebrow">Workers Terminal / Visitors</small>
+    <h1><span data-l="ko">방문 통계</span><span data-l="en">Visitor stats</span></h1>
+    <p><span data-l="ko">날마다 사이트를 처음 연 기기 수를 나라별로 봅니다. 운영자만 볼 수 있습니다.</span><span data-l="en">Daily visitors by country: devices that opened the site each day. Visible to the operator only.</span></p>
+  </header>
+
+  <form class="ws-card vs-key" id="keyForm" hidden>
+    <h2><span data-l="ko">통계 키</span><span data-l="en">Stats key</span></h2>
+    <p class="muted small"><span data-l="ko">서버 .env의 STATS_KEY를 넣으세요. 이 브라우저에만 저장됩니다.</span><span data-l="en">Enter STATS_KEY from the server .env. It is saved in this browser only.</span></p>
+    <label class="vs-key-row"><span class="sr-only"><span data-l="ko">통계 키</span><span data-l="en">Stats key</span></span>
+      <input id="keyInput" type="password" autocomplete="off" required minlength="16" maxlength="200" spellcheck="false">
+      <button class="ws-action" type="submit"><span data-l="ko">보기</span><span data-l="en">View</span></button></label>
+  </form>
+  <p class="muted" id="vsStatus" role="status"></p>
+  <button type="button" class="text-btn" id="vsRetry" hidden><span data-l="ko">다시 시도</span><span data-l="en">Retry</span></button>
+
+  <div id="vsBody" hidden>
+    <div class="pf-cards vs-cards" id="vsCards"></div>
+
+    <section class="ws-card" aria-labelledby="vsChartTitle">
+      <div class="ws-card-top vs-top">
+        <h2 id="vsChartTitle"><span data-l="ko">일별 방문자</span><span data-l="en">Daily visitors</span></h2>
+        <div class="vs-controls">
+          <div class="pf-mode" role="group" id="vsRange"></div>
+          <div class="pf-mode" role="group" id="vsKind"></div>
+        </div>
+      </div>
+      <div class="vs-chart" id="vsChart"></div>
+      <p class="vs-detail" id="vsDetail" aria-live="polite"></p>
+      <ul class="vs-legend" id="vsLegend"></ul>
+    </section>
+
+    <section class="ws-card" aria-labelledby="vsTableTitle">
+      <div class="ws-card-top"><h2 id="vsTableTitle"><span data-l="ko">나라별 합계</span><span data-l="en">By country</span></h2><span class="muted small" id="vsTableRange"></span></div>
+      <div class="vs-table-wrap" id="vsTable"></div>
+    </section>
+
+    <p class="muted small" id="vsNote"></p>
+    <p class="small"><button type="button" class="text-btn" id="forgetKey"><span data-l="ko">이 브라우저에서 키 지우기</span><span data-l="en">Forget the key in this browser</span></button></p>
+  </div>
+</main>
+<script src="i18n.js"></script>
+<script src="common.js"></script>
+<script src="workspace-nav.js"></script>
+<script src="visitors.js"></script>
+</body>
+</html>

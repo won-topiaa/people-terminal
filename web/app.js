@@ -1557,5 +1557,4 @@ if (!TOSS && !watchOnly) {
   loadDemo();
   setInterval(() => { if (document.visibilityState === "visible") loadDemo(); }, 300000);
 }
-countVisit();
 setInterval(() => { if (LIVE && document.visibilityState === "visible") load(); }, 60000);

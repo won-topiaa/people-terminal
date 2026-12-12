@@ -826,8 +826,28 @@ class VisitIn(BaseModel):
 @app.post("/api/visit")
 def visit(body: VisitIn, request: Request) -> JSONResponse:
     """기기마다 하루 한 번(화면이 정함). 날짜별 숫자만 더한다."""
-    _, summary = VISITS.hit(S.now_kst().date().isoformat(), _ip(request), request.headers.get("user-agent"))
+    _, summary = VISITS.hit(S.now_kst().date().isoformat(), _ip(request), request.headers.get("user-agent"),
+                            request.headers.get("cf-ipcountry"))
     return JSONResponse(summary, headers={"Cache-Control": "no-store"})
+
+
+# 방문 통계(운영자만): visitors.html이 .env의 STATS_KEY를 Bearer로 보낸다. 키가 없으면 503(통계 화면만 꺼짐)
+def _stats_auth(request: Request) -> None:
+    want = os.environ.get("STATS_KEY", "").strip()
+    if len(want) < 16:  # 짧은 키는 맞혀 볼 수 있어 켜지 않는다
+        raise HTTPException(503, "방문 통계가 꺼져 있습니다(STATS_KEY 미설정).")
+    got = request.headers.get("authorization", "")
+    if not secrets.compare_digest(got.encode("utf-8"), f"Bearer {want}".encode("utf-8")):
+        raise HTTPException(401, "STATS_KEY가 맞지 않습니다.", headers={"WWW-Authenticate": "Bearer"})
+
+
+@app.get("/api/visits/stats")
+def visit_stats(request: Request, days: int = Query(VS.KEEP_DAYS, ge=1, le=VS.KEEP_DAYS)) -> JSONResponse:
+    """날마다 처음 연 기기 수(합계·나라별). viewer_country는 지금 보는 사람의 나라(나라 판별이 되는지 확인용)."""
+    _stats_auth(request)
+    data = VISITS.report(S.now_kst().date().isoformat(), days)
+    data["viewer_country"] = VS.country_code(request.headers.get("cf-ipcountry"))
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
 
 class ContactIn(BaseModel):

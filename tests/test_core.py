@@ -539,6 +539,54 @@ class VisitsTest(unittest.TestCase):
         self.path.write_text("{oops", encoding="utf-8")
         self.assertEqual(VS.Visits(self.path).summary("2026-11-20"), {"total": 0, "today": 0})
 
+    def test_counts_countries_and_reports_every_day(self):
+        from terminal import visits as VS
+        v = VS.Visits(self.path)
+        v.data["days"]["2026-11-18"] = 4  # 나라를 세기 전 날짜: 합계만 있다
+        for ip, country in (("1.1.1.1", "KR"), ("2.2.2.2", " us"), ("3.3.3.3", None), ("4.4.4.4", "<b>")):
+            self.assertTrue(v.hit("2026-11-20", ip, self.UA, country)[0])
+        self.assertFalse(v.hit("2026-11-20", "5.5.5.5", "curl/8", "JP")[0])  # 로봇은 나라별로도 안 센다
+        r = VS.Visits(self.path).report("2026-11-21")
+        self.assertEqual(r["since"], "2026-11-20")
+        self.assertEqual([(d["date"], d["total"]) for d in r["days"]],
+                         [("2026-11-18", 4), ("2026-11-19", 0), ("2026-11-20", 4), ("2026-11-21", 0)])
+        self.assertEqual(r["days"][0]["countries"], {})
+        self.assertEqual(r["days"][2]["countries"], {"KR": 1, "US": 1, "XX": 2})
+        self.assertEqual([d["date"] for d in v.report("2026-11-21", days=2)["days"]], ["2026-11-20", "2026-11-21"])
+        self.assertNotIn("1.1.1.1", self.path.read_text())
+
+    def test_broken_country_rows_keep_totals(self):
+        import json
+        from terminal import visits as VS
+        self.path.write_text(json.dumps({"total": 5, "days": {"2026-11-20": 5},
+                                         "countries": {"2026-11-20": {"KR": "x", "US": 2, "zz": 1}, "bad": {"KR": 1}}}))
+        v = VS.Visits(self.path)
+        self.assertEqual(v.summary("2026-11-20"), {"total": 5, "today": 5})
+        self.assertEqual(v.data["countries"], {"2026-11-20": {"US": 2}})
+
+    def test_stats_api_needs_long_key(self):
+        import os
+        from unittest import mock
+        from fastapi.testclient import TestClient
+        import server
+        from terminal import visits as VS
+        c, key, stats = TestClient(server.app), "k" * 32, "/api/visits/stats"
+        with mock.patch.object(server, "VISITS", VS.Visits(self.path)):
+            with mock.patch.dict(os.environ, {"STATS_KEY": ""}):
+                self.assertEqual(c.get(stats).status_code, 503)
+            with mock.patch.dict(os.environ, {"STATS_KEY": "short"}):
+                self.assertEqual(c.get(stats, headers={"Authorization": "Bearer short"}).status_code, 503)
+            with mock.patch.dict(os.environ, {"STATS_KEY": key}):
+                self.assertEqual(c.get(stats).status_code, 401)
+                self.assertEqual(c.get(stats, headers={"Authorization": "Bearer nope"}).status_code, 401)
+                c.post("/api/visit", json={"via": "web"},
+                       headers={"user-agent": self.UA, "cf-ipcountry": "JP", "cf-connecting-ip": "203.0.113.5"})
+                r = c.get(stats, headers={"Authorization": f"Bearer {key}", "cf-ipcountry": "KR"})
+                self.assertEqual(r.status_code, 200)
+                self.assertEqual(r.headers["cache-control"], "no-store")
+                self.assertEqual(r.json()["viewer_country"], "KR")
+                self.assertEqual(r.json()["days"][-1], {"date": r.json()["today"], "total": 1, "countries": {"JP": 1}})
+
 
 class InboxTest(unittest.TestCase):
     def setUp(self):

@@ -1572,3 +1572,37 @@ html.watch-only:not(.disguise-on) body .app { display: block !important; }
   .pf-banner { gap: 8px 14px; padding-block: 10px; }
   .pf-banner p { font-size: 14px; }
 }
+
+/* 방문 통계(visitors.html, 운영자만): 나라별 막대·선 그래프와 표 */
+.vs-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+.vs-top { flex-wrap: wrap; }
+.vs-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.vs-controls .pf-mode { margin: 0; padding: 2px; border: 1px solid var(--line); border-radius: 10px; }
+.vs-controls .pf-mode button { min-height: 30px; padding: 4px 11px; }
+.vs-chart { min-height: 220px; margin-top: 10px; }
+.vs-svg { display: block; width: 100%; height: auto; color: var(--muted); }
+.vs-svg:focus-visible { outline: 2px solid var(--ws-key); outline-offset: 3px; border-radius: 6px; }
+.vs-grid { stroke: var(--line); stroke-width: 1; }
+.vs-ylab, .vs-xlab { fill: var(--muted); font: 500 11px var(--mono); }
+.vs-sel { fill: var(--band); }
+.vs-hit { fill: transparent; cursor: pointer; }
+.vs-line, .vs-total-line { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.vs-line { stroke-width: 1.8; }
+.vs-total-line { stroke: var(--ink); stroke-width: 2.6; }
+.vs-total-dot { fill: var(--ink); }
+.vs-focus { stroke: var(--surface); stroke-width: 2; }
+.vs-detail { min-height: 1.6em; margin: 10px 0 0; font-size: 14px; line-height: 1.6; }
+.vs-detail b, .vs-legend b { font-variant-numeric: tabular-nums; }
+.vs-part { white-space: nowrap; }
+.vs-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 13px; }
+.vs-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.vs-legend b { color: var(--ink); }
+.vs-sw { display: inline-block; flex: none; width: 10px; height: 10px; margin-right: 4px; border-radius: 3px; vertical-align: -1px; }
+.vs-sw-before { background: var(--muted); opacity: .35; }
+.vs-sw-total { height: 3px; border-radius: 2px; background: var(--ink); vertical-align: 3px; }
+.vs-table-wrap { overflow-x: auto; }
+.vs-table td:first-child { min-width: 170px; }
+.vs-country { display: inline-flex; align-items: center; }
+.vs-muted td { color: var(--muted); }
+.vs-key-row { display: flex; gap: 8px; max-width: 560px; }
+.vs-key-row input { flex: 1; }

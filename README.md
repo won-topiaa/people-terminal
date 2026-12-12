@@ -190,6 +190,7 @@ scripts/autostart.sh uninstall   # 끄고 등록 해제
 - `ECOS_KEY`: 한국은행 ECOS 키. 금리·물가 칸에 씁니다. 없으면 두 칸만 빠집니다.
 - `DART_KEY`: OpenDART 키(무료, opendart.fss.or.kr). 국내 기업 실적 설명회 일정에 씁니다. 없으면 미국 실적만 나옵니다.
 - `GEMINI_API_KEY`: 아래 AI 요약(AI Studio로 켤 때만).
+- `STATS_KEY`: 방문 통계(`visitors.html`, `/api/visits/stats`) 열쇠. 16자 이상 무작위(`python3 -c "import secrets;print(secrets.token_urlsafe(32))"`). 없으면 통계 화면만 꺼진다.
 - `X_RELAY_SECRET`·`X_CLIENT_ID`·`X_CLIENT_SECRET`·`X_OAUTH2_REFRESH_TOKEN`(예전 앱이면 `X_API_KEY` 등 OAuth 1.0a 네 개)·`X_DAILY_LIMIT`: `@workersterminal` X 자동 게시. 없으면 자동 게시만 꺼진다(`/api/x/*`가 503) → `docs/x-auto-publish.md`
 
 ### AI 요약 켜기
@@ -285,9 +286,9 @@ research/semi_eval.py 반도체 지수 v1·v2 비교
 terminal/ai.py        Gemini 구조화 출력 호출
 terminal/briefing.py  모드·온도·3줄 요약·Gemini·급변 감지
 terminal/build.py     화면용 JSON 조립, 한 번 만들기 CLI
-terminal/visits.py    누적 방문자(기기마다 하루 한 번, 날짜별 숫자만 저장)
+terminal/visits.py    누적 방문자(기기마다 하루 한 번, 날짜별·나라별 숫자만 저장)
 terminal/contact.py   문의 받기(data/cache/inquiries.jsonl, 1년 뒤 지움)
-server.py             FastAPI: 1분/30분/정기·급변 갱신, /api/terminal, /api/politics, /api/visit, /api/contact
+server.py             FastAPI: 1분/30분/정기·급변 갱신, /api/terminal, /api/politics, /api/visit, /api/visits/stats, /api/contact
 web/                  화면 (index.html·app.js 첫 화면, mobile.js·mobile.css 휴대폰 화면, etf.html·etf.js ETF 섹터, disguise.js·disguise.css 회사용 화면, common.js 공통, style.css)
 data/calendar.json    별 3개 일정 (주 1회 손으로 갱신, 출처 링크 포함)
 tests/                네트워크 없이 도는 로직 시험
@@ -315,8 +316,10 @@ tests/                네트워크 없이 도는 로직 시험
   날짜끼리 맞춰 세고, 설명과 달라도 양쪽 날 수를 그대로 보여 준다(경향만, 신호 아님).
 - **다시 켠 직후**: `/api/terminal`·`/api/etf`는 첫 수집이 끝날 때까지 30분 안의 저장본(`terminal.json`·`etf.json`, 5분마다 원자적으로 씀, 지수를 못 받은 tick은 안 씀)을 `stale: true`로 준다(503 대신). 화면은 10초 뒤 다시 묻고 실시간 점을 끈다.
 - **서버가 쓰는 파일**: `S.CACHE` — 공개 서버 `/opt/workers-terminal/cache`(서비스의 `TERMINAL_CACHE`, 코드 폴더 밖이라 배포가 복사하지 않음), 맥 `data/cache`.
-- **누적 방문자·문의**: 모든 화면 맨 아래. 방문은 기기마다 하루 한 번(`localStorage` `pt.visit`, 자동 브라우저·로봇 제외)
-  세고 날짜별 숫자만 `visits.json`에(한 IP 하루 500번, IPv6는 /64로 묶음). 문의는 `inquiries.jsonl`(0600, IP 안 남김, 같은 IP 한 시간 5건·하루 전체 500건, 이메일은 동의할 때만 — 서버도 확인, 로봇 덫 칸이 채워진 글은 `suspect` 표시만),
+- **누적 방문자·문의**: 모든 화면 맨 아래. 방문은 기기마다 하루 한 번(`localStorage` `pt.visit`, 자동 브라우저·로봇 제외, `common.js`가 모든 화면에서)
+  세고 날짜별 숫자와 나라별 숫자(Cloudflare `CF-IPCountry`, 모르면 XX, 2026-12-12부터)만 `visits.json`에(한 IP 하루 500번, IPv6는 /64로 묶음).
+  **방문 통계**: `https://workersterminal.com/visitors.html#key=<STATS_KEY>`를 한 번 열면 키를 그 브라우저(`pt.statsKey`)에 두고 주소에서 지운다(다음부턴 `visitors.html`).
+  날마다 처음 연 기기 수를 나라별 쌓은 막대·선 그래프(7·30·90일·전체)와 나라별 표로 본다. 검색엔 안 나오고(`noindex`), 키가 없으면 `/api/visits/stats`가 503, 틀리면 401. 문의는 `inquiries.jsonl`(0600, IP 안 남김, 같은 IP 한 시간 5건·하루 전체 500건, 이메일은 동의할 때만 — 서버도 확인, 로봇 덫 칸이 채워진 글은 `suspect` 표시만),
   읽기는 `scripts/cloud.sh inbox`, 건수는 `scripts/cloud.sh status`.
 
 ## 다음 할 일
