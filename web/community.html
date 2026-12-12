@@ -46,6 +46,15 @@
         <form id="topicForm" class="forum-form" hidden><fieldset>
           <label><span data-l="ko">제목</span><span data-l="en">Title</span><input id="topicTitle" required maxlength="140"></label>
           <label><span data-l="ko">내용</span><span data-l="en">Message</span><textarea id="topicBody" required maxlength="3000" rows="4"></textarea></label>
+          <div class="forum-image-field">
+            <span class="forum-field-label"><span data-l="ko">사진 (선택)</span><span data-l="en">Photo (optional)</span></span>
+            <label class="forum-drop" id="imageDrop"><input class="forum-file" id="topicImage" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
+              <span><span data-l="ko">눌러서 고르거나 사진을 여기로 끌어 놓으세요</span><span data-l="en">Choose a photo or drop it here</span></span>
+              <small class="muted"><span data-l="ko">PNG · JPEG · WEBP · GIF · 5MB까지</span><span data-l="en">PNG, JPEG, WEBP or GIF · up to 5 MB</span></small></label>
+            <figure class="forum-preview" id="imagePreview" hidden><img id="imagePreviewImg" alt="">
+              <button type="button" class="text-btn" id="imageRemove"><span data-l="ko">사진 빼기</span><span data-l="en">Remove photo</span></button></figure>
+            <p class="forum-image-status" id="imageStatus" role="status"></p>
+          </div>
           <button class="ws-action" type="submit"><span data-l="ko">글 게시</span><span data-l="en">Publish discussion</span></button>
         </fieldset></form>
         <div id="thread"></div>

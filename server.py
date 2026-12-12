@@ -341,6 +341,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="worker's terminal", lifespan=lifespan)
 app.include_router(community.router)
+app.include_router(community.image_router)  # 글 그림 올리기·받기(본문이 커서 16KB 제한 밖)
 
 # 토스 미니앱은 화면이 토스 주소(https://<appName>.apps.tossmini.com)에서 열려 우리 API를 다른 출처로 부른다.
 # 실서비스·콘솔 QR 시험(private-apps)과 SDK 3.0.x 주소(web·private-web)만 허용한다. 쓰기는 방문 세기·문의 두 개뿐.

@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import Annotated
 
 import requests
-from fastapi import APIRouter, Depends, HTTPException, Path as PathParam, Query, Request, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Path as PathParam, Query, Request, Response, UploadFile
+from fastapi.responses import FileResponse
 from fastapi.routing import APIRoute
 from google.auth import exceptions as google_errors
 from google.auth.transport.requests import Request as GoogleRequest
@@ -27,6 +28,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from .sources import CACHE
 
 MAX_BODY = 16384
+# 글에 붙이는 그림: 5MB까지, 매직 바이트로 실제 꼴을 확인한 뒤 무작위 이름으로 저장한다.
+MAX_IMAGE = 5 * 1024 * 1024
+IMAGE_HOURLY = 20
+IMAGE_ORPHAN_TTL = 86400  # 글에 붙지 않은 업로드는 하루 뒤 지운다(올릴 때 1시간에 한 번 청소)
+IMAGE_URL = "/api/community/uploads/"
+IMAGE_NAME = re.compile(r"[0-9a-f]{32}\.(?:png|jpg|gif|webp)")
+IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
+IMAGE_SUFFIXES = {"png", "jpg", "jpeg", "gif", "webp"}
 DB = CACHE / "community" / "board.sqlite3"
 COOKIE_PATH = "/api/community"
 SESSION = "pt_community_session"
@@ -50,11 +59,17 @@ ItemId = Annotated[int, PathParam(gt=0, le=MAX_ID)]
 Cursor = Annotated[int | None, Query(gt=0, le=MAX_ID)]
 _challenge_lock = threading.Lock()
 _challenge_hits: dict[str, deque[float]] = defaultdict(deque)
+_sweep_lock = threading.Lock()
+_swept = 0.0  # 마지막으로 붙지 않은 업로드를 청소한 때(초)
 
 
 class BoundedBodyRoute(APIRoute):
+    """본문 크기를 미리 막는 라우트. 넘으면 413이고, 본문을 끝까지 받지 않고 끊는다."""
+    limit = MAX_BODY
+
     def get_route_handler(self):
         handler = super().get_route_handler()
+        limit = self.limit
 
         async def bounded(request: Request):
             length = request.headers.get("content-length")
@@ -63,7 +78,7 @@ class BoundedBodyRoute(APIRoute):
                     size = int(length)
                 except ValueError as exc:
                     raise HTTPException(400, "invalid_content_length") from exc
-                if size > MAX_BODY:
+                if size > limit:
                     raise HTTPException(413, "request_too_large")
 
             received = 0
@@ -72,7 +87,7 @@ class BoundedBodyRoute(APIRoute):
                 nonlocal received
                 message = await request.receive()
                 received += len(message.get("body", b""))
-                if received > MAX_BODY:
+                if received > limit:
                     raise HTTPException(413, "request_too_large")
                 return message
 
@@ -81,7 +96,14 @@ class BoundedBodyRoute(APIRoute):
         return bounded
 
 
+class ImageBodyRoute(BoundedBodyRoute):
+    """그림 한 장(MAX_IMAGE)과 multipart 머리를 넉넉히 담는 본문 한도."""
+    limit = MAX_IMAGE + 64 * 1024
+
+
 router = APIRouter(prefix="/api/community", route_class=BoundedBodyRoute)
+# 그림 올리기·받기는 본문이 커서(BoundedBodyRoute의 16KB 제한) 따로 둔다. 크기는 올리는 곳에서 MAX_IMAGE로 막는다.
+image_router = APIRouter(prefix="/api/community", route_class=ImageBodyRoute)
 
 
 @lru_cache(maxsize=1)
@@ -104,6 +126,9 @@ def _init(path: Path) -> None:
             CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires);
             CREATE TABLE IF NOT EXISTS alias_changes(member INTEGER NOT NULL REFERENCES members ON DELETE CASCADE, at INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS alias_changes_member ON alias_changes(member,at);
+            CREATE TABLE IF NOT EXISTS uploads(name TEXT PRIMARY KEY, member INTEGER NOT NULL REFERENCES members ON DELETE CASCADE,
+                type TEXT NOT NULL, size INTEGER NOT NULL, created INTEGER NOT NULL);
+            CREATE INDEX IF NOT EXISTS uploads_member ON uploads(member,created);
         """)
         columns = {row[1] for row in db.execute("PRAGMA table_info(members)")}
         if "alias" not in columns:
@@ -111,9 +136,10 @@ def _init(path: Path) -> None:
         for (member,) in db.execute("SELECT id FROM members WHERE alias IS NULL OR alias=''").fetchall():
             db.execute("UPDATE members SET alias=? WHERE id=?", (_new_alias(db), member))
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS members_alias ON members(alias)")
-        # 자동 글: seed = 같은 글을 두 번 올리지 않는 열쇠, title_en·body_en = 영어 화면용
+        # 자동 글: seed = 같은 글을 두 번 올리지 않는 열쇠, title_en·body_en = 영어 화면용,
+        # image = 글에 붙인 그림의 파일 이름(예전 글은 비어 있어 그대로 읽힌다)
         topic_columns = {row[1] for row in db.execute("PRAGMA table_info(topics)")}
-        for column in ("seed", "title_en", "body_en"):
+        for column in ("seed", "title_en", "body_en", "image"):
             if column not in topic_columns:
                 db.execute(f"ALTER TABLE topics ADD COLUMN {column} TEXT")
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS topics_seed ON topics(seed)")
@@ -168,6 +194,51 @@ def _digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+def image_dir() -> Path:
+    """올린 그림은 게시판 DB 옆(CACHE/community/uploads)에 둔다. CACHE는 코드 폴더 밖이라 배포해도 남는다."""
+    return DB.parent / "uploads"
+
+
+def _image_kind(head: bytes) -> str | None:
+    """파일 앞부분(매직 바이트)으로 실제 그림 꼴을 알아본다. 이름·Content-Type은 보낸 쪽이 정할 수 있다."""
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if head[:6] in (b"GIF87a", b"GIF89a"):
+        return "gif"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
+def _image_name(raw: str | None) -> str | None:
+    """글에 붙일 그림 이름. 주소(/api/community/uploads/…)로 보내도 받고, 꼴이 다르면 422."""
+    name = (raw or "").strip().removeprefix(IMAGE_URL)
+    if not name:
+        return None
+    if not IMAGE_NAME.fullmatch(name):
+        raise HTTPException(422, "invalid_image")
+    return name
+
+
+def _sweep_uploads(now: int) -> None:
+    """글에 붙지 않은 채 하루가 지난 업로드를 지운다(올릴 때 한 시간에 한 번)."""
+    global _swept
+    if now - _swept < 3600:
+        return
+    with _sweep_lock:
+        if now - _swept < 3600:
+            return
+        _swept = now
+        with connection(write=True) as db:
+            stale = [row[0] for row in db.execute("""SELECT name FROM uploads WHERE created<=? AND name NOT IN
+                (SELECT image FROM topics WHERE image IS NOT NULL)""", (now - IMAGE_ORPHAN_TTL,)).fetchall()]
+            db.executemany("DELETE FROM uploads WHERE name=?", [(name,) for name in stale])
+        for name in stale:
+            (image_dir() / name).unlink(missing_ok=True)
+
+
 def _client_id() -> str:
     return os.environ.get("COMMUNITY_GOOGLE_CLIENT_ID", "").strip()
 
@@ -214,6 +285,7 @@ class Reply(BaseModel):
 
 class Topic(Reply):
     title: str = Field(min_length=1, max_length=140)
+    image: str | None = Field(default=None, max_length=200)
 
 
 def _challenge_limited(request: Request, now: float) -> bool:
@@ -334,15 +406,69 @@ def logout(request: Request, response: Response):
 @router.delete("/membership", dependencies=[Depends(same_origin)])
 def withdraw(request: Request, response: Response):
     with connection(write=True) as db:
-        db.execute("DELETE FROM members WHERE id=?", (_member(db, request),))
+        member = _member(db, request)
+        names = [row[0] for row in db.execute("SELECT name FROM uploads WHERE member=?", (member,)).fetchall()]
+        db.execute("DELETE FROM members WHERE id=?", (member,))
+    for name in names:  # 탈퇴하면 올린 그림 파일도 같이 지운다(행은 위에서 지워졌다)
+        (image_dir() / name).unlink(missing_ok=True)
     response.delete_cookie(SESSION, path=COOKIE_PATH)
     return {"ok": True}
+
+
+@image_router.post("/uploads", status_code=201, dependencies=[Depends(same_origin)])
+def upload_image(request: Request, file: UploadFile = File(...)):
+    """글에 붙일 그림 하나를 올린다. 로그인한 회원만, 매직 바이트가 맞는 그림만, 5MB까지. 무작위 이름으로 보관한다."""
+    with connection() as db:  # 본문을 읽기 전에 로그인부터 본다
+        _member(db, request)
+    declared = (file.content_type or "").split(";")[0].strip().lower()
+    suffix = Path(file.filename or "").suffix.lower().removeprefix(".")
+    if (declared not in {"", "application/octet-stream", *IMAGE_TYPES.values()}
+            or (suffix and suffix not in IMAGE_SUFFIXES)):
+        raise HTTPException(415, "unsupported_image_type")
+    data = bytearray()
+    while chunk := file.file.read(64 * 1024):
+        data += chunk
+        if len(data) > MAX_IMAGE:
+            raise HTTPException(413, "image_too_large")
+    kind = _image_kind(bytes(data[:12]))
+    if not kind:
+        raise HTTPException(415, "unsupported_image_type")
+    now, name = int(time.time()), f"{secrets.token_hex(16)}.{kind}"
+    _sweep_uploads(now)
+    with connection(write=True) as db:
+        member = _member(db, request)
+        if db.execute("SELECT count(*) FROM uploads WHERE member=? AND created>?",
+                      (member, now - 3600)).fetchone()[0] >= IMAGE_HOURLY:
+            raise HTTPException(429, "posting_limit")
+        path = image_dir() / name
+        try:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            path.write_bytes(bytes(data))
+            db.execute("INSERT INTO uploads(name,member,type,size,created) VALUES(?,?,?,?,?)",
+                       (name, member, IMAGE_TYPES[kind], len(data), now))
+        except OSError as exc:
+            path.unlink(missing_ok=True)
+            raise HTTPException(503, "image_storage_unavailable") from exc
+    return {"name": name, "url": IMAGE_URL + name, "type": IMAGE_TYPES[kind], "size": len(data)}
+
+
+@image_router.get("/uploads/{name}")
+def uploaded_image(name: str):
+    """올린 그림을 내보낸다. 이름은 무작위 32자라 바뀌지 않는다(오래 캐시해도 된다). 꼴이 다르면 404."""
+    if not IMAGE_NAME.fullmatch(name) or not (image_dir() / name).is_file():
+        raise HTTPException(404, "image_not_found")
+    return FileResponse(image_dir() / name, media_type=IMAGE_TYPES[name.rsplit(".", 1)[1]],
+                        headers={"Cache-Control": "public, max-age=31536000, immutable",
+                                 "X-Content-Type-Options": "nosniff"})
 
 
 def _public(row) -> dict:
     item = dict(row)
     item["author"] = item.pop("alias")
     item.pop("member", None)
+    if "image" in item:  # 저장한 파일 이름 대신 화면이 바로 쓰는 주소로 내보낸다
+        name = item.pop("image")
+        item["image_url"] = IMAGE_URL + name if name else None
     if "official" in item:
         item["official"] = bool(item["official"])
     return item
@@ -355,7 +481,7 @@ def _page(rows) -> dict:
 @router.get("/topics")
 def topics(before: Cursor = None):
     with connection() as db:
-        rows = db.execute("""SELECT t.id,t.title,t.title_en,m.alias,t.created,t.seed IS NOT NULL AS official,
+        rows = db.execute("""SELECT t.id,t.title,t.title_en,m.alias,t.created,t.image,t.seed IS NOT NULL AS official,
             (SELECT count(*) FROM replies r WHERE r.topic=t.id) AS replies
             FROM topics t JOIN members m ON m.id=t.member WHERE t.id<=? ORDER BY t.id DESC LIMIT ?""",
                           (before - 1 if before else MAX_ID, PAGE + 1)).fetchall()
@@ -365,7 +491,7 @@ def topics(before: Cursor = None):
 @router.get("/topics/{topic}")
 def discussion(topic: ItemId, before: Cursor = None):
     with connection() as db:
-        row = db.execute("""SELECT t.id,t.title,t.body,t.title_en,t.body_en,t.created,m.alias,t.seed IS NOT NULL AS official
+        row = db.execute("""SELECT t.id,t.title,t.body,t.title_en,t.body_en,t.created,t.image,m.alias,t.seed IS NOT NULL AS official
             FROM topics t JOIN members m ON m.id=t.member WHERE t.id=?""", (topic,)).fetchone()
         if not row:
             raise HTTPException(404, "topic_not_found")
@@ -377,12 +503,16 @@ def discussion(topic: ItemId, before: Cursor = None):
 
 @router.post("/topics", status_code=201, dependencies=[Depends(same_origin)])
 def new_topic(data: Topic, request: Request):
+    image = _image_name(data.image)
     with connection(write=True) as db:
         member, now = _member(db, request), int(time.time())
         if db.execute("SELECT count(*) FROM topics WHERE member=? AND created>?", (member, now - 3600)).fetchone()[0] >= 5:
             raise HTTPException(429, "posting_limit")
-        key = db.execute("INSERT INTO topics(member,title,body,created) VALUES(?,?,?,?)",
-                         (member, data.title, data.body, now)).lastrowid
+        # 내가 올린 그림만 붙일 수 있다(남의 파일 이름을 넣어 보는 요청은 422)
+        if image and not db.execute("SELECT 1 FROM uploads WHERE name=? AND member=?", (image, member)).fetchone():
+            raise HTTPException(422, "invalid_image")
+        key = db.execute("INSERT INTO topics(member,title,body,created,image) VALUES(?,?,?,?,?)",
+                         (member, data.title, data.body, now, image)).lastrowid
     return {"id": key}
 
 
