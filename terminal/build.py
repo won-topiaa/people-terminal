@@ -180,7 +180,8 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
              overnight: dict | None = None, themes: list[dict] | None = None,
              flow_history: list[dict] | None = None) -> dict:
     """1분 시세 + 30분 뉴스 + 정기·긴급 브리핑을 화면용 한 덩어리로."""
-    mode = B.mode_for(now, kr_last_trade_day(market))
+    last_trade_day = kr_last_trade_day(market)
+    mode = B.mode_for(now, last_trade_day)
     macro = []
     for q in market["macro"]:
         macro.append({**q, "value_text": B.value_text(q), "change_text": B.change_text(q),
@@ -236,7 +237,7 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         "valuation": F.valuation(FL.returns_by_code(now.date())),
         "exports": X.latest(),
         "retail": R.view(),
-        "shorts": SH.view(),  # 공매도 거래·순보유잔고(거래소) · 대차잔고(금융투자협회)
+        "shorts": SH.view(last_trade_day),  # 공매도 거래·순보유잔고(거래소) · 대차잔고(금융투자협회)
         # 증권사 코스피 목표치(국내·미국 대표 증권사, 뉴스 제목에서 AI가 뽑고 숫자를 제목과 맞춰 본 것)
         "kospi_targets": TG.kospi_view(now.date(), next((q.get("value") for q in market.get("indices") or [] if q.get("key") == "KOSPI"), None)),
         # 영어 테마 지도(대표 종목) · 한국 언론 영문판 뉴스
@@ -244,7 +245,7 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         "kr_en": K.latest(),
         "updated": {"quotes": market["fetched_at"], "news": news_at, "briefing": brief["at"], "world": world["at"], "etf": etf_at},
         "errors": market.get("errors", []) + [f"해외 {e}" for e in world.get("errors", [])]
-        + list((life or {}).get("errors", [])) + EARN.errors() + F.errors() + FL.errors() + X.errors() + R.errors() + SH.errors() + K.errors(),
+        + list((life or {}).get("errors", [])) + EARN.errors() + F.errors() + FL.errors() + X.errors() + R.errors() + SH.visible_errors(last_trade_day) + K.errors(),
         "sources": [
             {"name": "네이버 증권", "what": "지수·환율·금리·유가·수급·시총 상위", "url": "https://m.stock.naver.com"},
             {"name": "업비트", "what": "비트코인 원화 시세", "url": "https://upbit.com"},

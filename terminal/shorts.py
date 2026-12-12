@@ -169,12 +169,40 @@ def _avg(xs: list[float]) -> float | None:
     return round(sum(xs) / len(xs), 2) if xs else None
 
 
-def view() -> dict | None:
+def _current(part: str, last_trade_day: str) -> bool:
+    """실패한 한 조각('trades KOSPI HTTP 500')의 지난 자료가 이미 최신인지. 거래는 마지막 거래일,
+    순보유잔고는 T+2 공시라 그 두 거래일 전, 대차잔고는 마지막 거래일까지 있으면 최신."""
+    name, _, rest = part.partition(" ")
+    trades = (_DATA.get("trades") or {}).get(rest.split(" ", 1)[0]) or []
+    if name == "trades":
+        return bool(trades) and trades[-1]["date"] >= last_trade_day
+    if name == "balance":
+        bal = (_DATA.get("balance") or {}).get(rest.split(" ", 1)[0]) or []
+        return bool(bal) and len(trades) >= 3 and trades[-1]["date"] >= last_trade_day and bal[-1]["date"] >= trades[-3]["date"]
+    if name == "lending":
+        lend = _DATA.get("lending") or []
+        return bool(lend) and lend[-1]["date"] >= last_trade_day
+    return False
+
+
+def visible_errors(last_trade_day: str | None) -> list[str]:
+    """화면에 알릴 오류. 주말·휴장·거래소 점검처럼 새로 받을 자료가 없고 지난 자료가 곧 최신이면 알리지 않는다.
+    last_trade_day = 코스피 마지막 거래일(YYYY-MM-DD). 운영 확인(/api/health)은 errors()를 그대로 쓴다."""
+    raw = errors()
+    if not raw or not last_trade_day:
+        return raw
+    prefix = "공매도·대차: "
+    parts = [p for e in raw for p in (e[len(prefix):] if e.startswith(prefix) else e).split(", ")]
+    left = [p for p in parts if not _current(p, last_trade_day)]
+    return [prefix + ", ".join(left)] if left else []
+
+
+def view(last_trade_day: str | None = None) -> dict | None:
     """시장별 오늘 공매도(금액·비중·20거래일 평균 비중) · 공매도 잔고 · 대차잔고(전 거래일·5/20거래일 변화)."""
     tr, bal, lend = _DATA.get("trades") or {}, _DATA.get("balance") or {}, _DATA.get("lending") or []
     if not tr and not bal and not lend:
         return None
-    out: dict = {"at": _DATA.get("at"), "trades": {}, "balance": {}, "errors": errors()}
+    out: dict = {"at": _DATA.get("at"), "trades": {}, "balance": {}, "errors": visible_errors(last_trade_day)}
     for m, s in tr.items():
         if s:
             last = s[-1]

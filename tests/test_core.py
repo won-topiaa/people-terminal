@@ -2758,6 +2758,30 @@ class SecondTierTest(unittest.TestCase):
             self.assertFalse(SH.stale(now + timedelta(hours=3) - timedelta(seconds=1)))
             self.assertTrue(SH.stale(now + timedelta(hours=3)))
 
+    def test_shorts_hides_refresh_errors_while_saved_data_is_latest(self):
+        from unittest.mock import patch
+        from terminal import shorts as SH
+
+        days = ["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"]
+        trades = [{"date": d, "value": 1, "share": 4.0} for d in days]
+        data = {"at": "2026-12-12T13:16:08+09:00", "trades": {"KOSPI": trades, "KOSDAQ": trades},
+                "balance": {"KOSPI": [{"date": "2026-12-09", "value": 1, "ratio": 0.3}],
+                            "KOSDAQ": [{"date": "2026-12-08", "value": 1, "ratio": 0.3}]},
+                "lending": [{"date": "2026-12-10", "TMPV6": 1}],
+                "errors": ["공매도·대차: trades KOSPI HTTP 500, balance KOSPI HTTP 500, trades KOSDAQ HTTP 500, "
+                           "balance KOSDAQ HTTP 500, lending HTTP 500"]}
+        with patch.object(SH, "_DATA", data):
+            # 토요일(마지막 거래일 12/11): 거래·KOSPI 잔고(T+2 = 12/9)는 최신이라 숨기고, 늦은 KOSDAQ 잔고·대차만 알린다
+            self.assertEqual(SH.visible_errors("2026-12-11"), ["공매도·대차: balance KOSDAQ HTTP 500, lending HTTP 500"])
+            self.assertEqual(SH.view("2026-12-11")["errors"], SH.visible_errors("2026-12-11"))
+            self.assertEqual(SH.status()["errors"], data["errors"])                     # 운영 확인엔 그대로
+            self.assertEqual(SH.visible_errors(None), data["errors"])                    # 거래일을 모르면 그대로
+            # 다음 거래일(12/14)이 열렸는데 못 받으면 모두 알린다
+            self.assertEqual(SH.visible_errors("2026-12-14"), data["errors"])
+            data["balance"]["KOSDAQ"][0]["date"], data["lending"][0]["date"] = "2026-12-09", "2026-12-11"
+            self.assertEqual(SH.visible_errors("2026-12-11"), [])
+            self.assertEqual(SH.view("2026-12-11")["errors"], [])
+
     def test_shareholder_returns_by_code(self):
         from datetime import date
         from terminal import filings as FL
