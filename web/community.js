@@ -7,6 +7,8 @@
   let session = null, accountFailed = false, clientLoading = false, googleScript = null;
   let post = null, items = [], next = null, fetching = false, loadError = "", editing = false;
   let accountMessage = "", writeMessage = "", renaming = false, firstName = false;
+  const IMAGE_MAX = 5 * 1024 * 1024, IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+  let imageName = "", imagePreview = "", imageBusy = false, imageMessage = "";
   const messages = {
     load: ["게시판을 불러오지 못했습니다.", "Could not load discussions."],
     missing: ["이 토론이 없거나 삭제되었습니다.", "This discussion does not exist or has been removed."],
@@ -22,9 +24,17 @@
     aliasInvalid: ["2~20자의 한글·영문·숫자로 정하세요. 사이에 공백·_·-·.을 넣을 수 있습니다.",
       "Use 2–20 letters or numbers. Spaces, _, - and . are allowed in between."],
     aliasLimit: ["이름은 하루 3번까지 바꿀 수 있습니다. 내일 다시 시도하세요.", "You can change your name 3 times a day. Try again tomorrow."],
+    imageType: ["PNG·JPEG·WEBP·GIF 사진만 올릴 수 있습니다.", "Only PNG, JPEG, WEBP or GIF photos can be attached."],
+    imageSize: ["사진은 5MB까지 올릴 수 있습니다.", "A photo can be up to 5 MB."],
+    imageUploading: ["사진을 올리는 중…", "Uploading the photo…"],
+    imageReady: ["사진을 붙였습니다. 글을 게시하면 함께 올라갑니다.", "Photo attached. It goes up with your discussion."],
+    imageWait: ["사진을 다 올린 뒤에 게시하세요.", "Wait for the photo to finish uploading."],
+    imageFailed: ["사진을 올리지 못했습니다. 빼고 다시 골라 주세요.", "The photo could not be uploaded. Remove it and choose again."],
   };
   const text = key => key ? t(...messages[key]) : "";
   const topicUrl = id => `community.html?topic=${encodeURIComponent(id)}`;
+  // 서버가 주는 사진 주소는 사이트 안 경로다. 토스 미니앱처럼 API 주소가 다른 곳에서도 열리게 앞에 붙인다.
+  const media = path => !path ? "" : /^(?:blob:|data:|https?:)/.test(path) ? path : `${API.replace(/\/$/, "")}${path}`;
   const send = (path, method, data) => getJSON(api + path, {method, cache: "no-store",
     ...(data ? {headers: {"Content-Type": "application/json"}, body: JSON.stringify(data)} : {})}, 15000);
 
@@ -53,6 +63,45 @@
     $("#replyForm").hidden = !member || !post;
     $("#writeStatus").textContent = text(writeMessage);
   }
+  // ---------- 글 사진: 고른 그림을 바로 올리고, 올린 이름을 글에 함께 보낸다 ----------
+  function paintImage() {
+    const has = !!imagePreview;
+    $("#imagePreview").hidden = !has;
+    $("#imageDrop").hidden = has;  // 고른 사진이 있으면 고르는 칸 대신 미리보기를 보여 준다
+    if (has) $("#imagePreviewImg").src = imagePreview;
+    $("#imagePreviewImg").alt = t("글에 붙일 사진", "Photo for your discussion");
+    $("#imageRemove").hidden = imageBusy;
+    $("#imageStatus").textContent = text(imageMessage);
+  }
+  function clearImage() {
+    if (imagePreview.startsWith("blob:")) URL.revokeObjectURL(imagePreview);
+    imageName = imagePreview = imageMessage = "";
+    imageBusy = false;
+    $("#topicImage").value = "";  // 같은 사진을 다시 골라도 바뀐 것으로 알게
+    paintImage();
+  }
+  async function attach(file) {
+    if (!file || imageBusy) return;
+    if (!IMAGE_TYPES.includes(file.type)) { imageMessage = "imageType"; paintImage(); return; }
+    if (file.size > IMAGE_MAX) { imageMessage = "imageSize"; paintImage(); return; }
+    clearImage();
+    const local = URL.createObjectURL(file);
+    imagePreview = local; imageBusy = true; imageMessage = "imageUploading";
+    paintImage(); account();
+    try {
+      const body = new FormData();
+      body.append("file", file, file.name || "photo");  // 브라우저가 Content-Type 경계를 붙인다
+      const r = await getJSON(`${api}uploads`, {method: "POST", body, cache: "no-store"}, 60000);
+      if (r.ok) {
+        imageName = r.data.name;
+        URL.revokeObjectURL(local); imagePreview = media(r.data.url); imageMessage = "imageReady";
+      } else {
+        imageMessage = ({401: "expired", 413: "imageSize", 415: "imageType", 429: "limit"})[r.status] || "imageFailed";
+        if (r.status === 401) await checkSession();
+      }
+    } catch (e) { console.warn("Community image:", e.message); imageMessage = "imageFailed"; }
+    finally { imageBusy = false; paintImage(); account(); }
+  }
   async function checkSession() {
     try {
       const r = await send("session", "GET");
@@ -76,13 +125,17 @@
     $("#boardHeading").hidden = inTopic;
     $("#thread").replaceChildren(...(post ? [
       h("h2", {text: titleOf(post)}), meta(post), h("p", {class: "forum-body", text: bodyOf(post)}),
+      post.image_url ? h("figure", {class: "forum-photo"}, h("img", {src: media(post.image_url),
+        alt: t("글에 붙인 사진", "Photo attached to this discussion"), loading: "lazy", decoding: "async"})) : "",
       h("a", {class: "small", href: `mailto:wontopiaaa@gmail.com?subject=Workers%20Terminal%20community%20topic%20${post.id}`,
         text: t("운영자에게 신고", "Report to moderator")}),
       h("h3", {text: t("댓글 · 최신순", "Replies · newest first")})] : []));
     $("#discussionList").replaceChildren(...items.map(item => inTopic
       ? h("article", {class: "forum-item"}, meta(item), h("p", {class: "forum-body", text: item.body}))
       : h("article", {class: "forum-item"}, h("a", {href: topicUrl(item.id), text: titleOf(item)}), meta(item),
-        h("small", {text: t(`댓글 ${item.replies}개`, `${item.replies} ${item.replies === 1 ? "reply" : "replies"}`)}))));
+        h("small", {text: t(`댓글 ${item.replies}개`, `${item.replies} ${item.replies === 1 ? "reply" : "replies"}`)}),
+        item.image_url ? h("a", {class: "forum-thumb", href: topicUrl(item.id), tabindex: "-1", "aria-hidden": "true"},
+          h("img", {src: media(item.image_url), alt: "", loading: "lazy", decoding: "async"})) : "")));
     $("#boardStatus").textContent = loadError ? text(loadError) : fetching ? t("불러오는 중") : items.length ? "" : inTopic
       ? t("아직 댓글이 없습니다.", "No replies yet.") : t("아직 토론이 없습니다. 첫 주제를 열어 보세요.", "No discussions yet. Start the first one.");
     $("#boardRetry").hidden = loadError !== "load";
@@ -194,7 +247,9 @@
   $("#withdraw").addEventListener("click", () => leave(true));
   $("#retrySession").addEventListener("click", checkSession);
   $("#newTopic").addEventListener("click", () => {
-    editing = !editing; writeMessage = ""; account();
+    editing = !editing; writeMessage = "";
+    if (editing) { imageMessage = ""; paintImage(); } else clearImage();  // 쓰다가 닫으면 고른 사진도 버린다
+    account();
     if (editing) $("#topicTitle").focus();
   });
   async function submit(event) {
@@ -202,8 +257,11 @@
     const form = event.currentTarget, controls = form.querySelector("fieldset");
     if (controls.disabled) return;
     const creating = form.id === "topicForm";
+    if (creating && imageBusy) { imageMessage = "imageWait"; paintImage(); return; }
+    if (creating && imagePreview && !imageName) { imageMessage = imageMessage || "imageFailed"; paintImage(); return; }
     const data = creating ? {title: $("#topicTitle").value.trim(), body: $("#topicBody").value.trim()} : {body: $("#replyBody").value.trim()};
     if (!data.body || (creating && !data.title)) { writeMessage = "invalid"; account(); return; }
+    if (creating && imageName) data.image = imageName;  // 사진을 안 붙인 글은 예전 그대로 보낸다
     controls.disabled = true; writeMessage = ""; account();
     try {
       const r = await send(creating ? "topics" : `topics/${topic}/replies`, "POST", data);
@@ -218,6 +276,17 @@
     finally { controls.disabled = false; account(); }
   }
   for (const form of [$("#topicForm"), $("#replyForm")]) form.addEventListener("submit", submit);
+  // 사진 고르기: 눌러서 고르기 · 끌어다 놓기 · 미리보기에서 빼기
+  $("#topicImage").addEventListener("change", (event) => attach(event.target.files[0]));
+  $("#imageRemove").addEventListener("click", () => { clearImage(); account(); });
+  const drop = $("#imageDrop");
+  for (const type of ["dragenter", "dragover"]) drop.addEventListener(type, (event) => {
+    event.preventDefault(); drop.classList.add("is-over");
+  });
+  for (const type of ["dragleave", "dragend", "drop"]) drop.addEventListener(type, (event) => {
+    event.preventDefault(); drop.classList.remove("is-over");
+  });
+  drop.addEventListener("drop", (event) => attach(event.dataTransfer?.files?.[0]));
   $("#boardRetry").addEventListener("click", () => load(items.length > 0 && next !== null));
   $("#older").addEventListener("click", () => load(true));
   // Ask AI 예시 질문: 토론 거리가 되는 오늘 장 정리
@@ -226,6 +295,7 @@
   function paint() {
     document.title = `${t("커뮤니티", "Community")} · worker's terminal`;
     board();
+    paintImage();
   }
   document.addEventListener("pt:language", paint);
   paint(); checkSession(); load();
