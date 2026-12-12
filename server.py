@@ -35,7 +35,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
@@ -1121,10 +1121,29 @@ def page(page: str, lang: str | None = None, code: str | None = None) -> HTMLRes
     return HTMLResponse(page_html(f"{page}.html", lang, code), headers={"Cache-Control": "no-cache"})
 
 
+# .html을 뺀 화면 주소(community, discover/ …). 정식 주소는 sitemap·안쪽 링크·공유 주소가 쓰는 .html이라
+# 200으로 똑같은 화면을 한 번 더 내주지 않고 그쪽으로 301을 준다.
+CLEAN_PAGE = re.compile(r"/([\w-]+)/?")
+# 화면 파일이 없는 메뉴(왓치리스트·대시보드)는 대시보드 안의 그 보기로 넘긴다.
+CLEAN_ALIASES = {"watchlist": "/?view=watchlist", "dashboard": "/"}
+
+
 class FreshStatic(StaticFiles):
-    """화면 파일(html·js·css)을 브라우저가 고친 줄 모르고 예전 것을 쓰지 않게, 열 때마다 바뀌었는지 묻게 한다(안 바뀌면 304)."""
+    """화면 파일(html·js·css)을 브라우저가 고친 줄 모르고 예전 것을 쓰지 않게, 열 때마다 바뀌었는지 묻게 한다(안 바뀌면 304).
+
+    `.html`을 뺀 화면 주소(`/community`, `/community/`)는 있는 화면일 때만 `community.html`로 넘긴다.
+    이 mount는 마지막에 붙어 `/api/…`·`/agent-data`·`/{page}.html` 라우트가 먼저 처리하므로 그쪽은 건드리지 않고,
+    화면이 아닌 파일(style.css·app.js·sitemap.xml)도 그대로 둔다.
+    """
 
     async def get_response(self, path, scope):
+        if clean := CLEAN_PAGE.fullmatch(scope["path"]):
+            name = clean[1]
+            target = f"/{name}.html" if (WEB / f"{name}.html").is_file() else CLEAN_ALIASES.get(name)
+            if target:
+                if query := scope.get("query_string"):  # ?lang=ko, ?code=005930 을 그대로 들고 간다
+                    target = f"{target}{'&' if '?' in target else '?'}{query.decode('latin-1')}"
+                return RedirectResponse(target, status_code=301)
         resp = await super().get_response(path, scope)
         resp.headers["Cache-Control"] = "no-cache"
         return resp
