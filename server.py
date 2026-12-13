@@ -63,6 +63,7 @@ from terminal import shorts as SH
 from terminal import targets as TG
 from terminal import life as L
 from terminal import liquidity as LIQ
+from terminal import investors as INV
 from terminal import indicator_popularity as IP
 from terminal import names as N
 from terminal import onchain as OC
@@ -210,6 +211,7 @@ def tick(now: datetime) -> None:
     PO.refresh_soon(now)    # 정치·정책 이슈와 영향 업종(정치면 RSS + AI 정리): 1시간마다
     TG.refresh_soon(now)    # 미국 증권사 목표주가·코스피 목표치(뉴스 제목 + AI, 숫자는 제목과 대조): 6시간마다
     G.refresh_soon(now)     # 그룹 지도(DART 최대주주 현황): 1주일마다
+    INV.refresh_soon(now)
     SP.refresh_soon(now)    # 코인 충격 → 주식 DEX 포지션 관측: 5분 표본, 주소는 메모리에만
     FC.refresh_soon(now)
     BC.refresh_soon(now)
@@ -334,6 +336,7 @@ async def lifespan(_: FastAPI):
     R.load()
     SH.load()
     G.load()
+    INV.load()
     PO.load()
     TG.load()
     RS.load()
@@ -416,6 +419,12 @@ def etf_detail() -> JSONResponse:
     if _fresh(state["etf_snap"], "at"):
         return JSONResponse(state["etf_snap"], headers={"Cache-Control": "no-store"})
     return JSONResponse({"error": "ETF 시세를 모으는 중입니다."}, status_code=503)
+
+
+@app.get("/api/investors")
+def investors() -> JSONResponse:
+    INV.refresh_soon(S.now_kst())
+    return JSONResponse(INV.view(), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/politics")
@@ -1021,6 +1030,8 @@ EN_META = {
     "community.html": ("Community · worker's terminal", "Read investor discussions on Workers Terminal. Sign in with Google to start a topic or reply."),
     "politics.html": ("Korean politics & policy · worker's terminal",
                       "Korean political and policy news that can move KOSPI, grouped by issue, with the sectors each could affect."),
+    "investors.html": ("Investors in Korean stocks · worker's terminal",
+                       "Track global managers' Korean large-holding disclosures, reported changes and original DART filings. Not a live trade feed."),
 }
 
 

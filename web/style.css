@@ -1289,19 +1289,21 @@ html.landing-on.workspace .landing { top: var(--top-h); }
 .workspace .board-head { flex-wrap: wrap; }
 .workspace .board-head .bh-right { flex-wrap: wrap; }
 @media (min-width: 960px) and (max-width: 1199px) { .ws-brand span { display: none; } }
-@media (min-width: 960px) and (max-width: 1099px) {  /* 메뉴 7칸 + 검색창이 한 줄에 들어가게 */
+@media (min-width: 960px) and (max-width: 1099px) {  /* 메뉴 8칸 + 검색창이 한 줄에 들어가게 */
   .ws-bar { gap: 12px; padding: 0 20px; }
-  .ws-links a { padding: 0 5px; }
+  .ws-brand small { display: none; }
+  .ws-links a { padding: 0 2px; font-size: 12px; }
   .ws-links a[aria-current]::after { inset: auto 4px 0; }
 }
-@media (min-width: 1200px) and (max-width: 1279px) { .ws-bar:has(.ask-launch) .ws-brand span { display: none; } }
+@media (min-width: 1200px) and (max-width: 1399px) { .ws-bar:has(.ask-launch) .ws-brand span { display: none; } }
 @media (max-width: 959px) {
   :root.workspace { --top-h: 54px; --ws-bottom: calc(56px + env(safe-area-inset-bottom)); }
   .workspace body { padding-bottom: var(--ws-bottom); }
-  .ws-links { position: fixed; inset: auto 0 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0;
+  .ws-links { position: fixed; inset: auto 0 0; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 0;
     padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); border-top: 1px solid var(--line); background: var(--surface); }
   .ws-links a { display: flex; flex-direction: column; justify-content: center; gap: 2px; height: 55px; padding: 0; font: 600 clamp(9px, 2.6vw, 12px) var(--font); }
   .ws-links .ic { display: block; width: 19px; height: 19px; }
+  .ws-links a span { white-space: normal; text-align: center; line-height: 1.1; }
   .ws-links a[aria-current] { color: var(--ws-key); background: none; }
   .ws-links a[aria-current]::after { inset: 0 18% auto; }
   .ws-nav .icon-btn { height: 42px; }

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>투자자 · worker's terminal</title>
+<meta name="description" content="블랙록·피델리티 등 글로벌 기관투자자의 한국주식 대량보유 공시를 추적합니다. 공시된 지분 변화와 원문을 확인하세요.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="discover.css">
+<link rel="stylesheet" href="investors.css">
+<script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
+</head>
+<body>
+<header class="topbar ws-tools"><div class="tb-pill tb-right"><button class="icon-btn language-btn" id="languageBtn" type="button">EN</button><button class="icon-btn" id="themeBtn" type="button"></button></div></header>
+<main class="ws-page inv-page">
+  <header class="ws-hero"><small class="ws-eyebrow">INVESTORS / KR</small>
+    <h1><span data-l="ko">투자자</span><span data-l="en">Investors</span></h1>
+    <p><span data-l="ko">글로벌 기관투자자의 한국주식 보유 변화를 공개 공시로 추적합니다. 실시간 매수 내역이나 전체 포트폴리오가 아닙니다.</span><span data-l="en">Track publicly disclosed Korean holdings of global institutional investors. This is not a live trade feed or a complete portfolio.</span></p>
+  </header>
+  <aside class="ws-card inv-warning">
+    <strong><span data-l="ko">지분 증가 ≠ 장내 매수</span><span data-l="en">A holding increase is not necessarily a market purchase</span></strong>
+    <p><span data-l="ko">DART 대량보유 보고의 ‘주식등’에는 주식 외 증권과 특별관계자 보유가 포함될 수 있습니다. 증감은 매매뿐 아니라 증자·전환·보고 범위 변경 등으로 발생합니다. 날짜는 공시 접수일이며 실제 거래일·매수가·보유 기준일은 원문을 확인해야 합니다.</span><span data-l="en">DART large-holding reports may include other securities and related parties. Changes may reflect trades, issuance, conversions or reporting-scope changes. Dates are filing dates; check the original for transaction dates, prices and holding reference dates.</span></p>
+  </aside>
+  <p id="invStatus" class="muted small" role="status"></p>
+  <button id="invRetry" type="button" class="text-btn" hidden><span data-l="ko">다시 시도</span><span data-l="en">Retry</span></button>
+  <div class="inv-layout">
+    <section><h2><span data-l="ko">추적 대상</span><span data-l="en">Tracked managers</span></h2><div id="invManagers" class="inv-managers"></div></section>
+    <section class="inv-results" aria-labelledby="invTitle">
+      <h2 id="invTitle"></h2>
+      <label class="inv-search"><span data-l="ko">회사·종목 코드 검색</span><span data-l="en">Search company or stock code</span><input id="invSearch" type="search" maxlength="60"></label>
+      <div id="invSummary" class="muted small"></div>
+      <div id="invEvents"></div>
+      <details id="invHistory" class="ws-card inv-method" hidden>
+        <summary><span data-l="ko">공시별 지분 추이 보기</span><span data-l="en">View holding-ratio history</span></summary>
+        <div id="invCharts"></div>
+      </details>
+    </section>
+  </div>
+  <details class="ws-card inv-method" open>
+    <summary><span data-l="ko">추적 범위와 한계</span><span data-l="en">Coverage and limitations</span></summary>
+    <p><span data-l="ko">최근 90일에 접수된 코스피·코스닥 대량보유 최종 공시 중 등록된 대표보고자 이름이 일치하는 보고만 표시합니다. 하루 한 번 갱신하며, 미등록 펀드·계열사·별도 명의와 공시 의무가 없는 소액 보유는 잡히지 않습니다. ‘공시 확인 안 됨’은 미보유나 매수하지 않았다는 뜻이 아닙니다.</span><span data-l="en">We match registered reporting-entity names against final KOSPI/KOSDAQ large-holding filings submitted in the past 90 days, refreshing daily. Unregistered funds, affiliates, nominees and holdings without disclosure obligations may be missed. No matching filing does not mean no holdings or purchases.</span></p>
+    <p><span data-l="ko">기관별 여러 보고자를 합산하지 않습니다. 정정 보고는 별도로 표시하고 원문을 우선합니다. 미국 13F·한국 기업 ADR·GDR·ETF는 이 페이지 범위에 포함하지 않습니다.</span><span data-l="en">Reporting entities are not aggregated. Corrections are flagged; the original report takes precedence. US 13F filings, Korean-company ADRs, GDRs and ETFs are outside this page's coverage.</span></p>
+    <a id="invSource" target="_blank" rel="noopener noreferrer"><span data-l="ko">출처: 금융감독원 OpenDART 대량보유 상황보고</span><span data-l="en">Source: FSS OpenDART large-holding reports</span></a>
+  </details>
+  <p class="muted small"><span data-l="ko">정보 제공용이며 투자 권유가 아닙니다. 과거 공시가 현재 보유나 향후 수익을 보장하지 않습니다.</span><span data-l="en">For information only, not investment advice. Past disclosures do not establish current holdings or future returns.</span></p>
+</main>
+<script src="i18n.js"></script>
+<script src="common.js"></script>
+<script src="workspace-nav.js"></script>
+<script src="investors.js"></script>
+</body>
+</html>

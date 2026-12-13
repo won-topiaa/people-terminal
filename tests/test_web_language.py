@@ -187,6 +187,7 @@ class WebLanguageTest(unittest.TestCase):
         self.research_snapshot = None
         self.onchain = ONCHAIN
         self.politics = POLITICS
+        self.investors = None
         self.demo = None
         self.chat_status = None
         self.chat_requests = []
@@ -237,7 +238,7 @@ class WebLanguageTest(unittest.TestCase):
             return
         payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": [], "api/stock": self.stock, "api/groups": GROUPS,
                    "api/research": self.research, "data/research.json": self.research_snapshot,
-                   "api/onchain": self.onchain, "api/politics": self.politics, "api/portfolio/demo": self.demo,
+                   "api/onchain": self.onchain, "api/politics": self.politics, "api/investors": self.investors, "api/portfolio/demo": self.demo,
                    "api/screener": self.screener, "api/stock/targets": self.targets}.get(path)
         if payload is not None and not self.offline:
             route.fulfill(content_type="application/json", body=json.dumps(payload))
@@ -245,6 +246,49 @@ class WebLanguageTest(unittest.TestCase):
             route.fulfill(path=WEB / (path or "index.html"))
         else:
             route.fulfill(status=404, body="")
+
+    def test_investor_disclosures_filter_and_localize_on_mobile(self):
+        self.investors = {"at": NOW, "status": "ready", "days": 90, "source_url": "https://opendart.fss.or.kr/",
+            "managers": [
+                {"id": "vanguard", "name": "뱅가드", "name_en": "Vanguard"},
+                {"id": "blackrock", "name": "블랙록", "name_en": "BlackRock"}],
+            "events": [{"id": "20261210000001", "manager": "blackrock", "reporter": "BlackRock Fund Advisors",
+                        "name": "삼성전자", "name_en": "Samsung Electronics", "code": "005930", "market": "KOSPI",
+                        "date": "2026-12-10", "ratio": 5.12, "ratio_change": 0.12, "quantity": 1234000,
+                        "quantity_change": None, "corrected": True, "reason": "<script>unsafe</script>",
+                        "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261210000001"}]}
+        page = self.page
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(SITE + "investors.html?lang=en")
+        page.get_by_role("button", name="Vanguard", exact=False).wait_for()
+        self.assertIn("No matching filing", page.locator("#invManagers").inner_text())
+        self.assertEqual(page.locator("#invTabs").count(), 0)
+        page.get_by_role("button", name="BlackRock", exact=False).click()
+        self.assertIn("Correction", page.locator("#invEvents").inner_text())
+        self.assertIn("Not disclosed", page.locator("#invEvents").inner_text())
+        self.assertIn("<script>unsafe</script>", page.locator("#invEvents").inner_text())
+        self.assertEqual(page.locator("#invEvents script").count(), 0)
+        self.assertEqual(page.locator("#invCharts svg circle").count(), 1)
+        self.assertIn("005930", page.locator("#invEvents h3 a").get_attribute("href"))
+        page.locator("#invSearch").fill("no-such-stock")
+        self.assertEqual(page.locator(".inv-event").count(), 0)
+        page.locator("#invSearch").fill("005930")
+        self.assertEqual(page.locator(".inv-event").count(), 1)
+        page.locator("#languageBtn").click()
+        self.assertIn("정정 보고", page.locator("#invEvents").inner_text())
+        self.assertEqual("투자자", page.locator("h1").inner_text())
+        self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+
+    def test_investor_failure_never_shows_no_holdings(self):
+        self.page.goto(SITE + "investors.html?lang=en")
+        self.page.get_by_role("button", name="Retry", exact=True).wait_for()
+        self.assertIn("Could not load disclosures", self.page.locator("#invStatus").inner_text())
+        self.assertEqual(self.page.locator(".inv-event").count(), 0)
+        self.investors = {"status": "unavailable", "days": 90, "managers": [], "events": [],
+                          "source_url": "https://opendart.fss.or.kr/"}
+        self.page.get_by_role("button", name="Retry", exact=True).click()
+        self.page.wait_for_function("document.querySelector('#invStatus').textContent.includes('unavailable')")
+        self.assertIn("Unknown does not mean no holdings", self.page.locator("#invStatus").inner_text())
 
     def test_liquidity_comparison_and_detail(self):
         data = {"at": NOW, "errors": [], "countries": {"us": ["미국", "United States", "USD"],
@@ -985,9 +1029,10 @@ class WebLanguageTest(unittest.TestCase):
         page.locator("#watchTbl .del").click()
         self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('pt.watch.v1'))"), [])
         self.assertTrue(page.locator("#watchInput").is_visible())
-        self.assertEqual(workspace.locator(".ws-links a:visible").count(), 7)
+        self.assertEqual(workspace.locator(".ws-links a:visible").count(), 8)
         self.assertEqual(workspace.locator(".ws-links").bounding_box()["y"], 664)
         self.assertEqual(workspace.get_by_role("link", name="Community").get_attribute("href"), "community.html")
+        self.assertEqual(workspace.get_by_role("link", name="Investors").get_attribute("href"), "investors.html")
         workspace.get_by_role("link", name="About Workers Terminal").click()
         self.assertTrue(page.locator("#landing").is_visible())
         page.locator("#lpOpen").click()
@@ -1108,7 +1153,7 @@ class WebLanguageTest(unittest.TestCase):
         issues = page.locator("#polIssues article")
         issues.first.wait_for()
         workspace = page.get_by_role("navigation", name="Workspace", exact=True)
-        self.assertEqual(workspace.locator(".ws-links a:visible").count(), 7)
+        self.assertEqual(workspace.locator(".ws-links a:visible").count(), 8)
         self.assertEqual(page.locator(".ws-links a[aria-current]").inner_text(), "Politics")
         self.assertIn("AI digest · 170 headlines in the last 24 hours · Yonhap, Google News search", page.locator("#polStatus").inner_text())
         self.assertEqual(issues.count(), 3)

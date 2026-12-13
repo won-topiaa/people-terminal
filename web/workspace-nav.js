@@ -13,6 +13,7 @@
     ["discover", "발견", "Discover", "layers", "discover.html"],
     ["screener", "스크리너", "Screener", "search", "screener.html"],
     ["politics", "정치", "Politics", "landmark", "politics.html"],
+    ["investors", "투자자", "Investors", "users", "investors.html"],
     ["community", "커뮤니티", "Community", "users", "community.html"],
   ];
   const page = location.pathname.split("/").pop().replace(".html", "").replace(/^basket$/, "portfolio");

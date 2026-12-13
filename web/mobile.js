@@ -439,6 +439,7 @@ function renderMobile(d, auto = false) {
         TOSS ? null : h("a", { class: "m-page", href: "research.html", text: t("리서치") }),
         TOSS ? null : h("a", { class: "m-page", href: "onchain.html", text: t("온체인") }),
         TOSS ? null : h("a", { class: "m-page", href: "liquidity.html", text: t("세계 유동성") }),
+        TOSS ? null : h("a", { class: "m-page", href: "investors.html", text: t("투자자", "Investors") }),
         h("a", { class: "m-page", href: "groups.html", text: t("그룹 지도") }),
         h("a", { class: "m-page", href: "etf.html", text: t("ETF 섹터") }),
         TOSS ? null : h("a", { class: "m-page m-backtest", href: "backtest.html", text: t("백테스트") }))),
