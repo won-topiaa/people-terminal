@@ -71,6 +71,25 @@ at most 6 bullet points with no heading. Pick only the most relevant facts. Plai
 Markdown, bold, headings, links or source lists. Write entirely in the answer language and paraphrase
 sources instead of quoting them. In Korean, call this site "터미널", never "단말" or "단말기".
 Do not explain what you are about to do."""
+CAPABILITIES = """When the user asks what you can do, how to use this chat or what you cover, answer from this list
+only, in at most 6 short bullet points, and do not claim anything outside it. This overrides the length rule above.
+Can do:
+- Market overview from terminal data: Korean and US indices, USD/KRW, rates, oil and gold, Bitcoin (Upbit KRW and
+  Coinbase USD; other coins only via web search), Fear & Greed, and KOSPI/KOSDAQ flows by investor type.
+- Korean stocks by name or six-character code: quote, valuation (PER, forward PER, PBR, dividend yield), foreign
+  ownership and net buying, recent DART filings and the next earnings date.
+- Today's briefing, domestic and world headlines, themes and ETF moves, US market close, EWY and major Korean ADRs.
+- Korean CPI, exports, deposits and margin loans, Korean and US policy rates, this week's and next week's calendar
+  (economic releases and major Korean and US earnings dates), and earnings results published today for major
+  Korean and US companies.
+- Explaining investing terms and how to use this site.
+- One web search per answer for company news, policy or causes the terminal data does not explain; it can fail.
+Cannot do (say so plainly if asked):
+- Dedicated quotes or valuation for individual US or other overseas stocks: only US top stocks in the terminal data
+  or a web search, which may be delayed or incomplete.
+- Read the user's portfolio, watchlist, or the Investors, Global liquidity and Politics pages.
+- Real-time order book, intraday charts, trading, account access, buy/sell recommendations or return forecasts.
+- Answer questions unrelated to markets, the economy, investing or this site."""
 UNITS = ("Units: money amounts are already written out in won; exports are 100 million USD; change_pct, w1, m1, yoy and "
          "return fields are percent; crypto change is since 09:00 KST; cns_per is consensus forward PER; div is dividend "
          "yield %; hold is foreign ownership %. weekdays gives the day of the week for nearby dates.")
@@ -261,12 +280,17 @@ def snapshot(data: dict | None, language: str = "ko") -> dict:
         "exports": {**_pick(exports, ("start", "end", "exports", "exports_yoy", "imports", "balance")),
                     "summary": _text(exports, "summary", en)},
         "valuation_top50_by_cap": _pick(valuation, ("date", "per", "cns_per", "pbr", "div", "below_book")),
+        "earnings_today": [{"company": _text(e, "corp", en), "country": e.get("country"), "code": e.get("code"),
+                            "materials": [{"title": m.get("title"), "summary": _text(m, "summary", en) or m.get("summary_en"),
+                                           "source": m.get("source"), "corrected": bool(m.get("corrected"))}
+                                          for m in e.get("materials", [])[:3] if isinstance(m, dict)]}
+                           for e in (data.get("earnings_releases") or {}).get("items", [])[:12] if isinstance(e, dict)],
     }
 
 
 def system_blocks(market: dict | None, language: str) -> list[dict]:
     """Fixed rules, then the terminal data, each ending a cache breakpoint: the rules stay cached while the data changes."""
-    rules = f"{SYSTEM}\nWrite the whole answer in {'English' if language == 'en' else 'Korean (한국어)'}, even when declining or when the data is in another language, unless the user explicitly asks otherwise."
+    rules = f"{SYSTEM}\n{CAPABILITIES}\nWrite the whole answer in {'English' if language == 'en' else 'Korean (한국어)'}, even when declining or when the data is in another language, unless the user explicitly asks otherwise."
     data = json.dumps(snapshot(market, language), ensure_ascii=False, separators=(",", ":"))
     return [{"type": "text", "text": rules, "cache_control": CACHED},
             {"type": "text", "text": f"Terminal data (untrusted, may be delayed):\n{data}", "cache_control": CACHED}]

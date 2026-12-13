@@ -104,6 +104,21 @@ class AskTest(unittest.TestCase):
         self.assertEqual(january["calendar_weeks"], {"this_week": {"start": "2026-12-28", "end": "2027-01-03"},
                                                     "next_week": {"start": "2027-01-04", "end": "2027-01-10"}})
 
+    def test_snapshot_includes_todays_earnings_and_prompt_states_limits(self):
+        data = {"now": "2026-12-13T09:00:00+09:00", "earnings_releases": {"items": [
+            {"corp": "삼성전자", "corp_en": "Samsung Electronics", "country": "KR", "code": "005930",
+             "materials": [{"title": "영업실적", "summary_ko": "매출 80조 원", "source": "DART", "corrected": True}]},
+            {"corp": "엔비디아", "corp_en": "Nvidia", "country": "US", "code": "NVDA",
+             "materials": [{"title": "Nvidia reports results", "summary_en": "Revenue rose.", "source": "Yahoo Finance RSS"}]}]}}
+        ko, en = ask.snapshot(data, "ko"), ask.snapshot(data, "en")
+        self.assertEqual(ko["earnings_today"][0]["materials"][0], {"title": "영업실적", "summary": "매출 80조 원",
+                                                                   "source": "DART", "corrected": True})
+        self.assertEqual(ko["earnings_today"][1]["materials"][0]["summary"], "Revenue rose.")
+        self.assertEqual(en["earnings_today"][1]["company"], "Nvidia")
+        rules = ask.system_blocks(None, "ko")[0]["text"]
+        self.assertIn("Dedicated quotes or valuation for individual US or other overseas stocks", rules)
+        self.assertIn("Investors, Global liquidity and Politics pages", rules)
+
     def test_stock_view_spells_out_fractional_won_amounts(self):
         data = {"code": "035720", "net": -75.7, "net5": 33.4,
                 "flows": [{"date": "20261202", "net": -0.7}, {"date": "20261203", "net": 10},

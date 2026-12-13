@@ -790,6 +790,8 @@ def ask(body: AskIn, request: Request) -> JSONResponse | StreamingResponse:
     if not _ai_configured():
         return JSONResponse({"error": "not_configured"}, status_code=503)
     market = state["payload"] or ({**state["snap"], "stale": True} if _fresh(state["snap"], "now") else None)
+    if market:
+        market = {**market, "earnings_releases": ER.view(S.now_kst())}
     cache_key = ASK_ANSWERS.key([turn.model_dump() for turn in turns], market, body.language)
     if cached := ASK_ANSWERS.get(cache_key):
         done = {"type": "done", **cached, "cached": True}
