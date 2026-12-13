@@ -78,6 +78,7 @@ from terminal import watch as WL
 from terminal import world as W
 from terminal import x_publisher as XP
 from terminal import earnings as EARN
+from terminal import earnings_releases as ER
 from terminal import agent_data as AGENT
 
 log = logging.getLogger("terminal.server")
@@ -202,6 +203,7 @@ def tick(now: datetime) -> None:
 
     state["life"] = L.collect(now.date())  # 각 항목은 자기 주기로만 다시 받는다
     EARN.refresh_soon(now)  # 실적 발표일: 6시간마다 뒤에서(이번 화면은 지난 자료로)
+    ER.refresh_soon(now)
     F.refresh_soon(now)     # 종목별 외국인 수급: 1시간마다 뒤에서
     FL.refresh_soon(now)    # 주요 공시(DART + AI 요약): 20분마다 뒤에서
     X.refresh_soon(now)     # 수출 잠정치(관세청 보도자료): 6시간(발표일 낮엔 1시간)마다
@@ -330,6 +332,7 @@ async def loop() -> None:
 async def lifespan(_: FastAPI):
     _load_brief()
     EARN.load()
+    ER.load()
     F.load()
     FL.load()
     X.load()
@@ -419,6 +422,13 @@ def etf_detail() -> JSONResponse:
     if _fresh(state["etf_snap"], "at"):
         return JSONResponse(state["etf_snap"], headers={"Cache-Control": "no-store"})
     return JSONResponse({"error": "ETF 시세를 모으는 중입니다."}, status_code=503)
+
+
+@app.get("/api/earnings-releases")
+def earnings_releases() -> JSONResponse:
+    now = S.now_kst()
+    ER.refresh_soon(now)
+    return JSONResponse(ER.view(now), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/investors")

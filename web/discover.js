@@ -153,10 +153,13 @@
   }
   async function load() {
     if (busy) return;
-    busy = true; paint();
-    await Promise.all(Object.entries(feeds).filter(([, f]) => !f.data).map(async ([name, feed]) => {
+    const focused = document.activeElement;
+    const focusHref = focused?.tagName === "A" && (grid.contains(focused) || heading.contains(focused)) ? focused.href : null;
+    busy = true;
+    if (!ideas.length) paint();
+    await Promise.all(Object.entries(feeds).map(async ([name, feed]) => {
       try {
-        let r = await getJSON(`${API}api/${name}`);
+        let r = await getJSON(`${API}api/${name}`, {cache: "no-store"});
         const archived = !API && r.status === 404;
         if (archived) r = await getJSON(`data/${name}.json`);
         if (!r.ok || !r.data || typeof r.data !== "object" || Array.isArray(r.data)) throw new Error(`Invalid ${name} response (${r.status})`);
@@ -166,9 +169,11 @@
           throw new Error(`Invalid ${name} collection data`);
         }
         feed.data = r.data; feed.archived = archived; feed.saved = archived || !!r.data.stale; feed.failed = false;
-      } catch (e) { console.warn("Discover:", e.message); feed.failed = true; }
+      } catch (e) { console.warn("Discover:", e.message); feed.failed = true; feed.saved = !!feed.data; }
     }));
     busy = false; rebuild();
+    if (focusHref) [...heading.querySelectorAll("a"), ...grid.querySelectorAll("a")]
+      .find(a => a.href === focusHref)?.focus({preventScroll: true});
   }
   window.addEventListener("hashchange", () => {
     limit = batch; paint();
@@ -182,6 +187,8 @@
     grid.children[start]?.querySelector("a")?.focus();
   });
   document.addEventListener("pt:language", rebuild);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+  setInterval(() => { if (!document.hidden) load(); }, 5 * 60 * 1000);
   $("#discoverRetry").addEventListener("click", load);
   previousIdea = route().id || ""; load();
 })();

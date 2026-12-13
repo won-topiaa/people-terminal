@@ -353,6 +353,64 @@ class WebLanguageTest(unittest.TestCase):
         self.page.wait_for_timeout(300)
         self.assertEqual(self.page.locator("#economicAlert").count(), 0)
 
+    def test_earnings_and_economic_alerts_queue_and_remember_only_dismissed(self):
+        self.data = {**DATA, "schedule": [{"date": "2026-11-29", "title": "미 GDP 발표",
+                                         "title_en": "US GDP release", "kind": "macro"}]}
+        material = {"title": "<script>unsafe</script>", "summary_en": "Revenue rose 20%.",
+                    "url": "https://example.org/results", "source": "DART", "country": "KR"}
+        kr = {"id": "2026-11-24:KR:005930", "date": "2026-11-24", "corp": "삼성전자",
+              "corp_en": "Samsung Electronics", "materials": [material]}
+        us = {**kr, "id": "2026-11-24:US:NVDA", "corp": "엔비디아", "corp_en": "Nvidia",
+              "materials": [{**material, "country": "US", "title": "Nvidia reports quarterly results",
+                             "url": "javascript:alert(1)", "source": "Yahoo Finance RSS"}]}
+        self.page.route("**/api/earnings-releases", lambda route: route.fulfill(json={
+            "now": NOW, "items": [kr, us, {**kr, "id": "old", "date": "2026-11-23"}], "errors": []}))
+        page = self.page
+        page.goto(SITE + "groups.html?lang=en")
+        dialog = page.locator("#economicAlert")
+        dialog.wait_for(state="visible")
+        page.wait_for_function("performance.getEntriesByType('resource').some(e => e.name.includes('earnings-releases'))")
+        first = dialog.locator("h2").inner_text()
+        self.assertEqual(page.locator("dialog[open]").count(), 1)
+        dialog.get_by_role("button", name="Close", exact=True).click()
+        self.assertEqual(len(page.evaluate('JSON.parse(localStorage.getItem("pt.economicAlerts.seen"))')), 1)
+        page.reload()
+        dialog.wait_for(state="visible")
+        titles = []
+        for _ in range(2):
+            titles.append(dialog.locator("h2").inner_text())
+            self.assertNotEqual(titles[-1], first)
+            self.assertEqual(page.locator("dialog[open]").count(), 1)
+            self.assertEqual(dialog.locator("script").count(), 0)
+            self.assertEqual(dialog.locator('a[href^="javascript:"]').count(), 0)
+            dialog.get_by_role("button", name="Close", exact=True).click()
+        self.assertEqual(len(set([first, *titles])), 3)
+        self.assertEqual(dialog.count(), 0)
+        page.reload()
+        page.wait_for_timeout(300)
+        self.assertEqual(dialog.count(), 0)
+
+    def test_earnings_alert_survives_market_outage_and_escape_advances(self):
+        self.data = None
+        material = {"title": "Results", "summary_en": "Revenue was $50 billion.",
+                    "country": "US", "source": "Yahoo Finance RSS", "url": "https://example.org/results"}
+        items = [{"id": name, "date": "2026-11-24", "corp": name, "corp_en": name, "materials": [material]}
+                 for name in ("Nvidia", "Micron")]
+        self.page.route("**/api/earnings-releases", lambda route: route.fulfill(json={"now": NOW, "items": items}))
+        page = self.page
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(SITE + "groups.html?lang=en")
+        dialog = page.locator("#economicAlert")
+        dialog.wait_for(state="visible")
+        self.assertIn("Nvidia", dialog.inner_text())
+        self.assertIn("$50 billion", dialog.inner_text())
+        page.keyboard.press("Escape")
+        self.assertIn("Micron", dialog.inner_text())
+        page.locator("#languageBtn").evaluate("button => button.click()")
+        self.assertIn("Micron 실적 발표", dialog.inner_text())
+        dialog.get_by_role("button", name="닫기", exact=True).click()
+        self.assertEqual(dialog.count(), 0)
+
     def test_indicator_popularity_requires_opt_in_and_removes_record(self):
         requests = []
         def popularity(route):
@@ -1335,6 +1393,33 @@ class WebLanguageTest(unittest.TestCase):
         page.set_viewport_size({"width": 1280, "height": 800})
         page.locator("#languageBtn").click()
         self.assertIn("전체 아이디어 묶음", page.locator("#ideaHeading").inner_text())
+
+    def test_discover_refreshes_both_feeds_and_preserves_last_good_data(self):
+        page = self.page
+        page.clock.install()
+        self.data = {**DATA, "themes": []}
+        row = {"code": "005930", "name": "삼성전자", "name_en": "Samsung Electronics",
+               "market": "KOSPI", "cap": 200000, "pbr": 1, "div": 2}
+        self.research = {**RESEARCH, "companies": {"directory": True, "date": "2026-11-24", "rows": [row]}}
+        page.route("**/api/research", lambda route: route.fulfill(json=self.research) if self.research
+                   else route.fulfill(status=503, body="unavailable"))
+        page.goto(SITE + "discover.html?lang=en")
+        page.get_by_role("link", name="The ₩10tn club").click()
+        page.locator(".idea-stock").wait_for()
+        self.research = {**self.research, "companies": {**self.research["companies"], "rows": [
+            {**row, "code": "000660", "name": "SK하이닉스", "name_en": "SK hynix"}]}}
+        page.clock.run_for(5 * 60 * 1000)
+        page.get_by_role("link", name="SK hynix", exact=True).wait_for()
+        self.assertEqual(page.get_by_role("link", name="Samsung Electronics", exact=True).count(), 0)
+        self.research = None
+        page.clock.run_for(5 * 60 * 1000)
+        page.locator("#discoverStatus", has_text="Could not load research data").wait_for()
+        self.assertIn("Research: saved snapshot", page.locator("#discoverStatus").inner_text())
+        self.assertTrue(page.get_by_role("link", name="SK hynix", exact=True).is_visible())
+        self.research = {**RESEARCH, "companies": {"directory": True, "date": "2026-11-24", "rows": [row]}}
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        page.get_by_role("link", name="Samsung Electronics", exact=True).wait_for()
+        self.assertNotIn("Could not load", page.locator("#discoverStatus").inner_text())
 
     def test_discover_collection_cards_show_profile_radar(self):
         # 전 종목(500개 이상)일 때만 그린다. 앞 10종목(시총 10조 이상)은 모든 축에서 상위

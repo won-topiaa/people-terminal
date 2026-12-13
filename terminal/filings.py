@@ -342,6 +342,14 @@ def research(today: date) -> dict:
             "returns": _published(data, today, BACKFILL, SHOW, returns_only=True)}
 
 
+def earnings_today(today: date) -> list[dict]:
+    """All same-day results, without the dashboard's newest-30-filings cap."""
+    data = _DATA
+    items = {key: row for key, row in data.get("items", {}).items()
+             if row.get("kind") == "earnings" and row.get("date") == today.strftime("%Y%m%d")}
+    return _published({**data, "items": items}, today, 0, len(items))
+
+
 def returns_by_code(today: date, days: int = BACKFILL) -> dict[str, list[dict]]:
     """종목 코드 → 최근 주주환원 공시(자사주·배당·밸류업), 새것부터. 밸류업 판·종목 페이지가 쓴다."""
     cut = (today - timedelta(days=days)).strftime("%Y%m%d")
