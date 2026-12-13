@@ -555,8 +555,16 @@ function loadWatch() {
       && (x.kind !== "ind" || IND_BY[x.code.slice(4)])).slice(0, WMAX) : [];
   } catch (_) { return []; }
 }
-function saveWatch() { try { localStorage.setItem(WKEY, JSON.stringify(WATCH)); } catch (_) { /* 이번 화면에선 쓴다 */ } }
-let WATCH = loadWatch(), watchQuotes = {}, msgTimer = null;
+function saveWatch() {
+  try { localStorage.setItem(WKEY, JSON.stringify(WATCH)); return true; }
+  catch (e) {
+    console.warn("Could not save watchlist", e);
+    note(t("브라우저에 저장하지 못했습니다. 새로고침하면 변경이 사라질 수 있습니다.",
+      "Could not save in this browser. Changes may be lost on reload."));
+    return false;
+  }
+}
+let WATCH = loadWatch(), watchQuotes = {}, msgTimer = null, watchEditing = false, watchDragging = null;
 const isWatched = (code) => WATCH.some((w) => w.code === code);
 
 async function refreshWatch(auto = false) {
@@ -588,15 +596,108 @@ function indChips(onAdd) {
   return IND_POPULAR.filter((id) => !isWatched(`ind:${id}`)).slice(0, 6)
     .map((id) => h("button", { type: "button", class: "ind-chip", onclick: () => onAdd(indItem(id)) }, `+ ${t(IND_BY[id].name)}`));
 }
+function moveWatch(code, target) {
+  const from = WATCH.findIndex((w) => w.code === code), to = WATCH.findIndex((w) => w.code === target);
+  if (from < 0 || to < 0 || from === to) return;
+  const focused = document.activeElement?.dataset.watchMove;
+  WATCH.splice(to, 0, WATCH.splice(from, 1)[0]);
+  const saved = saveWatch();
+  renderWatch();
+  if (saved) note(t("배치를 저장했습니다", "Layout saved"));
+  const card = $(`#watchTbl [data-watch-code="${CSS.escape(code)}"]`);
+  const control = focused && card?.querySelector(`[data-watch-move="${focused}"]`);
+  (control && !control.disabled ? control : card)?.focus({ preventScroll: true });
+  if (!watchOnly && typeof renderDisguise === "function") renderDisguise(DATA);
+  if (!watchOnly && typeof renderMobile === "function") renderMobile(DATA);
+}
+function setWatchEditing(editing) {
+  watchEditing = editing;
+  renderWatch();
+}
+function watchCard(w, index) {
+  const v = watchView(w), values = (v.spark || []).filter(Number.isFinite), chart = values.length >= 2;
+  const wide = chart || w.kind !== "ind" || v.name.length > 24 || String(v.value).length > 12;
+  const title = `watch-name-${index}`;
+  const move = (step) => {
+    const target = WATCH[index + step];
+    if (target) moveWatch(w.code, target.code);
+  };
+  const card = h("article", { class: `watch-card${wide ? " wide" : ""}${chart ? " with-chart" : ""}`,
+    role: "listitem", tabindex: "-1", "data-watch-code": w.code, "aria-labelledby": title,
+    ondragover: (e) => {
+      if (!watchEditing || !watchDragging || watchDragging === w.code) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      card.classList.add("drop-target");
+    },
+    ondragleave: (e) => { if (!card.contains(e.relatedTarget)) card.classList.remove("drop-target"); },
+    ondrop: (e) => {
+      if (!watchEditing || !watchDragging) return;
+      e.preventDefault();
+      const code = watchDragging;
+      watchDragging = null;
+      card.classList.remove("drop-target");
+      moveWatch(code, w.code);
+    },
+  },
+    h("div", { class: "watch-card-head" },
+      h("div", null, h("small", { class: "watch-category", text: v.sub }),
+        h("h3", { id: title }, link(v.url, null, v.name))),
+      h("button", { type: "button", class: "del watch-delete", "aria-label": t(`${v.name} 빼기`, `Remove ${v.name}`),
+        onclick: () => removeWatch(w.code) }, icon("x"))),
+    h("div", { class: "watch-reading" }, h("b", { class: "watch-value", text: v.value }),
+      v.chg ? h("span", { class: `watch-change ${v.tone}`, text: v.chg }) : null),
+    chart ? h("figure", { class: "watch-trend" }, spark(values),
+      h("figcaption", { text: t("최근 흐름", "Recent trend") })) : null,
+    dataTime(v.at) || (v.value === "-" ? h("small", { class: "watch-await muted", text: t("자료 대기 중", "Waiting for data") }) : null),
+    h("div", { class: "watch-card-controls", hidden: !watchEditing },
+      h("button", { type: "button", class: "watch-move watch-handle", draggable: "true", "data-watch-move": "drag",
+        "aria-label": t(`${v.name} 카드 끌어서 이동`, `Drag ${v.name} card to move`),
+        ondragstart: (e) => {
+          if (!watchEditing) { e.preventDefault(); return; }
+          watchDragging = w.code;
+          e.dataTransfer.setData("text/plain", w.code);
+          e.dataTransfer.effectAllowed = "move";
+          card.classList.add("dragging");
+        },
+        ondragend: () => {
+          watchDragging = null;
+          document.querySelectorAll(".watch-card").forEach((el) => el.classList.remove("dragging", "drop-target"));
+        },
+      }, icon("grip")),
+      h("button", { type: "button", class: "watch-move", "data-watch-move": "-1", disabled: index === 0,
+        "aria-label": t(`${v.name} 이전 칸으로 이동`, `Move ${v.name} to the previous position`),
+        onclick: () => move(-1) }, icon("chevL")),
+      h("button", { type: "button", class: "watch-move", "data-watch-move": "1", disabled: index === WATCH.length - 1,
+        "aria-label": t(`${v.name} 다음 칸으로 이동`, `Move ${v.name} to the next position`),
+        onclick: () => move(1) }, icon("chevR"))));
+  return card;
+}
 function renderWatch() {
   if (!TOSS) $("#deskWatch").textContent = WATCH.length
     ? t(`저장한 종목·지표 ${WATCH.length}개`, `${WATCH.length} saved ${WATCH.length === 1 ? "item" : "items"}`)
     : t("관심 종목과 지표를 추가하세요", "Add stocks and indicators to follow");
   $("#watchAdd").hidden = WATCH.length >= WMAX || !WATCH.length;  // 비면 검색 칸이 늘 열려 있어 '+ 추가'는 겹친다
+  if (!WATCH.length) watchEditing = false;
   if (!WATCH.length) toggleWatchSearch(true, false);
   $("#watchChips").replaceChildren(...indChips(addWatch));
   renderIndicatorPopularity();
   document.dispatchEvent(new Event("pt:ask-context"));
+  if (watchOnly) {
+    const edit = $("#watchEdit");
+    edit.hidden = !WATCH.length;
+    edit.replaceChildren(icon(watchEditing ? "check" : "pencil"), watchEditing ? t("완료", "Done") : t("편집", "Edit"));
+    edit.setAttribute("aria-pressed", String(watchEditing));
+    $("#watchHint").hidden = !watchEditing;
+    $("#watchHint").textContent = t("손잡이를 끌거나 이전·다음 버튼으로 순서를 바꾸세요. 배치는 바로 저장됩니다.",
+      "Drag a handle or use the previous/next buttons to reorder. Your layout saves automatically.");
+    $("#watchTbl").className = `watch-grid${watchEditing ? " editing" : ""}`;
+    $("#watchTbl").setAttribute("role", "list");
+    $("#watchTbl").replaceChildren(...(WATCH.length ? WATCH.map(watchCard)
+      : [h("p", { class: "empty-note", text: t("종목이나 지표를 추가해 나만의 대시보드를 만드세요.",
+        "Add stocks or indicators to build your dashboard.") })]));
+    return;
+  }
   $("#watchTbl").replaceChildren(...(WATCH.length
     ? [h("div", { class: "tr head" }, h("span"), h("span", { text: t("값") }), h("span", { text: t("등락") }), h("span", { text: t("30일") }), h("span")),
       ...WATCH.map((w) => {
@@ -1538,7 +1639,7 @@ const PANEL_SUMMARY = {
   }).join("\n"),
 };
 function panelShareInfo(panel) {
-  const title = (panel.querySelector(".ph h2")?.textContent || "").trim();
+  const title = (panel.querySelector(".ph :is(h1, h2)")?.textContent || "").trim();
   const at = DATA?.now ? `${DATA.now.slice(0, 16).replace("T", " ")} KST` : "";
   let summary = "";
   try { summary = DATA && PANEL_SUMMARY[panel.id] ? PANEL_SUMMARY[panel.id](DATA) : ""; } catch (_) { /* 숫자 없이 주소만 */ }
@@ -1622,6 +1723,7 @@ document.addEventListener("pt:language", () => {
 bindSearch($("#q"), $("#qResults"), (it) => { addWatch(it); pickPanel("watch"); }, searchInd);
 bindSearch($("#watchInput"), $("#watchResults"), addWatch, searchInd);
 $("#watchAdd").addEventListener("click", () => toggleWatchSearch($("#watchSearch").hidden));
+$("#watchEdit").addEventListener("click", () => setWatchEditing(!watchEditing));
 document.addEventListener("keydown", (e) => {
   if (e.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && !$("#topSearch").hidden
       && getComputedStyle($("#topSearch")).display !== "none") { e.preventDefault(); $("#q").focus(); }

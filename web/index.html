@@ -297,6 +297,7 @@
             <h2 id="watchT" data-icon="star">관심</h2>
             <div class="act">
               <span class="muted small" id="watchMsg" aria-live="polite"></span>
+              <button type="button" class="text-btn" id="watchEdit" aria-pressed="false" hidden>배치 편집</button>
               <button type="button" class="text-btn" id="watchAdd" aria-expanded="false" aria-controls="watchSearch">+ 추가</button>
             </div>
           </div>
@@ -305,6 +306,7 @@
             <ul class="results" id="watchResults" hidden></ul>
             <div class="ind-chips" id="watchChips" aria-label="자주 찾는 지표"></div>
           </div>
+          <p class="muted small" id="watchHint" hidden></p>
           <div class="tbl w" id="watchTbl"></div>
         </section>
 

@@ -1148,13 +1148,26 @@ class WebLanguageTest(unittest.TestCase):
         workspace = page.get_by_role("navigation", name="Workspace", exact=True)
         page.locator("#watchChips button").first.click()
         workspace.get_by_role("link", name="Watchlist", exact=True).click()
-        page.get_by_role("heading", name="Watchlist", exact=True, level=1).wait_for()
         page.set_viewport_size({"width": 320, "height": 720})
-        self.assertTrue(page.locator("#watchTbl .del").is_visible())
+        title = page.get_by_role("heading", name="Watchlist", exact=True, level=1)
+        add = page.get_by_role("button", name="Add", exact=True)
+        add.wait_for()
+        title_box, add_box = title.bounding_box(), add.bounding_box()
+        self.assertLess(title_box["x"] + title_box["width"], add_box["x"])
+        self.assertLess(title_box["y"], add_box["y"] + add_box["height"])
+        self.assertGreater(title_box["y"] + title_box["height"], add_box["y"])
+        add.click()
+        self.assertTrue(page.locator("#watchInput").is_visible())
+        add.click()
+        self.assertFalse(page.locator("#watchInput").is_visible())
+        self.assertFalse(page.locator("#watchTbl .del").is_visible())
         self.assertFalse(page.locator("#brief").is_visible())
         self.assertFalse(page.locator("#m").is_visible())
+        page.get_by_role("button", name="Edit", exact=True).click()
+        self.assertTrue(page.locator("#watchTbl .del").is_visible())
         page.locator("#watchTbl .del").click()
         self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('pt.watch.v1'))"), [])
+        self.assertFalse(page.locator("#watchEdit").is_visible())
         self.assertTrue(page.locator("#watchInput").is_visible())
         self.assertEqual(workspace.locator(".ws-links a:visible").count(), 7)
         self.assertEqual(workspace.locator(".ws-links").bounding_box()["y"], 664)
@@ -1164,6 +1177,113 @@ class WebLanguageTest(unittest.TestCase):
         page.locator("#lpOpen").click()
         self.assertIn("view=terminal", page.url)
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_watchlist_dashboard_uses_individual_cards_sized_for_their_content(self):
+        page = self.page
+        self.data = {**DATA, "indices": [{**DATA["indices"][0], "spark": [2490, 2520, 2500], "as_of": NOW}],
+                     "life": {"rates": {"base": {"value": 3.25, "as_of": NOW}, "items": []}}}
+        items = [{"kind": "ind", "code": "ind:base", "name": "기준금리"},
+                 {"kind": "ind", "code": "ind:KOSPI", "name": "코스피"},
+                 {"code": STOCK["code"], "name": STOCK["name"], "market": "KOSPI"}]
+        page.add_init_script(f"localStorage.setItem('pt.watch.v1', {json.dumps(json.dumps(items))})")
+        page.route("**/api/quotes?*", lambda route: route.fulfill(json=[{**STOCK, "nation": "KOR", "price_text": "66,900원"}]))
+        page.goto(SITE + "?view=watchlist&lang=en")
+        base = page.locator('.watch-card[data-watch-code="ind:base"]')
+        kospi = page.locator('.watch-card[data-watch-code="ind:KOSPI"]')
+        stock = page.locator(f'.watch-card[data-watch-code="{STOCK["code"]}"]')
+        page.wait_for_function("document.querySelectorAll('.watch-card.with-chart').length === 2")
+        self.assertEqual(page.locator("#watchTbl .watch-card").count(), 3)
+        self.assertEqual(page.locator("#watchTbl .tr").count(), 0)
+        self.assertEqual(base.locator(".watch-value").inner_text(), "3.25%")
+        self.assertEqual(stock.locator("h3").inner_text(), "SK Telecom")
+        self.assertIn("2026-11-24", kospi.locator(".data-time").inner_text())
+        self.assertGreater(kospi.bounding_box()["width"], base.bounding_box()["width"])
+        self.assertGreater(kospi.bounding_box()["height"], base.bounding_box()["height"])
+        self.assertFalse(base.locator(".watch-card-controls").is_visible())
+        for width in (768, 390, 320):
+            page.set_viewport_size({"width": width, "height": 900})
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            for card in (base, kospi, stock):
+                self.assertGreaterEqual(card.bounding_box()["x"], 0)
+                self.assertLessEqual(card.bounding_box()["x"] + card.bounding_box()["width"], width)
+                if width < 600:
+                    self.assertLessEqual(card.bounding_box()["height"], 112)
+                    self.assertTrue(card.locator("h3").is_visible())
+                    self.assertTrue(card.locator(".watch-value").is_visible())
+                    self.assertFalse(card.locator(".watch-category").is_visible())
+                    self.assertFalse(card.locator(".data-time").is_visible())
+                    self.assertFalse(card.locator(".del").is_visible())
+            if width < 600:
+                self.assertAlmostEqual(kospi.bounding_box()["width"], base.bounding_box()["width"], delta=1)
+                self.assertAlmostEqual(kospi.bounding_box()["y"], base.bounding_box()["y"], delta=1)
+                self.assertFalse(kospi.locator(".watch-trend").is_visible())
+                self.assertTrue(kospi.locator(".watch-change").is_visible())
+                self.assertFalse(page.locator(".watch-heading p").is_visible())
+                self.assertFalse(page.locator("#watchHint").is_visible())
+        page.set_viewport_size({"width": 1440, "height": 900})
+        self.assertTrue(kospi.locator(".watch-trend").is_visible())
+        self.assertTrue(kospi.locator(".data-time").is_visible())
+        self.assertTrue(kospi.locator(".del").is_visible())
+        self.assertGreater(kospi.bounding_box()["width"], base.bounding_box()["width"])
+
+    def test_mobile_watchlist_fits_ten_cards_without_scrolling(self):
+        page = self.page
+        items = [{"kind": "ind", "code": f"ind:{code}", "name": code}
+                 for code in ("usd", "fg_cnn", "semi", "base", "btc", "us10y", "cpi", "apt", "KOSPI")]
+        items.append({"code": STOCK["code"], "name": STOCK["name"], "market": "KOSPI"})
+        page.add_init_script(f"localStorage.setItem('pt.watch.v1', {json.dumps(json.dumps(items))})")
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(SITE + "?view=watchlist&lang=en")
+        page.wait_for_function("document.querySelectorAll('.watch-card').length === 10")
+        for language in ("en", "ko"):
+            if language == "ko":
+                page.locator("#languageBtn").click()
+            self.assertEqual(page.locator(".watch-card").count(), 10)
+            self.assertLessEqual(page.locator(".watch-grid").bounding_box()["height"], 600)
+            last = page.locator(".watch-card").last.bounding_box()
+            menu = page.locator(".ws-links").bounding_box()
+            self.assertLessEqual(last["y"] + last["height"], menu["y"])
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_watchlist_card_reordering_is_saved_and_works_on_mobile(self):
+        page = self.page
+        items = [{"kind": "ind", "code": "ind:base", "name": "기준금리"},
+                 {"kind": "ind", "code": "ind:KOSPI", "name": "코스피"},
+                 {"kind": "ind", "code": "ind:.VIX", "name": "VIX"}]
+        page.add_init_script(f"if (!localStorage.getItem('pt.watch.v1')) localStorage.setItem('pt.watch.v1', {json.dumps(json.dumps(items))})")
+        page.goto(SITE + "?view=watchlist&lang=en")
+        order = lambda: page.locator(".watch-card").evaluate_all("(cards) => cards.map(card => card.dataset.watchCode)")
+        saved = lambda: page.evaluate("JSON.parse(localStorage.getItem('pt.watch.v1')).map(item => item.code)")
+        page.locator("#watchEdit").click()
+        self.assertEqual(page.locator("#watchEdit").get_attribute("aria-pressed"), "true")
+        first = page.locator('.watch-card[data-watch-code="ind:base"]')
+        self.assertTrue(first.locator('[data-watch-move="-1"]').is_disabled())
+        first.locator('[data-watch-move="1"]').click()
+        self.assertEqual(order(), ["ind:KOSPI", "ind:base", "ind:.VIX"])
+        self.assertEqual(saved(), order())
+        page.reload()
+        page.locator(".watch-card").first.wait_for()
+        self.assertEqual(order(), ["ind:KOSPI", "ind:base", "ind:.VIX"])
+        page.locator("#watchEdit").click()
+        first.locator(".watch-handle").drag_to(page.locator('.watch-card[data-watch-code="ind:.VIX"]'))
+        self.assertEqual(order(), ["ind:KOSPI", "ind:.VIX", "ind:base"])
+        self.assertEqual(saved(), order())
+        self.assertTrue(first.locator('[data-watch-move="1"]').is_disabled())
+        page.set_viewport_size({"width": 320, "height": 900})
+        first.locator('[data-watch-move="-1"]').click()
+        self.assertEqual(order(), ["ind:KOSPI", "ind:base", "ind:.VIX"])
+        self.assertEqual(saved(), order())
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        for card in page.locator(".watch-card").all():
+            bounds = card.bounding_box()
+            for button in card.locator(".watch-card-controls button").all():
+                box = button.bounding_box()
+                self.assertGreaterEqual(box["x"], bounds["x"])
+                self.assertLessEqual(box["x"] + box["width"], bounds["x"] + bounds["width"])
+        first.locator(".del").click()
+        self.assertEqual(saved(), ["ind:KOSPI", "ind:.VIX"])
+        page.locator("#watchEdit").click()
+        self.assertFalse(page.locator(".watch-card-controls").first.is_visible())
 
     def test_community_public_read_is_localized_and_renders_user_text_safely(self):
         page = self.page
