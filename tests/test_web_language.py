@@ -246,6 +246,63 @@ class WebLanguageTest(unittest.TestCase):
         else:
             route.fulfill(status=404, body="")
 
+    def test_liquidity_comparison_and_detail(self):
+        data = {"at": NOW, "errors": [], "countries": {"us": ["미국", "United States", "USD"],
+                "cn": ["중국", "China", "CNY"]},
+                "series": {"us_money": {"points": [["2024-01-01", 100], ["2025-01-01", 120]]},
+                           "cn_money": {"points": [["2023-12-31", 200], ["2024-12-31", 250]]},
+                           "us_assets": {"points": [["2024-01-01", 50], ["2025-01-01", 60]]}}}
+        self.page.route("**/api/liquidity", lambda route: route.fulfill(json=data))
+        self.page.goto(SITE + "liquidity.html?lang=en")
+        self.page.get_by_role("button", name="United States").click()
+        self.assertIn("120.0 billion USD", self.page.locator("#liqDetail").inner_text())
+        self.assertEqual(self.page.locator("#liqChart polyline").count(), 2)
+        self.page.get_by_role("button", name="Central-bank assets", exact=True).click()
+        self.assertEqual(self.page.locator("#liqChart polyline").count(), 1)
+        self.assertIn("2024", self.page.locator("#liqLegend").inner_text())
+
+    def test_economic_alert_appears_on_other_pages_and_saves_watchlist(self):
+        self.data = {**DATA, "schedule": [{"date": "2026-11-29", "title": "미 GDP 발표",
+                     "title_en": "US GDP release", "kind": "macro"}]}
+        self.page.goto(SITE + "groups.html?lang=en")
+        dialog = self.page.locator("#economicAlert")
+        dialog.wait_for(state="visible")
+        self.assertIn("US GDP release", dialog.inner_text())
+        dialog.get_by_role("button", name="+ US 10-year yield").click()
+        self.assertTrue(self.page.evaluate('JSON.parse(localStorage.getItem("pt.watch.v1")).some(x => x.code === "ind:us10y")'))
+        dialog.get_by_role("button", name="Close", exact=True).click()
+        self.page.reload()
+        self.page.wait_for_timeout(300)
+        self.assertEqual(self.page.locator("#economicAlert").count(), 0)
+
+    def test_indicator_popularity_requires_opt_in_and_removes_record(self):
+        requests = []
+        def popularity(route):
+            if route.request.method == "POST":
+                requests.append(route.request.post_data_json)
+                route.fulfill(json={"ok": True})
+            else:
+                route.fulfill(json={"ready": False, "items": []})
+        self.page.route("**/api/indicator-popularity", popularity)
+        self.page.goto(SITE + "?view=watchlist&lang=en")
+        box = self.page.locator("#indicatorPopularity")
+        box.get_by_role("button", name="Share my indicators for the ranking").click()
+        box.get_by_role("button", name="Stop sharing and delete").wait_for()
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(requests[0]["indicators"], [])
+        self.assertEqual(len(requests[0]["token"]), 64)
+        box.get_by_role("button", name="Stop sharing and delete").click()
+        box.get_by_role("button", name="Share my indicators for the ranking").wait_for()
+        self.assertTrue(requests[-1]["remove"])
+        self.assertIsNone(self.page.evaluate('localStorage.getItem("pt.indicatorPopularity.token")'))
+
+    def test_mobile_watchlist_offers_indicator_popularity(self):
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.page.route("**/api/indicator-popularity", lambda route: route.fulfill(json={"ready": False, "items": []}))
+        self.page.goto(SITE + "?view=terminal&lang=en")
+        self.page.locator("#m").get_by_role("button", name="Watchlist").click()
+        self.page.locator("#mIndicatorPopularity").get_by_role("button", name="Share my indicators for the ranking").wait_for()
+
     def test_first_visit_opens_about_then_dashboard_with_real_quotes(self):
         context = self.browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR")
         context.add_init_script(CHOSE_KOREAN)

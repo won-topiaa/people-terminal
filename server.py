@@ -62,6 +62,8 @@ from terminal import retail as R
 from terminal import shorts as SH
 from terminal import targets as TG
 from terminal import life as L
+from terminal import liquidity as LIQ
+from terminal import indicator_popularity as IP
 from terminal import names as N
 from terminal import onchain as OC
 from terminal import politics as PO
@@ -315,6 +317,10 @@ async def loop() -> None:
                     log.info("오래된 문의 %d건 지움", n)
             except Exception:
                 log.exception("문의 정리 실패")
+            try:
+                await asyncio.to_thread(IP.prune)
+            except Exception:
+                log.exception("인기 지표 오래된 기록 정리 실패")
         await asyncio.sleep(QUOTES_EVERY)
 
 
@@ -454,6 +460,40 @@ def onchain_stocks() -> JSONResponse:
         log.warning("Onchain view failed: %s", e)
         return JSONResponse({"error": "온체인 시세를 불러오지 못했습니다."}, status_code=503)
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/liquidity")
+def liquidity() -> JSONResponse:
+    return JSONResponse(LIQ.view(), headers={"Cache-Control": "no-store"})
+
+
+class IndicatorPopularityIn(BaseModel):
+    token: str = Field(min_length=64, max_length=64)
+    indicators: list[str] = Field(default_factory=list, max_length=10)
+    remove: bool = False
+
+
+@app.get("/api/indicator-popularity")
+def indicator_popularity() -> JSONResponse:
+    try:
+        return JSONResponse(IP.ranking(), headers={"Cache-Control": "no-store"})
+    except (OSError, ValueError):
+        log.exception("Indicator popularity read failed")
+        return JSONResponse({"error": "인기 지표를 불러오지 못했습니다."}, status_code=503)
+
+
+@app.post("/api/indicator-popularity")
+def update_indicator_popularity(body: IndicatorPopularityIn, request: Request) -> JSONResponse:
+    if not IP.allowed(_ip(request), body.token):
+        return JSONResponse({"error": "잠시 뒤 다시 시도해 주세요."}, status_code=429)
+    try:
+        IP.update(body.token, body.indicators, body.remove)
+        return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
+    except ValueError:
+        raise HTTPException(422, "잘못된 지표입니다.")
+    except OSError:
+        log.exception("Indicator popularity update failed")
+        return JSONResponse({"error": "인기 지표 설정을 저장하지 못했습니다."}, status_code=503)
 
 
 @app.get("/api/search")
@@ -968,6 +1008,8 @@ EN_META = {
                       "Key Korean filings, product-by-partner trade, port volumes and ocean freight, and company profiles for overseas investors."),
     "onchain.html": ("Stocks on-chain · worker's terminal",
                      "Korean and US stock perpetuals on Hyperliquid: on-chain price vs the KRX close, open interest and funding."),
+    "liquidity.html": ("Global liquidity · worker's terminal",
+                       "Compare money stocks and central-bank assets across major economies."),
     "backtest.html": ("Korea–US stock backtest · worker's terminal",
                       "Test whether a US stock's regular-session move carried over to a Korean stock the next session."),
     "portfolio.html": ("Demo portfolio · worker's terminal",

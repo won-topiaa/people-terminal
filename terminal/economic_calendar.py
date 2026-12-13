@@ -194,7 +194,7 @@ def view(now: datetime) -> dict:
                 recent.append(event)
         upcoming.sort(key=lambda x: x["release_at"])
         recent.sort(key=lambda x: x["release_at"], reverse=True)
-        return {"state": state, "at": data["at"], "upcoming": upcoming[:8], "recent": recent[:8]}
+        return {"state": state, "at": data["at"], "upcoming": upcoming[:30], "recent": recent[:8]}
     except (KeyError, TypeError, ValueError):
         log.exception("Invalid economic calendar cache")
         return {"state": "unavailable", "at": None, "upcoming": [], "recent": []}

@@ -51,7 +51,7 @@
     <li>보관 장소: 서비스 서버(Google Cloud 서울). 다른 곳에 주지 않습니다.</li>
   </ul>
   <p>이메일은 적지 않아도 문의할 수 있습니다(수집·이용에 동의하지 않을 수 있으며, 이때는 답장을 드릴 수 없습니다). 문의에 주민등록번호·계좌번호 같은 민감한 정보는 적지 마세요.</p>
-  <p>그 밖에 이름·전화번호·위치·기기 식별 정보는 묻거나 모으지 않습니다.</p>
+  <p>인기 지표 집계에 참여하는 경우를 제외하고 별도의 브라우저 식별 정보를 모으지 않습니다.</p>
   </div>
   <div data-l="en">
   <p>You don't need an account or sign-in to use the site. Writing posts or comments in Community uses Google sign-in. We handle personal information only for the contact form and Community, as described below.</p>
@@ -62,7 +62,7 @@
     <li>Where it's stored: the service server (Google Cloud, Seoul). We don't share it with anyone.</li>
   </ul>
   <p>You can contact us without an email address (you may decline its collection and use; in that case we can't reply). Please don't include sensitive information such as national ID or bank account numbers.</p>
-  <p>We don't ask for or collect names, phone numbers, location or device identifiers.</p>
+  <p>We do not collect a separate browser identifier unless you opt into indicator popularity statistics.</p>
   </div>
 
   <h2 id="community"><span data-l="ko">커뮤니티 로그인과 게시글</span><span data-l="en">Community sign-in and posts</span></h2>
@@ -97,7 +97,7 @@
     <li>오늘 방문을 이미 셌는지 표시하는 날짜(누적 방문자 수를 하루 한 번만 세려고)</li>
     <li>AI 질문 창을 옮긴 위치</li>
   </ul>
-  <p>휴대폰이나 브라우저의 저장 공간에만 두고 서버로 보내지 않습니다. 앱을 지우거나 사이트 데이터를 지우면 함께 사라집니다.</p>
+  <p>이 목록은 기기에만 둡니다. 단, 인기 지표 집계에 참여하면 지표 부분만 서버에 전송됩니다. 앱이나 사이트 데이터를 지우면 기기 저장 내용이 사라집니다.</p>
   </div>
   <div data-l="en">
   <ul>
@@ -106,8 +106,12 @@
     <li>The date you were last counted as a visitor (so the visit count counts you once a day)</li>
     <li>Where you moved the AI chat window</li>
   </ul>
-  <p>These stay in your phone's or browser's storage and are not sent to the server. They disappear when you delete the app or clear site data.</p>
+  <p>These stay on your device, except that indicators are sent if you opt into popularity statistics. They disappear when you delete the app or clear site data.</p>
   </div>
+
+  <h2><span data-l="ko">인기 지표 집계(선택)</span><span data-l="en">Indicator popularity statistics (optional)</span></h2>
+  <p data-l="ko">참여를 선택하면 무작위 브라우저 토큰과 관심 지표 목록을 서버에 보냅니다. 서버에는 토큰의 해시와 지표 목록, 마지막 갱신 시각을 저장하며 종목·계정 정보는 보내지 않습니다. 90일 동안 갱신이 없으면 일별 정리 시 삭제합니다. 왓치리스트에서 참여를 취소하면 이 브라우저의 서버 기록을 삭제합니다. 사이트 데이터를 먼저 지우면 토큰도 지워져 즉시 삭제할 수 없으며, 이후 보관 기간이 지나면 삭제됩니다. 최소 30개 브라우저가 참여한 경우에만 상위 3개를 공개하고, 선택한 브라우저가 5개 미만인 지표는 공개하지 않습니다. 브라우저 수는 사람 수와 다르고 조작될 수 있습니다.</p>
+  <p data-l="en">If you opt in, your browser sends a random token and your watched indicators. The server stores a hash of the token, the indicator list and its last update; stock and account information are not sent. Entries not updated for 90 days are removed in daily cleanup. You can stop sharing and delete the server record from the watchlist. Clearing site data first removes the token, so immediate deletion is no longer possible; the record expires later. The top three are shown only after 30 browsers participate, and an indicator is suppressed if fewer than five browsers select it. Browsers are not unique people and counts can be manipulated.</p>
 
   <h2><span data-l="ko">3. 서버가 받는 요청</span><span data-l="en">3. Requests the server receives</span></h2>
   <div data-l="ko">

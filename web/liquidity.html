@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>세계 유동성 · worker's terminal</title>
+<meta name="description" content="주요국 통화량과 중앙은행 자산의 추이를 비교합니다.">
+<link rel="alternate" hreflang="ko" href="https://workersterminal.com/liquidity.html">
+<link rel="alternate" hreflang="en" href="https://workersterminal.com/liquidity.html?lang=en">
+<script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="liquidity.css">
+</head>
+<body>
+<header class="topbar solo"><nav class="tb-pill tb-nav" aria-label="메뉴"><a class="brand" href="./?view=terminal">worker's terminal</a></nav>
+<div class="tb-pill tb-right"><button type="button" class="icon-btn language-btn" id="languageBtn">EN</button><button type="button" class="icon-btn" id="themeBtn"></button></div></header>
+<main class="page research liquidity">
+  <a class="text-btn back" href="./?view=terminal"><span data-l="ko">← 대시보드</span><span data-l="en">← Dashboard</span></a>
+  <div class="page-head"><h1><span data-l="ko">세계 유동성</span><span data-l="en">Global liquidity</span></h1></div>
+  <p class="muted"><span data-l="ko">통화량과 중앙은행 자산을 구분해 살펴봅니다. 유동성을 완전히 측정하는 지표는 아닙니다.</span><span data-l="en">Compare money stocks and central-bank assets separately. Neither is a complete measure of liquidity.</span></p>
+  <p id="liqStatus" class="muted small" role="status"></p>
+  <section class="panel">
+    <div class="ph"><h2><span data-l="ko">국가별 비교</span><span data-l="en">Country comparison</span></h2></div>
+    <div class="pb">
+      <div id="liqKinds" class="liq-controls"></div>
+      <p class="muted small"><span data-l="ko">각 선의 첫 관측값을 100으로 환산한 자국 통화 기준 추이입니다. 금액 크기나 달러 환산액 비교가 아닙니다. 국가별 첫 관측일과 마지막 관측일이 다릅니다.</span><span data-l="en">Each line starts at 100 in local currency. This compares change, not size or US-dollar value. Start and end dates differ.</span></p>
+      <div id="liqChart"></div><div id="liqLegend" class="liq-legend"></div>
+    </div>
+  </section>
+  <section class="panel"><div class="ph"><h2><span data-l="ko">지역별 자세히 보기</span><span data-l="en">Explore regions</span></h2></div><div class="pb"><div id="liqCountries" class="liq-countries"></div></div></section>
+  <section class="panel" id="liqDetail" hidden><div class="ph"><h2 id="liqDetailTitle"></h2></div><div class="pb" id="liqDetailBody"></div></section>
+  <section class="panel"><div class="ph"><h2><span data-l="ko">해석할 때 주의</span><span data-l="en">Important limitations</span></h2></div><div class="pb muted small">
+    <p><span data-l="ko">통화량은 민간이 보유한 통화의 규모이며, 중앙은행 자산은 중앙은행 대차대조표의 총자산입니다. 서로 다른 개념이므로 더하지 않습니다. 통화량 정의와 계절조정 여부도 지역별로 다릅니다.</span><span data-l="en">Money stock and central-bank assets are different concepts and must not be added together. Definitions and seasonal adjustments vary by region.</span></p>
+    <p><span data-l="ko">중국·일본·영국 통화량은 세계은행 연간 자료여서 다른 월간·주간 자료보다 오래되었을 수 있습니다. 유로 지역은 단일 국가가 아닙니다. 자산 자료가 없는 지역은 표시하지 않습니다. 투자의견이 아닙니다.</span><span data-l="en">China, Japan and UK money data are annual World Bank observations and may lag monthly or weekly series. The euro area is not one country. Unavailable asset series are omitted. Not investment advice.</span></p>
+  </div></section>
+</main>
+<script src="i18n.js"></script><script src="common.js"></script><script src="workspace-nav.js"></script><script src="liquidity.js"></script>
+</body>
+</html>

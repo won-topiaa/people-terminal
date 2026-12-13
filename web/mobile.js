@@ -222,6 +222,7 @@ function mWatch() {
     h("div", { class: "m-search" }, icon("search"), input),
     results,
     chips.length ? h("div", { class: "m-indchips" }, h("small", { text: t("자주 찾는 지표") }), h("div", null, chips)) : null,
+    TOSS ? null : h("div", { id: "mIndicatorPopularity", class: "m-card indicator-popularity" }),
     (() => {
       const bs = BUNDLES.filter((b) => b.ids.some((id) => IND_BY[id] && !isWatched(`ind:${id}`)));
       return bs.length ? h("div", { class: "m-indchips" }, h("small", { text: t("같이 보면 좋은 지표 묶음으로 넣기", "Add related indicators as a group") }),
@@ -437,6 +438,7 @@ function renderMobile(d, auto = false) {
       h("nav", { class: "m-pages", "aria-label": t("페이지", "Pages") },
         TOSS ? null : h("a", { class: "m-page", href: "research.html", text: t("리서치") }),
         TOSS ? null : h("a", { class: "m-page", href: "onchain.html", text: t("온체인") }),
+        TOSS ? null : h("a", { class: "m-page", href: "liquidity.html", text: t("세계 유동성", "Global liquidity") }),
         h("a", { class: "m-page", href: "groups.html", text: t("그룹 지도") }),
         h("a", { class: "m-page", href: "etf.html", text: t("ETF 섹터") }),
         TOSS ? null : h("a", { class: "m-page m-backtest", href: "backtest.html", text: t("백테스트") }))),
@@ -447,6 +449,7 @@ function renderMobile(d, auto = false) {
     h("nav", { class: "m-nav", "aria-label": t("탭") }, M_TABS.map(([k, label, ic]) => h("button", { type: "button",
       class: k === mTab ? "on" : null, "aria-current": k === mTab ? "page" : null, onclick: () => mGo(k) }, icon(ic), h("span", { text: t(label) })))));
   if (!TOSS) root.querySelector(".m-body").before(root.querySelector(".m-nav"));
+  if (!TOSS && mTab === "watch") renderIndicatorPopularity();
 }
 
 // 전체 터미널을 보다가 간단한 화면으로 돌아오는 버튼

@@ -595,6 +595,7 @@ function renderWatch() {
   $("#watchAdd").hidden = WATCH.length >= WMAX || !WATCH.length;  // 비면 검색 칸이 늘 열려 있어 '+ 추가'는 겹친다
   if (!WATCH.length) toggleWatchSearch(true, false);
   $("#watchChips").replaceChildren(...indChips(addWatch));
+  renderIndicatorPopularity();
   document.dispatchEvent(new Event("pt:ask-context"));
   $("#watchTbl").replaceChildren(...(WATCH.length
     ? [h("div", { class: "tr head" }, h("span"), h("span", { text: t("값") }), h("span", { text: t("등락") }), h("span", { text: t("30일") }), h("span")),
@@ -620,17 +621,95 @@ function addWatch(it) {
   WATCH.push(it.kind === "ind" ? { kind: "ind", code: it.code, name: it.name, market: it.market }
     : { code: it.code, name: it.name, ...(it.name_en ? { name_en: it.name_en } : {}), market: it.market || "" });
   saveWatch();
+  syncIndicatorPopularity();
   toggleWatchSearch(false);
   refreshWatch();
 }
 function removeWatch(code) {
   WATCH = WATCH.filter((x) => x.code !== code);
   saveWatch();
+  syncIndicatorPopularity();
   renderWatch();
   if (typeof renderDisguise === "function") renderDisguise(DATA);
   if (typeof renderMobile === "function") renderMobile(DATA);
 }
 const toggleInd = (id) => (isWatched(`ind:${id}`) ? removeWatch(`ind:${id}`) : addWatch(indItem(id)));
+
+const POP_TOKEN = "pt.indicatorPopularity.token";
+let popularity = null, popularityMessage = "", popularityBusy = false, popularityLeaving = false, popularityQueue = Promise.resolve();
+let popularityToken = (() => { try { return localStorage.getItem(POP_TOKEN) || ""; } catch (_) { return ""; } })();
+function syncIndicatorPopularity(remove = false) {
+  if (!popularityToken || popularityLeaving) return Promise.resolve(false);
+  if (remove) popularityLeaving = true;
+  const token = popularityToken;
+  const indicators = WATCH.filter((w) => w.kind === "ind").map((w) => w.code.slice(4));
+  popularityQueue = popularityQueue.then(() => sendIndicatorPopularity(token, indicators, remove));
+  return popularityQueue;
+}
+async function sendIndicatorPopularity(token, indicators, remove) {
+  popularityBusy = true;
+  renderIndicatorPopularity();
+  try {
+    const r = await getJSON(`${API}api/indicator-popularity`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, indicators, remove })
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    popularityMessage = "";
+    if (remove) {
+      localStorage.removeItem(POP_TOKEN);
+      popularityToken = "";
+    }
+    await loadIndicatorPopularity();
+    return true;
+  } catch (e) {
+    popularityMessage = t("집계 설정을 저장하지 못했습니다. 다시 시도해 주세요.", "Could not save your sharing preference. Please retry.");
+    return false;
+  } finally { popularityBusy = false; if (remove) popularityLeaving = false; renderIndicatorPopularity(); }
+}
+async function loadIndicatorPopularity() {
+  try {
+    const r = await getJSON(`${API}api/indicator-popularity`, { cache: "no-store" });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    popularity = r.data;
+  } catch (e) { popularity = null; }
+  renderIndicatorPopularity();
+}
+function renderIndicatorPopularity() {
+  if (TOSS) return;
+  let box = $("#indicatorPopularity");
+  if (!box) {
+    box = h("div", { id: "indicatorPopularity", class: "indicator-popularity" });
+    $("#watchChips").after(box);
+  }
+  const items = (popularity?.items || []).filter((item) => IND_BY[item.id]);
+  for (const target of [box, $("#mIndicatorPopularity")].filter(Boolean)) target.replaceChildren(h("h3", { text: t("인기 관심 지표", "Popular indicators") }),
+    h("p", { class: "muted small", text: popularity === null ? t("인기 지표를 불러오지 못했습니다.", "Popularity is unavailable.")
+      : !popularity.ready ? t("참여 브라우저 30개 이상이면 상위 3개를 표시합니다.", "Top 3 appears after 30 browsers participate.")
+      : !items.length ? t("충분한 선택을 받은 지표가 아직 없습니다.", "No indicator has enough selections yet.")
+      : t("최근 90일 이내 참여한 브라우저 기준 · 사람 수와 다를 수 있습니다.", "Participating browsers active in the last 90 days; not unique people.") }),
+    ...items.map((item, i) => h("button", { class: "ind-chip", type: "button", onclick: () => addWatch(indItem(item.id)),
+      text: `${i + 1}. ${t(IND_BY[item.id].name)} · ${item.count}` })),
+    h("p", { class: "muted small", text: t("선택 참여: 지표 목록과 무작위 브라우저 식별자의 해시를 서버에 최대 90일 보관합니다. 종목은 보내지 않습니다.",
+      "Optional: your indicator list and a hashed random browser identifier are stored for up to 90 days. Stocks are not sent.") }),
+    h("button", { class: "text-btn", type: "button", disabled: popularityBusy,
+      text: popularityToken ? t("집계 참여 취소 및 삭제", "Stop sharing and delete") : t("지표 집계에 참여", "Share my indicators for the ranking"),
+      onclick: async () => {
+        if (popularityToken) { await syncIndicatorPopularity(true); return; }
+        try {
+          const bytes = crypto.getRandomValues(new Uint8Array(32));
+          popularityToken = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+          localStorage.setItem(POP_TOKEN, popularityToken);
+          await syncIndicatorPopularity();
+        } catch (e) {
+          popularityToken = "";
+          popularityMessage = t("브라우저 저장 공간을 사용할 수 없습니다.", "Browser storage is unavailable.");
+          renderIndicatorPopularity();
+        }
+      } }),
+    popularityMessage ? h("p", { class: "muted small", role: "status", text: popularityMessage }) : null);
+}
+if (!TOSS) { loadIndicatorPopularity(); if (popularityToken) syncIndicatorPopularity(); }
 
 // ---------- 같이 보기 묶음: 따로 보면 헷갈리고 같이 보면 이해가 쉬운 지표들(휴대폰 오늘·시장·관심 탭이 쓴다)
 // 경향만 말하고 사라·팔라는 신호는 주지 않는다. pair = 날짜를 맞춰 '같이/반대로 움직인 날'을 셀 두 지표
@@ -718,6 +797,7 @@ function addBundle(b) {
   const add = want.slice(0, room);
   add.forEach((id) => { const it = indItem(id); WATCH.push({ kind: "ind", code: it.code, name: it.name, market: it.market }); });
   saveWatch();
+  syncIndicatorPopularity();
   refreshWatch();
   return add.length < want.length ? t(`${add.length}개만 넣었습니다(관심은 ${WMAX}개까지)`, `Added ${add.length} (limit: ${WMAX})`) : t(`관심에 ${add.length}개 넣었습니다`, `Added ${add.length} to your watchlist`);
 }
@@ -1328,6 +1408,12 @@ function renderCal(d) {
 }
 document.querySelectorAll("#calSeg button").forEach((b) => b.addEventListener("click", () => { calKind = b.dataset.cal; if (DATA) renderCal(DATA); }));
 
+window.ptEconomicAdd = (id) => {
+  if (!IND_BY[id]) return false;
+  if (!isWatched(`ind:${id}`)) addWatch(indItem(id));
+  return isWatched(`ind:${id}`);
+};
+
 // 못 읽은 출처 한 줄('코스피 수급: HTTPError', '해외 The Guardian: HTTPError')의 이름 부분만 옮긴다
 const errText = (e) => language === "ko" ? e : String(e).replace(/^해외 /, "World news: ").replace(/^실적\((국내|미국)\)/, (_, c) => `Earnings (${c === "국내" ? "Korea" : "US"})`)
   .replace(/^([^:]+)(?=:)/, (label) => (/[가-힣]/.test(t(label)) ? "Data source" : t(label)));
@@ -1362,6 +1448,7 @@ function render(d, languageChange = false) {
   renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
   renderForeign(d); renderOvernight(d); renderFilings(d); renderValueup(d); renderSignals(d); renderMarketCredit(d); renderThemes(d); renderKrNews(d);
   renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
+  document.dispatchEvent(new CustomEvent("pt:economic-data", { detail: d }));
   if (!TOSS) $("#valueProp").append(dashViewControl());  // 칸 수는 모든 칸을 그린 뒤에 센다
   if (typeof renderDisguise === "function") renderDisguise(d);  // 회사용 위장 화면(disguise.js)
   if (typeof renderMobile === "function") renderMobile(d, !languageChange);
