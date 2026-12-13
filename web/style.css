@@ -1384,6 +1384,21 @@ html.landing-on.workspace .landing { top: var(--top-h); }
 .forum-thumb { display: inline-block; margin-top: 8px; }
 .forum-thumb img { width: 96px; height: 96px; border: 1px solid var(--line); border-radius: 8px; object-fit: cover; }
 .forum [role="status"]:empty { margin: 0; }
+@media (max-width: 759px) {
+  .forum .ws-hero { padding: 14px 0 10px; }
+  .forum .ws-hero h1 { font-size: 26px; }
+  .forum .ws-hero p { display: none; }
+  .forum-layout { gap: 10px; }
+  .forum-account { padding: 12px 14px; }
+  .forum-account > .ws-eyebrow, .forum-account.is-member #memberNote { display: none; }
+  .forum-account h2 { margin: 0 0 6px; font-size: 17px; }
+  .forum-account #memberNote { margin: 0 0 8px; font-size: 13px; }
+  .forum-account > .text-btn { margin: 0 4px 4px 0; }
+  .forum-account > p.small, .forum-account > a.small { display: inline; margin: 0; font-size: 11px; }
+  .forum-account > p.small::after { content: " · "; }
+  .forum-main .ws-card-top h2 { font-size: 18px; }
+  .forum-main .ws-card-top .ws-action { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+}
 @media (min-width: 760px) {
   .forum-layout { grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); grid-template-areas: "discussions account"; }
   .forum-account { grid-area: account; }
