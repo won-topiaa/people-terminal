@@ -1540,8 +1540,20 @@ html.watch-only:not(.disguise-on) body .app { display: block !important; }
   .watch-move { width: 44px; height: 44px; }
   .watch-delete { flex-basis: 32px; width: 32px; height: 36px; }
 }
+.screen-more { display: contents; }
+.screen-more-btn { display: none; }
 @media (max-width: 640px) {
   .ws-fields { gap: 8px; }
+  #screenForm { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; padding: 12px; }
+  #screenForm .screen-more-btn { display: inline-flex; gap: 6px; height: 40px; padding: 0 14px; border-radius: 8px; }
+  #screenForm .screen-more-btn.on { color: var(--ws-key); box-shadow: inset 0 0 0 1px var(--ws-key); }
+  #screenForm .screen-more { display: none; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  #screenForm.more-open .screen-more { display: grid; }
+  #screenForm label { font-size: 12px; gap: 4px; }
+  #screenForm .screen-more [type="reset"] { grid-column: 1 / -1; justify-self: end; }
+  .ws-page:has(#screenForm) .ws-hero { padding: 14px 0 12px; }
+  .ws-page:has(#screenForm) .ws-hero h1 { font-size: 26px; }
+  .ws-page:has(#screenForm) .ws-hero p { display: none; }
   .ws-page input, .ws-page select, .watch-only #watchInput { font-size: 16px; }
 }
 

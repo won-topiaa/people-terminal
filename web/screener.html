@@ -18,6 +18,8 @@
   </header>
   <form class="ws-card ws-fields" id="screenForm">
     <label><span data-l="ko">종목명·코드</span><span data-l="en">Name or code</span><input id="screenQuery" type="search" autocomplete="off"></label>
+    <button type="button" class="text-btn screen-more-btn" id="screenMoreBtn" aria-controls="screenMore" aria-expanded="false"><span data-l="ko">필터</span><span data-l="en">Filters</span><span id="screenActive"></span></button>
+    <div class="screen-more" id="screenMore">
     <label><span data-l="ko">시장</span><span data-l="en">Market</span><select id="screenMarket"><option value="">전체</option><option>KOSPI</option><option>KOSDAQ</option></select></label>
     <label><span data-l="ko">최소 시총 (십억원)</span><span data-l="en">Min cap (₩bn)</span><input type="number" step="any" min="0" id="screenCap"></label>
     <label><span data-l="ko">최대 P/B (배)</span><span data-l="en">Max P/B (x)</span><input type="number" step="any" min="0" id="screenPb"></label>
@@ -25,6 +27,7 @@
     <label><span data-l="ko">최소 외국인 지분율 (%)</span><span data-l="en">Min foreign ownership (%)</span><input type="number" step="any" min="0" max="100" id="screenHold"></label>
     <label><span data-l="ko">외국인 5일 수급</span><span data-l="en">Foreign flow, 5 sessions</span><select id="screenFlow"><option value="">전체</option><option value="buy">순매수</option><option value="sell">순매도</option></select></label>
     <button class="text-btn" type="reset"><span data-l="ko">필터 초기화</span><span data-l="en">Clear filters</span></button>
+    </div>
   </form>
   <p id="screenStatus" class="muted" role="status"></p>
   <button type="button" id="screenRetry" class="text-btn" hidden><span data-l="ko">다시 시도</span><span data-l="en">Retry</span></button>
