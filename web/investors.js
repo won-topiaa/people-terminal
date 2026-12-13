@@ -74,10 +74,10 @@
     const managers = data.managers;
     const events = data.events.filter(e => managers.some(m => m.id === e.manager));
     $("#invManagers").replaceChildren(
-      h("button", {type: "button", "aria-pressed": !selected, onclick: () => { selected = ""; paint(); }, text: t("전체 대상", "All managers")}),
+      h("button", {type: "button", "aria-pressed": String(!selected), onclick: () => { selected = ""; paint(); }, text: t("전체 대상", "All managers")}),
       ...managers.map(m => {
         const count = events.filter(e => e.manager === m.id).length;
-        return h("button", {type: "button", "aria-pressed": selected === m.id, onclick: () => { selected = m.id; paint(); }},
+        return h("button", {type: "button", "aria-pressed": String(selected === m.id), onclick: () => { selected = m.id; paint(); }},
           h("strong", {text: label(m)}),
           h("small", {text: count ? t(`공시 ${count}건`, `${count} filings`) : t("공시 확인 안 됨", "No matching filing")}));
       }));

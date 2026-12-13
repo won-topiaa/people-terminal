@@ -279,6 +279,40 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual("투자자", page.locator("h1").inner_text())
         self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"))
 
+    def test_investor_manager_grid_is_compact_and_marks_selection(self):
+        self.investors = {"at": NOW, "status": "ready", "days": 90,
+            "source_url": "https://opendart.fss.or.kr/", "events": [],
+            "managers": [
+                {"id": "blackrock", "name": "블랙록", "name_en": "BlackRock"},
+                {"id": "vanguard", "name": "뱅가드", "name_en": "Vanguard"},
+                {"id": "fidelity", "name": "피델리티", "name_en": "Fidelity"},
+                {"id": "capital", "name": "캐피탈 그룹", "name_en": "Capital Group"},
+                {"id": "norges", "name": "노르웨이 중앙은행", "name_en": "Norges Bank"},
+                {"id": "franklin", "name": "프랭클린 템플턴", "name_en": "Franklin Templeton"}]}
+        page = self.page
+        for width in (320, 390, 760):
+            page.set_viewport_size({"width": width, "height": 844})
+            for language in ("ko", "en"):
+                page.goto(SITE + f"investors.html?lang={language}")
+                buttons = page.locator("#invManagers button")
+                buttons.nth(6).wait_for()
+                boxes = buttons.evaluate_all("(buttons) => buttons.map(b => b.getBoundingClientRect().toJSON())")
+                self.assertEqual(len({box["y"] for box in boxes}), 3)
+                self.assertTrue(all(44 <= box["height"] <= 90 for box in boxes))
+                self.assertLessEqual(page.locator("#invManagers").bounding_box()["height"], 270)
+                buttons.nth(5).click()
+                selected = page.locator('#invManagers button[aria-pressed="true"]')
+                self.assertEqual(selected.count(), 1)
+                self.assertIn(self.investors["managers"][4]["name" if language == "ko" else "name_en"],
+                              selected.inner_text())
+                self.assertEqual(selected.evaluate("b => getComputedStyle(b).borderTopWidth"), "3px")
+                self.assertEqual(buttons.first.evaluate("b => getComputedStyle(b).borderTopWidth"), "1px")
+                self.assertEqual(boxes, buttons.evaluate_all("(buttons) => buttons.map(b => b.getBoundingClientRect().toJSON())"))
+                buttons.first.click()
+                self.assertEqual(buttons.first.get_attribute("aria-pressed"), "true")
+                self.assertEqual(buttons.nth(5).get_attribute("aria-pressed"), "false")
+                self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+
     def test_investor_failure_never_shows_no_holdings(self):
         self.page.goto(SITE + "investors.html?lang=en")
         self.page.get_by_role("button", name="Retry", exact=True).wait_for()
