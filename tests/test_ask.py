@@ -116,8 +116,46 @@ class AskTest(unittest.TestCase):
         self.assertEqual(ko["earnings_today"][1]["materials"][0]["summary"], "Revenue rose.")
         self.assertEqual(en["earnings_today"][1]["company"], "Nvidia")
         rules = ask.system_blocks(None, "ko")[0]["text"]
-        self.assertIn("Dedicated quotes or valuation for individual US or other overseas stocks", rules)
+        self.assertIn("outside the 25 US companies", rules)
+        self.assertIn("Do not use web_search or infer its quote or valuation", rules)
         self.assertIn("Investors, Global liquidity and Politics pages", rules)
+
+    def test_lookup_supports_us_stock_details_and_rejects_other_overseas_stocks(self):
+        search = Mock(side_effect=[
+            [{"code": "AAPL.O", "nation": "USA"}],
+            [{"code": "IBM.N", "nation": "USA"}],
+        ])
+        domestic = Mock()
+        us_stock = Mock(side_effect=lambda query, results: (
+            {"code": "AAPL", "name": "애플", "name_en": "Apple", "price": 338.65, "per": "37.73배",
+             "pbr": "43.90배", "dividend_yield": "0.32%", "market_cap_usd": "4조 9,213억 USD"}
+            if query == "Apple" else None
+        ))
+        result = ask._lookup("Apple", search, domestic, us_stock)
+        self.assertEqual(result["code"], "AAPL")
+        self.assertNotIn("other_matches", result)
+        self.assertEqual(ask._stock_view(result, True)["per"], "37.73x")
+        unsupported = ask._lookup("IBM", search, domestic, us_stock)
+        self.assertTrue(unsupported["unsupported_overseas"])
+        self.assertIn("not enough data", ask._stock_view(unsupported, True)["note"])
+        domestic.assert_not_called()
+        self.assertEqual([call.args[0] for call in us_stock.call_args_list], ["Apple", "IBM"])
+
+    @patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"})
+    @patch("terminal.ask._HTTP.post")
+    def test_unlisted_overseas_stock_gets_fixed_insufficient_data_answer(self, post):
+        post.return_value = response(
+            [{"type": "tool_use", "id": "tool-1", "name": "stock_lookup", "input": {"query": "IBM"}}], "tool_use"
+        )
+        search = Mock(return_value=[{"code": "IBM.N", "nation": "USA"}])
+        us_stock = Mock(return_value=None)
+        events = []
+        result = ask.answer([{"role": "user", "content": "What is IBM's PER?"}], None, search, Mock(), "en",
+                            on_event=events.append, us_stock=us_stock)
+        self.assertIn("not enough terminal data", result["parts"][0]["text"])
+        self.assertEqual(post.call_count, 1)
+        self.assertEqual(events[-1], {"type": "text", "text": result["parts"][0]["text"]})
+        us_stock.assert_called_once()
 
     def test_stock_view_spells_out_fractional_won_amounts(self):
         data = {"code": "035720", "net": -75.7, "net5": 33.4,
@@ -252,7 +290,7 @@ class AskTest(unittest.TestCase):
         with patch.dict("os.environ", {"PT_AI_LOCAL": "0", "PT_AI_PUBLIC": "0", "ANTHROPIC_API_KEY": "test-key"}):
             self.assertFalse(client.get("/api/ask/status").json()["enabled"])
             self.assertEqual(client.post("/api/ask", json=question).status_code, 404)
-        def streamed(*args, on_event, on_cost, max_usd):
+        def streamed(*args, on_event, on_cost, max_usd, us_stock):
             on_event({"type": "text", "text": "O"})
             return {"parts": [{"text": "OK", "citations": []}]}
 
@@ -276,7 +314,7 @@ class AskTest(unittest.TestCase):
             rebinding = TestClient(server.app, base_url="http://evil.example", client=("127.0.0.1", 1234))
             self.assertEqual(rebinding.post("/api/ask", json=question).status_code, 404)
 
-    def streamed_with_cost(self, *args, on_event, on_cost, max_usd):
+    def streamed_with_cost(self, *args, on_event, on_cost, max_usd, us_stock):
         self.assertEqual(max_usd, ask_limits.RESERVE_USD)
         on_cost(0.01)
         return {"parts": [{"text": "OK", "citations": []}]}

@@ -75,6 +75,7 @@ from terminal import economic_calendar as ECON
 from terminal import spillover as SP
 from terminal import visits as VS
 from terminal import watch as WL
+from terminal import us_stocks as US
 from terminal import world as W
 from terminal import x_publisher as XP
 from terminal import earnings as EARN
@@ -833,7 +834,8 @@ def ask(body: AskIn, request: Request) -> JSONResponse | StreamingResponse:
         event: dict = {"type": "error", "error": "provider_error"}
         try:
             result = ASK.answer([turn.model_dump() for turn in turns], market, WL.search, stock, body.language,
-                                on_event=emit, on_cost=add, max_usd=AL.RESERVE_USD if who else None)
+                                on_event=emit, on_cost=add, max_usd=AL.RESERVE_USD if who else None,
+                                us_stock=US.lookup)
             ASK_ANSWERS.put(cache_key, result)
             event = {"type": "done", **result}
         except ASK.AskError as exc:
