@@ -87,7 +87,8 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 QUOTES_EVERY = 60
 NEWS_EVERY = 30 * 60
-# 해외 기사 AI가 실패했으면(대개 Gemini 504, 90초 가까이 걸린다) 30분 대신 이만큼 뒤 다시.
+# 해외 기사 AI가 실패했거나(대개 Gemini 504, 90초 가까이 걸린다) 못 읽은 출처가 있으면 30분 대신 이만큼 뒤 다시.
+# 서버 연결이 잠깐 끊겨 여러 출처가 한꺼번에 ConnectionError가 나도 오류 문구가 30분씩 남지 않게.
 # 같은 갱신 안에서 바로 다시 부르면 1분 시세 갱신이 3분까지 밀린다.
 WORLD_RETRY = 10 * 60
 STORE = S.CACHE / "briefing.json"  # 서버를 다시 켜도 마지막 브리핑을 이어 쓴다
@@ -248,7 +249,7 @@ def tick(now: datetime) -> None:
             log.warning("뉴스 수집 실패, 직전 뉴스 유지: %s", e)
 
     w = state["world"]
-    every = WORLD_RETRY if w and w.get("ai_error") else NEWS_EVERY
+    every = WORLD_RETRY if w and (w.get("ai_error") or w.get("errors")) else NEWS_EVERY
     if not w or (now - datetime.fromisoformat(w["at"])).total_seconds() >= every:
         try:
             fresh = W.world_top(now, prev=w)

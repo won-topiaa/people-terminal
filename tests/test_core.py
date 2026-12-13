@@ -1966,8 +1966,9 @@ class ServerTickTest(unittest.TestCase):
                 ):
                     stack.enter_context(mock.patch.object(mod, name, fn))
                 market = {"indices": [{"key": "KOSPI", "change_pct": 0.1}], "macro": [], "flows": [], "errors": []}
-                for ai_error, expected in ((None, 0), ("ServerError", 1)):
-                    world = {"at": start.isoformat(), "articles": [{"link": "x"}], "by": "ai", "errors": []}
+                for ai_error, errors, expected in ((None, [], 0), ("ServerError", [], 1),
+                                                   (None, ["Reuters: ConnectionError"], 1)):
+                    world = {"at": start.isoformat(), "articles": [{"link": "x"}], "by": "ai", "errors": errors}
                     if ai_error:
                         world["ai_error"] = ai_error
                     calls.clear()
