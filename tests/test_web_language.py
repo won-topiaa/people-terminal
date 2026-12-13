@@ -935,6 +935,13 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(nav.get_by_role("link", name="Backtest").get_attribute("href"), "backtest.html")
         self.assertEqual(nav.get_by_role("link", name="Groups").get_attribute("href"), "groups.html")
         self.assertEqual(nav.get_by_role("link", name="ETF sectors").get_attribute("href"), "etf.html")
+        liquidity = page.locator(".home-nav a[href='liquidity.html']")
+        self.assertEqual(liquidity.inner_text(), "Global liquidity")
+        self.assertEqual(page.locator(".ws-nav a[href='liquidity.html']").count(), 0)
+        page.locator("#languageBtn").click()
+        self.assertEqual(liquidity.inner_text(), "세계 유동성")
+        page.locator("#languageBtn").click()
+        self.assertEqual(liquidity.inner_text(), "Global liquidity")
 
         nav.get_by_role("link", name="Calendar").click()
         page.wait_for_url(SITE + "?lang=en#cal")
@@ -946,7 +953,7 @@ class WebLanguageTest(unittest.TestCase):
         self.assertFalse(page.locator(".home-nav").is_visible())
         self.assertTrue(page.locator("#m").get_by_role("link", name="On-chain").is_visible())
         self.assertTrue(page.locator("#m").get_by_role("link", name="Backtest").is_visible())
-        for name in ("Groups", "ETF sectors"):
+        for name in ("Groups", "ETF sectors", "Global liquidity"):
             self.assertTrue(page.locator("#m .m-pages").get_by_role("link", name=name).is_visible())
         page.set_viewport_size({"width": 320, "height": 700})
         self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 320)

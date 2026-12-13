@@ -2,7 +2,7 @@
 // Korean is the source language. Only authored interface copy and known indicator
 // names go through this catalog; articles and user-entered text stay untouched.
 const EN_COPY = {
-  "대시보드 카테고리": "Dashboard categories",
+  "대시보드 카테고리": "Dashboard categories", "세계 유동성": "Global liquidity",
   "이름 또는 티커 검색": "Search by name or ticker",
   "기준": "As of", "마지막 표본": "Last sample", "수집": "Fetched", "작성": "Written", "정리": "Updated", "마감": "Close:", "기준금리 기준": "Policy rate as of", "일정표 기준": "Calendar as of",
   "메뉴": "Menu", "카테고리": "Categories", "브리핑": "Briefing", "관심": "Watchlist", "시장": "Market", "뉴스": "News", "일정": "Calendar",

@@ -12,7 +12,6 @@
     ["watchlist", "왓치리스트", "Watchlist", "star", "./?view=watchlist"],
     ["discover", "발견", "Discover", "layers", "discover.html"],
     ["screener", "스크리너", "Screener", "search", "screener.html"],
-    ["liquidity", "세계 유동성", "Global liquidity", "chart", "liquidity.html"],
     ["politics", "정치", "Politics", "landmark", "politics.html"],
     ["community", "커뮤니티", "Community", "users", "community.html"],
   ];

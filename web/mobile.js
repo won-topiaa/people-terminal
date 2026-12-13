@@ -438,7 +438,7 @@ function renderMobile(d, auto = false) {
       h("nav", { class: "m-pages", "aria-label": t("페이지", "Pages") },
         TOSS ? null : h("a", { class: "m-page", href: "research.html", text: t("리서치") }),
         TOSS ? null : h("a", { class: "m-page", href: "onchain.html", text: t("온체인") }),
-        TOSS ? null : h("a", { class: "m-page", href: "liquidity.html", text: t("세계 유동성", "Global liquidity") }),
+        TOSS ? null : h("a", { class: "m-page", href: "liquidity.html", text: t("세계 유동성") }),
         h("a", { class: "m-page", href: "groups.html", text: t("그룹 지도") }),
         h("a", { class: "m-page", href: "etf.html", text: t("ETF 섹터") }),
         TOSS ? null : h("a", { class: "m-page m-backtest", href: "backtest.html", text: t("백테스트") }))),
