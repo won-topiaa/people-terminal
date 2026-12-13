@@ -16,7 +16,7 @@
 .pol-sector-chip:hover, .pol-sector-chip:focus-visible, .pol-sector-chip[aria-current] { border-color: var(--ws-key); }
 .pol-sector-chip[aria-current] { box-shadow: inset 0 0 0 1px var(--ws-key); }
 .pol-sector-chip b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
-.pol-sector-chip small { grid-area: 1 / 2; color: var(--muted); font: 600 12px var(--mono); }
+.pol-sector-chip small { color: var(--muted); font: 600 12px var(--mono); }
 .pol-bar { grid-column: 1 / -1; display: flex; gap: 2px; height: 6px; }
 .pol-bar i { min-width: 6px; border-radius: 2px; }
 .pol-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 14px; margin: 16px 0 4px; }
@@ -77,4 +77,5 @@ a.pol-sector:hover { text-decoration: underline; text-underline-offset: 3px; }
   .pol-sectors::-webkit-scrollbar { display: none; }
   .pol-sector-chip { flex: 0 0 auto; width: 132px; gap: 5px 6px; padding: 7px 9px; scroll-snap-align: start; }
   .pol-sector-chip b { font-size: 12px; }
+  .pol-sector-chip small { grid-area: 1 / 2; }
 }

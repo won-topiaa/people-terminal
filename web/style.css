@@ -1390,7 +1390,7 @@ html.landing-on.workspace .landing { top: var(--top-h); }
   .forum .ws-hero p { display: none; }
   .forum-layout { gap: 10px; }
   .forum-account { padding: 12px 14px; }
-  .forum-account > .ws-eyebrow, .forum-account.is-member #memberNote { display: none; }
+  .forum-account > .ws-eyebrow, .forum-account.is-named #memberNote { display: none; }
   .forum-account h2 { margin: 0 0 6px; font-size: 17px; }
   .forum-account #memberNote { margin: 0 0 8px; font-size: 13px; }
   .forum-account > .text-btn { margin: 0 4px 4px 0; }

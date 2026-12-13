@@ -41,7 +41,7 @@
   function account() {
     const member = session?.member;
     $("#memberTitle").textContent = member || t("토론 참여하기", "Join the discussion");
-    $(".forum-account").classList.toggle("is-member", !!member);
+    $(".forum-account").classList.toggle("is-named", !!member && !!session.named);
     $("#memberNote").textContent = accountFailed ? t("로그인 상태를 확인하지 못했습니다.", "Could not check your sign-in status.") :
       !session ? t("불러오는 중") : member ? (session.named ? t("이 이름으로 글과 댓글이 공개됩니다.", "Your posts and replies appear under this name.")
         : t("자동으로 정해진 이름입니다. '이름 바꾸기'로 직접 정할 수 있습니다.", "This name was assigned automatically. Use Change name to pick your own.")) :
