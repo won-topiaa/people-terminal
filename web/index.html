@@ -30,15 +30,15 @@
 <!-- 사이트 소개. 세션의 첫 방문(/)과 ?view=about에서 대시보드 위에 열린다. -->
 <section class="landing" id="landing" aria-labelledby="lpTitle">
   <div class="lp-hero">
-    <h1 id="lpTitle">한국 주식, 한눈에.</h1>
+    <h1 id="lpTitle">한국·미국 주식, 한눈에.</h1>
     <p class="lp-sub" id="lpSub"></p>
     <button type="button" class="lp-cta" data-lp-open id="lpOpen">터미널 열기</button>
     <a class="ws-demo-link" href="portfolio.html"><span data-l="ko">데모 포트폴리오 체험 →</span><span data-l="en">Try the demo portfolio →</span></a>
   </div>
   <div class="lp-ticker" id="lpTicker"><div class="lp-track" id="lpTrack"></div></div>
   <div class="lp-board">
-    <div class="lp-grid" id="lpGrid" aria-hidden="true"></div>
-    <div class="lp-cap" id="lpCap"></div>
+    <section class="lp-market"><div class="lp-cap" id="lpCap"></div><div class="lp-grid" id="lpGrid" aria-hidden="true"></div></section>
+    <section class="lp-market" id="lpUS" hidden><div class="lp-cap" id="lpCapUS"></div><div class="lp-grid" id="lpGridUS" aria-hidden="true"></div></section>
   </div>
   <div class="lp-foot" id="lpFoot"></div>
 </section>

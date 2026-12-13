@@ -452,24 +452,30 @@ class WebLanguageTest(unittest.TestCase):
         self.data = {**DATA, "leaders": {"KR": [
             {"name": "삼성전자", "name_en": "Samsung Electronics", "code": "005930", "price": 186700, "change_pct": 2.36},
             {"name": "SK하이닉스", "name_en": "SK hynix", "code": "000660", "price": 1253000, "change_pct": -1.2},
-            {"name": "기아", "name_en": "Kia", "code": "000270", "price": 120000, "change_pct": 0.0}], "US": []},
+            {"name": "기아", "name_en": "Kia", "code": "000270", "price": 120000, "change_pct": 0.0}], "US": [
+            {"name": "엔비디아", "name_en": "NVIDIA", "code": "NVDA", "price": 181.25, "change_pct": 1.5},
+            {"name": "애플", "name_en": "Apple", "code": "AAPL", "price": 271.4, "change_pct": -0.4}]},
             "flows": [{"market": "KOSPI", "date": "2026-11-24", "foreign": -5429, "rise": 432, "fall": 426}]}
 
         page.goto(SITE)
         landing = page.locator("#landing")
         landing.wait_for(state="visible")
         self.assertEqual(page.locator(".ws-brand").get_attribute("aria-current"), "page")
-        self.assertEqual(page.locator("#lpTitle").inner_text(), "한국 주식, 한눈에.")
+        self.assertEqual(page.locator("#lpTitle").inner_text(), "한국·미국 주식, 한눈에.")
         page.locator("#lpGrid .lp-cell").first.wait_for()
         self.assertEqual(page.locator("#lpGrid .lp-cell").count(), 3)
         self.assertIn("+2.36%", page.locator("#lpGrid").inner_text())
         self.assertIn("코스피", page.locator("#lpTrack .lp-run").first.inner_text())
         self.assertIn("상승 1 · 하락 1 · 보합 1", page.locator("#lpCap").inner_text())
+        self.assertEqual(page.locator("#lpGridUS .lp-cell").count(), 2)
+        self.assertIn("미국 시가총액 상위 2종목", page.locator("#lpCapUS").inner_text())
+        self.assertIn("$181.25", page.locator("#lpTrack .lp-run").first.inner_text())
         self.assertIn("코스피 외국인", page.locator("#lpFoot").inner_text())
         self.assertTrue(page.locator(".app").evaluate("el => el.inert"))
 
         page.locator("#languageBtn").click()
-        self.assertEqual(page.locator("#lpTitle").inner_text(), "Korean stocks, decoded.")
+        self.assertEqual(page.locator("#lpTitle").inner_text(), "Korean & US stocks, at a glance.")
+        self.assertIn("NVIDIA", page.locator("#lpGridUS").inner_text())
         self.assertIn("Samsung Electronics", page.locator("#lpGrid").inner_text())
         self.assertIn("1 up · 1 down · 1 flat", page.locator("#lpCap").inner_text())
         page.locator("#languageBtn").click()
@@ -479,6 +485,14 @@ class WebLanguageTest(unittest.TestCase):
                 page.set_viewport_size({"width": width, "height": height})
                 self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
                 self.assertLessEqual(page.locator("#lpOpen").bounding_box()["x"] + page.locator("#lpOpen").bounding_box()["width"], width)
+                kr, us = page.locator("#lpGrid").bounding_box(), page.locator("#lpGridUS").bounding_box()
+                if width >= 1000:
+                    self.assertAlmostEqual(kr["y"], us["y"], delta=1)
+                else:
+                    self.assertGreater(us["y"], kr["y"] + kr["height"])
+                    page.locator("#lpGridUS").scroll_into_view_if_needed()
+                    us = page.locator("#lpGridUS").bounding_box()
+                    self.assertLessEqual(us["y"] + us["height"], page.locator(".ws-links").bounding_box()["y"] + 1)
                 # 화면이 낮아도 흐르는 시세 띠가 줄어들어 글자 아래가 잘리지 않는다
                 scroll, client = page.locator("#lpTicker").evaluate("el => [el.scrollHeight, el.clientHeight]")
                 self.assertLessEqual(scroll, client)

@@ -22,7 +22,7 @@ function openTerminal(e) {
 }
 
 function paintLanding() {
-  $("#lpTitle").textContent = t("한국 주식, 한눈에.", "Korean stocks, decoded.");
+  $("#lpTitle").textContent = t("한국·미국 주식, 한눈에.", "Korean & US stocks, at a glance.");
   $("#lpSub").textContent = t("외국인 수급 · 공시 · 반도체 지표를 원문 출처와 함께.",
     "Foreign flows, filings and chip data — with the original sources.");
   $("#lpOpen").textContent = t("대시보드 열기", "Open dashboard");
@@ -37,25 +37,30 @@ function renderLanding(d) {
   const idx = (d.indices || []).filter((q) => ["KOSPI", "KOSDAQ", ".INX", ".IXIC"].includes(q.key))
     .map((q) => tickItem(t(q.name), fmt(q.value), q.change_pct));
   const fx = (d.macro || []).filter((q) => q.key === "usdkrw").map((q) => tickItem(t("원/달러", "USD/KRW"), fmt(q.value, 1), q.change_pct));
-  const leaders = ((d.leaders || {}).KR || []);
-  const stocks = leaders.slice(0, 10).map((r) => tickItem(nameOf(r), fmt(r.price, 0), r.change_pct));
+  const leaders = ((d.leaders || {}).KR || []), us = ((d.leaders || {}).US || []);
+  const stocks = [...leaders.slice(0, 8).map((r) => tickItem(nameOf(r), fmt(r.price, 0), r.change_pct)),
+    ...us.slice(0, 6).map((r) => tickItem(nameOf(r), `$${fmt(r.price, 2)}`, r.change_pct))];
   const items = [...idx, ...fx, ...stocks];
   // 끊김 없이 흐르게 같은 줄을 두 번(두 번째는 읽기 프로그램에서 숨김)
   $("#lpTrack").replaceChildren(h("span", { class: "lp-run" }, ...items),
     h("span", { class: "lp-run", "aria-hidden": "true" }, ...items.map((x) => x.cloneNode(true))));
 
-  $("#lpGrid").replaceChildren(...leaders.map((r) => {
-    const p = r.change_pct ?? 0, mix = p === 0 ? 0 : Math.round(22 + Math.min(Math.abs(p) / 4, 1) * 66);
-    const bg = mix ? `color-mix(in srgb, var(--heat-${p > 0 ? "up" : "down"}) ${mix}%, var(--tile))` : "var(--tile)";
-    return h("span", { class: `lp-cell ${mix > 45 ? "light" : ""}`, style: `background:${bg}`, title: `${nameOf(r)} ${pct(r.change_pct)}` },
-      h("i", { text: nameOf(r) }), h("b", { text: pct(r.change_pct) }));
-  }));
-  const up = leaders.filter((r) => r.change_pct > 0).length, down = leaders.filter((r) => r.change_pct < 0).length;
-  const flat = leaders.filter((r) => r.change_pct === 0).length;  // 보합(0.00%)도 세어야 합계가 맞는다
   const quoted = stampText(d.updated?.quotes);
-  $("#lpCap").replaceChildren(
-    h("b", { text: t(`코스피 시가총액 상위 ${leaders.length}종목`, `Top ${leaders.length} Korean stocks by market cap`) }),
-    h("span", { text: [t(`상승 ${up} · 하락 ${down}${flat ? ` · 보합 ${flat}` : ""}`, `${up} up · ${down} down${flat ? ` · ${flat} flat` : ""}`), quoted && t(`${quoted} 수집`, `as of ${quoted}`)].filter(Boolean).join(" · ") }));
+  const board = (rows, grid, cap, ko, en) => {
+    $(grid).replaceChildren(...rows.map((r) => {
+      const p = r.change_pct ?? 0, mix = p === 0 ? 0 : Math.round(22 + Math.min(Math.abs(p) / 4, 1) * 66);
+      const bg = mix ? `color-mix(in srgb, var(--heat-${p > 0 ? "up" : "down"}) ${mix}%, var(--tile))` : "var(--tile)";
+      return h("span", { class: `lp-cell ${mix > 45 ? "light" : ""}`, style: `background:${bg}`, title: `${nameOf(r)} ${pct(r.change_pct)}` },
+        h("i", { text: nameOf(r) }), h("b", { text: pct(r.change_pct) }));
+    }));
+    const up = rows.filter((r) => r.change_pct > 0).length, down = rows.filter((r) => r.change_pct < 0).length;
+    const flat = rows.filter((r) => r.change_pct === 0).length;  // 보합(0.00%)도 세어야 합계가 맞는다
+    $(cap).replaceChildren(h("b", { text: t(ko, en) }),
+      h("span", { text: [t(`상승 ${up} · 하락 ${down}${flat ? ` · 보합 ${flat}` : ""}`, `${up} up · ${down} down${flat ? ` · ${flat} flat` : ""}`), quoted && t(`${quoted} 수집`, `as of ${quoted}`)].filter(Boolean).join(" · ") }));
+  };
+  board(leaders, "#lpGrid", "#lpCap", `코스피 시가총액 상위 ${leaders.length}종목`, `Top ${leaders.length} Korean stocks by market cap`);
+  $("#lpUS").hidden = !us.length;
+  board(us, "#lpGridUS", "#lpCapUS", `미국 시가총액 상위 ${us.length}종목`, `Top ${us.length} US stocks by market cap`);
 
   const kospi = (d.flows || []).find((f) => f.market === "KOSPI");
   const filings = (d.filings?.items || []).length;
