@@ -1285,6 +1285,97 @@ class WebLanguageTest(unittest.TestCase):
         page.locator("#watchEdit").click()
         self.assertFalse(page.locator(".watch-card-controls").first.is_visible())
 
+    def test_watchlist_cards_drag_without_editing_and_keep_links_clickable(self):
+        page = self.page
+        items = [{"kind": "ind", "code": "ind:base", "name": "기준금리"},
+                 {"kind": "ind", "code": "ind:KOSPI", "name": "코스피"},
+                 {"code": STOCK["code"], "name": STOCK["name"], "market": "KOSPI"}]
+        page.add_init_script(f"if (!localStorage.getItem('pt.watch.v1')) localStorage.setItem('pt.watch.v1', {json.dumps(json.dumps(items))})")
+        page.route("**/api/quotes?*", lambda route: route.fulfill(json=[{**STOCK, "url": "stock.html?code=017670"}]))
+        page.goto(SITE + "?view=watchlist&lang=en")
+        stock = page.locator(f'.watch-card[data-watch-code="{STOCK["code"]}"]')
+        title = stock.locator("h3 a")
+        title.wait_for()
+        title.drag_to(page.locator('.watch-card[data-watch-code="ind:base"]'))
+        expected = [STOCK["code"], "ind:base", "ind:KOSPI"]
+        self.assertEqual(page.locator("#watchTbl .watch-card").evaluate_all("(cards) => cards.map(c => c.dataset.watchCode)"), expected)
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('pt.watch.v1')).map(c => c.code)"), expected)
+        self.assertEqual(page.locator("#watchEdit").get_attribute("aria-pressed"), "false")
+        self.assertFalse(stock.locator(".watch-card-controls").is_visible())
+        stock.drag_to(page.locator("#watchT"))
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('pt.watch.v1')).map(c => c.code)"), expected)
+        page.reload()
+        title.wait_for()
+        self.assertEqual(page.locator("#watchTbl .watch-card").evaluate_all("(cards) => cards.map(c => c.dataset.watchCode)"), expected)
+        title.click()
+        page.wait_for_url(SITE + "stock.html?code=017670")
+
+    def test_mobile_watchlist_long_press_drag_preserves_scrolling_and_taps(self):
+        page = self.page
+        codes = ["base", "KOSPI", "usd", "fg_cnn", "semi", "btc", "us10y", "cpi", "apt"]
+        items = [{"kind": "ind", "code": f"ind:{code}", "name": code} for code in codes]
+        items.append({"code": STOCK["code"], "name": STOCK["name"], "market": "KOSPI"})
+        page.add_init_script(f"if (!localStorage.getItem('pt.watch.v1')) localStorage.setItem('pt.watch.v1', {json.dumps(json.dumps(items))})")
+        page.route("**/api/quotes?*", lambda route: route.fulfill(json=[{**STOCK, "url": "stock.html?code=017670"}]))
+        page.set_viewport_size({"width": 390, "height": 480})
+        session = page.context.new_cdp_session(page)
+        self.addCleanup(session.detach)
+        session.send("Emulation.setTouchEmulationEnabled", {"enabled": True})
+        page.goto(SITE + "?view=watchlist&lang=en")
+        page.wait_for_function("document.querySelectorAll('#watchTbl .watch-card').length === 10")
+        saved = lambda: page.evaluate("JSON.parse(localStorage.getItem('pt.watch.v1')).map(c => c.code)")
+        original = saved()
+        base = page.locator('.watch-card[data-watch-code="ind:base"]')
+        kospi = page.locator('.watch-card[data-watch-code="ind:KOSPI"]')
+        center = lambda card: card.evaluate("""card => {
+            const r = card.getBoundingClientRect(); return {x: r.x + r.width/2, y: r.y + r.height/2};
+        }""")
+        def touch(kind, point=None):
+            session.send("Input.dispatchTouchEvent", {"type": kind,
+                         "touchPoints": [{"id": 1, **point}] if point else []})
+
+        start = center(base)
+        touch("touchStart", start)
+        touch("touchMove", {**start, "y": start["y"] - 70})
+        touch("touchEnd")
+        page.wait_for_function("scrollY > 0")
+        self.assertEqual(page.locator(".watch-drag-preview").count(), 0)
+        self.assertEqual(saved(), original)
+        page.evaluate("window.scrollTo(0, 0)")
+
+        touch("touchStart", center(base))
+        page.wait_for_function("document.querySelector('.watch-drag-preview')")
+        self.assertEqual(page.locator("#watchEdit").get_attribute("aria-pressed"), "false")
+        self.assertLess(base.bounding_box()["width"], 200)
+        page.evaluate("renderWatch()")
+        self.assertTrue(base.evaluate("card => card.classList.contains('dragging')"))
+        touch("touchMove", {"x": 100, "y": 414})
+        page.wait_for_function("scrollY > 0")
+        touch("touchCancel")
+        self.assertEqual(page.locator(".watch-drag-preview").count(), 0)
+        self.assertEqual(page.locator(".watch-card.dragging, .watch-card.drop-target").count(), 0)
+        self.assertEqual(saved(), original)
+        page.evaluate("window.scrollTo(0, 0)")
+
+        touch("touchStart", center(base))
+        page.wait_for_function("document.querySelector('.watch-drag-preview')")
+        touch("touchMove", center(kospi))
+        self.assertTrue(kospi.evaluate("card => card.classList.contains('drop-target')"))
+        self.assertEqual(page.evaluate("scrollY"), 0)
+        touch("touchEnd")
+        expected = ["ind:KOSPI", "ind:base", *original[2:]]
+        self.assertEqual(saved(), expected)
+        self.assertEqual(page.locator(".watch-drag-preview").count(), 0)
+        page.reload()
+        page.wait_for_function("document.querySelectorAll('#watchTbl .watch-card').length === 10")
+        self.assertEqual(page.locator("#watchTbl .watch-card").evaluate_all("(cards) => cards.map(c => c.dataset.watchCode)"), expected)
+        page.set_viewport_size({"width": 390, "height": 844})
+        title = page.locator(f'.watch-card[data-watch-code="{STOCK["code"]}"] h3 a')
+        title.wait_for()
+        touch("touchStart", center(title))
+        touch("touchEnd")
+        page.wait_for_url(SITE + "stock.html?code=017670")
+
     def test_community_public_read_is_localized_and_renders_user_text_safely(self):
         page = self.page
         page.set_viewport_size({"width": 320, "height": 740})

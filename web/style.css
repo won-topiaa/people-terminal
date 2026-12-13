@@ -1474,13 +1474,16 @@ html.watch-only:not(.disguise-on) body .app { display: block !important; }
   padding: 16px;
   background: radial-gradient(ellipse at top right, color-mix(in srgb, var(--ws-key) 8%, transparent), transparent 65%), var(--surface);
   border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 2px 4px light-dark(#101c1910, #0002);
-  transition: border-color .15s, box-shadow .15s; }
+  transition: border-color .15s, box-shadow .15s; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .watch-card.wide { grid-column: span 4; }
 .watch-card.with-chart { min-height: 240px; }
 .watch-card:hover { border-color: var(--line-2); }
+.watch-card button, .watch-card h3 a { -webkit-touch-callout: none; }
 .watch-card:focus-visible { outline: 2px solid var(--ws-key); outline-offset: 3px; }
 .watch-card.dragging { opacity: .5; }
 .watch-card.drop-target { border-color: var(--ws-key); box-shadow: 0 0 0 2px var(--ws-key); }
+.watch-drag-preview { position: fixed; top: 0; left: 0; z-index: 2000; pointer-events: none; margin: 0;
+  opacity: .95; border-color: var(--ws-key); box-shadow: 0 12px 30px #0004; cursor: grabbing; }
 .watch-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .watch-card-head > div { min-width: 0; }
 .watch-category { display: block; margin-bottom: 5px; font-size: 11px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }

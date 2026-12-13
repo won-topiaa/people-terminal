@@ -564,7 +564,7 @@ function saveWatch() {
     return false;
   }
 }
-let WATCH = loadWatch(), watchQuotes = {}, msgTimer = null, watchEditing = false, watchDragging = null;
+let WATCH = loadWatch(), watchQuotes = {}, msgTimer = null, watchEditing = false, watchDragging = null, watchTouch = null;
 const isWatched = (code) => WATCH.some((w) => w.code === code);
 
 async function refreshWatch(auto = false) {
@@ -614,6 +614,123 @@ function setWatchEditing(editing) {
   watchEditing = editing;
   renderWatch();
 }
+function clearWatchDrag() {
+  watchDragging = null;
+  document.querySelectorAll("#watchTbl .watch-card").forEach((el) => el.classList.remove("dragging", "drop-target"));
+}
+function bindWatchTouch() {
+  const grid = $("#watchTbl");
+  let frame = null, blockClickUntil = 0;
+  const bounds = () => {
+    const top = $(".ws-nav").getBoundingClientRect().bottom;
+    const menu = $(".ws-links").getBoundingClientRect();
+    return { top, bottom: menu.top > top && menu.top < innerHeight ? menu.top : innerHeight };
+  };
+  const finish = (drop = false) => {
+    const touch = watchTouch;
+    if (!touch) return;
+    clearTimeout(touch.timer);
+    cancelAnimationFrame(frame);
+    frame = null;
+    watchTouch = null;
+    if (!touch.active) return;
+    touch.preview.remove();
+    clearWatchDrag();
+    blockClickUntil = Date.now() + 500;
+    if (drop && touch.target) moveWatch(touch.code, touch.target.dataset.watchCode);
+    else renderWatch();
+  };
+  const track = () => {
+    const touch = watchTouch;
+    if (!touch?.active) return;
+    touch.preview.style.transform = `translate3d(${touch.x - touch.dx}px, ${touch.y - touch.dy - 8}px, 0)`;
+    const { top, bottom } = bounds();
+    const hit = document.elementFromPoint(touch.x, Math.max(top + 1, Math.min(touch.y, bottom - 1)));
+    const card = hit?.closest("#watchTbl .watch-card");
+    const target = card && card.dataset.watchCode !== touch.code ? card : null;
+    if (touch.target !== target) {
+      touch.target?.classList.remove("drop-target");
+      touch.target = target;
+      target?.classList.add("drop-target");
+    }
+  };
+  const scroll = () => {
+    const touch = watchTouch;
+    if (!touch?.active) return;
+    const { top, bottom } = bounds();
+    if (touch.y < top + 40) window.scrollBy(0, -8);
+    else if (touch.y > bottom - 40) window.scrollBy(0, 8);
+    track();
+    frame = requestAnimationFrame(scroll);
+  };
+  grid.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1 || watchDragging) { finish(); return; }
+    finish();
+    blockClickUntil = 0;
+    const card = e.target.closest(".watch-card");
+    if (!card || (e.target.closest("button") && !e.target.closest(".watch-handle"))) return;
+    const point = e.touches[0];
+    const touch = watchTouch = { code: card.dataset.watchCode, id: point.identifier, card,
+      x: point.clientX, y: point.clientY, startX: point.clientX, startY: point.clientY, active: false, target: null };
+    touch.timer = setTimeout(() => {
+      if (watchTouch !== touch || !card.isConnected) { finish(); return; }
+      const box = card.getBoundingClientRect();
+      touch.dx = touch.x - box.left;
+      touch.dy = touch.y - box.top;
+      touch.preview = card.cloneNode(true);
+      touch.preview.classList.add("watch-drag-preview");
+      touch.preview.removeAttribute("data-watch-code");
+      touch.preview.setAttribute("aria-hidden", "true");
+      touch.preview.inert = true;
+      touch.preview.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
+      touch.preview.style.width = `${box.width}px`;
+      touch.preview.style.height = `${box.height}px`;
+      document.body.append(touch.preview);
+      touch.active = true;
+      watchDragging = touch.code;
+      card.classList.add("dragging");
+      track();
+      frame = requestAnimationFrame(scroll);
+    }, 350);
+  }, { passive: true });
+  grid.addEventListener("touchmove", (e) => {
+    const touch = watchTouch;
+    if (!touch) return;
+    const point = [...e.touches].find((p) => p.identifier === touch.id);
+    if (!point || e.touches.length !== 1) { finish(); return; }
+    touch.x = point.clientX;
+    touch.y = point.clientY;
+    if (!touch.active) {
+      if (Math.hypot(touch.x - touch.startX, touch.y - touch.startY) > 10) finish();
+      return;
+    }
+    if (!e.cancelable) { finish(); return; }
+    e.preventDefault();
+    track();
+  }, { passive: false });
+  grid.addEventListener("touchend", (e) => {
+    if (!watchTouch) return;
+    const point = [...e.changedTouches].find((p) => p.identifier === watchTouch.id);
+    if (!point) return;
+    if (watchTouch.active) {
+      watchTouch.x = point.clientX;
+      watchTouch.y = point.clientY;
+      track();
+      e.preventDefault();
+    }
+    finish(true);
+  }, { passive: false });
+  grid.addEventListener("touchcancel", () => finish(), { passive: true });
+  grid.addEventListener("contextmenu", (e) => { if (watchTouch) e.preventDefault(); });
+  grid.addEventListener("click", (e) => {
+    if (Date.now() >= blockClickUntil) return;
+    blockClickUntil = 0;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+  window.addEventListener("blur", () => finish());
+  document.addEventListener("visibilitychange", () => { if (document.hidden) finish(); });
+}
 function watchCard(w, index) {
   const v = watchView(w), values = (v.spark || []).filter(Number.isFinite), chart = values.length >= 2;
   const wide = chart || w.kind !== "ind" || v.name.length > 24 || String(v.value).length > 12;
@@ -623,20 +740,27 @@ function watchCard(w, index) {
     if (target) moveWatch(w.code, target.code);
   };
   const card = h("article", { class: `watch-card${wide ? " wide" : ""}${chart ? " with-chart" : ""}`,
-    role: "listitem", tabindex: "-1", "data-watch-code": w.code, "aria-labelledby": title,
+    role: "listitem", tabindex: "-1", draggable: "true", "data-watch-code": w.code, "aria-labelledby": title,
+    ondragstart: (e) => {
+      if (watchTouch || (e.target.closest("button") && !e.target.closest(".watch-handle"))) { e.preventDefault(); return; }
+      watchDragging = w.code;
+      e.dataTransfer.setData("text/plain", w.code);
+      e.dataTransfer.effectAllowed = "move";
+      card.classList.add("dragging");
+    },
+    ondragend: () => { clearWatchDrag(); renderWatch(); },
     ondragover: (e) => {
-      if (!watchEditing || !watchDragging || watchDragging === w.code) return;
+      if (!watchDragging || watchDragging === w.code) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
       card.classList.add("drop-target");
     },
     ondragleave: (e) => { if (!card.contains(e.relatedTarget)) card.classList.remove("drop-target"); },
     ondrop: (e) => {
-      if (!watchEditing || !watchDragging) return;
+      if (!watchDragging) return;
       e.preventDefault();
       const code = watchDragging;
-      watchDragging = null;
-      card.classList.remove("drop-target");
+      clearWatchDrag();
       moveWatch(code, w.code);
     },
   },
@@ -653,17 +777,6 @@ function watchCard(w, index) {
     h("div", { class: "watch-card-controls", hidden: !watchEditing },
       h("button", { type: "button", class: "watch-move watch-handle", draggable: "true", "data-watch-move": "drag",
         "aria-label": t(`${v.name} 카드 끌어서 이동`, `Drag ${v.name} card to move`),
-        ondragstart: (e) => {
-          if (!watchEditing) { e.preventDefault(); return; }
-          watchDragging = w.code;
-          e.dataTransfer.setData("text/plain", w.code);
-          e.dataTransfer.effectAllowed = "move";
-          card.classList.add("dragging");
-        },
-        ondragend: () => {
-          watchDragging = null;
-          document.querySelectorAll(".watch-card").forEach((el) => el.classList.remove("dragging", "drop-target"));
-        },
       }, icon("grip")),
       h("button", { type: "button", class: "watch-move", "data-watch-move": "-1", disabled: index === 0,
         "aria-label": t(`${v.name} 이전 칸으로 이동`, `Move ${v.name} to the previous position`),
@@ -674,6 +787,7 @@ function watchCard(w, index) {
   return card;
 }
 function renderWatch() {
+  if (watchDragging) return;
   if (!TOSS) $("#deskWatch").textContent = WATCH.length
     ? t(`저장한 종목·지표 ${WATCH.length}개`, `${WATCH.length} saved ${WATCH.length === 1 ? "item" : "items"}`)
     : t("관심 종목과 지표를 추가하세요", "Add stocks and indicators to follow");
@@ -1724,6 +1838,7 @@ bindSearch($("#q"), $("#qResults"), (it) => { addWatch(it); pickPanel("watch"); 
 bindSearch($("#watchInput"), $("#watchResults"), addWatch, searchInd);
 $("#watchAdd").addEventListener("click", () => toggleWatchSearch($("#watchSearch").hidden));
 $("#watchEdit").addEventListener("click", () => setWatchEditing(!watchEditing));
+if (watchOnly) bindWatchTouch();
 document.addEventListener("keydown", (e) => {
   if (e.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && !$("#topSearch").hidden
       && getComputedStyle($("#topSearch")).display !== "none") { e.preventDefault(); $("#q").focus(); }
