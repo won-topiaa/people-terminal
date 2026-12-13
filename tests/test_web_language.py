@@ -1014,10 +1014,15 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(nav.get_by_role("link", name="Groups").get_attribute("href"), "groups.html")
         self.assertEqual(nav.get_by_role("link", name="ETF sectors").get_attribute("href"), "etf.html")
         liquidity = page.locator(".home-nav a[href='liquidity.html']")
+        investors = page.locator(".home-nav a[href='investors.html']")
         self.assertEqual(liquidity.inner_text(), "Global liquidity")
+        self.assertEqual(investors.inner_text(), "Investors")
+        self.assertTrue(investors.is_visible())
         self.assertEqual(page.locator(".ws-nav a[href='liquidity.html']").count(), 0)
+        self.assertEqual(page.locator(".ws-nav a[href='investors.html']").count(), 0)
         page.locator("#languageBtn").click()
         self.assertEqual(liquidity.inner_text(), "세계 유동성")
+        self.assertEqual(investors.inner_text(), "투자자")
         page.locator("#languageBtn").click()
         self.assertEqual(liquidity.inner_text(), "Global liquidity")
 
@@ -1049,6 +1054,36 @@ class WebLanguageTest(unittest.TestCase):
                 for href in ("groups.html", "etf.html"):
                     self.assertTrue(top.locator(f"a.tb-page[href='{href}']").is_visible())
 
+    def test_investors_opens_from_dashboard_on_mobile_and_tablet(self):
+        page = self.page
+        for width, menu in ((320, "#m .m-pages"), (390, "#m .m-pages"), (740, ".home-main .tb-nav")):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 740})
+                page.goto(SITE + "?view=terminal&lang=en")
+                page.locator(menu).get_by_role("link", name="Investors").click()
+                page.wait_for_url(SITE + "investors.html")
+                page.get_by_role("heading", name="Investors", exact=True).wait_for()
+                links = page.locator(".ws-links a")
+                self.assertEqual(links.count(), 7)
+                active = page.locator('.ws-links a[aria-current="page"]')
+                self.assertEqual(active.inner_text(), "Dashboard")
+                bounds = links.evaluate_all("""links => links.map(link => {
+                    const cell = link.getBoundingClientRect();
+                    const label = link.querySelector("span");
+                    const range = document.createRange();
+                    range.selectNodeContents(label);
+                    const text = range.getBoundingClientRect();
+                    return [cell.x, cell.right, text.x, text.right];
+                })""")
+                self.assertAlmostEqual(bounds[0][0], 0, delta=1)
+                self.assertAlmostEqual(bounds[-1][1], width, delta=1)
+                for left, right, text_left, text_right in bounds:
+                    self.assertGreaterEqual(text_left, left - 0.5)
+                    self.assertLessEqual(text_right, right + 0.5)
+                active.click()
+                page.wait_for_url(SITE + "?view=terminal")
+                self.assertTrue(page.locator(menu).get_by_role("link", name="Investors").is_visible())
+
     def test_workspace_watchlist_shares_existing_data_and_mobile_menu(self):
         page = self.page
         page.goto(SITE + "?view=terminal&lang=en")
@@ -1063,10 +1098,9 @@ class WebLanguageTest(unittest.TestCase):
         page.locator("#watchTbl .del").click()
         self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('pt.watch.v1'))"), [])
         self.assertTrue(page.locator("#watchInput").is_visible())
-        self.assertEqual(workspace.locator(".ws-links a:visible").count(), 8)
+        self.assertEqual(workspace.locator(".ws-links a:visible").count(), 7)
         self.assertEqual(workspace.locator(".ws-links").bounding_box()["y"], 664)
         self.assertEqual(workspace.get_by_role("link", name="Community").get_attribute("href"), "community.html")
-        self.assertEqual(workspace.get_by_role("link", name="Investors").get_attribute("href"), "investors.html")
         workspace.get_by_role("link", name="About Workers Terminal").click()
         self.assertTrue(page.locator("#landing").is_visible())
         page.locator("#lpOpen").click()
@@ -1187,7 +1221,7 @@ class WebLanguageTest(unittest.TestCase):
         issues = page.locator("#polIssues article")
         issues.first.wait_for()
         workspace = page.get_by_role("navigation", name="Workspace", exact=True)
-        self.assertEqual(workspace.locator(".ws-links a:visible").count(), 8)
+        self.assertEqual(workspace.locator(".ws-links a:visible").count(), 7)
         self.assertEqual(page.locator(".ws-links a[aria-current]").inner_text(), "Politics")
         self.assertIn("AI digest · 170 headlines in the last 24 hours · Yonhap, Google News search", page.locator("#polStatus").inner_text())
         self.assertEqual(issues.count(), 3)
