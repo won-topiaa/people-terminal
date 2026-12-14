@@ -71,7 +71,7 @@ def refresh_soon(now: datetime) -> None:
     global _running, _tried, _failed
     _load()
     with _lock:
-        if _running or (_tried and now - _tried < timedelta(hours=1 if _failed else 24)):
+        if _running or (_tried and now - _tried < (timedelta(minutes=10) if _failed else timedelta(hours=24))):
             return
         _running, _tried = True, now
 

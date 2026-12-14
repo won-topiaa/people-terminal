@@ -33,7 +33,7 @@ TOP = 50
 DAYS = 7               # 화면에 싣는 기간
 KEEP = 14              # 파일에 두는 기간
 EVERY = timedelta(minutes=20)
-RETRY = timedelta(minutes=20)
+RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
 SHOW = 30              # 화면에 싣는 개수
 BODY = 2500            # AI에 보내는 본문 글자 수
 ASK = 12               # 한 번에 묻는 공시 수
@@ -279,7 +279,7 @@ def stale(now: datetime) -> bool:
     if _tried and now - _tried < RETRY:
         return False
     try:
-        return now - datetime.fromisoformat(_DATA["at"]) >= EVERY
+        return now - datetime.fromisoformat(_DATA["at"]) >= (RETRY if _DATA.get("errors") else EVERY)
     except (TypeError, KeyError, ValueError):
         return True
 

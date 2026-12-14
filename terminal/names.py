@@ -28,7 +28,7 @@ log = logging.getLogger("terminal.names")
 PATH = S.CACHE / "names_en.json"
 BATCH = 80              # 한 번에 묻는 이름 수
 EVERY = 10 * 60         # 묻고 난 뒤 다음 묻기까지(새 이름이 조금씩 생겨도 자주 부르지 않게)
-RETRY = 30 * 60         # 실패하면
+RETRY = 10 * 60         # 실패하면(성공하면 원래 주기)
 HANGUL = re.compile(r"[가-힣ㄱ-ㆎ]")
 
 SEED = {

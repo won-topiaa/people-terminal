@@ -17,6 +17,7 @@ SITE = "https://tradingeconomics.com/calendar"
 PATH = S.CACHE / "economic-calendar.json"
 COUNTRIES = {"United States": "US", "South Korea": "KR"}
 INTERVAL = timedelta(minutes=15)
+RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
 _lock = threading.Lock()
 _data: dict = {}
 _loaded = False
@@ -116,7 +117,7 @@ def refresh_soon(now: datetime) -> None:
         return
     _load()
     with _lock:
-        if _running or (_tried and now - _tried < INTERVAL):
+        if _running or (_tried and now - _tried < (RETRY if _failed else INTERVAL)):
             return
         _running, _tried = True, now
 

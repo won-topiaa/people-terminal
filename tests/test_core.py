@@ -1122,14 +1122,14 @@ class UsLifeTest(unittest.TestCase):
             self.assertEqual(got["us_prices"]["cpi"]["value"], 1)             # 못 받으면 직전 값
             self.assertIn("미국 물가: BlsError", got["errors"])
             n = calls["bls"]
-            clock.t += 59 * 60
+            clock.t += 9 * 60
             got = L.collect(today)
-            self.assertEqual(calls["bls"], n)                                 # 1시간 안엔 다시 안 감(한도 보호)
+            self.assertEqual(calls["bls"], n)                                 # 10분 안엔 다시 안 감
             self.assertIn("미국 물가: BlsError", got["errors"])               # 화면엔 계속 알림
             fail["bls"] = False
             clock.t += 2 * 60
             got = L.collect(today)
-            self.assertEqual((calls["bls"], got["us_prices"]["cpi"]["value"]), (n + 1, n + 1))  # 1시간 뒤 다시 받음
+            self.assertEqual((calls["bls"], got["us_prices"]["cpi"]["value"]), (n + 1, n + 1))  # 10분 뒤 다시 받음
             self.assertNotIn("미국 물가: BlsError", got["errors"])
             self.assertEqual(set(L.stamps()) >= {"미국 기준금리", "미국 물가", "환율"}, True)
             # 다시 켠 뒤(메모리 캐시가 빈 상태): 6시간 안이면 BLS에 묻지 않고 파일 값, 실패해도 파일의 마지막 값
@@ -1151,7 +1151,7 @@ class UsLifeTest(unittest.TestCase):
             L._CACHE.clear(); L._FAILED.clear()
 
     def test_retry_after(self):
-        self.assertEqual([L.retry_after(t) for t in (50, 600, 3 * 3600, 6 * 3600)], [50, 100, 1800, 3600])
+        self.assertEqual([L.retry_after(t) for t in (50, 600, 3 * 3600, 6 * 3600)], [50, 600, 600, 600])
 
     def test_us_rates_panel(self):
         from terminal import build
@@ -1827,9 +1827,11 @@ class EarningsTest(unittest.TestCase):
             self.assertFalse(EARN.stale(at("2026-11-22T15:59")))                  # 10:00에 받음, 6시간 안
             self.assertTrue(EARN.stale(at("2026-11-22T16:00")))
             EARN._DATA = {**EARN._DATA, "errors": ["실적(미국) 1일 못 읽음: TimeoutError"]}
-            self.assertTrue(EARN.stale(at("2026-11-22T10:30")))                   # 못 받은 게 있으면 30분 뒤
+            self.assertFalse(EARN.stale(at("2026-11-22T10:09")))
+            self.assertTrue(EARN.stale(at("2026-11-22T10:10")))                   # 못 받은 게 있으면 10분 뒤
             EARN._tried = at("2026-11-22T16:10")
-            self.assertFalse(EARN.stale(at("2026-11-22T16:30")))                  # 마지막 시도 30분 안엔 다시 안 감
+            self.assertFalse(EARN.stale(at("2026-11-22T16:19")))                  # 마지막 시도 10분 안엔 다시 안 감
+            self.assertTrue(EARN.stale(at("2026-11-22T16:20")))
         finally:
             EARN._tried = saved
 
@@ -2035,6 +2037,93 @@ class ServerTickTest(unittest.TestCase):
         finally:
             server.state.clear()
             server.state.update(old_state)
+
+    def test_market_news_failure_retries_in_ten_minutes_then_normal_cycle(self):
+        import server
+        from contextlib import ExitStack
+        from datetime import timedelta
+        from unittest import mock
+        start = datetime(2026, 11, 19, 10, 0, tzinfo=KST)
+        calls, fail = [], [True]
+
+        def news(mode):
+            calls.append(mode)
+            if fail[0]:
+                raise ConnectionError("Google News paused after 429")
+            return [{"title": "t"}]
+        old_state = dict(server.state)
+        try:
+            with ExitStack() as stack:
+                for mod, name, fn in (
+                    (server.S, "collect_market", lambda: {"indices": [], "macro": [], "flows": [], "errors": []}),
+                    (server.L, "collect", lambda today: {}),
+                    (server.E, "fetch_list", lambda: []),
+                    (server.S, "news", news),
+                    (server.W, "world_top", lambda now, prev=None: {"articles": [], "by": "rules", "errors": [],
+                                                                     "at": now.isoformat()}),
+                    (server.EARN, "refresh_soon", lambda now: None),
+                    (server.F, "refresh_soon", lambda now: None),
+                    (server.FL, "refresh_soon", lambda now: None),
+                    (server.X, "refresh_soon", lambda now: None),
+                    (server.R, "refresh_soon", lambda now: None),
+                    (server.K, "refresh_soon", lambda now: None),
+                    (server.G, "refresh_soon", lambda now: None),
+                    (server.TH, "view", lambda sectors=None: []),
+                    (server.F, "overnight", lambda: None),
+                    (server, "_save", lambda *a: None),
+                ):
+                    stack.enter_context(mock.patch.object(mod, name, fn))
+                market = {"indices": [{"key": "KOSPI", "change_pct": 0.1}], "macro": [], "flows": [], "errors": []}
+                server.state.update(market=market, brief=None, news_at=None, news_mode=None, news_failed_at=None,
+                                    world={"at": start.isoformat(), "articles": [], "by": "rules", "errors": []},
+                                    fired=set(), etf_rows=[])
+                with self.assertLogs("terminal.server", level="WARNING"):
+                    server.tick(start)
+                server.tick(start + timedelta(minutes=9))
+                self.assertEqual(len(calls), 1)                                # 1분마다 두드리지 않는다
+                fail[0] = False
+                recovered = start + timedelta(minutes=10)
+                server.tick(recovered)
+                self.assertEqual((len(calls), server.state["news_at"]), (2, recovered.isoformat()))
+                server.tick(recovered + timedelta(minutes=29))
+                self.assertEqual(len(calls), 2)                                # 성공하면 원래 30분 주기
+        finally:
+            server.state.clear()
+            server.state.update(old_state)
+
+    def test_collectors_with_errors_retry_in_ten_minutes(self):
+        from datetime import timedelta
+        from unittest.mock import patch
+        from terminal import exports as X, filings as FL, groups as G, retail as R
+        now = at("2026-12-15T02:00")
+        for mod, extra in ((X, {"releases": []}), (FL, {}), (G, {}), (R, {"settlement": {}})):
+            with self.subTest(mod.__name__):
+                data = {"at": now.isoformat(), "errors": ["down"], **extra}
+                with patch.object(mod, "_DATA", data), patch.object(mod, "_tried", now):
+                    self.assertFalse(mod.stale(now + timedelta(minutes=10) - timedelta(seconds=1)))
+                    self.assertTrue(mod.stale(now + timedelta(minutes=10)))
+                    data["errors"] = []
+                    self.assertFalse(mod.stale(now + timedelta(minutes=10)))  # 성공하면 원래 주기
+
+    def test_calendars_retry_failures_in_ten_minutes(self):
+        from datetime import timedelta
+        from unittest.mock import patch
+        from terminal import earnings_releases as ER, fomc_calendar as FC
+        now = at("2026-12-15T02:00")
+        for mod, flag, value, normal in ((ER, "_DATA", {"at": None, "items": [], "errors": ["down"]}, timedelta(minutes=20)),
+                                         (FC, "_failed", True, timedelta(hours=24))):
+            with self.subTest(mod.__name__), patch.object(mod, flag, value), patch.object(mod, "_tried", now), \
+                    patch.object(mod, "_running", False), patch.object(mod.threading, "Thread") as thread, \
+                    patch.object(mod, "_load", lambda: None, create=True):
+                mod.refresh_soon(now + timedelta(minutes=9))
+                self.assertEqual(thread.call_count, 0)
+                mod.refresh_soon(now + timedelta(minutes=10))
+                self.assertEqual(thread.call_count, 1)
+            ok = {"at": None, "items": [], "errors": []} if flag == "_DATA" else False
+            with patch.object(mod, flag, ok), patch.object(mod, "_tried", now), patch.object(mod, "_running", False), \
+                    patch.object(mod.threading, "Thread") as thread, patch.object(mod, "_load", lambda: None, create=True):
+                mod.refresh_soon(now + normal - timedelta(seconds=1))
+                self.assertEqual(thread.call_count, 0)                         # 성공하면 원래 주기
 
 
 if __name__ == "__main__":
@@ -2422,7 +2511,7 @@ class ResearchRefreshTest(unittest.TestCase):
             RS.refresh_soon(now + timedelta(hours=2))
             self.assertEqual(thread.call_args.kwargs["args"], ("trade",))
 
-    def test_two_retries_then_notice_until_next_cycle(self):
+    def test_failures_retry_every_ten_minutes_until_success(self):
         from datetime import timedelta
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -2439,12 +2528,11 @@ class ResearchRefreshTest(unittest.TestCase):
                 with self.assertLogs(RS.log, level="WARNING"):
                     RS._refresh("freight", now)
                 waits.append(RS.status()["freight"]["next_check_at"])
-            self.assertEqual(waits, [(now + d).isoformat() for d in
-                                     (timedelta(minutes=30), timedelta(hours=1), timedelta(days=1))])
+            self.assertEqual(waits, [(now + timedelta(minutes=10)).isoformat()] * 3)  # 성공할 때까지 10분마다
             self.assertTrue(RS.status()["freight"]["error"])                  # 세 번 모두 실패하면 알림
             with self.assertLogs(RS.log, level="WARNING"):
-                RS._refresh("freight", now)                                   # 다음 정기 주기: 다시 세 번
-            self.assertEqual(RS.status()["freight"]["next_check_at"], (now + timedelta(minutes=30)).isoformat())
+                RS._refresh("freight", now)
+            self.assertEqual(RS.status()["freight"]["next_check_at"], (now + timedelta(minutes=10)).isoformat())
             self.assertTrue(RS.status()["freight"]["error"])                  # 성공 전까지 알림 유지
             fetch.side_effect, fetch.return_value = None, good
             RS._refresh("freight", now)
@@ -2798,7 +2886,7 @@ class SecondTierTest(unittest.TestCase):
                                           "trades KOSDAQ HTTP 500, balance KOSDAQ HTTP 500"])
         self.assertTrue(fresh["lending"])
 
-    def test_shorts_retries_errors_in_thirty_minutes_and_success_in_three_hours(self):
+    def test_shorts_retries_errors_in_ten_minutes_and_success_in_three_hours(self):
         from datetime import timedelta
         from unittest.mock import patch
         from terminal import shorts as SH
@@ -2806,11 +2894,11 @@ class SecondTierTest(unittest.TestCase):
         now = at("2026-12-12T12:00:00")
         data = {"at": now.isoformat(), "errors": ["공매도·대차: trades KOSPI HTTP 500"]}
         with patch.object(SH, "_DATA", data), patch.object(SH, "_tried", None):
-            self.assertFalse(SH.stale(now + timedelta(minutes=30) - timedelta(seconds=1)))
-            self.assertTrue(SH.stale(now + timedelta(minutes=30)))
-            with patch.object(SH, "_tried", now + timedelta(minutes=30)):
-                self.assertFalse(SH.stale(now + timedelta(minutes=60) - timedelta(seconds=1)))
-                self.assertTrue(SH.stale(now + timedelta(minutes=60)))
+            self.assertFalse(SH.stale(now + timedelta(minutes=10) - timedelta(seconds=1)))
+            self.assertTrue(SH.stale(now + timedelta(minutes=10)))
+            with patch.object(SH, "_tried", now + timedelta(minutes=10)):
+                self.assertFalse(SH.stale(now + timedelta(minutes=20) - timedelta(seconds=1)))
+                self.assertTrue(SH.stale(now + timedelta(minutes=20)))
             data["errors"] = []
             self.assertFalse(SH.stale(now + timedelta(hours=3) - timedelta(seconds=1)))
             self.assertTrue(SH.stale(now + timedelta(hours=3)))
@@ -2917,6 +3005,42 @@ class ThirdTierTest(unittest.TestCase):
         with mock.patch.object(W.time, "sleep"), mock.patch.object(W._S, "get", side_effect=error) as get:
             self.assertIs(K._safe(feed), error)
         self.assertEqual(get.call_count, 2)
+
+    def test_krnews_rechecks_connection_failure_early_and_restores_normal_interval(self):
+        from datetime import timedelta
+        from unittest import mock
+
+        import requests
+
+        from terminal import krnews as K
+
+        now = at("2026-12-15 02:34")
+        ked, yonhap = (next(f for f in K.FEEDS if f[0] == name) for name in ("KED Global", "Yonhap"))
+        ked_items = [{"source": "KED Global", "title": "Korean exports grow", "link": "ked", "published": now}]
+        yonhap_items = [{"source": "Yonhap", "title": "Seoul stocks rise", "link": "yna", "published": now}]
+        result = requests.ConnectionError("reset")
+
+        with mock.patch.object(K, "_DATA", {"at": None, "items": [], "errors": []}), \
+                mock.patch.object(K, "_running", False), mock.patch.object(K, "FEEDS", [ked, yonhap]), \
+                mock.patch.object(K, "_safe", side_effect=lambda f: result if f == ked else yonhap_items), \
+                mock.patch.object(K, "threading") as threading:
+            thread = threading.Thread
+            thread.return_value.start.side_effect = lambda: thread.call_args.kwargs["target"]()
+            K.refresh_soon(now)
+            self.assertEqual(K.errors(), ["영문 한국 뉴스 KED Global: ConnectionError"])
+            self.assertEqual([x["source"] for x in K.latest()["items"]], ["Yonhap"])
+            K.refresh_soon(now + timedelta(minutes=9))
+            self.assertEqual(thread.call_count, 1)
+
+            result = ked_items
+            recovered = now + timedelta(minutes=10)
+            K.refresh_soon(recovered)
+            self.assertEqual(K.errors(), [])
+            self.assertEqual({x["source"] for x in K.latest()["items"]}, {"KED Global", "Yonhap"})
+            K.refresh_soon(recovered + timedelta(minutes=29))
+            self.assertEqual(thread.call_count, 2)
+            K.refresh_soon(recovered + timedelta(minutes=30))
+            self.assertEqual(thread.call_count, 3)
 
     def test_english_html_for_search_engines(self):
         import server

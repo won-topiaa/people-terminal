@@ -18,7 +18,7 @@ from . import sources as S
 log = logging.getLogger(__name__)
 PATH = S.CACHE / "liquidity.json"
 INTERVAL = timedelta(hours=12)
-RETRY = timedelta(hours=1)
+RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
 START = "2016-01-01"
 ECB = "https://data-api.ecb.europa.eu/service/data/BSI/M.U2.Y.V.M20.X.1.U2.2300.Z01.E"
 WORLD_BANK = "https://api.worldbank.org/v2/country/{}/indicator/FM.LBL.BMNY.CN"

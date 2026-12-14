@@ -37,7 +37,7 @@ log = logging.getLogger("terminal.politics")
 
 PATH = S.CACHE / "politics.json"
 EVERY = timedelta(hours=1)
-RETRY = timedelta(minutes=20)
+RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
 HOURS = 24
 POOL = 300          # 모아 두는 제목 수
 ASK = 100           # AI에 보내는 제목 수(언론사 정치면 + 구글 검색)
@@ -342,7 +342,7 @@ def refresh(now: datetime) -> dict:
             "model": prev.get("model"), "ai_at": prev.get("ai_at"), "asked": prev.get("asked") or [], "ai_error": None,
             "errors": [f"정치 뉴스: {', '.join(errs[:3])}"] if errs else []}
     fresh_keys = set(keys) - set(data["asked"])
-    failed = len(errs) * 2 > len(FEEDS)  # 절반 넘게 실패(대개 구글 뉴스 429)면 1시간 대신 RETRY 뒤 다시
+    failed = bool(errs)  # 한 곳이라도 못 읽으면 1시간 대신 RETRY 뒤 다시
     if ai.enabled() and cand and (fresh_keys or data["by"] != "ai"):
         try:
             got = _ask(cand)
@@ -353,7 +353,7 @@ def refresh(now: datetime) -> dict:
         except Exception as e:  # 모델 장애·쿼터 초과 때도 직전 정리나 규칙 결과는 나간다
             data["ai_error"] = type(e).__name__
             failed = True
-    data["retry"] = failed  # AI 오류·출처 전부 실패면 1시간 대신 RETRY 뒤 다시
+    data["retry"] = failed  # 출처 오류·AI 오류면 1시간 대신 RETRY 뒤 다시
     try:
         ai_fresh = data["by"] == "ai" and now - datetime.fromisoformat(data["ai_at"]) < AI_KEEP
     except (TypeError, ValueError):

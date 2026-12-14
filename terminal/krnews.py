@@ -1,17 +1,20 @@
 """영어로 읽는 한국 경제·증시 뉴스 — 한국 언론의 영문판 RSS(번역·AI 없이 원문 그대로).
 
 - 연합뉴스 영문·코리아헤럴드는 전체 뉴스라 증시·경제 말이 든 제목만, 코리아타임스 경제·KED Global·BusinessKorea는 모두.
-- 최근 HOURS시간, 같은 제목은 하나만, 새것부터 LIMIT개. 30분마다(해외 기사와 같은 주기).
+- 최근 HOURS시간, 같은 제목은 하나만, 새것부터 LIMIT개. 30분마다(못 읽은 곳이 있으면 10분 뒤).
 - RSS 읽기는 terminal/world.py(parse_feed·FEED_UA)를 같이 쓴다.
 """
 from __future__ import annotations
 
+import logging
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 from . import world as W
+
+log = logging.getLogger("terminal.krnews")
 
 FEEDS = [  # (이름, 주소, 거르기: True면 증시·경제 말이 든 제목만)
     ("Yonhap", "https://en.yna.co.kr/RSS/news.xml", True),
@@ -29,6 +32,7 @@ HOURS = 36
 LIMIT = 15
 PER_SOURCE = 4  # 한 곳이 목록을 다 차지하지 않게(코리아타임스는 글마다 같은 시각을 달기도 한다)
 EVERY = timedelta(minutes=30)
+RETRY = timedelta(minutes=10)
 HANGUL = re.compile(r"[가-힣]")
 
 _DATA: dict = {"at": None, "items": [], "errors": []}
@@ -73,7 +77,7 @@ def pick(items: list[dict], now: datetime) -> list[dict]:
 def refresh(now: datetime) -> dict:
     items, errs = [], []
     with ThreadPoolExecutor(max_workers=len(FEEDS)) as ex:
-        for feed, res in zip(FEEDS, ex.map(lambda f: _safe(f), FEEDS)):
+        for feed, res in zip(FEEDS, ex.map(_safe, FEEDS)):
             if isinstance(res, Exception):
                 errs.append(f"{feed[0]}: {type(res).__name__}")
             else:
@@ -81,7 +85,8 @@ def refresh(now: datetime) -> dict:
     got = pick(items, now)
     if not got and _DATA.get("items"):
         got = _DATA["items"]
-    return {"at": now.isoformat(timespec="seconds"), "items": got, "errors": [f"영문 한국 뉴스 {e}" for e in errs]}
+    return {"at": now.isoformat(timespec="seconds"), "items": got, "errors": [f"영문 한국 뉴스 {e}" for e in errs],
+            "retry": bool(errs)}
 
 
 def _safe(feed):
@@ -95,7 +100,8 @@ def refresh_soon(now: datetime) -> None:
     global _running
     with _lock:
         try:
-            fresh = _DATA.get("at") and now - datetime.fromisoformat(_DATA["at"]) < EVERY
+            interval = RETRY if _DATA.get("retry") else EVERY
+            fresh = _DATA.get("at") and now - datetime.fromisoformat(_DATA["at"]) < interval
         except (TypeError, ValueError):
             fresh = False
         if _running or fresh:
@@ -108,8 +114,8 @@ def refresh_soon(now: datetime) -> None:
             data = refresh(now)
             with _lock:
                 _DATA = data
-        except Exception:
-            pass
+        except Exception as e:
+            log.warning("영문 한국 뉴스 갱신 실패: %s", type(e).__name__)
         finally:
             with _lock:
                 _running = False

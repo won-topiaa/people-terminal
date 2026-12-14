@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 PATH = S.CACHE / "investors.json"
 DAYS = 90
 EVERY = timedelta(hours=24)
-RETRY = timedelta(minutes=30)
+RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
 MAX_PAGES = 60
 GUIDE = "https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS004&apiId=2019021"
 

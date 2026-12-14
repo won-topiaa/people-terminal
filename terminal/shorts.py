@@ -30,7 +30,7 @@ LENDING = "STATSCU0100000140BO"
 MARKETS = {"KOSPI": "1", "KOSDAQ": "2"}
 DAYS = 100           # 받는 기간(달력 날짜) — 약 60거래일
 EVERY = timedelta(hours=3)
-RETRY = timedelta(minutes=30)
+RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
 
 _DATA: dict = {"at": None, "trades": {}, "balance": {}, "lending": [], "errors": []}
 _lock = threading.Lock()

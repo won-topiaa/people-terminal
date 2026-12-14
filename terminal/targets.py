@@ -32,7 +32,7 @@ log = logging.getLogger("terminal.targets")
 PATH = S.CACHE / "targets.json"
 REPORTS_PATH = S.CACHE / "broker_reports.json"
 EVERY = timedelta(hours=6)
-RETRY = timedelta(minutes=30)
+RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
 STOCK_DAYS = 180      # 종목 목표가는 반년 안의 것만
 KOSPI_DAYS = 120      # 코스피 목표치는 넉 달 안의 것만
 POOL_DAYS = 180
@@ -374,7 +374,7 @@ def refresh(now: datetime) -> dict:
     todo = [x for x in pool if x["key"] not in asked and relevant(x)]
     stocks = {c: dict(v) for c, v in (prev.get("stocks") or {}).items()}
     kospi = dict(prev.get("kospi") or {})
-    failed = len(errs) * 2 > len(FEEDS)  # 절반 넘게 실패(대개 구글 뉴스 429)면 6시간 대신 30분 뒤 다시
+    failed = bool(errs)  # 한 곳이라도 못 읽으면 6시간 대신 RETRY 뒤 다시
     if ai.enabled() and todo:
         directory = _directory()
         for i in range(0, len(todo), BATCH):

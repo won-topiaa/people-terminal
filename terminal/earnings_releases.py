@@ -17,6 +17,7 @@ from . import world as W
 log = logging.getLogger(__name__)
 PATH = S.CACHE / "earnings_releases.json"
 EVERY = timedelta(minutes=20)
+RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
 _DATA = {"at": None, "items": [], "errors": []}
 _lock = threading.Lock()
 _running = False
@@ -90,7 +91,7 @@ def load():
 def refresh_soon(now):
     global _running, _tried
     with _lock:
-        if _running or (_tried and now - _tried < EVERY):
+        if _running or (_tried and now - _tried < (RETRY if _DATA.get("errors") else EVERY)):
             return
         _running, _tried = True, now
     def run():

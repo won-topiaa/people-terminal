@@ -34,7 +34,7 @@ INFO = "https://www.customs.go.kr/kcs/na/ntt/selectNttInfo.do"
 BOARD = {"mi": "2891", "bbsId": "1362"}  # 관세청 > 알림·소식 > 보도자료
 EVERY = timedelta(hours=6)
 SOON = timedelta(hours=1)   # 발표일(1·11·21일 앞뒤) 오전 9시~오후 6시
-RETRY = timedelta(minutes=30)
+RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
 RELEASES = 6
 MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
 
@@ -278,7 +278,8 @@ def stale(now: datetime) -> bool:
            for row in _DATA.get("releases") or []):
         return True
     try:
-        return now - datetime.fromisoformat(_DATA["at"]) >= (SOON if _release_day(now) else EVERY)
+        interval = RETRY if _DATA.get("errors") else SOON if _release_day(now) else EVERY
+        return now - datetime.fromisoformat(_DATA["at"]) >= interval
     except (TypeError, KeyError, ValueError):
         return True
 

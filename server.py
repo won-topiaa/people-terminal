@@ -91,6 +91,7 @@ NEWS_EVERY = 30 * 60
 # 서버 연결이 잠깐 끊겨 여러 출처가 한꺼번에 ConnectionError가 나도 오류 문구가 30분씩 남지 않게.
 # 같은 갱신 안에서 바로 다시 부르면 1분 시세 갱신이 3분까지 밀린다.
 WORLD_RETRY = 10 * 60
+NEWS_RETRY = 10 * 60   # 시장 뉴스를 못 받으면 10분 뒤 다시(성공하면 NEWS_EVERY)
 STORE = S.CACHE / "briefing.json"  # 서버를 다시 켜도 마지막 브리핑을 이어 쓴다
 FIRED = S.CACHE / "fired.json"     # 오늘 이미 알린 급변 문턱(다시 켜도 같은 긴급 브리핑을 또 내지 않게)
 FLOW_HISTORY = S.CACHE / "kospi_foreign_flow.json"
@@ -211,7 +212,7 @@ def tick(now: datetime) -> None:
     X.refresh_soon(now)     # 수출 잠정치(관세청 보도자료): 6시간(발표일 낮엔 1시간)마다
     R.refresh_soon(now)     # 개인 투자자 온도(금융투자협회 예탁금·신용융자): 6시간마다
     SH.refresh_soon(now)    # 공매도 거래·잔고(거래소) · 대차잔고(금융투자협회): 3시간마다
-    K.refresh_soon(now)     # 영어로 읽는 한국 뉴스(한국 언론 영문판 RSS): 30분마다
+    K.refresh_soon(now)     # 영어로 읽는 한국 뉴스(한국 언론 영문판 RSS): 30분마다, 연결 실패 시 10분
     PO.refresh_soon(now)    # 정치·정책 이슈와 영향 업종(정치면 RSS + AI 정리): 1시간마다
     TG.refresh_soon(now)    # 미국 증권사 목표주가·코스피 목표치(뉴스 제목 + AI, 숫자는 제목과 대조): 6시간마다
     G.refresh_soon(now)     # 그룹 지도(DART 최대주주 현황): 1주일마다
@@ -241,12 +242,15 @@ def tick(now: datetime) -> None:
 
     nkey = B.news_key(mode, market, now)  # 주말·미국장이 쉰 출근 시간엔 이틀 치 뉴스
     stale = not state["news_at"] or (now - datetime.fromisoformat(state["news_at"])).total_seconds() >= NEWS_EVERY
-    if stale or state["news_mode"] != nkey:
+    failed_at = state.get("news_failed_at")
+    waiting = failed_at is not None and (now - failed_at).total_seconds() < NEWS_RETRY
+    if (stale or state["news_mode"] != nkey) and not waiting:
         try:
             state["items"] = S.news(nkey)
-            state["news_at"], state["news_mode"] = now.isoformat(timespec="seconds"), nkey
+            state["news_at"], state["news_mode"], state["news_failed_at"] = now.isoformat(timespec="seconds"), nkey, None
         except Exception as e:
-            log.warning("뉴스 수집 실패, 직전 뉴스 유지: %s", e)
+            state["news_failed_at"] = now  # 1분마다 두드리지 않고 10분 뒤 다시
+            log.warning("뉴스 수집 실패, 직전 뉴스 유지(%d분 뒤 다시): %s", NEWS_RETRY // 60, e)
 
     w = state["world"]
     every = WORLD_RETRY if w and (w.get("ai_error") or w.get("errors")) else NEWS_EVERY

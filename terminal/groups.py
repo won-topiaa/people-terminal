@@ -28,7 +28,7 @@ log = logging.getLogger("terminal.groups")
 
 PATH = S.CACHE / "groups.json"
 EVERY = timedelta(days=7)
-RETRY = timedelta(hours=1)
+RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
 
 GROUPS = [  # (id, 한국어, 영어, 계열사 종목 코드 — 지배 구조 위쪽부터)
     ("samsung", "삼성", "Samsung", ["028260", "032830", "005930", "006400", "207940", "009150", "000810", "010140", "018260"]),
@@ -176,7 +176,7 @@ def stale(now: datetime) -> bool:
     if _tried and now - _tried < RETRY:
         return False
     try:
-        return now - datetime.fromisoformat(_DATA["at"]) >= EVERY
+        return now - datetime.fromisoformat(_DATA["at"]) >= (RETRY if _DATA.get("errors") else EVERY)
     except (TypeError, KeyError, ValueError):
         return True
 
