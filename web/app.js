@@ -1630,7 +1630,7 @@ window.ptEconomicAdd = (id) => {
 };
 
 // 못 읽은 출처 한 줄('코스피 수급: HTTPError', '해외 The Guardian: HTTPError')의 이름 부분만 옮긴다
-const errText = (e) => language === "ko" ? e : String(e).replace(/^해외 /, "World news: ").replace(/^실적\((국내|미국)\)/, (_, c) => `Earnings (${c === "국내" ? "Korea" : "US"})`)
+const errText = (e) => language === "ko" ? e : String(e).replace("요청 제한 · 자동 재시도", "rate limited; retrying automatically").replace(/^해외 /, "World news: ").replace(/^실적\((국내|미국)\)/, (_, c) => `Earnings (${c === "국내" ? "Korea" : "US"})`)
   .replace(/^([^:]+)(?=:)/, (label) => (/[가-힣]/.test(t(label)) ? "Data source" : t(label)));
 function renderFoot(d) {
   const u = d.updated || {};
@@ -1638,7 +1638,10 @@ function renderFoot(d) {
   $("#sources").replaceChildren(`${t("출처")} `, ...d.sources.flatMap((s, i) => [i ? " · " : "", link(s.url, null, t(s.name))]));
   $("#aiNote").hidden = !aiUsed(d);
   $("#aiNote").textContent = t(AI_NOTE);
-  $("#errors").hidden = !(d.errors && d.errors.length);
+  const errorCount = (d.errors || []).length;
+  $("#sourceStatus").hidden = !errorCount;
+  if (!errorCount) $("#sourceStatus").open = false;
+  $("#sourceStatusLabel").textContent = t(`데이터 수집 상태 (${errorCount})`, `Data collection status (${errorCount})`);
   $("#errors").textContent = (d.errors || []).length ? `${t("못 읽은 출처", "Unavailable sources")}: ${d.errors.map(errText).join(" / ")}` : "";
   if (d.visits) { VISITS = d.visits; showVisits(); }
   const live = t("1분마다 갱신", "Updates every minute");

@@ -228,7 +228,7 @@ class GoogleNewsPauseTest(unittest.TestCase):
         with mock.patch("requests.adapters.HTTPAdapter.send", return_value=limited) as send:
             self.assertEqual(S._S.get("https://news.google.com/rss/search?q=a").status_code, 429)
             self.assertTrue(S.gnews_paused())
-            with self.assertRaises(requests.ConnectionError):
+            with self.assertRaises(S.GoogleNewsPaused):
                 W._S.get("https://news.google.com/rss/search?q=b")  # 해외 기사도 같은 세션: 15분 동안 묻지 않는다
             self.assertEqual(send.call_count, 1)
             S._S.get("https://m.stock.naver.com/x")  # 다른 곳은 그대로
@@ -359,6 +359,62 @@ class WorldTest(unittest.TestCase):
         with mock.patch.object(W, "RETRY_AFTER", 0), mock.patch.object(W._S, "get", side_effect=[refused, refused]) as get:
             self.assertIsInstance(W._safe_fetch(feed), requests.HTTPError)
         self.assertEqual(get.call_count, 2)
+
+    def test_google_rate_limit_is_one_notice_and_direct_feed_errors_remain(self):
+        import requests
+        from unittest import mock
+        from terminal import sources as S
+        limited = requests.Response()
+        limited.status_code = 429
+        unavailable = requests.Response()
+        unavailable.status_code = 503
+        feeds = [("Reuters", W._gn("a")), ("Reuters", W._gn("b")), ("AP", W._gn("c")),
+                 ("CNBC", "https://www.cnbc.com/rss"), ("BBC", "https://feeds.bbci.co.uk/rss"),
+                 ("The Guardian", "https://www.theguardian.com/business/rss")]
+
+        def fetch(feed):
+            if feed == feeds[0]:
+                return requests.HTTPError(response=limited)
+            if feed[1].startswith("https://news.google.com/"):
+                return S.GoogleNewsPaused("Google News paused after 429")
+            if feed[0] == "CNBC":
+                return requests.ConnectionError("reset")
+            if feed[0] == "The Guardian":
+                return requests.HTTPError(response=unavailable)
+            return [self.art("BBC", "Stocks rally")]
+
+        with mock.patch.object(W, "FEEDS", feeds), mock.patch.object(W, "_safe_fetch", side_effect=fetch):
+            items, errors = W.fetch_all()
+        self.assertEqual([item["source"] for item in items], ["BBC"])
+        self.assertEqual(errors, ["Google News: HTTP 429 (요청 제한 · 자동 재시도)",
+                                  "CNBC: ConnectionError", "The Guardian: HTTP 503"])
+        with mock.patch.object(W, "FEEDS", feeds), mock.patch.object(W, "_safe_fetch", return_value=[]):
+            self.assertEqual(W.fetch_all(), ([], []))
+
+    def test_google_pause_does_not_disable_direct_feed_retry(self):
+        import requests
+        from unittest import mock
+        ok = mock.Mock(content=b"<rss><channel><item><title>Stocks rise</title></item></channel></rss>")
+        with mock.patch.object(W, "gnews_paused", return_value=True), \
+                mock.patch.object(W.time, "sleep") as sleep, \
+                mock.patch.object(W._S, "get", side_effect=[requests.ConnectionError("reset"), ok]) as get:
+            items = W._safe_fetch(("BBC", "https://feeds.bbci.co.uk/rss"))
+        self.assertEqual([item["title"] for item in items], ["Stocks rise"])
+        self.assertEqual(get.call_count, 2)
+        sleep.assert_called_once_with(W.RETRY_AFTER)
+
+    def test_google_429_is_not_immediately_retried(self):
+        import requests
+        from unittest import mock
+        response = requests.Response()
+        response.status_code = 429
+        error = requests.HTTPError(response=response)
+        with mock.patch.object(W, "gnews_paused", return_value=False), \
+                mock.patch.object(W.time, "sleep") as sleep, \
+                mock.patch.object(W._S, "get", side_effect=error) as get:
+            self.assertIs(W._safe_fetch(("Reuters", W._gn("stocks"))), error)
+        self.assertEqual(get.call_count, 1)
+        sleep.assert_not_called()
 
     def test_ai_off_without_key(self):
         import os

@@ -605,6 +605,8 @@ html[lang="en"] .fl-row { grid-template-columns: 72px minmax(0, 1fr) 88px; }
 /* 바닥글 */
 .foot { padding: 6px 8px 20px; font-size: 11.5px; color: var(--faint); }
 .foot p { margin: 3px 0; }
+.source-status summary { cursor: pointer; color: var(--muted); }
+.source-status .warn { overflow-wrap: anywhere; }
 .foot a { text-decoration: none; }
 .foot a:hover { text-decoration: underline; }
 

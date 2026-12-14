@@ -201,6 +201,37 @@ class WebLanguageTest(unittest.TestCase):
         self.addCleanup(self.assertEqual, errors, [])
         self.page.set_default_timeout(5000)
 
+    def test_world_rate_limit_notice_in_both_languages(self):
+        notice = "해외 Google News: HTTP 429 (요청 제한 · 자동 재시도)"
+        self.data = {**DATA, "errors": [notice]}
+        self.page.goto(SITE + "?view=terminal&lang=ko")
+        status = self.page.locator("#sourceStatus")
+        status.wait_for()
+        self.assertFalse(self.page.locator("#errors").is_visible())
+        status.locator("summary").click()
+        self.page.locator("#errors").filter(has_text="요청 제한").wait_for()
+        self.assertIn("HTTP 429", self.page.locator("#errors").inner_text())
+        self.page.locator("#languageBtn").click()
+        errors = self.page.locator("#errors").inner_text()
+        self.assertIn("World news: Google News: HTTP 429 (rate limited; retrying automatically)", errors)
+        self.assertNotRegex(errors, r"[가-힣]")
+        self.assertEqual(status.locator("summary").inner_text(), "Data collection status (1)")
+        self.assertIn("Original headline", self.page.locator("#world").inner_text())
+        status.locator("summary").click()
+        self.assertFalse(self.page.locator("#errors").is_visible())
+        status.locator("summary").focus()
+        self.page.keyboard.press("Enter")
+        self.assertTrue(self.page.locator("#errors").is_visible())
+        self.page.evaluate("renderFoot({...DATA, errors: []})")
+        self.assertFalse(status.is_visible())
+        self.page.evaluate("renderFoot({...DATA, errors: ['CNBC: HTTP 503']})")
+        self.assertTrue(status.is_visible())
+        self.assertFalse(self.page.locator("#errors").is_visible())
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.page.locator("#m .m-fullbtn").click()
+        status.locator("summary").click()
+        self.assertIn("CNBC: HTTP 503", self.page.locator("#errors").inner_text())
+
     def serve(self, route):
         path = route.request.url.removeprefix(SITE).partition("?")[0]
         if path == "api/community/session":

@@ -50,6 +50,10 @@ _S.mount(COINBASE + "/", HTTPAdapter(max_retries=Retry(
 GNEWS_PAUSE = 15 * 60
 
 
+class GoogleNewsPaused(requests.ConnectionError):
+    """Google News requests are paused after an HTTP 429 response."""
+
+
 class _GoogleNews(HTTPAdapter):
     """구글 뉴스는 시장 뉴스·해외 기사·정치·목표가·X 후보가 이 세션으로 같이 묻는다. 한꺼번에 몰려 429를 받지 않게
     동시에 4개까지만 묻고(나머지는 기다린다), 429를 받으면 15분 동안 아무도 묻지 않는다(그동안 모듈마다 직전 값)."""
@@ -60,7 +64,7 @@ class _GoogleNews(HTTPAdapter):
 
     def send(self, request, **kwargs):
         if time.monotonic() < self.paused_until:
-            raise requests.ConnectionError("Google News paused after 429")
+            raise GoogleNewsPaused("Google News paused after 429")
         r = super().send(request, **kwargs)
         if r.status_code == 429:
             self.paused_until = time.monotonic() + GNEWS_PAUSE
