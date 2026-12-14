@@ -139,12 +139,6 @@ function mToday(d) {
   const insights = koreaInsights(d);
 
   out.push(h("div", { class: "value-prop" }, ...valueHighlights()));
-  out.push(h("article", { class: "m-card m-korea-primary" }, mHead(t("한국 시장 핵심", "Korea market essentials"),
-    link("research.html", { class: "m-more" }, t("한국 리서치"), icon("chevR"))),
-    h("div", { class: "korea-insights" }, ...insights.slice(0, 2))));
-  const trade = typeof tradeHomeView === "function" ? tradeHomeView(() => renderMobile(DATA)) : null;
-  if (trade) out.push(h("article", { class: "m-card m-trade" }, mHead(t("한국 교역 지도", "Korea trade map"),
-    link(`research.html?tab=industry&flow=${TRADE_HOME.flow}`, { class: "m-more" }, t("리서치"), icon("chevR"))), trade));
   out.push(h("article", { class: "m-card m-hero" },
     h("div", { class: "m-temp" }, h("span", { class: "m-num", text: temp.score ?? "--" }),
       h("div", null, mBand(b.label), briefAi(b) ? mAi("AI 요약") : null, h("small", { text: t("시장 온도 · 100점 만점") }), dataTime(b.at, "작성"))),

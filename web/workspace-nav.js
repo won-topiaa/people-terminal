@@ -50,7 +50,7 @@
       if (label) label.textContent = localBrand.title;
     }
     menu.replaceChildren(...views.map(([key, ko, en, ic, href]) =>
-      h("a", {href, "aria-current": key === active ? "page" : null}, icon(ic), h("span", {text: t(ko, en)}))));
+      h("a", {href, "data-view": key, "aria-current": key === active ? "page" : null}, icon(ic), h("span", {text: t(ko, en)}))));
   }
   document.body.prepend(nav);
   if ($("#deskOverview") && !watch) {

@@ -918,7 +918,7 @@ class WebLanguageTest(unittest.TestCase):
             self.assertIn(expected, text)
         page.set_viewport_size({"width": 360, "height": 800})
         self.assertEqual(page.locator("#m .m-lines").inner_text(), "English briefing")
-        self.assertIn("KOSPI in US dollars", page.locator("#m .m-korea-primary").inner_text())
+        self.assertEqual(page.locator("#m .m-korea-primary, #m .m-trade").count(), 0)
         self.assertIn("Bank of Korea rate decision", page.locator("#m .m-korea-more").inner_text())
 
     def test_korea_research_navigation_and_source_labels(self):
@@ -929,7 +929,9 @@ class WebLanguageTest(unittest.TestCase):
         self.assertTrue(page.locator("#korea").get_by_role("link", name="Korea Research").is_visible())
         page.set_viewport_size({"width": 320, "height": 800})
         self.assertEqual(page.locator(".m-nav button").count(), 4)
-        page.locator(".m-korea-primary").get_by_role("link", name="Korea Research").click()
+        page.set_viewport_size({"width": 1280, "height": 800})
+        page.locator("#korea").get_by_role("link", name="Korea Research").click()
+        page.set_viewport_size({"width": 320, "height": 800})
         filings = page.get_by_role("tabpanel", name="Filings & returns")
         filings.get_by_text("Preliminary earnings", exact=True).first.wait_for()
         self.assertEqual(filings.locator("li").count(), 8)
@@ -1156,6 +1158,23 @@ class WebLanguageTest(unittest.TestCase):
                 page.wait_for_url(SITE + "?view=terminal")
                 self.assertTrue(page.locator(menu).get_by_role("link", name="Investors").is_visible())
 
+    def test_mobile_workspace_omits_watchlist_but_keeps_dashboard_interest(self):
+        page = self.page
+        page.goto(SITE + "?view=terminal&lang=en")
+        watch = page.locator('.ws-links a[data-view="watchlist"]')
+        self.assertTrue(watch.is_visible())
+        for width in (959, 390, 320):
+            page.set_viewport_size({"width": width, "height": 844})
+            self.assertFalse(watch.is_visible())
+            self.assertEqual(page.locator(".ws-links a:visible").count(), 6)
+        page.locator("#m").get_by_role("button", name="Watchlist", exact=True).click()
+        self.assertTrue(page.locator("#m .m-search input").is_visible())
+        page.locator("#languageBtn").click()
+        self.assertFalse(watch.is_visible())
+        page.set_viewport_size({"width": 960, "height": 844})
+        self.assertTrue(watch.is_visible())
+        self.assertEqual(page.locator(".ws-links a:visible").count(), 7)
+
     def test_workspace_watchlist_shares_existing_data_and_mobile_menu(self):
         page = self.page
         page.goto(SITE + "?view=terminal&lang=en")
@@ -1183,7 +1202,7 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('pt.watch.v1'))"), [])
         self.assertFalse(page.locator("#watchEdit").is_visible())
         self.assertTrue(page.locator("#watchInput").is_visible())
-        self.assertEqual(workspace.locator(".ws-links a:visible").count(), 7)
+        self.assertEqual(workspace.locator(".ws-links a:visible").count(), 6)
         self.assertEqual(workspace.locator(".ws-links").bounding_box()["y"], 664)
         self.assertEqual(workspace.get_by_role("link", name="Community").get_attribute("href"), "community.html")
         workspace.get_by_role("link", name="About Workers Terminal").click()
@@ -1510,7 +1529,7 @@ class WebLanguageTest(unittest.TestCase):
         issues = page.locator("#polIssues article")
         issues.first.wait_for()
         workspace = page.get_by_role("navigation", name="Workspace", exact=True)
-        self.assertEqual(workspace.locator(".ws-links a:visible").count(), 7)
+        self.assertEqual(workspace.locator(".ws-links a:visible").count(), 6)
         self.assertEqual(page.locator(".ws-links a[aria-current]").inner_text(), "Politics")
         self.assertIn("AI digest · 170 headlines in the last 24 hours · Yonhap, Google News search", page.locator("#polStatus").inner_text())
         self.assertEqual(issues.count(), 3)
@@ -2361,7 +2380,6 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("Foreign flows into KOSPI", blocks.nth(1).inner_text())
         self.assertIn("Collecting flow history", blocks.nth(1).inner_text())
         page.set_viewport_size({"width": 360, "height": 800})
-        self.assertLess(page.locator("#m .m-korea-primary").bounding_box()["y"], page.locator("#m .m-hero").bounding_box()["y"])
         self.assertLess(page.locator("#m .m-hero").bounding_box()["y"], page.locator("#m .m-korea-more").bounding_box()["y"])
         page.locator("#m .m-fullbtn").click()
         self.assertTrue(page.locator("#koreaMore").is_visible())
