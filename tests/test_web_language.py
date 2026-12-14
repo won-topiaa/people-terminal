@@ -224,13 +224,13 @@ class WebLanguageTest(unittest.TestCase):
         self.assertTrue(self.page.locator("#errors").is_visible())
         self.page.evaluate("renderFoot({...DATA, errors: []})")
         self.assertFalse(status.is_visible())
-        self.page.evaluate("renderFoot({...DATA, errors: ['CNBC: HTTP 503']})")
+        self.page.evaluate("renderFoot({...DATA, errors: ['영문 한국 뉴스 Yonhap: ConnectionError']})")
         self.assertTrue(status.is_visible())
         self.assertFalse(self.page.locator("#errors").is_visible())
         self.page.set_viewport_size({"width": 390, "height": 844})
         self.page.locator("#m .m-fullbtn").click()
         status.locator("summary").click()
-        self.assertIn("CNBC: HTTP 503", self.page.locator("#errors").inner_text())
+        self.assertIn("Korean news in English: Yonhap: ConnectionError", self.page.locator("#errors").inner_text())
 
     def serve(self, route):
         path = route.request.url.removeprefix(SITE).partition("?")[0]

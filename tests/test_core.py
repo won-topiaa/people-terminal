@@ -2901,6 +2901,23 @@ class ThirdTierTest(unittest.TestCase):
         self.assertTrue(K.MARKET.search("Seoul stocks rise for 4th day"))
         self.assertIsNone(K.MARKET.search("Seoul Philharmonic to perform carol"))
 
+    def test_krnews_retries_connection_reset_and_keeps_failures_visible(self):
+        import requests
+        from unittest import mock
+        from terminal import krnews as K
+        feed = K.FEEDS[0]
+        ok = mock.Mock(content=b"<rss><channel><item><title>Seoul stocks rise</title></item>"
+                               b"<item><title>Seoul orchestra performs</title></item></channel></rss>")
+        error = requests.ConnectionError("reset")
+        with mock.patch.object(W.time, "sleep"), mock.patch.object(W, "gnews_paused", return_value=True), \
+                mock.patch.object(W._S, "get", side_effect=[error, ok]) as get:
+            got = K._safe(feed)
+        self.assertEqual([x["title"] for x in got], ["Seoul stocks rise"])
+        self.assertEqual(get.call_count, 2)
+        with mock.patch.object(W.time, "sleep"), mock.patch.object(W._S, "get", side_effect=error) as get:
+            self.assertIs(K._safe(feed), error)
+        self.assertEqual(get.call_count, 2)
+
     def test_english_html_for_search_engines(self):
         import server
         html = server.page_html("index.html", "en")

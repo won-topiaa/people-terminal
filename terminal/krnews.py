@@ -38,9 +38,9 @@ _running = False
 
 def _fetch(feed):
     name, url, filt = feed
-    r = W._S.get(url, timeout=10, headers={"User-Agent": W.FEED_UA})
-    r.raise_for_status()
-    items = W.parse_feed(name, r.content)
+    items = W._safe_fetch((name, url))
+    if isinstance(items, Exception):
+        raise items
     return [x for x in items if (not filt or MARKET.search(x["title"])) and not HANGUL.search(x["title"])]
 
 
