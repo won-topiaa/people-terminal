@@ -78,6 +78,7 @@ class RetryOnce:
 
 
 GNEWS_PAUSE = 15 * 60
+GNEWS_SPACING = 1.0
 
 
 class GoogleNewsPaused(requests.ConnectionError):
@@ -86,18 +87,30 @@ class GoogleNewsPaused(requests.ConnectionError):
 
 class _GoogleNews(HTTPAdapter):
     """구글 뉴스는 시장 뉴스·해외 기사·정치·목표가·X 후보가 이 세션으로 같이 묻는다. 한꺼번에 몰려 429를 받지 않게
-    동시에 4개까지만 묻고(나머지는 기다린다), 429를 받으면 15분 동안 아무도 묻지 않는다(그동안 모듈마다 직전 값)."""
+    요청 시작을 1초 이상 띄우고, 429를 받으면 15분 동안 아무도 묻지 않는다."""
 
     def __init__(self):
         super().__init__(pool_maxsize=4, pool_block=True)
         self.paused_until = 0.0
+        self._next_start = 0.0
+        self._condition = threading.Condition()
 
     def send(self, request, **kwargs):
-        if time.monotonic() < self.paused_until:
-            raise GoogleNewsPaused("Google News paused after 429")
+        with self._condition:
+            while True:
+                now = time.monotonic()
+                if now < self.paused_until:
+                    raise GoogleNewsPaused("Google News paused after 429")
+                wait = self._next_start - now
+                if wait <= 0:
+                    self._next_start = now + GNEWS_SPACING
+                    break
+                self._condition.wait(timeout=wait)
         r = super().send(request, **kwargs)
         if r.status_code == 429:
-            self.paused_until = time.monotonic() + GNEWS_PAUSE
+            with self._condition:
+                self.paused_until = max(self.paused_until, time.monotonic() + GNEWS_PAUSE)
+                self._condition.notify_all()
         return r
 
 

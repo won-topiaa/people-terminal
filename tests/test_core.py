@@ -252,6 +252,52 @@ class GoogleNewsPauseTest(unittest.TestCase):
             S._S.get("https://m.stock.naver.com/x")  # 다른 곳은 그대로
             self.assertEqual(send.call_count, 2)
 
+    def test_google_requests_are_spaced_across_callers(self):
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+        from unittest import mock
+        from terminal import sources as S
+
+        adapter = S._GoogleNews()
+        starts = []
+
+        def send(*args, **kwargs):
+            starts.append(time.monotonic())
+            return mock.Mock(status_code=200)
+
+        with mock.patch.object(S, "GNEWS_SPACING", 0.03), \
+             mock.patch("requests.adapters.HTTPAdapter.send", side_effect=send), \
+             ThreadPoolExecutor(max_workers=3) as pool:
+            list(pool.map(lambda _: adapter.send(None), range(3)))
+        self.assertEqual(len(starts), 3)
+        self.assertGreaterEqual(starts[-1] - starts[0], 0.055)
+
+    def test_rate_limit_wakes_waiting_requests_without_sending(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        from unittest import mock
+        from terminal import sources as S
+
+        adapter = S._GoogleNews()
+        entered, release = threading.Event(), threading.Event()
+
+        def limited(*args, **kwargs):
+            entered.set()
+            self.assertTrue(release.wait(2))
+            return mock.Mock(status_code=429)
+
+        with mock.patch.object(S, "GNEWS_SPACING", 5), \
+             mock.patch("requests.adapters.HTTPAdapter.send", side_effect=limited) as send, \
+             ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(adapter.send, None)
+            self.assertTrue(entered.wait(2))
+            second = pool.submit(adapter.send, None)
+            release.set()
+            self.assertEqual(first.result(timeout=2).status_code, 429)
+            with self.assertRaises(S.GoogleNewsPaused):
+                second.result(timeout=2)
+            self.assertEqual(send.call_count, 1)
+
 
 class TemperatureTest(unittest.TestCase):
     def test_no_comparison_without_a_dated_previous_score(self):
