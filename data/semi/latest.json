@@ -1,8 +1,8 @@
 {
  "version": 2,
- "score": 22,
+ "score": 23,
  "band": "극단적 공포",
- "change": -0.0,
+ "change": 1.0,
  "spark": [
   39.9,
   43.0,
@@ -63,7 +63,7 @@
   23.8,
   24.7,
   21.6,
-  21.6
+  22.6
  ],
  "as_of": "20261215",
  "markets": [
@@ -71,34 +71,34 @@
    "key": "US",
    "name": "미국 · 필라델피아 반도체",
    "url": "https://m.stock.naver.com/worldstock/index/.SOX",
-   "date": "20261214",
-   "score": 13,
+   "date": "20261215",
+   "score": 14,
    "band": "극단적 공포",
-   "change": -3.2,
+   "change": 1.1,
    "groups": [
     {
      "key": "trend",
      "name": "추세",
-     "score": 15,
+     "score": 16,
      "weight": 1.0,
      "items": [
       {
        "key": "mom",
        "name": "125일 평균 대비",
-       "value": "-22.9%",
-       "score": 1
+       "value": "-21.5%",
+       "score": 2
       },
       {
        "key": "dd",
        "name": "1년 고점 대비",
-       "value": "-39.3%",
+       "value": "-38.4%",
        "score": 1
       },
       {
        "key": "rsi",
        "name": "RSI(14일)",
-       "value": "43",
-       "score": 43
+       "value": "44",
+       "score": 44
       }
      ]
     },
@@ -111,13 +111,13 @@
       {
        "key": "rv",
        "name": "20일 변동성(낮을수록 탐욕)",
-       "value": "88%",
+       "value": "87%",
        "score": 4
       },
       {
        "key": "vix",
        "name": "VIX(50일 평균 대비, 낮을수록 탐욕)",
-       "value": "+20%",
+       "value": "+22%",
        "score": 14
       }
      ]
@@ -125,14 +125,14 @@
     {
      "key": "breadth",
      "name": "종목 폭",
-     "score": 25,
+     "score": 28,
      "weight": 1.0,
      "items": [
       {
        "key": "breadth",
        "name": "50일선 위 종목 비율",
-       "value": "6%",
-       "score": 6
+       "value": "11%",
+       "score": 11
       },
       {
        "key": "strength",
@@ -151,20 +151,19 @@
       {
        "key": "rs",
        "name": "상대 강도(60일)",
-       "value": "-18.4%",
-       "score": 2
+       "value": "-19.2%",
+       "score": 1
       },
       {
        "key": "upratio",
        "name": "오른 날 거래대금 비중(20일)",
-       "value": "38%",
-       "score": 4
+       "value": "41%",
+       "score": 5
       }
      ]
     }
    ],
    "spark": [
-    43.5,
     51.2,
     47.1,
     45.2,
@@ -223,7 +222,8 @@
     18.1,
     11.9,
     16.1,
-    12.9
+    12.9,
+    14.0
    ]
   },
   {
@@ -231,9 +231,9 @@
    "name": "국내 · KODEX 반도체",
    "url": "https://m.stock.naver.com/domestic/stock/091160/total",
    "date": "20261215",
-   "score": 30,
+   "score": 31,
    "band": "공포",
-   "change": -0.1,
+   "change": 0.9,
    "groups": [
     {
      "key": "trend",
@@ -244,20 +244,20 @@
       {
        "key": "mom",
        "name": "125일 평균 대비",
-       "value": "-30.7%",
+       "value": "-29.3%",
        "score": 2
       },
       {
        "key": "dd",
        "name": "1년 고점 대비",
-       "value": "-55.0%",
+       "value": "-54.1%",
        "score": 1
       },
       {
        "key": "rsi",
        "name": "RSI(14일)",
-       "value": "41",
-       "score": 41
+       "value": "43",
+       "score": 43
       }
      ]
     },
@@ -270,7 +270,7 @@
       {
        "key": "rv",
        "name": "20일 변동성(낮을수록 탐욕)",
-       "value": "82%",
+       "value": "81%",
        "score": 13
       }
      ]
@@ -278,7 +278,7 @@
     {
      "key": "breadth",
      "name": "종목 폭",
-     "score": 20,
+     "score": 25,
      "weight": 1.0,
      "items": [
       {
@@ -290,28 +290,28 @@
       {
        "key": "strength",
        "name": "52주 신고가 근처 − 신저가 근처",
-       "value": "41점",
-       "score": 41
+       "value": "50점",
+       "score": 50
       }
      ]
     },
     {
      "key": "flow",
      "name": "자금 흐름",
-     "score": 39,
+     "score": 38,
      "weight": 1.0,
      "items": [
       {
        "key": "rs",
        "name": "상대 강도(60일)",
-       "value": "-7.9%",
-       "score": 18
+       "value": "-7.3%",
+       "score": 20
       },
       {
        "key": "upratio",
        "name": "오른 날 거래대금 비중(20일)",
-       "value": "56%",
-       "score": 60
+       "value": "55%",
+       "score": 55
       },
       {
        "key": "foreign",
@@ -396,9 +396,9 @@
     35.7,
     33.2,
     30.4,
-    30.3
+    31.3
    ]
   }
  ],
- "generated_at": "2026-12-15T13:04:33+09:00"
+ "generated_at": "2026-12-16T01:12:54+09:00"
 }
