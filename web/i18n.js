@@ -2,6 +2,15 @@
 // Korean is the source language. Only authored interface copy and known indicator
 // names go through this catalog; articles and user-entered text stay untouched.
 const EN_COPY = {
+  // 서버가 영어 HTML(기본·?lang=en)을 낼 때 정적 첫 문구에도 쓰는 말(server.py _english_body)
+  "한국·미국 주식, 한눈에.": "Korean & US stocks, at a glance.", "터미널 열기": "Open dashboard",
+  "한국 시장 핵심": "Korea market essentials", "한국 수출·일정": "Korea exports & events", "한국 교역 지도": "Korea trade map",
+  "배치 편집": "Edit", "관세청 수출입 현황(잠정치)": "Korea Customs Service preliminary trade data",
+  "데이터 수집 상태": "Data collection status", "투자 아이디어 분류": "Idea categories", "우선주 괴리율": "Preferred-share discount",
+  "한국 대기업 그룹(재벌)의 상장 계열사를 누가 얼마나 가졌는지. 지분은 각 회사 정기보고서의 최대주주 현황(DART)입니다.":
+    "Who owns the listed companies of Korea's big business groups (chaebol). Stakes come from each company's latest periodic report on DART (largest shareholder and related parties).",
+  "괴리율 = 1 − 우선주 값 ÷ 보통주 값. 우선주는 의결권이 없어 보통주보다 싸게 거래됩니다.":
+    "Discount = 1 − preferred price ÷ common price. Preferred shares carry no voting rights, so they usually trade below common shares.",
   "대시보드 카테고리": "Dashboard categories", "세계 유동성": "Global liquidity", "투자자": "Investors",
   "이름 또는 티커 검색": "Search by name or ticker",
   "기준": "As of", "마지막 표본": "Last sample", "수집": "Fetched", "작성": "Written", "정리": "Updated", "마감": "Close:", "기준금리 기준": "Policy rate as of", "일정표 기준": "Calendar as of",
@@ -163,6 +172,19 @@ function tv(s) {
 // text nodes in place preserves inline icons, links, focus and unsent input.
 function bindStaticCopy(root) {
   const setters = [];
+  // 서버가 영어로 바꿔 보낸 첫 문구(원문은 data-ko·data-ko-<속성>): 한국어를 고르면 원문으로 되돌린다
+  for (const el of root.querySelectorAll("[data-ko]")) {
+    const node = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.data.trim());
+    if (!node) continue;
+    const en = node.data, ko = en.replace(en.trim(), el.dataset.ko);
+    setters.push(() => { node.data = language === "en" ? en : ko; });
+  }
+  for (const attr of ["aria-label", "title", "placeholder"]) {
+    for (const el of root.querySelectorAll(`[data-ko-${attr}]`)) {
+      const en = el.getAttribute(attr), ko = el.getAttribute(`data-ko-${attr}`);
+      setters.push(() => el.setAttribute(attr, language === "en" ? en : ko));
+    }
+  }
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
     const node = walker.currentNode, original = node.data, key = original.trim();

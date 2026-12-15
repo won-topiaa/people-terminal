@@ -18,6 +18,7 @@ PATH = S.CACHE / "investors.json"
 DAYS = 90
 EVERY = timedelta(hours=24)
 RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
+_RETRY = S.RetryOnce()  # 실패하면 10분 뒤 한 번만 다시
 MAX_PAGES = 60
 GUIDE = "https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS004&apiId=2019021"
 
@@ -201,9 +202,9 @@ def refresh_soon(now: datetime) -> None:
         if not os.environ.get("DART_KEY"):
             _DATA = {**_DATA, "errors": ["key_missing"]}
             return
-        if _running or (_tried and now - _tried < RETRY):
+        if _running or (_tried and now - _tried < _RETRY.gap(EVERY)):
             return
-        if _DATA["at"] and not _DATA["errors"] and now - datetime.fromisoformat(_DATA["at"]) < EVERY:
+        if _DATA["at"] and now - datetime.fromisoformat(_DATA["at"]) < _RETRY.wait(EVERY, bool(_DATA["errors"])):
             return
         _running, _tried = True, now
 
@@ -217,11 +218,13 @@ def refresh_soon(now: datetime) -> None:
             os.replace(tmp, PATH)
             with _lock:
                 _DATA = data
+            _RETRY.record(bool(data["errors"]))
         except Exception as error:
             # HTTP exception messages can contain the authentication key in a request URL.
             log.warning("Investor refresh failed: %s", type(error).__name__)
             with _lock:
                 _DATA = {**_DATA, "errors": ["refresh_failed"]}
+            _RETRY.record(True)
         finally:
             with _lock:
                 _running = False

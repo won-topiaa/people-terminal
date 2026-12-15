@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 PATH = S.CACHE / "liquidity.json"
 INTERVAL = timedelta(hours=12)
 RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
+_RETRY = S.RetryOnce()  # 실패하면 10분 뒤 한 번만 다시
 START = "2016-01-01"
 ECB = "https://data-api.ecb.europa.eu/service/data/BSI/M.U2.Y.V.M20.X.1.U2.2300.Z01.E"
 WORLD_BANK = "https://api.worldbank.org/v2/country/{}/indicator/FM.LBL.BMNY.CN"
@@ -118,7 +119,7 @@ def refresh_soon(now: datetime | None = None):
     now = now or datetime.now(timezone.utc)
     _load()
     with _lock:
-        interval = RETRY if _data.get("errors") or not _data else INTERVAL
+        interval = _RETRY.wait(INTERVAL, bool(_data.get("errors")) or not _data)
         if _running or (_tried and now - _tried < interval):
             return
         if not _tried and _data.get("at"):
@@ -154,7 +155,9 @@ def refresh_soon(now: datetime | None = None):
                 tmp.unlink(missing_ok=True)
             with _lock:
                 _data = data
+            _RETRY.record(bool(errors))
         except Exception:
+            _RETRY.record(True)
             log.exception("Liquidity refresh failed")
         finally:
             with _lock:

@@ -52,7 +52,7 @@ _CACHE = S.TTLCache(100)
 # BLS v1은 IP당 하루 25번. 배포·재시작 때마다 다시 묻다가 한도에 걸린 적이 있어 마지막 값을 파일에 둔다
 US_PRICES_PATH = S.CACHE / "us_prices.json"
 US_PRICES_TTL = 6 * 3600
-_FAILED: dict[str, tuple[float, str]] = {}  # 항목 → (못 받은 시각, 오류 이름). 곧바로 다시 두드리지 않게
+_FAILED: dict[str, tuple[float, str, int]] = {}  # 항목 → (못 받은 시각, 오류 이름, 연속 실패 수). 곧바로 다시 두드리지 않게
 
 
 def cached(key: str, ttl: float, fn):
@@ -366,9 +366,10 @@ def fx() -> list[dict]:
 
 # ---------------------------------------------------------------- 한 묶음
 
-def retry_after(ttl: float) -> float:
-    """못 받았을 때 다시 가기까지(초): 10분(주기가 더 짧으면 주기). 성공하면 원래 주기로 돌아간다."""
-    return min(ttl, 600.0)
+def retry_after(ttl: float, fails: int = 1) -> float:
+    """못 받았을 때 다시 가기까지(초): 실패하면 10분(주기가 더 짧으면 주기) 뒤 한 번만 다시,
+    그것도 실패하면 원래 주기(BLS처럼 하루 한도가 있는 곳을 10분마다 두드리지 않게). 성공하면 원래 주기."""
+    return min(ttl, 600.0) if fails % 2 == 1 else ttl
 
 
 def stamps() -> dict[str, float]:
@@ -382,7 +383,7 @@ def collect(today: date) -> dict:
     def safe(label: str, ttl: float, fn, fallback=None):
         now = time.time()
         fail = _FAILED.get(label)
-        if fail and now - fail[0] < retry_after(ttl):
+        if fail and now - fail[0] < retry_after(ttl, fail[2]):
             errors.append(f"{label}: {fail[1]}")
             return _CACHE.peek(label) or (fallback and fallback())
         try:
@@ -390,7 +391,7 @@ def collect(today: date) -> dict:
             _FAILED.pop(label, None)
             return val
         except Exception as e:  # 못 받으면 직전 값을 계속 보여 준다
-            _FAILED[label] = (now, type(e).__name__)
+            _FAILED[label] = (now, type(e).__name__, (fail[2] if fail else 0) + 1)
             errors.append(f"{label}: {type(e).__name__}")
             return _CACHE.peek(label) or (fallback and fallback())
 

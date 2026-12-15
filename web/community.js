@@ -294,7 +294,7 @@
   window.ptAskSamples = () => [t("오늘 한국 증시 마감을 세 줄로 요약해 줘", "Summarize today's Korean market close in three lines"),
     t("이번 주 외국인 수급에서 눈에 띄는 점은?", "What stands out in foreign investor flows this week?")];
   function paint() {
-    document.title = `${t("커뮤니티", "Community")} · worker's terminal`;
+    document.title = t("커뮤니티 · worker's terminal", "Korean Stock Market Community — Investor Discussions · Worker's Terminal");
     board();
     paintImage();
   }

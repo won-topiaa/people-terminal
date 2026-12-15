@@ -5,6 +5,8 @@ from datetime import datetime
 from urllib.parse import parse_qs, urlsplit
 from pathlib import Path
 
+import server
+
 try:
     from playwright.sync_api import sync_playwright
 except ModuleNotFoundError:
@@ -232,6 +234,25 @@ class WebLanguageTest(unittest.TestCase):
         status.locator("summary").click()
         self.assertIn("Korean news in English: Yonhap: ConnectionError", self.page.locator("#errors").inner_text())
 
+    def test_server_english_first_copy_switches_back_to_korean(self):
+        # 언어 지정 없는 주소는 서버가 영어 첫 문구로 보낸다(크롤러용). 한국어를 고른 방문자에겐 원문(data-ko)으로 되돌린다
+        raw = server.page_html("etf.html")
+        self.assertIn('<h1 data-ko="ETF 섹터">ETF sectors</h1>', raw)
+        self.assertIn('aria-label="Menu" data-ko-aria-label="메뉴"', raw)
+        page = self.page
+        page.goto(SITE + "etf.html")
+        nav = page.locator(".tb-nav")
+        self.assertEqual(page.locator("main h1, h1").first.inner_text(), "ETF 섹터")
+        self.assertEqual(nav.get_attribute("aria-label"), "메뉴")
+        back = page.locator("a.back")
+        self.assertEqual(back.inner_text(), "← 터미널")
+        page.locator("#languageBtn").click()
+        self.assertEqual(page.locator("h1").first.inner_text(), "ETF sectors")
+        self.assertEqual(nav.get_attribute("aria-label"), "Menu")
+        self.assertEqual(back.inner_text(), "← Terminal")
+        page.locator("#languageBtn").click()
+        self.assertEqual(back.inner_text(), "← 터미널")
+
     def serve(self, route):
         path = route.request.url.removeprefix(SITE).partition("?")[0]
         if path == "api/community/session":
@@ -273,8 +294,13 @@ class WebLanguageTest(unittest.TestCase):
                    "api/screener": self.screener, "api/stock/targets": self.targets}.get(path)
         if payload is not None and not self.offline:
             route.fulfill(content_type="application/json", body=json.dumps(payload))
-        elif path == "" or path in {p.name for p in WEB.iterdir() if p.is_file()}:
-            route.fulfill(path=WEB / (path or "index.html"))
+        elif (path or "index.html") in server.EN_META:
+            # 운영과 같이 서버가 고친 HTML(언어 지정 없으면 영어 첫 문구 + data-ko 원문)
+            query = parse_qs(urlsplit(route.request.url).query)
+            route.fulfill(content_type="text/html; charset=utf-8",
+                          body=server.page_html(path or "index.html", *(query.get(k, [None])[0] for k in ("lang", "code"))))
+        elif path in {p.name for p in WEB.iterdir() if p.is_file()}:
+            route.fulfill(path=WEB / path)
         else:
             route.fulfill(status=404, body="")
 

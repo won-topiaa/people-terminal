@@ -84,7 +84,8 @@
     const {group, id} = route(), validGroup = group === "all" || Object.hasOwn(ideaGroups, group);
     const idea = id && ideas.find(x => x.id === id && (group === "all" || x.group === group));
     const fail = Object.entries(feeds).filter(([, f]) => f.failed).map(([k]) => k === "terminal" ? t("시세", "market data") : t("리서치", "research data"));
-    document.title = `${idea?.title || t("발견", "Discover")} · worker's terminal`;
+    document.title = idea ? `${idea.title} · worker's terminal`
+      : t("발견 · worker's terminal", "Discover Korean Stocks — Themes, Value, Dividends & Foreign Flows · Worker's Terminal");
     filters.setAttribute("aria-label", t("아이디어 분류", "Idea categories"));
     for (const [i, g] of ["all", ...Object.keys(ideaGroups)].entries()) {
       const a = filters.children[i] || filters.appendChild(h("a", {href: `#${g}`}));

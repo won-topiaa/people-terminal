@@ -47,6 +47,36 @@ _S.mount(COINBASE + "/", HTTPAdapter(max_retries=Retry(
     allowed_methods=frozenset({"GET"}), backoff_factor=0.3,
 )))
 
+RETRY = timedelta(minutes=10)
+
+
+class RetryOnce:
+    """수집이 실패하면 RETRY(10분) 뒤 한 번만 다시 받는다. 그 재시도도 실패하면 원래 주기를 기다리고
+    (외부 서버를 10분마다 두드리지 않게), 성공하면 원래 주기로 돌아간다. 원래 주기의 시도가 또 실패하면
+    다시 10분 뒤 한 번 — 주기마다 재시도는 많아야 한 번.
+
+    - record(failed): 시도가 끝날 때마다 부른다(오류가 하나라도 남았거나 예외가 났으면 True).
+    - gap(every): 마지막 시도 뒤 다음 시도까지 최소 간격(재시도 차례면 RETRY, 재시도까지 실패했으면 every).
+    - wait(every, failed): 저장된 자료 시각 기준 다음 갱신까지. failed는 저장된 자료에 오류가 있는지
+      (서버를 다시 켜 실패 횟수를 잊었을 때도 오류가 남아 있으면 한 번은 10분 뒤 다시 본다).
+    """
+
+    def __init__(self):
+        self.fails = 0
+
+    def record(self, failed: bool) -> None:
+        self.fails = self.fails + 1 if failed else 0
+
+    def _retry_next(self) -> bool:
+        return self.fails == 0 or self.fails % 2 == 1  # 짝수 번째 연속 실패 = 방금 그 재시도가 실패
+
+    def gap(self, every):
+        return min(RETRY, every) if self._retry_next() else every
+
+    def wait(self, every, failed: bool):
+        return min(RETRY, every) if failed and self._retry_next() else every
+
+
 GNEWS_PAUSE = 15 * 60
 
 

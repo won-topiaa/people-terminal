@@ -97,7 +97,7 @@ function showLoadError() {
   $("#sectors").replaceChildren(h("li", { class: "muted small", style: "list-style:none;padding:16px 4px", text: t("연결이 안 됩니다. 잠시 뒤 다시 시도합니다.") }));
 }
 function localizeEtf() {
-  document.title = t("ETF 섹터 · worker's terminal");
+  document.title = t("ETF 섹터 · worker's terminal", "Korean Sector ETFs — Returns & Volatility · Worker's Terminal");
   if (ETF) { renderStamp(); render(); }
   else if (loadFails) showLoadError();
 }

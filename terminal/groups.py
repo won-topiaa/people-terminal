@@ -29,6 +29,7 @@ log = logging.getLogger("terminal.groups")
 PATH = S.CACHE / "groups.json"
 EVERY = timedelta(days=7)
 RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
+_RETRY = S.RetryOnce()  # 실패하면 10분 뒤 한 번만 다시
 
 GROUPS = [  # (id, 한국어, 영어, 계열사 종목 코드 — 지배 구조 위쪽부터)
     ("samsung", "삼성", "Samsung", ["028260", "032830", "005930", "006400", "207940", "009150", "000810", "010140", "018260"]),
@@ -173,10 +174,10 @@ def _save(obj) -> None:
 
 
 def stale(now: datetime) -> bool:
-    if _tried and now - _tried < RETRY:
+    if _tried and now - _tried < _RETRY.gap(EVERY):
         return False
     try:
-        return now - datetime.fromisoformat(_DATA["at"]) >= (RETRY if _DATA.get("errors") else EVERY)
+        return now - datetime.fromisoformat(_DATA["at"]) >= _RETRY.wait(EVERY, bool(_DATA.get("errors")))
     except (TypeError, KeyError, ValueError):
         return True
 
@@ -194,10 +195,12 @@ def refresh_soon(now: datetime) -> None:
             data = refresh(now)
             with _lock:
                 _DATA = data
+            _RETRY.record(bool(data.get("errors")))
             _save(data)
             log.info("그룹 지도 %d곳 %s", len(data["holders"]), data["errors"] or "")
         except Exception as e:
             log.warning("그룹 지도 갱신 실패: %s", type(e).__name__)
+            _RETRY.record(True)
         finally:
             with _lock:
                 _running = False

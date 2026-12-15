@@ -217,6 +217,24 @@ class SurgeTest(unittest.TestCase):
         self.assertEqual(set(B.surge_marks(m, "2026-11-18")), {"2026-11-18:KOSPI:down:0", "2026-11-18:foreign:sell:1"})
 
 
+class RetryOnceTest(unittest.TestCase):
+    def test_failure_retries_once_after_ten_minutes_then_regular_cycle(self):
+        from datetime import timedelta
+        from terminal import life, sources as S
+
+        every = timedelta(hours=6)
+        retry = S.RetryOnce()
+        self.assertEqual(retry.wait(every, failed=True), timedelta(minutes=10))  # 다시 켠 뒤 남은 오류도 한 번은 10분 뒤
+        steps = []
+        for failed in (True, True, True, False):
+            retry.record(failed)
+            steps.append((retry.gap(every), retry.wait(every, failed)))
+        ten = timedelta(minutes=10)
+        self.assertEqual(steps, [(ten, ten), (every, every), (ten, ten), (ten, every)])
+        self.assertEqual(retry.wait(timedelta(minutes=5), failed=True), timedelta(minutes=5))  # 주기가 더 짧으면 주기
+        self.assertEqual([life.retry_after(86400, n) for n in (1, 2, 3)], [600, 86400, 600])  # BLS 하루 한도 보호
+
+
 class GoogleNewsPauseTest(unittest.TestCase):
     def test_429_pauses_every_google_news_caller(self):
         import requests
@@ -723,11 +741,11 @@ class PageTest(unittest.TestCase):
         c = TestClient(server.app)
         rows = {"rows": [{"code": "005930", "name": "삼성전자"}, {"code": "000001", "name": "<b>\"x\"</b>"}]}
         with mock.patch.object(server.RS, "snapshot", return_value=rows):
-            ko = c.get("/stock.html?code=005930").text
+            ko = c.get("/stock.html?code=005930&lang=ko").text
             self.assertIn("<title>삼성전자(005930) · worker&#x27;s terminal</title>", ko)
             self.assertIn('og:title" content="삼성전자(005930)', ko)
-            en = c.get("/stock.html?code=005930&lang=en").text
-            self.assertIn("<title>Samsung Electronics (005930) · Korean stock", en)
+            for en in (c.get("/stock.html?code=005930&lang=en").text, c.get("/stock.html?code=005930").text):
+                self.assertIn("<title>Samsung Electronics (005930) · Korean stock", en)
             self.assertNotIn("<b>", c.get("/stock.html?code=000001").text)  # 이름은 이스케이프
             for bad in ("999999", "abc", "0059301", ""):
                 r = c.get(f"/stock.html?code={bad}")
@@ -2511,7 +2529,7 @@ class ResearchRefreshTest(unittest.TestCase):
             RS.refresh_soon(now + timedelta(hours=2))
             self.assertEqual(thread.call_args.kwargs["args"], ("trade",))
 
-    def test_failures_retry_every_ten_minutes_until_success(self):
+    def test_failure_retries_once_after_ten_minutes_then_waits_for_regular_cycle(self):
         from datetime import timedelta
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -2528,12 +2546,9 @@ class ResearchRefreshTest(unittest.TestCase):
                 with self.assertLogs(RS.log, level="WARNING"):
                     RS._refresh("freight", now)
                 waits.append(RS.status()["freight"]["next_check_at"])
-            self.assertEqual(waits, [(now + timedelta(minutes=10)).isoformat()] * 3)  # 성공할 때까지 10분마다
-            self.assertTrue(RS.status()["freight"]["error"])                  # 세 번 모두 실패하면 알림
-            with self.assertLogs(RS.log, level="WARNING"):
-                RS._refresh("freight", now)
-            self.assertEqual(RS.status()["freight"]["next_check_at"], (now + timedelta(minutes=10)).isoformat())
-            self.assertTrue(RS.status()["freight"]["error"])                  # 성공 전까지 알림 유지
+            retry, regular = (now + timedelta(minutes=10)).isoformat(), (now + RS.EVERY["freight"]).isoformat()
+            self.assertEqual(waits, [retry, regular, retry])  # 실패 → 10분 뒤 한 번, 그것도 실패 → 원래 주기
+            self.assertTrue(RS.status()["freight"]["error"])  # 재시도까지 실패하면 알림
             fetch.side_effect, fetch.return_value = None, good
             RS._refresh("freight", now)
             self.assertFalse(RS.status()["freight"]["error"])
@@ -3043,21 +3058,54 @@ class ThirdTierTest(unittest.TestCase):
             self.assertEqual(thread.call_count, 3)
 
     def test_english_html_for_search_engines(self):
+        import re
         import server
         html = server.page_html("index.html", "en")
         self.assertIn('<html lang="en">', html)
-        self.assertIn("Korean stock market terminal in English", html)
-        self.assertIn('hreflang="en"', html)
-        self.assertIn('<html lang="ko">', server.page_html("index.html"))
-        for page in (html, server.page_html("index.html")):  # 링크 미리보기는 이름만
-            self.assertIn('<meta property="og:title" content="worker\'s terminal">', page)
-            self.assertNotRegex(page, r'<meta (name|property)="(og:)?description"')
-        self.assertIn("Korea market 101", server.page_html("guide.html", "en"))
+        self.assertIn("<title>Worker&#x27;s Terminal — Korean Stocks in USD, Foreign Flows &amp; DART Filings</title>", html)
+        self.assertRegex(html, r'<meta name="description" content="[^"]*KOSPI and KOSDAQ in USD[^"]*DART filings')
+        self.assertIn('<meta name="twitter:card" content="summary_large_image">', html)
+        self.assertIn('<meta property="og:image" content="https://workersterminal.com/og-image.png">', html)
+        self.assertIn('<link rel="canonical" href="https://workersterminal.com/?lang=en">', html)
+        self.assertIn('hreflang="ko" href="https://workersterminal.com/?lang=ko"', html)
+        self.assertIn('<h1 id="lpTitle" data-ko="한국·미국 주식, 한눈에.">Korean &amp; US stocks, at a glance.</h1>', html)
+        plain = server.page_html("index.html")  # 언어 지정 없는 크롤러도 영어(화면 기본 언어와 같다)
+        self.assertIn('<html lang="en">', plain)
+        self.assertIn('<link rel="canonical" href="https://workersterminal.com/">', plain)
+        self.assertNotIn(">한국·미국 주식, 한눈에.<", plain)
+        ko = server.page_html("index.html", "ko")
+        self.assertIn('<html lang="ko">', ko)
+        self.assertIn("한국·미국 주식, 한눈에.", ko)
+        self.assertIn('og:locale" content="ko_KR"', ko)
+        self.assertIn('og:image" content="https://workersterminal.com/og-image.png"', ko)
+        for name in ("etf.html", "discover.html", "groups.html", "community.html", "guide.html"):
+            page = server.page_html(name, "en")
+            self.assertIn('<html lang="en">', page, name)
+            self.assertIn("Worker&#x27;s Terminal</title>", page, name)
+            self.assertIn('summary_large_image', page, name)
+            self.assertNotRegex(page, r'<meta (name="description"|property="og:(title|description)") content="[^"]*[가-힣]', name)
+            # 자바스크립트를 안 돌리는 크롤러가 보는 본문 첫 문구도 영어(한국어 원문은 data-ko, 영문 짝이 있는 data-l="ko"는 그대로)
+            body = re.sub(r'<script.*?</script>|<(\w+)[^>]*(data-l="ko"|lang="ko")[^>]*>.*?</\1>', '', page[page.index('<body'):], flags=re.S)
+            self.assertEqual([x for x in re.findall(r'>([^<]*)<', body) if re.search('[가-힣]', x)], [], name)
+            self.assertNotRegex(re.sub(r'data-ko[\w-]*="[^"]*"', '', body), r'(aria-label|title|placeholder)="[^"]*[가-힣]', name)
+        self.assertIn('<h1 id="grTitle" data-ko="그룹 지도">Korean business groups</h1>', server.page_html("groups.html"))
         research = server.page_html("research.html", "en")
-        self.assertIn('<html lang="en">', research)
         self.assertIn("<title>Korea Research", research)
         self.assertIn('src="research.js?v=', research)
         self.assertIn("<title>Stocks on-chain", server.page_html("onchain.html", "en"))
+        stock = server.page_html("stock.html", "en", "005930")
+        self.assertIn('<link rel="canonical" href="https://workersterminal.com/stock.html?code=005930&amp;lang=en">', stock)
+
+    def test_sitemap_lists_every_language_of_public_pages(self):
+        import re
+        import server
+        xml = (server.WEB / "sitemap.xml").read_text()
+        locs = set(re.findall(r"<loc>([^<]+)</loc>", xml))
+        for name in server.EN_META:
+            if name == "stock.html":
+                continue
+            base = "https://workersterminal.com/" + ("" if name == "index.html" else name)
+            self.assertLessEqual({base, base + "?lang=en", base + "?lang=ko"}, locs, name)
 
 
 class OnchainTest(unittest.TestCase):

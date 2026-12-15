@@ -26,6 +26,7 @@ DEPOSIT, CREDIT = "STATSCU0100000060BO", "STATSCU0100000070BO"
 DAYS = 100           # 받는 기간(달력 날짜) — 약 60거래일
 EVERY = timedelta(hours=6)
 RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
+_RETRY = S.RetryOnce()  # 실패하면 10분 뒤 한 번만 다시
 
 _DATA: dict = {"at": None, "deposit": [], "credit": [], "settlement": [], "errors": []}
 _lock = threading.Lock()
@@ -94,12 +95,12 @@ def _save(obj) -> None:
 
 
 def stale(now: datetime) -> bool:
-    if _tried and now - _tried < RETRY:
+    if _tried and now - _tried < _RETRY.gap(EVERY):
         return False
     if "settlement" not in _DATA:  # 이전 캐시에는 새 통계가 없으므로 다음 정기 갱신까지 기다리지 않는다
         return True
     try:
-        return now - datetime.fromisoformat(_DATA["at"]) >= (RETRY if _DATA.get("errors") else EVERY)
+        return now - datetime.fromisoformat(_DATA["at"]) >= _RETRY.wait(EVERY, bool(_DATA.get("errors")))
     except (TypeError, KeyError, ValueError):
         return True
 
@@ -117,10 +118,12 @@ def refresh_soon(now: datetime) -> None:
             data = refresh(now)
             with _lock:
                 _DATA = data
+            _RETRY.record(bool(data.get("errors")))
             _save(data)
             log.info("개인 투자자 온도: 예탁금 %d일 · 신용융자 %d일 %s", len(data["deposit"]), len(data["credit"]), data["errors"] or "")
         except Exception as e:
             log.warning("개인 투자자 온도 갱신 실패: %s", type(e).__name__)
+            _RETRY.record(True)
         finally:
             with _lock:
                 _running = False

@@ -11,7 +11,7 @@ const reportText = (r) => {
   return t(`${y}년 ${ko}보고서`, `${y} ${en} report`);
 };
 function render() {
-  document.title = t("그룹 지도 · worker's terminal", "Korean business groups · worker's terminal");
+  document.title = t("그룹 지도 · worker's terminal", "Korean Chaebol Ownership Map — Samsung, SK, Hyundai, LG · Worker's Terminal");
   $("#grTitle").textContent = t("그룹 지도", "Korean business groups");
   $("#grIntro").textContent = t("한국 대기업 그룹(재벌)의 상장 계열사를 누가 얼마나 가졌는지. 지분은 각 회사 정기보고서의 최대주주 현황(DART)입니다.",
     "Who owns the listed companies of Korea's big business groups (chaebol). Stakes come from each company's latest periodic report on DART (largest shareholder and related parties).");

@@ -22,6 +22,10 @@ function openTerminal(e) {
 }
 
 function paintLanding() {
+  if (!document.documentElement.classList.contains("disguise-on")) {
+    document.title = t("worker's terminal — 달러로 보는 한국 주식, 외국인 수급·DART 공시",
+      "Worker's Terminal — Korean Stocks in USD, Foreign Flows & DART Filings");
+  }
   $("#lpTitle").textContent = t("한국·미국 주식, 한눈에.", "Korean & US stocks, at a glance.");
   $("#lpSub").textContent = t("외국인 수급 · 공시 · 반도체 지표를 원문 출처와 함께.",
     "Foreign flows, filings and chip data — with the original sources.");

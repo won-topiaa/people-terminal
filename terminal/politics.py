@@ -38,6 +38,7 @@ log = logging.getLogger("terminal.politics")
 PATH = S.CACHE / "politics.json"
 EVERY = timedelta(hours=1)
 RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
+_RETRY = S.RetryOnce()  # 실패하면 10분 뒤 한 번만 다시
 HOURS = 24
 POOL = 300          # 모아 두는 제목 수
 ASK = 100           # AI에 보내는 제목 수(언론사 정치면 + 구글 검색)
@@ -390,10 +391,10 @@ def _save(obj) -> None:
 
 
 def stale(now: datetime) -> bool:
-    if _tried and now - _tried < RETRY:
+    if _tried and now - _tried < _RETRY.gap(EVERY):
         return False
     try:
-        return now - datetime.fromisoformat(_DATA["at"]) >= (RETRY if _DATA.get("retry") else EVERY)
+        return now - datetime.fromisoformat(_DATA["at"]) >= _RETRY.wait(EVERY, bool(_DATA.get("retry")))
     except (TypeError, KeyError, ValueError):
         return True
 
@@ -411,11 +412,13 @@ def refresh_soon(now: datetime) -> None:
             data = refresh(now)
             with _lock:
                 _DATA = data
+            _RETRY.record(bool(data.get("retry")))
             _save(data)
             log.info("정치·정책 이슈 %d건(%s) · 제목 %d건 %s", len(data["issues"]), data["by"], len(data["pool"]),
                      data["errors"] + ([f"AI {data['ai_error']}"] if data.get("ai_error") else []) or "")
         except Exception as e:
             log.warning("정치·정책 갱신 실패: %s", type(e).__name__)
+            _RETRY.record(True)
         finally:
             with _lock:
                 _running = False

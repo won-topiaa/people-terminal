@@ -20,6 +20,7 @@ _loaded = False
 _running = False
 _tried: datetime | None = None
 _failed = False
+_RETRY = S.RetryOnce()  # 실패하면 10분 뒤 한 번만 다시(그것도 실패하면 하루 뒤)
 
 
 def parse(text: str) -> list[dict]:
@@ -71,7 +72,7 @@ def refresh_soon(now: datetime) -> None:
     global _running, _tried, _failed
     _load()
     with _lock:
-        if _running or (_tried and now - _tried < (timedelta(minutes=10) if _failed else timedelta(hours=24))):
+        if _running or (_tried and now - _tried < _RETRY.wait(timedelta(hours=24), _failed)):
             return
         _running, _tried = True, now
 
@@ -94,9 +95,11 @@ def refresh_soon(now: datetime) -> None:
                 tmp.unlink(missing_ok=True)
             with _lock:
                 _data, _failed = value, False
+            _RETRY.record(False)
         except Exception:
             with _lock:
                 _failed = True
+            _RETRY.record(True)
             log.exception("BEA calendar refresh failed; retaining previous dates")
         finally:
             with _lock:

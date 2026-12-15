@@ -35,6 +35,7 @@ BOARD = {"mi": "2891", "bbsId": "1362"}  # 관세청 > 알림·소식 > 보도�
 EVERY = timedelta(hours=6)
 SOON = timedelta(hours=1)   # 발표일(1·11·21일 앞뒤) 오전 9시~오후 6시
 RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
+_RETRY = S.RetryOnce()  # 실패하면 10분 뒤 한 번만 다시
 RELEASES = 6
 MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
 
@@ -271,14 +272,15 @@ def _release_day(now: datetime) -> bool:
 
 
 def stale(now: datetime) -> bool:
-    if _tried and now - _tried < RETRY:
+    normal = SOON if _release_day(now) else EVERY
+    if _tried and now - _tried < _RETRY.gap(normal):
         return False
     if any(row.get("kind") in ("10d", "20d")
            and not {"industries", "industry_error"}.issubset(row)
            for row in _DATA.get("releases") or []):
         return True
     try:
-        interval = RETRY if _DATA.get("errors") else SOON if _release_day(now) else EVERY
+        interval = _RETRY.wait(normal, bool(_DATA.get("errors")))
         return now - datetime.fromisoformat(_DATA["at"]) >= interval
     except (TypeError, KeyError, ValueError):
         return True
@@ -297,12 +299,14 @@ def refresh_soon(now: datetime) -> None:
             data = refresh(now)
             with _lock:
                 _DATA = data
+            _RETRY.record(bool(data.get("errors")))
             _save(data)
             r = data["releases"][0] if data["releases"] else {}
             log.info("수출 잠정치 %d건(최근 %s %s억 달러 %s%%) %s", len(data["releases"]), r.get("end"), r.get("exports"),
                      r.get("exports_yoy"), data["errors"] or "")
         except Exception as e:
             log.warning("수출 잠정치 갱신 실패: %s", type(e).__name__)
+            _RETRY.record(True)
         finally:
             with _lock:
                 _running = False

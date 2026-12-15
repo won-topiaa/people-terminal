@@ -1,32 +1,230 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://workersterminal.com/</loc></url>
+<!-- 기본 주소(x-default)와 ?lang=en은 영어 HTML, ?lang=ko는 한국어. 서로 hreflang으로 묶는다. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url><loc>https://workersterminal.com/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/"/>
+  </url>
+  <url><loc>https://workersterminal.com/?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/"/>
+  </url>
+  <url><loc>https://workersterminal.com/?lang=ko</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/"/>
+  </url>
+  <url><loc>https://workersterminal.com/guide.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/guide.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/guide.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/guide.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/guide.html?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/guide.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/guide.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/guide.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/guide.html?lang=ko</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/guide.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/guide.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/guide.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/etf.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/etf.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/etf.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/etf.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/etf.html?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/etf.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/etf.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/etf.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/etf.html?lang=ko</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/etf.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/etf.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/etf.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/groups.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/groups.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/groups.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/groups.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/groups.html?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/groups.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/groups.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/groups.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/groups.html?lang=ko</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/groups.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/groups.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/groups.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/discover.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/discover.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/discover.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/discover.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/discover.html?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/discover.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/discover.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/discover.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/discover.html?lang=ko</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/discover.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/discover.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/discover.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/screener.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/screener.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/screener.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/screener.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/screener.html?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/screener.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/screener.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/screener.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/screener.html?lang=ko</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/screener.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/screener.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/screener.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/investors.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/investors.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/investors.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/investors.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/investors.html?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/investors.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/investors.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/investors.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/investors.html?lang=ko</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/investors.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/investors.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/investors.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/research.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/research.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/research.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/research.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/research.html?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/research.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/research.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/research.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/research.html?lang=ko</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/research.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/research.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/research.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/politics.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/politics.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/politics.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/politics.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/politics.html?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/politics.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/politics.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/politics.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/politics.html?lang=ko</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/politics.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/politics.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/politics.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/onchain.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/onchain.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/onchain.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/onchain.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/onchain.html?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/onchain.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/onchain.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/onchain.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/onchain.html?lang=ko</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/onchain.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/onchain.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/onchain.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/liquidity.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/liquidity.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/liquidity.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/liquidity.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/liquidity.html?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/liquidity.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/liquidity.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/liquidity.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/liquidity.html?lang=ko</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/liquidity.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/liquidity.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/liquidity.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/backtest.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/backtest.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/backtest.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/backtest.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/backtest.html?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/backtest.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/backtest.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/backtest.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/backtest.html?lang=ko</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/backtest.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/backtest.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/backtest.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/portfolio.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/portfolio.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/portfolio.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/portfolio.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/portfolio.html?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/portfolio.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/portfolio.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/portfolio.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/portfolio.html?lang=ko</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/portfolio.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/portfolio.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/portfolio.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/basket.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/basket.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/basket.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/basket.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/basket.html?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/basket.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/basket.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/basket.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/basket.html?lang=ko</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/basket.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/basket.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/basket.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/community.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/community.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/community.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/community.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/community.html?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/community.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/community.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/community.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/community.html?lang=ko</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/community.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/community.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/community.html"/>
+  </url>
   <url><loc>https://workersterminal.com/agent-data</loc></url>
-  <url><loc>https://workersterminal.com/?lang=en</loc></url>
-  <url><loc>https://workersterminal.com/etf.html</loc></url>
-  <url><loc>https://workersterminal.com/etf.html?lang=en</loc></url>
-  <url><loc>https://workersterminal.com/guide.html</loc></url>
-  <url><loc>https://workersterminal.com/guide.html?lang=en</loc></url>
-  <url><loc>https://workersterminal.com/groups.html</loc></url>
-  <url><loc>https://workersterminal.com/groups.html?lang=en</loc></url>
-  <url><loc>https://workersterminal.com/research.html</loc></url>
-  <url><loc>https://workersterminal.com/research.html?lang=en</loc></url>
-  <url><loc>https://workersterminal.com/onchain.html</loc></url>
-  <url><loc>https://workersterminal.com/onchain.html?lang=en</loc></url>
-  <url><loc>https://workersterminal.com/liquidity.html</loc></url>
-  <url><loc>https://workersterminal.com/liquidity.html?lang=en</loc></url>
-  <url><loc>https://workersterminal.com/backtest.html</loc></url>
-  <url><loc>https://workersterminal.com/backtest.html?lang=en</loc></url>
-  <url><loc>https://workersterminal.com/portfolio.html</loc></url>
-  <url><loc>https://workersterminal.com/portfolio.html?lang=en</loc></url>
-  <url><loc>https://workersterminal.com/discover.html</loc></url>
-  <url><loc>https://workersterminal.com/discover.html?lang=en</loc></url>
-  <url><loc>https://workersterminal.com/screener.html</loc></url>
-  <url><loc>https://workersterminal.com/screener.html?lang=en</loc></url>
-  <url><loc>https://workersterminal.com/politics.html</loc></url>
-  <url><loc>https://workersterminal.com/politics.html?lang=en</loc></url>
-  <url><loc>https://workersterminal.com/investors.html</loc></url>
-  <url><loc>https://workersterminal.com/investors.html?lang=en</loc></url>
-  <url><loc>https://workersterminal.com/community.html</loc></url>
-  <url><loc>https://workersterminal.com/community.html?lang=en</loc></url>
 </urlset>
