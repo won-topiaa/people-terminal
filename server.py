@@ -1077,6 +1077,9 @@ EN_META = {
                       "Korean political and policy news that can move KOSPI, grouped by issue, with the sectors each could affect."),
     "investors.html": ("Investors in Korean stocks · worker's terminal",
                        "Track global managers' Korean large-holding disclosures, reported changes and original DART filings. Not a live trade feed."),
+    "semiconductor-exports.html": (
+        "Korea Semiconductor Exports: Latest Export Value Index Change · Worker's Terminal",
+        "The latest year-over-year change in South Korea's monthly semiconductor export value index, with observation month, calculation, and the original Bank of Korea ECOS source. This is an index change, not export dollars or shipment volume."),
 }
 # 자바스크립트가 직접 다시 칠하는 첫 문구만 영어로(i18n.js bindStaticCopy가 한국어 원문을 열쇠로 쓰는 글은 그대로 둔다).
 EN_BODY = {  # 번역표와 다르게 쓸 곳(빈 칸 채우기·검색용 제목). 화면이 열리면 각 쪽 js가 언어에 맞게 다시 쓴다
@@ -1333,7 +1336,35 @@ app.router.routes.extend(agent_http.routes)
 
 
 def page_html(name: str, lang: str | None = None, code: str | None = None) -> str:
-    html = localize((WEB / name).read_text(encoding="utf-8"), name, lang, code)
+    html = (WEB / name).read_text(encoding="utf-8")
+    if name == "semiconductor-exports.html":
+        metric = (state.get("life") or {}).get("semiconductor_exports")
+        month = metric.get("as_of") if isinstance(metric, dict) else None
+        change = metric.get("change_pct") if isinstance(metric, dict) else None
+        valid_month = isinstance(month, str) and re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month)
+        try:
+            change = float(change)
+            valid_change = math.isfinite(change)
+        except (TypeError, ValueError):
+            valid_change = False
+        if valid_month and valid_change:
+            month_text = month
+            change_text = f"{change:+.1f}%"
+            errors = (state.get("life") or {}).get("errors") or []
+            status = ("새 자료를 가져오지 못해 마지막 관측값을 표시합니다."
+                      if any(str(error).startswith("반도체 수출금액지수:") for error in errors)
+                      else "최신 월별 관측값입니다. 이후 수정될 수 있습니다.")
+        else:
+            month_text, change_text = "—", "자료를 사용할 수 없습니다."
+            status = "현재 월별 관측값을 사용할 수 없습니다."
+        for token, value in {
+            "__SEMI_MONTH_ISO__": month if valid_month else "",
+            "__SEMI_MONTH__": month_text,
+            "__SEMI_CHANGE__": change_text,
+            "__SEMI_STATUS__": status,
+        }.items():
+            html = html.replace(token, escape(value, quote=True))
+    html = localize(html, name, lang, code)
     if name == "stock.html":
         html = stock_meta(html, code, lang)
     return ASSET.sub(lambda m: f'{m[1]}="{m[2]}?v={v}"' if (v := _ver(m[2])) else m[0], html)

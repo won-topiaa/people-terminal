@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>한국 반도체 수출 동향 · Worker's Terminal</title>
+<meta name="description" content="한국은행 ECOS 월별 반도체 수출금액지수의 최신 전년 동월 대비 변화와 기준월, 산식, 출처를 확인하세요.">
+<meta property="og:site_name" content="Worker's Terminal">
+<meta property="og:title" content="한국 반도체 수출 동향 · Worker's Terminal">
+<meta property="og:description" content="한국은행 ECOS 월별 반도체 수출금액지수의 최신 전년 동월 대비 변화와 기준월, 산식, 출처를 확인하세요.">
+<meta property="og:type" content="article">
+<meta property="og:image" content="https://workersterminal.com/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://workersterminal.com/og-image.png">
+<meta name="theme-color" content="#ECEDF2">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar solo">
+  <nav class="tb-pill tb-nav" aria-label="메뉴">
+    <a class="brand" href="./"><span class="brand-t">Worker's Terminal</span></a>
+    <a class="tb-page" href="research.html?lang=en">Research</a>
+  </nav>
+  <div class="tb-pill tb-right">
+    <button type="button" class="icon-btn language-btn" id="languageBtn">EN</button>
+  </div>
+</header>
+<main class="page">
+  <a class="text-btn back" href="./?lang=en">← 터미널</a>
+  <article class="panel pb">
+    <p class="research-kicker">Korea · Semiconductors · Monthly data</p>
+    <h1>한국 반도체 수출금액지수의 최신 변화는?</h1>
+    <p><span>최신 관측월</span>: <time datetime="__SEMI_MONTH_ISO__">__SEMI_MONTH__</time></p>
+    <p class="semi-answer"><span>반도체 수출금액지수의 전년 동월 대비 변화</span>: <strong>__SEMI_CHANGE__</strong></p>
+    <p class="muted small">__SEMI_STATUS__</p>
+  </article>
+  <section class="panel pb" aria-labelledby="aboutTitle">
+    <h2 id="aboutTitle">이 수치는 무엇을 뜻하나요?</h2>
+    <p>이 값은 한국은행 ECOS의 월별 반도체 수출금액지수를 같은 달 1년 전과 비교한 변화율입니다. 실제 수출액(미 달러), 수출 물량, 통관 잠정치가 아닙니다.</p>
+    <p><span>산식</span>: <code>(해당 월 수출금액지수 ÷ 전년 동월 지수 − 1) × 100</code></p>
+    <p>이 지표는 수출액 자체를 제공하지 않습니다. 실제 월별 수출액과 통관 기준 자료는 관세청의 수출입 무역통계를 확인하세요.</p>
+    <p><span>출처</span>: <a href="https://ecos.bok.or.kr/" rel="noopener noreferrer">한국은행 ECOS</a> · 월별 수출금액지수, 품목 반도체(통계표 403Y001, 항목 3091AA).</p>
+    <p class="muted small">기준월과 원출처를 함께 인용하세요. 최신 관측은 이후 수정될 수 있습니다. 이 자료는 투자 조언이 아닙니다.</p>
+  </section>
+  <nav class="panel pb" aria-label="관련 페이지">
+    <h2>더 보기</h2>
+    <p><a href="research.html?tab=industry&amp;lang=en">Korean industry, trade and semiconductor data</a></p>
+    <p><a href="https://www.customs.go.kr/english/main.do" rel="noopener noreferrer">Korea Customs Service</a></p>
+  </nav>
+</main>
+<script src="i18n.js"></script>
+<script src="semiconductor-exports.js"></script>
+</body>
+</html>

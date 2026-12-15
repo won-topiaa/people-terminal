@@ -146,7 +146,7 @@ Google Cloud Console(프로젝트 `ai-creater-assistant-512012` → Google 인�
 `list_datasets`로 공개된 항목을 찾고 `read_dataset`에서 `dataset`, `path`, `offset`으로
 탐색한다. 결과의 `citation_url`은 자바스크립트 없이 읽을 수 있는 페이지이며, 값은 갱신되므로
 과거 시점의 영구 보관본이 아니다. 데이터에 적힌 출처·기준일·단위를 함께 확인한다.
-검색 엔진과 에이전트는 `/agent-data`, `/sitemap.xml`, `/llms.txt`에서도 발견할 수 있다.
+검색 엔진과 에이전트는 `/agent-data`, `/sitemap.xml`, `/llms.txt`에서도 발견할 수 있다. 영문 공개 데이터 페이지 `/semiconductor-exports.html`은 한국은행 ECOS 반도체 수출금액지수의 최신 전년 동월 대비 변화율·관측월·산식·원출처를 보여 주며, 실제 수출액이나 물량과 혼동하지 않도록 안내한다.
 
 외부 데이터의 MCP 제공 및 검색엔진 노출 권한은 화면 표시 권한과 다를 수 있다. 확인 전에는
 모든 데이터셋이 비활성화된다. 운영자가 각 데이터셋에 포함된 **모든** 자료의 기계적 재배포

@@ -3107,6 +3107,34 @@ class ThirdTierTest(unittest.TestCase):
             base = "https://workersterminal.com/" + ("" if name == "index.html" else name)
             self.assertLessEqual({base, base + "?lang=en", base + "?lang=ko"}, locs, name)
 
+    def test_semiconductor_export_page_renders_latest_index_with_limits_and_source(self):
+        import re
+        import server
+        from unittest.mock import patch
+
+        life = {"semiconductor_exports": {"as_of": "2026-11", "change_pct": 270.5,
+                                          "source": "한국은행 ECOS", "url": "https://ecos.bok.or.kr/"}}
+        with patch.dict(server.state, {"life": life}):
+            page = server.page_html("semiconductor-exports.html")
+            self.assertIn("<html lang=\"en\">", page)
+            self.assertIn("<title>Korea Semiconductor Exports: Latest Export Value Index Change", page)
+            self.assertIn("Latest observation", page)
+            self.assertIn(">2026-11</time>", page)
+            self.assertIn(">+270.5%</strong>", page)
+            self.assertIn("It is not export revenue in US dollars, shipment volume", page)
+            self.assertIn("https://ecos.bok.or.kr/", page)
+            body = re.sub(r"<[^>]+>", "", page[page.index("<body"):])
+            self.assertNotRegex(body, r"[가-힣]")
+
+            korean = server.page_html("semiconductor-exports.html", "ko")
+            self.assertIn("<html lang=\"ko\">", korean)
+            self.assertIn("한국 반도체 수출금액지수의 최신 변화는?", korean)
+            self.assertIn(">+270.5%</strong>", korean)
+
+        with patch.dict(server.state, {"life": None}):
+            unavailable = server.page_html("semiconductor-exports.html")
+        self.assertIn("Data unavailable.", unavailable)
+
 
 class OnchainTest(unittest.TestCase):
     def test_api_uses_saved_market_fx_while_live_quotes_load(self):
