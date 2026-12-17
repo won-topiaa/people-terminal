@@ -1243,7 +1243,82 @@ def stock_meta(html: str, code: str | None, lang: str | None) -> str:
     label = f"{en or ko} ({code}) · Korean stock" if lang != "ko" else f"{ko}({code})"
     title = escape(f"{label} · worker's terminal", quote=True)
     html = re.sub(r"<title>.*?</title>", f"<title>{title}</title>", html, count=1)
-    return re.sub(r'(<meta property="og:title" content=")[^"]*(")', lambda m: f"{m[1]}{title}{m[2]}", html)
+    html = re.sub(r'(<meta property="og:title" content=")[^"]*(")', lambda m: f"{m[1]}{title}{m[2]}", html)
+    if lang != "ko":  # 해외 검색어("Samsung Electronics stock price in USD")에 맞는 종목별 설명
+        name = en or ko
+        desc = escape(f"{name} ({code}) Korean stock: share price in won and US dollars, valuation, "
+                      f"foreign ownership and flows, and recent DART filings in English.", quote=True)
+        for attr in ('name="description"', 'property="og:description"'):
+            html = _set_meta(html, attr, desc)
+    return html
+
+
+STOCK_DIRECTORY_SIZE = 200
+
+
+def _top_stocks(limit: int = STOCK_DIRECTORY_SIZE) -> tuple[list[dict], str | None]:
+    """해외 방문자·검색엔진용 종목 목록: 리서치 종목 목록(시가총액 순)에서 앞쪽만 쓴다. 네트워크는 쓰지 않는다."""
+    data = RS.snapshot("companies") or {}
+    rows = [r for r in data.get("rows") or []
+            if isinstance(r.get("code"), str) and WL.KR_CODE.match(r["code"]) and r.get("name")]
+    return rows[:limit], data.get("through")
+
+
+def _stock_href(code: str) -> str:
+    return f"stock.html?code={code}&lang=en"
+
+
+def stock_directory(html: str) -> str:
+    rows, through = _top_stocks()
+    fx = S.num(_usdkrw().get("value"))
+    lines, items = [], []
+    for rank, row in enumerate(rows, 1):
+        code, ko = row["code"], row["name"]
+        en = row.get("name_en") or N.en(ko) or ko
+        cap = row.get("cap")
+        cap_text = "—"
+        if isinstance(cap, (int, float)) and cap > 0:
+            cap_text = f"₩{cap / 10000:,.1f}tn" if cap >= 10000 else f"₩{cap / 10:,.0f}bn"
+            if fx and fx > 0:
+                cap_text += f" · ${cap * 1e8 / fx / 1e9:,.1f}bn"
+        hold = row.get("hold")
+        hold_text = f"{hold:.1f}%" if isinstance(hold, (int, float)) and math.isfinite(hold) else "—"
+        href = escape(_stock_href(code), quote=True)
+        korean = f' <span class="muted small" lang="ko">{escape(ko)}</span>' if en != ko else ""
+        lines.append(f'<tr><td>{rank}</td><td><a href="{href}">{escape(en)}</a>{korean}</td><td>{code}</td>'
+                     f'<td>{escape(str(row.get("market") or ""))}</td><td>{cap_text}</td><td>{hold_text}</td></tr>')
+        items.append({"@type": "ListItem", "position": rank, "name": f"{en} ({code})",
+                      "url": f"{SITE}/{_stock_href(code)}"})
+    if rows:
+        status = (f"Market caps as of {escape(str(through))}" if through else "Latest available market caps") + \
+                 (" · USD at the latest won–dollar rate." if fx else ".") + " Source: Naver Finance, DART."
+    else:
+        status = "The company directory is temporarily unavailable. Please check back later."
+        lines.append('<tr><td colspan="6">Directory unavailable.</td></tr>')
+    jsonld = {"@context": "https://schema.org", "@type": "ItemList",
+              "name": "Largest Korean stocks by market cap", "url": f"{SITE}/korean-stocks.html",
+              "numberOfItems": len(items), "itemListElement": items}
+    for token, value in {"__STOCKS_ROWS__": "\n".join(lines), "__STOCKS_COUNT__": str(len(rows) or ""),
+                         "__STOCKS_STATUS__": status,
+                         "__STOCKS_JSONLD__": json.dumps(jsonld, ensure_ascii=False).replace("</", "<\\/")}.items():
+        html = html.replace(token, value)
+    return html
+
+
+def stock_sitemap() -> str:
+    def alt(code: str, lang: str) -> str:
+        href = f"{SITE}/stock.html?code={code}&amp;lang={lang}"
+        return f'    <xhtml:link rel="alternate" hreflang="{lang}" href="{href}"/>\n'
+
+    urls = []
+    for row in _top_stocks()[0]:
+        code = row["code"]
+        for lang in ("en", "ko"):
+            urls.append(f"  <url><loc>{SITE}/stock.html?code={code}&amp;lang={lang}</loc>\n"
+                        f"{alt(code, 'en')}{alt(code, 'ko')}  </url>")
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
+            + "\n".join(urls) + "\n</urlset>\n")
 
 
 def _agent_response(response: JSONResponse) -> dict | None:
@@ -1364,6 +1439,8 @@ def page_html(name: str, lang: str | None = None, code: str | None = None) -> st
             "__SEMI_STATUS__": status,
         }.items():
             html = html.replace(token, escape(value, quote=True))
+    if name == "korean-stocks.html":
+        html = stock_directory(html)
     html = localize(html, name, lang, code)
     if name == "stock.html":
         html = stock_meta(html, code, lang)
@@ -1373,6 +1450,11 @@ def page_html(name: str, lang: str | None = None, code: str | None = None) -> st
 @app.get("/", include_in_schema=False)
 def home(lang: str | None = None) -> HTMLResponse:
     return HTMLResponse(page_html("index.html", lang), headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/sitemap-stocks.xml", include_in_schema=False)
+def sitemap_stocks() -> Response:
+    return Response(stock_sitemap(), media_type="application/xml", headers={"Cache-Control": "public, max-age=3600"})
 
 
 @app.get("/{page}.html", include_in_schema=False)

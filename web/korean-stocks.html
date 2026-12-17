@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Largest Korean Stocks by Market Cap — KOSPI &amp; KOSDAQ in USD · Worker's Terminal</title>
+<meta name="description" content="The largest South Korean stocks on KOSPI and KOSDAQ by market cap, in won and US dollars, with English names, ticker codes and a one-page profile for each: price, valuation, foreign ownership and DART filings.">
+<meta property="og:site_name" content="Worker's Terminal">
+<meta property="og:title" content="Largest Korean Stocks by Market Cap — KOSPI &amp; KOSDAQ in USD">
+<meta property="og:description" content="The largest South Korean stocks on KOSPI and KOSDAQ by market cap, in won and US dollars, with a one-page English profile for each.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://workersterminal.com/korean-stocks.html">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="https://workersterminal.com/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://workersterminal.com/og-image.png">
+<link rel="canonical" href="https://workersterminal.com/korean-stocks.html">
+<meta name="theme-color" content="#ECEDF2">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+<style>.stock-dir{width:100%;border-collapse:collapse}.stock-dir th,.stock-dir td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--line,#8883);white-space:nowrap}.stock-dir td:first-child,.stock-dir th:first-child{text-align:right}</style>
+<script type="application/ld+json">__STOCKS_JSONLD__</script>
+</head>
+<body>
+<header class="topbar solo">
+  <nav class="tb-pill tb-nav" aria-label="Menu">
+    <a class="brand" href="./?lang=en"><span class="brand-t">Worker's Terminal</span></a>
+    <a class="tb-link" href="guide.html?lang=en">Korea 101</a>
+    <a class="tb-page" href="discover.html?lang=en">Discover</a>
+    <a class="tb-page" href="research.html?lang=en">Research</a>
+  </nav>
+</header>
+<main class="page">
+  <a class="text-btn back" href="./?lang=en">← Dashboard</a>
+  <article class="panel pb">
+    <p class="research-kicker">Korea · Stocks · Directory</p>
+    <h1>Largest Korean stocks by market cap</h1>
+    <p>The __STOCKS_COUNT__ largest companies listed on KOSPI and KOSDAQ, ranked by market capitalization. ETFs and ETNs are excluded. Open any company for its price in won and dollars, valuation, foreign ownership and flows, and recent DART filings in English.</p>
+    <p class="muted small">__STOCKS_STATUS__</p>
+  </article>
+  <section class="panel pb" aria-labelledby="stocksTitle">
+    <h2 id="stocksTitle">KOSPI &amp; KOSDAQ companies</h2>
+    <div class="vs-table-wrap">
+      <table class="stock-dir">
+        <thead><tr><th scope="col">#</th><th scope="col">Company</th><th scope="col">Ticker</th><th scope="col">Market</th><th scope="col">Market cap</th><th scope="col">Foreign ownership</th></tr></thead>
+        <tbody>
+__STOCKS_ROWS__
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <nav class="panel pb" aria-labelledby="startTitle">
+    <h2 id="startTitle">New to Korean stocks?</h2>
+    <p><a href="guide.html?lang=en">Korea stock market 101 for foreign investors</a> — hours, price limits, taxes and accounts.</p>
+    <p><a href="discover.html?lang=en">Discover Korean stocks</a> — themes, value, dividends and foreign flows.</p>
+    <p><a href="groups.html?lang=en">Chaebol ownership map</a> — Samsung, SK, Hyundai and LG group structures.</p>
+    <p><a href="etf.html?lang=en">Korean sector ETFs</a> · <a href="semiconductor-exports.html?lang=en">Korean semiconductor exports</a></p>
+    <p class="muted small">Market data can be delayed. This page is not investment advice.</p>
+  </nav>
+</main>
+</body>
+</html>

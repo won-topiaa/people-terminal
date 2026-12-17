@@ -4,6 +4,7 @@
 
 - [Data for agents](https://workersterminal.com/agent-data): crawlable, linked snapshots explicitly cleared for redistribution.
 - [Korea market guide](https://workersterminal.com/guide.html?lang=en): introduction to Korean market rules.
+- [Largest Korean stocks](https://workersterminal.com/korean-stocks.html): the 200 largest KOSPI and KOSDAQ companies by market cap, in won and US dollars, linking to an English page for each stock.
 - [Research](https://workersterminal.com/research.html?lang=en): Korean companies, trade and industry.
 - [Korean semiconductor exports](https://workersterminal.com/semiconductor-exports.html?lang=en): latest monthly year-over-year change in the Bank of Korea ECOS semiconductor export value index, with methodology and source. This is an index change, not export revenue or shipment volume.
 

@@ -3153,6 +3153,35 @@ class ThirdTierTest(unittest.TestCase):
             base = "https://workersterminal.com/" + ("" if name == "index.html" else name)
             self.assertLessEqual({base, base + "?lang=en", base + "?lang=ko"}, locs, name)
 
+    def test_korean_stock_directory_and_sitemap_link_english_stock_pages(self):
+        import json
+        import re
+        import server
+        from unittest.mock import patch
+
+        rows = [{"code": "005930", "name": "삼성전자", "name_en": "Samsung Electronics", "market": "KOSPI",
+                 "cap": 4_000_000, "hold": 51.234},
+                {"code": "196170", "name": "알테오젠", "name_en": None, "market": "KOSDAQ", "cap": 500, "hold": None}]
+        market = {"macro": [{"key": "usdkrw", "value": 1400}]}
+        with patch.object(server.RS, "snapshot", return_value={"through": "2026-12-16", "rows": rows}), \
+                patch.dict(server.state, {"market": market}):
+            page = server.page_html("korean-stocks.html")
+            xml = server.stock_sitemap()
+            stock = server.page_html("stock.html", "en", "005930")
+        self.assertIn('<a href="stock.html?code=005930&amp;lang=en">Samsung Electronics</a>', page)
+        self.assertIn("₩400.0tn · $285.7bn", page)
+        self.assertIn("51.2%", page)
+        self.assertIn("Market caps as of 2026-12-16", page)
+        data = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', page, re.S)[1])
+        self.assertEqual(data["itemListElement"][0]["url"], "https://workersterminal.com/stock.html?code=005930&lang=en")
+        self.assertNotIn("__STOCKS_", page)
+        self.assertIn("<loc>https://workersterminal.com/stock.html?code=196170&amp;lang=en</loc>", xml)
+        self.assertIn('hreflang="ko" href="https://workersterminal.com/stock.html?code=005930&amp;lang=ko"', xml)
+        self.assertRegex(stock, r'<meta name="description" content="Samsung Electronics \(005930\) Korean stock: share price in won and US dollars')
+
+        with patch.object(server.RS, "snapshot", return_value=None):
+            self.assertIn("Directory unavailable.", server.page_html("korean-stocks.html"))
+
     def test_semiconductor_export_page_renders_latest_index_with_limits_and_source(self):
         import re
         import server
