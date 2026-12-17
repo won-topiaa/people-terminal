@@ -27,12 +27,32 @@
     h("button", {type: "submit"}, icon("search")), search);
   const quick = h("a", {class: "ws-quick icon-btn", href: "screener.html#screenQuery"}, icon("search"));
   const homeSearch = !watch && $("#topSearch");
-  const tools = h("div", {class: "ws-utils"}, homeSearch || find, quick, $("#languageBtn"), $("#themeBtn"), $("#shareBtn"));
+  // 내 종목 점검표 알림: 기능이 켜져 있고 로그인한 회원에게만 보인다(꺼져 있으면 404, 비로그인은 401 → 숨김)
+  const bellCount = h("span", { class: "ws-bell-n", hidden: true });
+  const bell = h("a", { class: "ws-bell icon-btn", href: "follow.html", hidden: true }, icon("bell"), bellCount);
+  const tools = h("div", {class: "ws-utils"}, homeSearch || find, quick, bell, $("#languageBtn"), $("#themeBtn"), $("#shareBtn"));
+  async function paintBell() {
+    try {
+      const r = await getJSON(`${API}api/community/follow/alerts`, { cache: "no-store", credentials: "same-origin" });
+      bell.hidden = !r.ok;
+      if (!r.ok) return;
+      const n = r.data.unread || 0;
+      bellCount.hidden = !n;
+      bellCount.textContent = n > 9 ? "9+" : String(n);
+      const label = n ? t(`내 종목 점검표 · 새 변화 ${n}개`, `My stock check-up · ${n} new`) : t("내 종목 점검표", "My stock check-up");
+      bell.setAttribute("aria-label", label);
+      bell.title = label;
+      if (page === "follow") bell.setAttribute("aria-current", "page");
+    } catch (_) { bell.hidden = true; }
+  }
+  paintBell();
+  setInterval(() => { if (document.visibilityState === "visible") paintBell(); }, 5 * 60000);
+  document.addEventListener("pt:language", paintBell);
   $(".ws-tools")?.remove();
   const nav = h("nav", {class: "ws-nav"}, h("div", {class: "ws-bar"}, brand, menu, tools));
   function paint() {
     const active = document.documentElement.classList.contains("landing-on") ? "about" :
-      watch ? "watchlist" : views.some(v => v[0] === page) ? page : page === "visitors" ? null : "dashboard";
+      watch ? "watchlist" : views.some(v => v[0] === page) ? page : page === "visitors" || page === "follow" ? null : "dashboard";
     nav.setAttribute("aria-label", t("전체 메뉴", "Workspace"));
     brand.setAttribute("aria-label", t("Workers Terminal 사이트 소개", "About Workers Terminal"));
     brand.title = brand.getAttribute("aria-label");

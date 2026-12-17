@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import ipaddress
 import os
 import re
@@ -26,6 +27,8 @@ from google.oauth2 import id_token
 from pydantic import BaseModel, ConfigDict, Field
 
 from .sources import CACHE
+
+log = logging.getLogger("community")
 
 MAX_BODY = 16384
 # 글에 붙이는 그림: 5MB까지, 매직 바이트로 실제 꼴을 확인한 뒤 무작위 이름으로 저장한다.
@@ -403,6 +406,10 @@ def logout(request: Request, response: Response):
     return {"ok": True}
 
 
+# 탈퇴할 때 부를 정리 함수들(회원 번호를 받는다). 커뮤니티를 가져다 쓰는 기능이 스스로 등록한다
+ON_WITHDRAW: list = []
+
+
 @router.delete("/membership", dependencies=[Depends(same_origin)])
 def withdraw(request: Request, response: Response):
     with connection(write=True) as db:
@@ -411,6 +418,11 @@ def withdraw(request: Request, response: Response):
         db.execute("DELETE FROM members WHERE id=?", (member,))
     for name in names:  # 탈퇴하면 올린 그림 파일도 같이 지운다(행은 위에서 지워졌다)
         (image_dir() / name).unlink(missing_ok=True)
+    for hook in ON_WITHDRAW:  # 다른 기능(내 종목 점검표 등)이 그 회원 자료를 지운다
+        try:
+            hook(member)
+        except Exception:
+            log.exception("탈퇴 정리 실패")
     response.delete_cookie(SESSION, path=COOKIE_PATH)
     return {"ok": True}
 

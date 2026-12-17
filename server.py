@@ -52,6 +52,7 @@ from terminal import community_seed as CS
 from terminal import sources as S
 from terminal import etf as E
 from terminal import filings as FL
+from terminal import follow as FW
 from terminal import foreign as F
 from terminal import exports as X
 from terminal import groups as G
@@ -332,6 +333,10 @@ async def loop() -> None:
             await asyncio.to_thread(tick, now)
         except Exception:
             log.exception("갱신 실패")
+        try:
+            FW.tick(now)  # 내 종목 점검표(FOLLOW_ENABLED=1일 때만): 장 마감 뒤 하루 한 번, 뒤에서 돈다
+        except Exception:
+            log.exception("내 종목 점검 예약 실패")
         if pruned != now.date():  # 하루 한 번: 1년 지난 문의 지우기
             pruned = now.date()
             try:
@@ -372,6 +377,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="worker's terminal", lifespan=lifespan)
 app.include_router(community.router)
 app.include_router(community.image_router)  # 글 그림 올리기·받기(본문이 커서 16KB 제한 밖)
+app.include_router(FW.router)  # 내 종목 점검표 API(FOLLOW_ENABLED=1이 아니면 404)
 
 # 토스 미니앱은 화면이 토스 주소(https://<appName>.apps.tossmini.com)에서 열려 우리 API를 다른 출처로 부른다.
 # 실서비스·콘솔 QR 시험(private-apps)과 SDK 3.0.x 주소(web·private-web)만 허용한다. 쓰기는 방문 세기·문의 두 개뿐.
@@ -1460,6 +1466,8 @@ def sitemap_stocks() -> Response:
 @app.get("/{page}.html", include_in_schema=False)
 def page(page: str, lang: str | None = None, code: str | None = None) -> HTMLResponse:
     if not re.fullmatch(r"[\w-]+", page) or not (WEB / f"{page}.html").is_file():
+        raise HTTPException(404)
+    if page == "follow" and not FW.enabled():  # 내 종목 점검표는 기능 스위치가 켜졌을 때만
         raise HTTPException(404)
     return HTMLResponse(page_html(f"{page}.html", lang, code), headers={"Cache-Control": "no-cache"})
 

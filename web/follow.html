@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>내 종목 점검표 · worker's terminal</title>
+<meta name="description" content="보유 종목을 등록하면 장 마감 뒤 매일 추세·모멘텀·펀더멘털·소식을 점검해 달라진 것을 알려 줍니다.">
+<meta name="robots" content="noindex">
+<script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#ECEDF2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B0C11" media="(prefers-color-scheme: dark)">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@5.2.8/index.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar solo">
+  <nav class="tb-pill tb-nav" aria-label="메뉴">
+    <a class="brand" href="./" title="worker's terminal"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" width="28" height="28"><rect width="32" height="32" rx="8" fill="#0B1220"/><path d="M7 11 L12 16 L7 21" fill="none" stroke="#35C48F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="15" y="17" width="3" height="5" rx="1" fill="#E8EDF4" opacity="0.5"/><rect x="19.5" y="13" width="3" height="9" rx="1" fill="#E8EDF4" opacity="0.78"/><rect x="24" y="8.5" width="3" height="13.5" rx="1" fill="#35C48F"/></svg></span><span class="brand-t">worker's terminal</span></a>
+  </nav>
+  <div class="tb-pill tb-right">
+    <button type="button" class="icon-btn language-btn" id="languageBtn">EN</button>
+    <button type="button" class="icon-btn" id="themeBtn"></button>
+  </div>
+</header>
+
+<main class="page follow">
+  <div class="page-head"><h1 id="fwTitle">내 종목 점검표</h1></div>
+  <p class="muted small" id="fwIntro">보유 종목을 등록하면 장 마감 뒤 매일 추세·모멘텀·펀더멘털·소식을 점검해, 전날과 달라진 것을 알려 드립니다.</p>
+
+  <section class="panel fw-add" aria-labelledby="fwAddT" id="fwAddBox" hidden>
+    <div class="ph"><h2 id="fwAddT">종목 추가</h2><span class="muted small" id="fwCount"></span></div>
+    <div class="fw-add-row">
+      <div class="fw-search">
+        <input type="search" id="fwQuery" autocomplete="off" maxlength="30">
+        <ul class="m-results fw-results" id="fwResults" hidden></ul>
+      </div>
+      <input type="text" id="fwThesis" maxlength="120">
+      <button type="button" class="fw-btn" id="fwAddBtn" disabled>추가</button>
+    </div>
+    <p class="muted small" id="fwPicked" role="status"></p>
+  </section>
+
+  <div class="fw-toolbar" id="fwToolbar" hidden>
+    <span class="muted small" id="fwUnread"></span>
+    <button type="button" class="text-btn" id="fwSeenAll">모두 읽음</button>
+  </div>
+  <div id="fwList" class="fw-list"><p class="muted small">불러오는 중</p></div>
+
+  <footer class="foot">
+    <p id="fwNote">정보 제공용이며 투자 권유가 아닙니다. 점검표는 사실만 모아 보여 줄 뿐 사고팔 때를 알려 주지 않습니다.</p>
+    <p id="fwSrc">출처 <a href="https://m.stock.naver.com" target="_blank" rel="noopener noreferrer">네이버 증권</a> · <a href="https://dart.fss.or.kr" target="_blank" rel="noopener noreferrer">DART</a></p>
+  </footer>
+</main>
+
+<script src="i18n.js"></script>
+<script src="common.js"></script>
+<script src="workspace-nav.js"></script>
+<script src="follow.js"></script>
+</body>
+</html>

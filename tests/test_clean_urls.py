@@ -15,6 +15,12 @@ PAGES = sorted(p.stem for p in WEB.glob("*.html"))
 class CleanPageUrlTest(unittest.TestCase):
     """정식 주소(.html)는 그대로 두고, 확장자를 뺀 주소만 301로 그쪽에 넘긴다."""
 
+    def setUp(self):
+        # 기능 스위치로 숨긴 화면(follow.html)도 켜진 상태에서 다른 화면과 똑같이 열려야 한다(꺼짐은 test_follow가 본다)
+        p = patch.dict("os.environ", {"FOLLOW_ENABLED": "1"})
+        p.start()
+        self.addCleanup(p.stop)
+
     @classmethod
     def setUpClass(cls):
         cls.client = TestClient(server.app)  # with 없이: 갱신 고리(바깥 API)는 돌리지 않는다
