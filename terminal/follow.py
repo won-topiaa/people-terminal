@@ -50,7 +50,7 @@ HISTORY_DAYS = 400         # 일봉을 받는 달력 일수(약 270거래일: 12
 KEEP_CHECKS = 120          # 종목마다 남기는 점검 수(거래일)
 NEWS_DAYS = 3              # 처음 점검·비교 기준이 없을 때 소식으로 보는 기간
 FILING_DAYS = 7
-AI_MAX_PER_RUN = int(os.environ.get("FOLLOW_AI_MAX_PER_RUN", "200"))
+AI_MAX_PER_DAY = int(os.environ.get("FOLLOW_AI_MAX_PER_DAY", "300"))  # '산 이유' AI 대조, 하루 전체 상한(비용)
 # 큰 변화로 보는 문턱(사실 기준). 넘으면 '확인 필요'
 TARGET_CHANGED, TARGET_CHECK = 1.0, 5.0     # 목표가 평균 변화율(%)
 RECOMM_CHANGED = 0.2                        # 의견 평균(5점 만점) 변화
@@ -60,6 +60,19 @@ RUN_AT = {"KOR": (16, 20), "USA": (7, 30)}
 
 _lock = threading.Lock()
 _running: set[str] = set()
+_ai_used = {"day": "", "n": 0}
+
+
+def _ai_take(now: datetime) -> bool:
+    """'산 이유' AI 대조 한 번을 하루 상한 안에서 쓴다. 다 쓰면 False(다음 날 다시)."""
+    day = now.date().isoformat()
+    with _lock:
+        if _ai_used["day"] != day:
+            _ai_used.update(day=day, n=0)
+        if _ai_used["n"] >= AI_MAX_PER_DAY:
+            return False
+        _ai_used["n"] += 1
+        return True
 
 
 # ---------------------------------------------------------------- 저장소
@@ -456,9 +469,10 @@ def facts(check: dict) -> dict[str, list[dict]]:
 def _new_items(check: dict, prev: dict | None) -> list[dict]:
     """비교 기준보다 새 소식. 기준이 없으면 최근 NEWS_DAYS일."""
     if prev:
-        seen = {x["url"] for x in prev.get("items") or []}
+        # 미국 뉴스는 네이버가 기사마다 같은 종목 페이지 URL을 주므로 URL만으로는 못 거른다 → URL + 제목
+        seen = {(x["url"], x["title"]) for x in prev.get("items") or []}
         since = prev.get("at") or ""
-        return [x for x in check.get("items") or [] if x["url"] not in seen and (x.get("at") or "") > since[:10]]
+        return [x for x in check.get("items") or [] if (x["url"], x["title"]) not in seen and (x.get("at") or "") > since[:10]]
     cut = (datetime.fromisoformat(check["at"]) - timedelta(days=NEWS_DAYS)).isoformat()
     return [x for x in check.get("items") or [] if (x.get("at") or "") >= cut[:19]]
 
@@ -652,10 +666,14 @@ def run_code(code: str, now: datetime, fetch=gather) -> dict | None:
         return None
     with connection(write=True) as db:
         prev = latest_check(db, code, before=check["date"])
+        same_day = latest_check(db, code)
+        same_day = same_day if same_day and same_day["date"] == check["date"] else None
         check["sections"] = compare(check, prev)
         check["status"] = overall(check["sections"])
         check["facts"] = facts(check)
         check["prev_date"] = prev and prev["date"]
+        if same_day and same_day.get("sections") == check["sections"]:
+            check["at"] = same_day["at"]
         save_check(db, check)
         theses = [r[0] for r in db.execute("SELECT DISTINCT thesis FROM holdings WHERE code=? AND thesis<>''", (code,))]
     if check["new_items"] and theses:
@@ -665,6 +683,9 @@ def run_code(code: str, now: datetime, fetch=gather) -> dict | None:
             with connection() as db:
                 if db.execute("SELECT 1 FROM theses WHERE code=? AND key=? AND date=?", (code, key, check["date"])).fetchone():
                     continue
+            if not _ai_take(now):
+                log.warning("산 이유 대조 하루 상한(%d) 도달, %s 건너뜀", AI_MAX_PER_DAY, code)
+                break
             try:
                 got = check_thesis(name, thesis, check["new_items"])
             except Exception as e:
@@ -776,22 +797,48 @@ def member_of(request: Request) -> int:
         return CM._member(db, request)
 
 
+UNREAD_SCAN = 10  # 안 읽은 점검을 거슬러 보는 최대 수(약 2주)
+
+
+def _seen_at(row: sqlite3.Row) -> str:
+    """읽음 기준 시각(ISO). 아직 안 읽었으면 등록 시각 — 등록 전 점검으로는 알리지 않는다(첫 점검은 따로)."""
+    seen = row["seen"] or ""
+    if seen:
+        return seen
+    return datetime.fromtimestamp(row["created"], S.now_kst().tzinfo).isoformat(timespec="seconds")
+
+
+def _thesis_on(db, code: str, thesis: str, day: str) -> dict | None:
+    if not thesis:
+        return None
+    got = db.execute("SELECT body FROM theses WHERE code=? AND key=? AND date=?", (code, thesis_key(thesis), day)).fetchone()
+    return json.loads(got[0]) if got else None
+
+
 def _view(row: sqlite3.Row, db, weights: dict | None = None) -> dict:
     weights = weights or DEFAULT_WEIGHTS
     check = latest_check(db, row["code"])
-    th = None
-    if row["thesis"] and check:
-        got = db.execute("SELECT body FROM theses WHERE code=? AND key=? ORDER BY date DESC LIMIT 1",
-                         (row["code"], thesis_key(row["thesis"]))).fetchone()
-        th = json.loads(got[0]) if got else None
+    th = _thesis_on(db, row["code"], row["thesis"], check["date"]) if check else None
     score = change_score(check.get("sections") or {}, weights) if check else 0
-    related = bool((th or {}).get("related"))
-    unread = bool(check and check["date"] > (row["seen"] or "") and alerting(check.get("sections") or {}, weights, related))
-    # 아이콘 위 숫자(카톡 배지처럼): 안 읽은 점검의 바뀐 점 수 + 산 이유 관련 소식
-    changes = badge_count(check.get("sections") or {}, weights, related) if unread else 0
+    # 읽음 뒤의 점검을 모두 본다: 월요일 '확인 필요'를 못 보고 화요일이 '그대로'여도 알림이 남는다
+    unread, changes, missed = False, 0, []
+    if check:
+        since = _seen_at(row)
+        rows = db.execute("SELECT body FROM checks WHERE code=? AND at>? ORDER BY date DESC LIMIT ?",
+                          (row["code"], since, UNREAD_SCAN)).fetchall()
+        for (body,) in rows:
+            c = json.loads(body)
+            rel = bool((_thesis_on(db, row["code"], row["thesis"], c["date"]) or {}).get("related"))
+            secs = c.get("sections") or {}
+            if alerting(secs, weights, rel):
+                unread = True
+                changes += badge_count(secs, weights, rel)
+                if c["date"] != check["date"]:
+                    missed.append({"date": c["date"], "notes": [n for k in KEYS for n in (secs.get(k) or {}).get("notes") or []
+                                                                 if (secs.get(k) or {}).get("status") in ("changed", "check")]})
     return {"code": row["code"], "name": row["name"], "nation": row["nation"], "thesis": row["thesis"],
             "created": row["created"], "unread": unread, "changes": changes, "score": score,
-            "short": short(check) if check else None,
+            "short": short(check) if check else None, "missed": missed,
             "check": None if not check else {k: check.get(k) for k in (
                 "date", "at", "prev_date", "status", "sections", "facts", "new_items", "url", "name_en", "errors")},
             "thesis_check": th}
@@ -907,7 +954,7 @@ class Seen(BaseModel):
 
 @router.post("/seen")
 def follow_seen(body: Seen, request: Request):
-    """알림 읽음: 그 종목(없으면 전부)의 마지막 점검 날짜까지 본 것으로."""
+    """알림 읽음: 그 종목(없으면 전부)의 마지막 점검 시각까지 본 것으로."""
     member = member_of(request)
     if member != 0:
         CM.same_origin(request)
@@ -917,7 +964,7 @@ def follow_seen(body: Seen, request: Request):
         for (code,) in rows:
             check = latest_check(db, code)
             if check:
-                db.execute("UPDATE holdings SET seen=? WHERE member=? AND code=?", (check["date"], member, code))
+                db.execute("UPDATE holdings SET seen=? WHERE member=? AND code=?", (check["at"], member, code))
     return {"ok": True}
 
 

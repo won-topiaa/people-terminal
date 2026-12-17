@@ -194,6 +194,73 @@ class RunTest(TempDB):
         self.assertEqual(view["thesis_check"]["items"][0]["url"], "https://n/9")
         self.assertTrue(view["unread"])  # 첫 점검이어도 산 이유 관련 소식은 알린다
 
+    def view(self, member=1):
+        with FW.connection() as db:
+            return FW._view(db.execute("SELECT * FROM holdings WHERE member=?", (member,)).fetchone(), db)
+
+    def test_us_news_with_shared_url_still_counts_as_new(self):
+        # 네이버 해외 뉴스는 기사마다 같은 종목 페이지 URL을 준다
+        url = "https://m.stock.naver.com/worldstock/stock/AAPL.O/total"
+        old = {"kind": "news", "title": "어제 기사", "url": url, "at": "2026-12-16T09:00:00+09:00"}
+        new = {"kind": "news", "title": "오늘 기사", "url": url, "at": "2026-12-17T09:00:00+09:00"}
+        got = FW._new_items({"items": [new, old]}, {"items": [old], "at": "2026-12-16T16:30:00+09:00"})
+        self.assertEqual([x["title"] for x in got], ["오늘 기사"])
+
+    def test_missed_alert_stays_until_read(self):
+        """월요일 '확인 필요'를 못 보고 화요일이 '그대로'여도 알림은 남는다. 읽으면 사라진다."""
+        self.add(1, "005930")
+        base = [100 + i * 0.5 for i in range(198)]
+        FW.run_code("005930", NOW - timedelta(days=2), fetch=lambda c, n: raw(closes=base))
+        FW.run_code("005930", NOW - timedelta(days=1), fetch=lambda c, n: raw(closes=base + [80]))  # 추세 '확인 필요'
+        FW.run_code("005930", NOW, fetch=lambda c, n: raw(closes=base + [80, 80]))  # 그대로
+        v = self.view()
+        self.assertEqual(v["check"]["status"], "same")
+        self.assertTrue(v["unread"])
+        self.assertGreater(v["changes"], 0)
+        self.assertEqual(len(v["missed"]), 1)
+        with FW.connection(write=True) as db:
+            db.execute("UPDATE holdings SET seen=?", (FW.latest_check(db, "005930")["at"],))
+        self.assertEqual((self.view()["unread"], self.view()["missed"]), (False, []))
+
+    def test_same_day_rerun_keeps_read_unless_something_new(self):
+        """휴장일 다시 점검: 바뀐 게 없으면 읽음 그대로, 중요 공시가 새로 나오면 다시 알린다."""
+        self.add(1, "005930")
+        base = [100 + i * 0.5 for i in range(199)]
+        FW.run_code("005930", NOW - timedelta(days=1), fetch=lambda c, n: raw(closes=base))
+        FW.run_code("005930", NOW, fetch=lambda c, n: raw(closes=base + [80]))
+        with FW.connection(write=True) as db:
+            db.execute("UPDATE holdings SET seen=?", (FW.latest_check(db, "005930")["at"],))
+        FW.run_code("005930", NOW + timedelta(days=1), fetch=lambda c, n: raw(closes=base + [80]))  # 휴장일, 같은 일봉
+        self.assertFalse(self.view()["unread"])
+        filing = {"kind": "filing", "title": "최대주주변경", "label": "최대주주 변경", "label_en": "Change of control", "type": "control",
+                  "url": "https://dart/1", "at": "2026-12-18T18:00:00+09:00", "source": "DART"}
+        FW.run_code("005930", NOW + timedelta(days=1, hours=1), fetch=lambda c, n: raw(closes=base + [80], filings=[filing]))
+        self.assertTrue(self.view()["unread"])
+
+    def test_old_thesis_hit_does_not_alert_again(self):
+        self.add(1, "005930", "HBM")
+        FW.run_code("005930", NOW - timedelta(days=1), fetch=lambda c, n: raw())
+        with FW.connection(write=True) as db:
+            day1 = FW.latest_check(db, "005930")
+            db.execute("INSERT INTO theses(code,key,date,body) VALUES(?,?,?,?)",
+                       ("005930", FW.thesis_key("HBM"), day1["date"], '{"related": true, "note": {"ko": "x"}, "items": []}'))
+            db.execute("UPDATE holdings SET seen=?", (day1["at"],))
+        FW.run_code("005930", NOW, fetch=lambda c, n: raw(closes=[100 + i * 0.5 for i in range(201)]))  # 다음 날, 새 소식 없음
+        v = self.view()
+        self.assertIsNone(v["thesis_check"])
+        self.assertFalse(v["unread"])
+
+    def test_thesis_ai_has_a_daily_cap(self):
+        self.add(1, "005930", "HBM 수요")
+        self.add(2, "005930", "파운드리 수주")
+        self.add(3, "005930", "배당 확대")
+        item = {"kind": "news", "title": "HBM 공급 계약", "url": "https://n/9", "at": "2026-12-17T10:00:00+09:00", "source": "연합"}
+        got = FW.ThesisCheck(related=False, items=[], note_ko="", note_en="")
+        with patch.object(FW, "AI_MAX_PER_DAY", 2), patch.dict(FW._ai_used, {"day": "", "n": 0}), \
+                patch.object(FW.AI, "enabled", return_value=True), patch.object(FW.AI, "structured", return_value=got) as ai:
+            FW.run_code("005930", NOW, fetch=lambda c, n: raw(news=[item]))
+        self.assertEqual(ai.call_count, 2)
+
     def test_run_market_only_codes_of_that_market(self):
         self.add(1, "005930")
         with FW.connection(write=True) as db:
@@ -247,6 +314,11 @@ class ApiTest(CommunityCase):
             self.addCleanup(p.stop)
         self.addCleanup(FW._init.cache_clear)
 
+    def backdate(self, days=3):
+        """테스트 점검 시각(NOW)이 실제 시계보다 앞이라, 등록 시각을 그보다 앞으로 당긴다."""
+        with FW.connection(write=True) as db:
+            db.execute("UPDATE holdings SET created=?", (int((NOW - timedelta(days=days)).timestamp()),))
+
     def test_disabled_feature_is_404_everywhere(self):
         with patch.dict("os.environ", {"FOLLOW_ENABLED": "0"}):
             self.assertEqual(self.client.get("/api/community/follow").status_code, 404)
@@ -271,6 +343,7 @@ class ApiTest(CommunityCase):
         self.assertEqual(data["holdings"][1]["nation"], "USA")
         r = self.client.put("/api/community/follow/holdings/005930", json={"thesis": "파운드리"}, headers={"Origin": ORIGIN})
         self.assertEqual(r.status_code, 200)
+        self.backdate()
         # 점검을 하나 넣고 알림 → 읽음
         closes = [100 + i * 0.5 for i in range(199)]
         FW.run_code("005930", NOW - timedelta(days=1), fetch=lambda c, n: raw(closes=closes))
@@ -288,6 +361,7 @@ class ApiTest(CommunityCase):
         data = self.client.get("/api/community/follow").json()
         self.assertEqual(data["weights"], FW.DEFAULT_WEIGHTS)
         self.assertFalse(data["weights_set"])
+        self.backdate()
         closes = [100 + i * 0.5 for i in range(199)]
         FW.run_code("005930", NOW - timedelta(days=1), fetch=lambda c, n: raw(closes=closes))
         FW.run_code("005930", NOW, fetch=lambda c, n: raw(closes=closes + [80]))  # 추세 '확인 필요' + 모멘텀 '달라짐'

@@ -1889,6 +1889,9 @@ html.watch-only:not(.disguise-on) body .app { display: block !important; }
 .fw-wbar.mini { width: 44px; height: 4px; margin-top: 3px; }
 .fw-wact { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 4px; }
 /* 점검표 표 */
+.fw-missed { margin: 0 0 10px; padding: 12px 14px; border-radius: 14px; font-size: 13.5px;
+  background: color-mix(in srgb, var(--warn) 10%, var(--surface)); border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--line)); }
+.fw-missed ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.55; }
 .fw-table { width: 100%; border-collapse: separate; border-spacing: 0; margin-bottom: 10px; border: 1px solid var(--line);
   border-radius: 14px; overflow: hidden; background: var(--surface); font-size: 14px; }
 .fw-table th, .fw-table td { padding: 11px 12px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--line); }

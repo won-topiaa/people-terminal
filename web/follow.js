@@ -302,7 +302,12 @@ function detailBlock(item) {
   };
   more.addEventListener("click", () => { showMore = !showMore; paint(); });
   paint();
-  return [weightTable(item), scoreBox(item), more, secs];
+  // 지난번에 읽은 뒤, 오늘 점검 전에 지나간 알림(예: 어제 '확인 필요'를 못 보고 오늘은 '그대로')
+  const missed = (item.missed || []).filter((m) => m.notes.length);
+  const missedBox = missed.length ? h("div", { class: "fw-missed" },
+    h("b", { text: t("지난번에 본 뒤 지나간 변화", "Changes since you last looked") }),
+    h("ul", null, missed.map((m) => h("li", null, h("span", { class: "muted", text: dayText(m.date) }), " ", m.notes.map(L).join(" · "))))) : null;
+  return [missedBox, weightTable(item), scoreBox(item), more, secs].filter(Boolean);
 }
 
 function renderDetail(item) {
