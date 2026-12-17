@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import threading
@@ -26,6 +27,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 KST = timezone(timedelta(hours=9))
+log = logging.getLogger("terminal.sources")
 ROOT = Path(__file__).resolve().parent.parent
 # 서버가 쓰는 파일(마지막 브리핑·급변 표시·화면 저장본·방문 수·문의). 공개 서버는 코드 폴더 밖
 # (/opt/workers-terminal/cache, workers-terminal.service의 TERMINAL_CACHE): 배포가 코드 폴더를 통째로 바꿔도
@@ -294,8 +296,13 @@ def _yahoo_daily(symbol: str) -> dict:
     def get():
         # 야후는 크롬 흉내 UA를 429로 막고 우리 이름 UA는 받는다(2026-12-18 확인). query1이 막히면 query2
         for host in ("query1", "query2"):
-            r = _S.get(f"{YAHOO_CHART.replace('query1', host)}/{urllib.parse.quote(symbol)}",
-                       params={"range": "2mo", "interval": "1d"}, headers={"User-Agent": FRED_UA}, timeout=10)
+            try:
+                r = _S.get(f"{YAHOO_CHART.replace('query1', host)}/{urllib.parse.quote(symbol)}",
+                           params={"range": "2mo", "interval": "1d"}, headers={"User-Agent": FRED_UA}, timeout=10)
+            except requests.RequestException:
+                if host == "query2":
+                    raise
+                continue
             if r.status_code != 429:
                 break
         r.raise_for_status()
@@ -336,6 +343,22 @@ def _fred_daily(series: str) -> list:
     return _HISTORY.get(f"fred:{series}", HISTORY_TTL, get)
 
 
+_BACKUP_COOL: dict[str, float] = {}  # 예비 출처 → 다시 물어도 되는 시각. 실패는 캐시에 안 남으니 1분마다 두드리지 않게
+BACKUP_COOL = 15 * 60
+
+
+def _cooled(name: str, fn):
+    """예비 출처 부르기. 실패하면 15분 쉰다(그 사이 1분 갱신이 매번 타임아웃을 기다리지 않게)."""
+    if time.time() < _BACKUP_COOL.get(name, 0):
+        raise RuntimeError(f"{name} 쉬는 중")
+    try:
+        return fn()
+    except Exception as e:
+        _BACKUP_COOL[name] = time.time() + BACKUP_COOL
+        log.warning("예비 시세 %s 실패(15분 쉼): %s", name, type(e).__name__)
+        raise
+
+
 def _market_backup(code: str, b: dict, key: str, name: str, unit: str, naver_err: Exception) -> dict:
     """네이버 이력이 막혔을 때. 다 막히면 처음 오류(네이버)를 그대로 올린다."""
     alt = BACKUP.get(code)
@@ -343,7 +366,7 @@ def _market_backup(code: str, b: dict, key: str, name: str, unit: str, naver_err
         raise naver_err
     url = b.get("endUrl", "") or b.get("newPcUrl", "")
     try:
-        y = _yahoo_daily(alt["yahoo"])
+        y = _cooled("yahoo", lambda: _yahoo_daily(alt["yahoo"]))
         v, prev = y["value"], y["prev"]
         change = round(v - prev, 4) if prev else None
         pct = round(change / prev * 100, 2) if change is not None else None
@@ -357,7 +380,7 @@ def _market_backup(code: str, b: dict, key: str, name: str, unit: str, naver_err
         raise naver_err
     as_of = b.get("localTradedAt", "")
     try:
-        h = _fred_daily(alt["fred"])
+        h = _cooled("fred", lambda: _fred_daily(alt["fred"]))
     except Exception:
         h = []  # 선은 없어도 현재가는 보인다
     spark, days = _spark_days(h, v, as_of[:10])

@@ -227,23 +227,32 @@ BACKUP_URL = "https://stockanalysis.com/stocks/{}/__data.json"
 BACKUP_UA = "workers-terminal/1.0 (+https://workersterminal.com)"
 
 
+BACKUP_PAGE = "https://stockanalysis.com/stocks/{}/"
+
+
 def _backup_date(sym: str) -> str | None:
+    """확정된 실적 발표일(미국 날짜). 추정 날짜('Est. Earnings')면 None — Nasdaq처럼 회사가 정한 날짜만 쓴다.
+    자료 모양이 달라 날짜를 못 읽으면 ValueError(못 받은 것과 같이 센다)."""
     r = S._S.get(BACKUP_URL.format(sym.lower()), headers={"User-Agent": BACKUP_UA}, timeout=10)
     r.raise_for_status()
     for node in r.json().get("nodes") or []:
         data = (node or {}).get("data") or []
-        for v in data:
-            if isinstance(v, dict) and isinstance(v.get("earningsDate"), int):
-                text = data[v["earningsDate"]]
-                try:
-                    return datetime.strptime(str(text).strip(), "%b %d, %Y").date().isoformat()
-                except ValueError:
-                    return None
-    return None
+        ref = lambda k, v: v.get(k) if type(v.get(k)) is int and 0 <= v.get(k) < len(data) else None  # noqa: E731
+        for v in data:  # SvelteKit 자료: 값은 data의 칸 번호. 음수는 undefined 같은 표시라 값이 아니다
+            if not isinstance(v, dict) or "earningsDate" not in v:
+                continue
+            i, label = ref("earningsDate", v), ref("earningsDateLabel", v)
+            if label is not None and str(data[label]).strip().lower().startswith("est"):
+                return None
+            if i is None:
+                raise ValueError("earningsDate 없음")
+            return datetime.strptime(str(data[i]).strip(), "%b %d, %Y").date().isoformat()
+    raise ValueError("earningsDate 없음")
 
 
 def _backup_rows() -> tuple[dict[str, list[dict]], set[str]]:
-    """(미국 날짜 → Nasdaq 모양의 줄 목록, 못 받은 티커). 절반 넘게 못 받으면 예비 출처도 실패로 본다."""
+    """(미국 날짜 → Nasdaq 모양의 줄 목록, 확정 날짜를 못 얻은 티커). 못 얻은 회사는 지난 자료를 그대로 둔다.
+    추정 날짜뿐인 회사도 여기에 든다(지난번 Nasdaq이 준 확정 날짜를 지우지 않게). 절반 넘게 못 읽으면 실패."""
     syms = [x[0] for x in US]
     with ThreadPoolExecutor(max_workers=4) as pool:
         got = list(pool.map(lambda sym: _try(_backup_date, sym), syms))
@@ -252,8 +261,8 @@ def _backup_rows() -> tuple[dict[str, list[dict]], set[str]]:
     out: dict[str, list[dict]] = {}
     for sym, (day, _) in zip(syms, got):
         if day:
-            out.setdefault(day, []).append({"symbol": sym})
-    return out, {sym for sym, (_, err) in zip(syms, got) if err}
+            out.setdefault(day, []).append({"symbol": sym, "source": BACKUP_PAGE.format(sym.lower())})
+    return out, {sym for sym, (day, _) in zip(syms, got) if not day}
 
 
 def us_event(row: dict, us_day: date) -> dict | None:
@@ -267,7 +276,7 @@ def us_event(row: dict, us_day: date) -> dict | None:
     return {"date": kst.isoformat(), "time_kst": when or NO_TIME, "us_date": us_day.isoformat(),
             "title": f"{name} 실적", "name": name, "ticker": sym, "country": "US", "kind": "earnings",
             "stars": stars, "why": why, "quarter": row.get("fiscalQuarterEnding") or "",
-            "source": f"https://www.nasdaq.com/market-activity/stocks/{sym.lower()}/earnings"}
+            "source": row.get("source") or f"https://www.nasdaq.com/market-activity/stocks/{sym.lower()}/earnings"}
 
 
 def us_events(today: date, prev: list[dict], days: int = DAYS + 3) -> tuple[list[dict], list[str]]:

@@ -1916,11 +1916,33 @@ class EarningsTest(unittest.TestCase):
     def test_backup_date_parses_stockanalysis_data(self):
         from unittest import mock
         EARN = self.EARN
-        page = {"nodes": [None, {"type": "data", "data": [{"earningsDate": 1, "x": 2}, "Jan 14, 2027", "y"]}]}
-        resp = mock.Mock(json=lambda: page, raise_for_status=lambda: None)
-        with mock.patch.object(EARN.S._S, "get", return_value=resp) as get:
-            self.assertEqual(EARN._backup_date("TSM"), "2027-01-14")
-        self.assertIn("/stocks/tsm/", get.call_args[0][0])
+
+        def page(*data):
+            return mock.Mock(json=lambda: {"nodes": [None, {"type": "data", "data": list(data)}]}, raise_for_status=lambda: None)
+        with mock.patch.object(EARN.S._S, "get", return_value=page({"earningsDate": 1, "earningsDateLabel": 2},
+                                                                   "Jan 14, 2027", "Earnings Date")) as get:
+            self.assertEqual(EARN._backup_date("JPM"), "2027-01-14")
+        self.assertIn("/stocks/jpm/", get.call_args[0][0])
+        # 추정 날짜는 쓰지 않는다(Nasdaq처럼 회사가 정한 날짜만)
+        with mock.patch.object(EARN.S._S, "get", return_value=page({"earningsDate": 1, "earningsDateLabel": 2},
+                                                                   "Jan 14, 2027", "Est. Earnings")):
+            self.assertIsNone(EARN._backup_date("TSM"))
+        # 음수 칸 번호(undefined 표시)·True를 값으로 읽지 않는다. 날짜 꼴이 다르면 못 읽은 것으로 센다
+        for bad in ({"earningsDate": -1}, {"earningsDate": True}, {"earningsDate": 1}):
+            with mock.patch.object(EARN.S._S, "get", return_value=page(bad, "Jan 28, 2027 (est.)", "Dec 17, 2026")):
+                with self.assertRaises(ValueError):
+                    EARN._backup_date("MSFT")
+
+    def test_backup_keeps_old_event_for_estimated_or_unreadable(self):
+        """예비 출처에 확정 날짜가 없는 회사(추정·못 읽음)는 지난 자료의 일정을 지우지 않는다."""
+        from unittest import mock
+        EARN = self.EARN
+        got = {"MSFT": (None, None), "MU": ("2026-12-17", None), "AAPL": (None, "ValueError")}
+        with mock.patch.object(EARN, "US", [("MSFT", "", 3, ""), ("MU", "", 3, ""), ("AAPL", "", 3, "")]), \
+             mock.patch.object(EARN, "_try", side_effect=lambda fn, sym: got[sym]):
+            rows, missing = EARN._backup_rows()
+        self.assertEqual(rows, {"2026-12-17": [{"symbol": "MU", "source": "https://stockanalysis.com/stocks/mu/"}]})
+        self.assertEqual(missing, {"MSFT", "AAPL"})
 
     def test_past_report_keeps_known_time(self):
         """Nasdaq은 지난 발표의 시각을 지운다. 발표 당일(한국 새벽) 아침 갱신에도 '오늘 새벽'으로 남아야 한다."""
@@ -2250,12 +2272,14 @@ class OilBackupTest(unittest.TestCase):
         from terminal import sources as S
         self.S = S
         S._NAVER_BLOCKED.clear()
+        S._BACKUP_COOL.clear()
         self.detail = {"result": {"closePrice": "81.17", "fluctuations": "-", "fluctuationsRatio": "-",
                                   "localTradedAt": "2026-12-17T16:05:00-06:00", "marketStatus": "CLOSE",
                                   "endUrl": "https://m.stock.naver.com/marketindex/energy/CLcv1"}}
 
     def tearDown(self):
         self.S._NAVER_BLOCKED.clear()
+        self.S._BACKUP_COOL.clear()
 
     def _blocked(self, *a, **k):
         import requests
@@ -2290,6 +2314,23 @@ class OilBackupTest(unittest.TestCase):
             q = S.market_index("energy", "CLcv1", "wti", "유가(WTI)", "달러")
         self.assertEqual((q["value"], q["change"]), (81.17, None))  # 네이버는 등락을 '-'로 가린다 → 비워 둔다
         self.assertEqual(q["spark"], [79.19, 77.73, 81.17])
+
+    def test_failed_backup_rests_instead_of_retrying_every_minute(self):
+        from unittest import mock
+        S = self.S
+        S._BACKUP_COOL.clear()
+        fred = [{"localTradedAt": "2026-12-15", "closePrice": "77.73"}]
+        try:
+            with mock.patch.object(S, "_json", return_value=self.detail), \
+                 mock.patch.object(S, "_history", side_effect=self._blocked), \
+                 mock.patch.object(S, "_yahoo_daily", side_effect=RuntimeError("timeout")) as yahoo, \
+                 mock.patch.object(S, "_fred_daily", return_value=fred):
+                for _ in range(3):
+                    q = S.market_index("energy", "CLcv1", "wti", "유가(WTI)", "달러")
+            self.assertEqual(yahoo.call_count, 1)  # 실패한 뒤 15분은 야후를 다시 부르지 않는다
+            self.assertEqual(q["value"], 81.17)
+        finally:
+            S._BACKUP_COOL.clear()
 
     def test_other_products_still_raise(self):
         from unittest import mock
