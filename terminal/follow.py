@@ -704,8 +704,13 @@ def _view(row: sqlite3.Row, db) -> dict:
         th = json.loads(got[0]) if got else None
     unread = bool(check and check["date"] > (row["seen"] or "") and
                   (check.get("status") in ("changed", "check") or (th or {}).get("related")))
+    # 아이콘 위 숫자(카톡 배지처럼): 안 읽은 점검의 바뀐 점 수 + 산 이유 관련 소식
+    changes = 0
+    if unread:
+        changes = sum(len(sec["notes"]) for sec in (check.get("sections") or {}).values()
+                      if sec.get("status") in ("changed", "check")) + bool((th or {}).get("related"))
     return {"code": row["code"], "name": row["name"], "nation": row["nation"], "thesis": row["thesis"],
-            "created": row["created"], "unread": unread,
+            "created": row["created"], "unread": unread, "changes": changes,
             "check": None if not check else {k: check.get(k) for k in (
                 "date", "at", "prev_date", "status", "sections", "facts", "new_items", "url", "name_en", "errors")},
             "thesis_check": th}
@@ -726,7 +731,8 @@ def follow_alerts(request: Request):
     member = member_of(request)
     with connection() as db:
         rows = db.execute("SELECT * FROM holdings WHERE member=?", (member,)).fetchall()
-        return {"unread": sum(_view(r, db)["unread"] for r in rows)}
+        views = [_view(r, db) for r in rows]
+        return {"unread": sum(v["unread"] for v in views), "changes": sum(v["changes"] for v in views)}
 
 
 class Holding(BaseModel):

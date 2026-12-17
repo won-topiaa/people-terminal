@@ -1,6 +1,7 @@
 "use strict";
-// 내 종목 점검표(follow.html): 등록한 보유 종목마다 장 마감 뒤 점검(추세·모멘텀·펀더멘털·소식)과 전날 대비 바뀐 점.
-// 서버 /api/community/follow(terminal/follow.py). 로그인은 커뮤니티 구글 로그인. 판단(사라·팔아라)은 하지 않고 사실만 보여 준다.
+// 내 종목 점검표(follow.html). 서버 /api/community/follow(terminal/follow.py), 로그인은 커뮤니티 구글 로그인.
+// 첫 화면은 종목 로고 + 티커 아이콘만(바뀐 점이 있으면 카톡처럼 숫자 배지). 아이콘을 누르면 그 종목 점검표(#코드).
+// 점검표의 네 칸은 접어 두고 바뀐 칸만 펼친다. 판단(사라·팔아라)은 하지 않고 사실만 보여 준다.
 let FW = null, picked = null, polls = 0;
 const L = (x) => (!x ? "" : language === "en" ? x.en || x.ko : x.ko);
 const STATUS = {
@@ -17,6 +18,8 @@ const ERRORS = {
 };
 const chip = (status) => h("span", { class: `fw-chip ${status}`, text: t(...(STATUS[status] || STATUS.same)) });
 const dayText = (ymd) => (ymd && ymd.length === 8 ? `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6)}` : "");
+const ticker = (code) => code.split(".")[0];
+const current = () => decodeURIComponent(location.hash.slice(1));
 
 async function send(method, path, body) {
   const r = await fetch(`${API}api/community/follow${path}`, {
@@ -27,25 +30,74 @@ async function send(method, path, body) {
   return { ok: r.ok, status: r.status, data };
 }
 
-function sectionBox(item, key, ko, en) {
-  const c = item.check;
+// 종목 로고(네이버 증권, 한국·미국 같은 주소 규칙). 없으면 티커 글자 아이콘
+function logo(code, size = "") {
+  const box = h("span", { class: `fw-logo ${size}` });
+  const fallback = () => {
+    const tk = ticker(code);
+    let hue = 0;
+    for (const ch of tk) hue = (hue * 31 + ch.charCodeAt(0)) % 360;
+    box.style.setProperty("--fw-hue", hue);
+    box.classList.add("text");
+    box.replaceChildren(h("span", { text: /^\d/.test(tk) ? tk.slice(0, 3) : tk.slice(0, 4) }));
+  };
+  const img = h("img", { src: `https://ssl.pstatic.net/imgstock/fn/real/logo/stock/Stock${encodeURIComponent(code)}.svg`,
+    alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
+  img.addEventListener("error", fallback, { once: true });
+  box.append(img);
+  return box;
+}
+
+// ---------------------------------------------------------------- 첫 화면: 아이콘 바둑판
+
+function tile(item) {
+  const label = item.changes ? t(`${item.name}, 새 변화 ${item.changes}개`, `${item.name}, ${item.changes} new changes`) : item.name;
+  return h("button", { type: "button", class: "fw-tile", title: item.name, "aria-label": label,
+    onclick: () => { location.hash = encodeURIComponent(item.code); } },
+    h("span", { class: "fw-icon" }, logo(item.code),
+      item.changes ? h("span", { class: "fw-badge", text: item.changes > 99 ? "99+" : String(item.changes) }) : null,
+      !item.check ? h("span", { class: "fw-pending", title: t("첫 점검 중", "Checking") }) : null),
+    h("span", { class: "fw-tk", text: ticker(item.code) }));
+}
+
+function addTile() {
+  return h("button", { type: "button", class: "fw-tile add", "aria-label": t("종목 추가", "Add a stock"), onclick: openAdd },
+    h("span", { class: "fw-icon" }, h("span", { class: "fw-logo plus" }, icon("plus"))),
+    h("span", { class: "fw-tk", text: t("추가", "Add") }));
+}
+
+function openAdd() {
+  $("#fwAddBox").hidden = false;
+  $("#fwQuery").focus();
+}
+
+function renderHome() {
+  $("#fwTiles").replaceChildren(...FW.holdings.map(tile), ...(FW.holdings.length < FW.max ? [addTile()] : []));
+}
+
+// ---------------------------------------------------------------- 종목 점검표
+
+function sectionBox(c, key, ko, en) {
   const sec = (c.sections || {})[key] || { status: "same", notes: [] };
   const facts = (c.facts || {})[key] || [];
-  const kids = [h("div", { class: "fw-sec-h" }, h("b", { text: t(ko, en) }), chip(sec.status))];
-  if (sec.notes.length) kids.push(h("ul", { class: "fw-notes" }, sec.notes.map((n) => h("li", { text: L(n) }))));
+  const items = key === "news" ? c.new_items || [] : [];
+  const changed = sec.status === "changed" || sec.status === "check";
+  const summary = sec.notes.length ? L(sec.notes[0]) + (sec.notes.length > 1 ? t(` 외 ${sec.notes.length - 1}개`, ` +${sec.notes.length - 1} more`) : "")
+    : key === "news" ? (items.length ? t(`새 소식 ${items.length}건`, `${items.length} new items`) : t("새 소식 없음", "No new items"))
+    : facts.length ? L(facts[0]) : t("자료 없음", "No data");
+  const body = [];
+  if (sec.notes.length > 1 || (sec.notes.length && key !== "news")) body.push(h("ul", { class: "fw-notes" }, sec.notes.map((n) => h("li", { text: L(n) }))));
   if (key === "news") {
-    const items = c.new_items || [];
-    kids.push(items.length
-      ? h("ul", { class: "fw-news" }, items.map((x) => h("li", null,
-          link(x.url, null, x.kind === "filing" && x.label ? `[${language === "en" ? x.label_en : x.label}] ${x.title}` : x.title),
-          h("small", { class: "muted", text: [x.source, stampText(x.at)].filter(Boolean).join(" · ") }))))
-      : h("p", { class: "muted small", text: t("새 소식 없음", "No new items") }));
+    if (items.length) body.push(h("ul", { class: "fw-news" }, items.map((x) => h("li", null,
+      link(x.url, null, x.kind === "filing" && x.label ? `[${language === "en" ? x.label_en : x.label}] ${x.title}` : x.title),
+      h("small", { class: "muted", text: [x.source, stampText(x.at)].filter(Boolean).join(" · ") })))));
   } else if (facts.length) {
-    kids.push(h("ul", { class: "fw-facts" }, facts.map((f) => h("li", { text: L(f) }))));
-  } else {
-    kids.push(h("p", { class: "muted small", text: t("자료 없음", "No data") }));
+    body.push(h("ul", { class: "fw-facts" }, facts.map((f) => h("li", { text: L(f) }))));
   }
-  return h("div", { class: `fw-sec ${sec.status}` }, ...kids);
+  return h("details", { class: `fw-sec ${sec.status}`, open: changed },
+    h("summary", null, h("span", { class: "fw-sec-t" }, h("b", { text: t(ko, en) }), chip(sec.status)),
+      h("span", { class: "fw-sec-s", text: summary })),
+    ...(body.length ? [h("div", { class: "fw-sec-b" }, ...body)] : []));
 }
 
 function thesisRow(item) {
@@ -80,105 +132,106 @@ function thesisRow(item) {
   return box;
 }
 
-function card(item) {
+function renderDetail(item) {
   const c = item.check;
   const name = language === "en" && c?.name_en ? c.name_en : item.name;
-  const href = stockUrl(item.code) || c?.url;
   let armed = false;
-  const remove = h("button", { type: "button", class: "text-btn fw-remove", text: t("빼기", "Remove") });
+  const remove = h("button", { type: "button", class: "text-btn fw-remove", text: t("목록에서 빼기", "Remove from list") });
   remove.addEventListener("click", async () => {
-    if (!armed) { armed = true; remove.textContent = t("정말 뺄까요?", "Remove?"); setTimeout(() => { armed = false; remove.textContent = t("빼기", "Remove"); }, 4000); return; }
+    if (!armed) {
+      armed = true; remove.textContent = t("한 번 더 누르면 뺍니다", "Tap again to remove");
+      setTimeout(() => { armed = false; remove.textContent = t("목록에서 빼기", "Remove from list"); }, 4000);
+      return;
+    }
     const r = await send("DELETE", `/holdings/${encodeURIComponent(item.code)}`);
-    if (r.ok) load();
+    if (r.ok) { location.hash = ""; load(); }
   });
-  const head = h("div", { class: "fw-head" },
-    h("div", { class: "fw-name" }, href ? link(href, null, h("b", { text: name })) : h("b", { text: name }),
-      h("small", { class: "muted", text: item.code.split(".")[0] }), c ? chip(c.status) : null,
-      item.unread ? h("span", { class: "fw-new", text: t("새 변화", "New") }) : null),
-    h("div", { class: "fw-meta" },
-      c ? h("small", { class: "muted", text: c.prev_date
-        ? t(`${dayText(c.date)} 점검 · ${dayText(c.prev_date)}와 비교`, `Checked ${dayText(c.date)} · vs ${dayText(c.prev_date)}`)
-        : t(`${dayText(c.date)} 첫 점검 · 다음 거래일부터 비교`, `First check ${dayText(c.date)} · comparisons start next session`) }) : null,
-      item.unread ? h("button", { type: "button", class: "text-btn", text: t("확인", "Mark read"), onclick: async () => {
-        const r = await send("POST", "/seen", { code: item.code });
-        if (r.ok) load();
-      } }) : null,
-      remove));
-  if (!c) {
-    return h("article", { class: "panel fw-card" }, head, thesisRow(item),
-      h("p", { class: "muted small", text: t("첫 점검을 만드는 중입니다. 잠시 뒤 자동으로 나타납니다.", "Building the first check. It will appear shortly.") }));
+  const href = stockUrl(item.code) || c?.url;
+  $("#fwDetail").replaceChildren(...[
+    h("button", { type: "button", class: "text-btn back", onclick: () => { location.hash = ""; } }, icon("chevL"), t("내 종목", "My stocks")),
+    h("div", { class: "fw-dhead" }, logo(item.code, "lg"),
+      h("div", { class: "fw-dname" },
+        h("h1", null, href ? link(href, null, name) : name),
+        h("p", { class: "muted small" }, h("span", { text: ticker(item.code) }), c ? " · " : "",
+          c ? (c.prev_date ? t(`${dayText(c.date)} 점검 · ${dayText(c.prev_date)}와 비교`, `Checked ${dayText(c.date)} · vs ${dayText(c.prev_date)}`)
+            : t(`${dayText(c.date)} 첫 점검 · 다음 거래일부터 비교`, `First check ${dayText(c.date)} · comparisons start next session`)) : "")),
+      c ? chip(c.status) : null),
+    thesisRow(item),
+    c ? h("div", { class: "fw-secs" }, SECTIONS.map(([k, ko, en]) => sectionBox(c, k, ko, en)))
+      : h("p", { class: "muted small", text: t("첫 점검을 만드는 중입니다. 잠시 뒤 자동으로 나타납니다.", "Building the first check. It will appear shortly.") }),
+    c && (c.errors || []).length ? h("p", { class: "muted small", text: t("일부 자료를 받지 못했습니다: ", "Some data was unavailable: ") + c.errors.join(", ") }) : null,
+    h("div", { class: "fw-dfoot" }, remove)].filter(Boolean));
+  // 열어 본 종목은 읽은 것으로(배지를 지운다)
+  if (item.unread) {
+    item.unread = false; item.changes = 0;
+    send("POST", "/seen", { code: item.code }).then(() => document.dispatchEvent(new Event("pt:follow-seen")));
   }
-  return h("article", { class: `panel fw-card ${item.unread ? "unread" : ""}` }, head, thesisRow(item),
-    h("div", { class: "fw-grid" }, SECTIONS.map(([k, ko, en]) => sectionBox(item, k, ko, en))),
-    (c.errors || []).length ? h("p", { class: "muted small", text: t("일부 자료를 받지 못했습니다: ", "Some data was unavailable: ") + c.errors.join(", ") }) : null);
+}
+
+// ---------------------------------------------------------------- 화면 전환·불러오기
+
+function route() {
+  const code = current();
+  const item = FW && FW.holdings.find((x) => x.code === code);
+  $("#fwHome").hidden = !!item;
+  $("#fwDetail").hidden = !item;
+  if (item) { renderDetail(item); window.scrollTo(0, 0); } else if (FW) renderHome();
 }
 
 function signInPrompt() {
-  $("#fwAddBox").hidden = true;
-  $("#fwToolbar").hidden = true;
-  $("#fwList").replaceChildren(h("section", { class: "panel fw-empty" },
+  $("#fwTiles").replaceChildren(h("section", { class: "panel fw-empty" },
     h("p", { text: t("내 종목 점검표는 로그인한 회원만 쓸 수 있습니다.", "Sign in to use your stock check-up.") }),
     h("a", { class: "fw-btn", href: "community.html", text: t("구글로 로그인하러 가기", "Sign in with Google") })));
 }
 
-function render() {
+function paintStatic() {
   document.title = t("내 종목 점검표 · worker's terminal", "My stock check-up · Worker's Terminal");
   $("#fwTitle").textContent = t("내 종목 점검표", "My stock check-up");
-  $("#fwIntro").textContent = t("보유 종목을 등록하면 장 마감 뒤 매일 추세·모멘텀·펀더멘털·소식을 점검해, 전날과 달라진 것을 알려 드립니다.",
-    "Add the stocks you hold. After each close we check trend, momentum, fundamentals and news, and flag what changed since the last session.");
+  $("#fwIntro").textContent = t("변화가 생기면 아이콘에 숫자가 뜹니다.", "A number appears on the icon when something changes.");
   $("#fwAddT").textContent = t("종목 추가", "Add a stock");
+  $("#fwAddClose").textContent = t("닫기", "Close");
   $("#fwQuery").placeholder = t("종목 검색 (한국·미국)", "Search Korean or US stocks");
   $("#fwThesis").placeholder = t("산 이유 한 줄 (선택)", "Why you own it, one line (optional)");
   $("#fwAddBtn").textContent = t("추가", "Add");
-  $("#fwSeenAll").textContent = t("모두 읽음", "Mark all read");
   $("#fwNote").textContent = t("정보 제공용이며 투자 권유가 아닙니다. 점검표는 사실만 모아 보여 줄 뿐 사고팔 때를 알려 주지 않습니다.",
     "For information only, not investment advice. The check-up gathers facts; it does not tell you when to buy or sell.");
-  if (!FW) return;
-  $("#fwAddBox").hidden = false;
-  $("#fwCount").textContent = `${FW.holdings.length}/${FW.max}`;
-  $("#fwToolbar").hidden = !FW.unread;
-  $("#fwUnread").textContent = t(`새 변화가 있는 종목 ${FW.unread}개`, `${FW.unread} stock(s) with new changes`);
-  $("#fwList").replaceChildren(...(FW.holdings.length ? FW.holdings.map(card)
-    : [h("p", { class: "muted small", text: t("아직 등록한 종목이 없습니다. 위에서 보유 종목을 찾아 추가하세요.", "No stocks yet. Search above to add one you hold.") })]));
 }
 
 async function load() {
   let r;
   try { r = await getJSON(`${API}api/community/follow`, { cache: "no-store", credentials: "same-origin" }); } catch (_) { r = { ok: false, status: 0 }; }
   if (r.status === 401) return signInPrompt();
-  if (r.status === 404) {
-    $("#fwList").replaceChildren(h("p", { class: "muted small", text: t("준비 중인 기능입니다.", "Coming soon.") }));
-    return;
-  }
+  if (r.status === 404) return $("#fwTiles").replaceChildren(h("p", { class: "muted small", text: t("준비 중인 기능입니다.", "Coming soon.") }));
   if (!r.ok) {
-    if (!FW) $("#fwList").replaceChildren(h("p", { class: "muted small", text: t("데이터를 불러오지 못했습니다.") }));
+    if (!FW) $("#fwTiles").replaceChildren(h("p", { class: "muted small", text: t("데이터를 불러오지 못했습니다.") }));
     return;
   }
   FW = r.data;
-  render();
+  route();
   // 첫 점검을 기다리는 종목이 있으면 잠깐씩 다시 본다(최대 2분)
   if (FW.holdings.some((x) => !x.check) && polls++ < 15) setTimeout(load, 8000);
 }
 
 const pickedText = () => {
-  $("#fwPicked").textContent = picked ? t(`선택: ${nameOf(picked)} (${picked.code})`, `Selected: ${nameOf(picked)} (${picked.code})`) : "";
+  $("#fwPicked").textContent = picked ? t(`선택: ${nameOf(picked)} (${ticker(picked.code)})`, `Selected: ${nameOf(picked)} (${ticker(picked.code)})`) : "";
   $("#fwAddBtn").disabled = !picked;
 };
 bindSearch($("#fwQuery"), $("#fwResults"), (it) => { if (it.kind !== "ind") { picked = it; pickedText(); } });
+$("#fwAddClose").addEventListener("click", () => { $("#fwAddBox").hidden = true; picked = null; pickedText(); });
 $("#fwAddBtn").addEventListener("click", async () => {
   if (!picked) return;
   $("#fwAddBtn").disabled = true;
   const r = await send("POST", "/holdings", { code: picked.code, thesis: $("#fwThesis").value });
   if (r.ok) {
-    picked = null; $("#fwThesis").value = ""; polls = 0; pickedText(); load();
+    picked = null; $("#fwThesis").value = ""; polls = 0; pickedText(); $("#fwAddBox").hidden = true; load();
   } else {
     const msg = ERRORS[(r.data || {}).detail];
     $("#fwPicked").textContent = msg ? t(...msg) : t("추가하지 못했습니다.", "Could not add.");
     $("#fwAddBtn").disabled = false;
   }
 });
-$("#fwSeenAll").addEventListener("click", async () => { const r = await send("POST", "/seen", {}); if (r.ok) load(); });
-document.addEventListener("pt:language", () => { render(); pickedText(); });
-render();
+window.addEventListener("hashchange", route);
+document.addEventListener("pt:language", () => { paintStatic(); pickedText(); route(); });
+paintStatic();
 load();
-setInterval(() => { if (document.visibilityState === "visible") load(); }, 5 * 60000);
+setInterval(() => { if (document.visibilityState === "visible" && !current()) load(); }, 5 * 60000);

@@ -1768,63 +1768,90 @@ html.watch-only:not(.disguise-on) body .app { display: block !important; }
 .ws-bell[aria-current="page"] { background: var(--band); }
 .ws-bell-n { position: absolute; top: 4px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
   background: var(--sentiment-up); color: #fff; font: 700 10px/16px var(--mono); text-align: center; }
-.page.follow { max-width: 1040px; }
+.page.follow { max-width: 760px; }
+.fw-top { margin: 8px 2px 18px; }
+.fw-top h1 { margin: 0 0 4px; font-size: 24px; letter-spacing: -0.02em; }
+/* 첫 화면: 앱 아이콘처럼 로고 + 티커. 바뀐 점이 있으면 오른쪽 위에 빨간 숫자(카톡 배지) */
+.fw-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 22px 12px; padding: 4px 2px; }
+.fw-tile { display: grid; justify-items: center; gap: 8px; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; font: inherit; }
+.fw-icon { position: relative; display: block; }
+.fw-logo { display: grid; place-items: center; width: 64px; height: 64px; overflow: hidden; border-radius: 50%;
+  background: #fff; border: 1px solid var(--line); box-shadow: 0 2px 8px rgb(10 14 31 / 0.08); }
+.fw-logo img { width: 100%; height: 100%; object-fit: cover; }
+.fw-logo.text { background: hsl(var(--fw-hue, 220) 55% 42%); border-color: transparent; color: #fff; font: 800 15px/1 var(--mono); letter-spacing: -0.02em; }
+.fw-logo.plus { background: var(--band); border: 1.5px dashed var(--line-2); box-shadow: none; color: var(--muted); }
+.fw-logo.plus .ic { width: 26px; height: 26px; }
+.fw-logo.lg { width: 52px; height: 52px; flex: none; }
+.fw-tile:hover .fw-logo { transform: translateY(-1px); }
+.fw-tile:active .fw-logo { transform: scale(0.96); }
+.fw-badge { position: absolute; top: -5px; right: -7px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px;
+  background: #ff3b30; color: #fff; border: 2px solid var(--bg, #fff); font: 800 12px/18px var(--font); text-align: center; }
+.fw-pending { position: absolute; bottom: -3px; right: -3px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--warn); border: 2px solid var(--bg, #fff); }
+.fw-tk { max-width: 84px; overflow: hidden; font: 700 13px/1.2 var(--mono); letter-spacing: -0.01em; text-overflow: ellipsis; white-space: nowrap; }
+.fw-tile.add .fw-tk { color: var(--muted); font-family: var(--font); }
+/* 종목 추가 */
+.fw-add { margin-bottom: 18px; padding: 14px 16px; }
 .fw-add-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 8px; align-items: start; }
-.fw-add-row input { width: 100%; height: 38px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 10px;
-  background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; }
+.fw-add-row input { width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 10px;
+  background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; }
 .fw-search { position: relative; }
-.fw-results { position: absolute; z-index: 5; top: 42px; left: 0; right: 0; list-style: none; margin: 0; padding: 4px;
+.fw-results { position: absolute; z-index: 5; top: 44px; left: 0; right: 0; list-style: none; margin: 0; padding: 4px;
   border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
-.fw-results button { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 9px 10px; border: 0; border-radius: 8px;
+.fw-results button { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 10px; border: 0; border-radius: 8px;
   background: none; color: var(--ink); text-align: left; font: inherit; font-size: 14px; cursor: pointer; }
 .fw-results button:hover { background: var(--hover); }
 .fw-results small, .fw-results .empty { color: var(--muted); font-size: 12px; }
-.fw-results .empty { padding: 9px 10px; }
-.fw-btn { display: inline-flex; align-items: center; justify-content: center; height: 38px; padding: 0 18px; border: 0; border-radius: 10px;
+.fw-results .empty { padding: 10px; }
+.fw-btn { display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 18px; border: 0; border-radius: 10px;
   background: var(--accent); color: var(--on-accent); font: inherit; font-size: 14px; font-weight: 700; text-decoration: none; cursor: pointer; white-space: nowrap; }
 .fw-btn:disabled { opacity: 0.4; cursor: default; }
-.fw-btn.sm { height: 30px; padding: 0 12px; font-size: 13px; }
-.fw-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 14px 2px 8px; }
-.fw-list { display: grid; gap: 12px; margin-top: 12px; }
-.fw-card { padding: 16px 18px; }
-.fw-add { padding: 14px 16px; }
-.fw-card.unread { border-color: var(--sentiment-up); }
-.fw-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
-.fw-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-.fw-name a { color: var(--ink); text-decoration: none; }
-.fw-name b { font-size: 17px; }
-.fw-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.fw-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 11px; font-size: 12px; font-weight: 700;
+.fw-btn.sm { height: 32px; padding: 0 12px; font-size: 13px; }
+.fw-empty { display: grid; justify-items: start; gap: 10px; padding: 18px; }
+/* 종목 점검표(아이콘을 누르면) */
+#fwDetail .back { gap: 2px; margin: 4px 0 14px; padding-left: 6px; }
+#fwDetail .back .ic { width: 16px; height: 16px; }
+.fw-dhead { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.fw-dname { flex: 1; min-width: 0; }
+.fw-dname h1 { margin: 0; font-size: 21px; letter-spacing: -0.02em; }
+.fw-dname h1 a { color: var(--ink); text-decoration: none; }
+.fw-dname p { margin: 2px 0 0; }
+.fw-chip { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 12px; font-size: 12.5px; font-weight: 700;
   background: var(--band); color: var(--ink-2); white-space: nowrap; }
 .fw-chip.changed { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
 .fw-chip.check { background: color-mix(in srgb, var(--sentiment-up) 15%, transparent); color: var(--sentiment-up); }
 .fw-chip.first { background: color-mix(in srgb, var(--sentiment-down) 13%, transparent); color: var(--sentiment-down); }
-.fw-new { padding: 0 7px; border-radius: 6px; background: var(--sentiment-up); color: #fff; font-size: 11px; font-weight: 800; line-height: 18px; }
-.fw-thesis { margin: 10px 0 4px; padding: 10px 12px; border-radius: 10px; background: var(--band); }
-.fw-thesis-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 14px; }
-.fw-thesis-line input { flex: 1 1 220px; height: 32px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 8px;
-  background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; }
-.fw-thesis-ai { margin: 6px 0 0; color: var(--ink-2); font-size: 13px; }
+.fw-thesis { margin: 0 0 12px; padding: 12px 14px; border-radius: 14px; background: var(--band); }
+.fw-thesis-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 14.5px; }
+.fw-thesis-line input { flex: 1 1 220px; height: 34px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 8px;
+  background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; }
+.fw-thesis-ai { margin: 6px 0 0; color: var(--ink-2); font-size: 13.5px; }
 .fw-thesis-ai.hit { color: var(--ink); font-weight: 600; }
 .fw-thesis-ai .m-ai { display: inline-flex; padding: 0 6px; border-radius: 5px; font-size: 10.5px; font-weight: 800; color: var(--muted);
   background: color-mix(in srgb, var(--muted) 14%, transparent); }
 .fw-ref { text-decoration: none; }
-.fw-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; align-items: start; }
-.fw-sec { padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+/* 네 칸: 접어 두고 한 줄 요약. 바뀐 칸만 펼친다 */
+.fw-secs { display: grid; gap: 8px; }
+.fw-sec { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .fw-sec.changed { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
 .fw-sec.check { border-color: color-mix(in srgb, var(--sentiment-up) 55%, var(--line)); }
-.fw-sec-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 14px; }
-.fw-notes, .fw-facts, .fw-news { margin: 0; padding-left: 16px; font-size: 13.5px; line-height: 1.55; }
+.fw-sec summary { display: grid; gap: 4px; padding: 13px 14px; list-style: none; cursor: pointer; }
+.fw-sec summary::-webkit-details-marker { display: none; }
+.fw-sec-t { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 15px; }
+.fw-sec-s { color: var(--ink-2); font-size: 13.5px; line-height: 1.45; }
+.fw-sec[open] .fw-sec-s { display: none; }
+.fw-sec-b { padding: 0 14px 13px; }
+.fw-notes, .fw-facts { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.6; }
 .fw-notes { margin-bottom: 6px; font-weight: 700; }
 .fw-facts { color: var(--ink-2); }
-.fw-news { padding-left: 0; list-style: none; display: grid; gap: 6px; }
+.fw-news { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 14px; }
 .fw-news a { color: var(--ink); text-decoration: none; }
 .fw-news a:hover { text-decoration: underline; }
 .fw-news small { display: block; font-size: 11.5px; }
-.fw-empty { display: grid; justify-items: start; gap: 10px; }
+.fw-dfoot { display: flex; justify-content: flex-end; margin-top: 14px; }
 @media (max-width: 640px) {
-  .fw-card { padding: 14px; }
+  .fw-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px 6px; }
+  .fw-logo { width: 58px; height: 58px; }
   .fw-add-row { grid-template-columns: 1fr; }
-  .fw-grid { grid-template-columns: 1fr; }
-  .fw-name b { font-size: 16px; }
 }
+.page.follow > .foot { margin-top: 36px; }

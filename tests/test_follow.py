@@ -247,9 +247,9 @@ class ApiTest(CommunityCase):
         closes = [100 + i * 0.5 for i in range(199)]
         FW.run_code("005930", NOW - timedelta(days=1), fetch=lambda c, n: raw(closes=closes))
         FW.run_code("005930", NOW, fetch=lambda c, n: raw(closes=closes + [80]))
-        self.assertEqual(self.client.get("/api/community/follow/alerts").json(), {"unread": 1})
+        self.assertEqual(self.client.get("/api/community/follow/alerts").json(), {"unread": 1, "changes": 5})
         self.assertEqual(self.post("/api/community/follow/seen", {"code": "005930"}).status_code, 200)
-        self.assertEqual(self.client.get("/api/community/follow/alerts").json(), {"unread": 0})
+        self.assertEqual(self.client.get("/api/community/follow/alerts").json(), {"unread": 0, "changes": 0})
         r = self.client.delete("/api/community/follow/holdings/AAPL.O", headers={"Origin": ORIGIN})
         self.assertEqual(r.status_code, 200)
         self.assertEqual([x["code"] for x in self.client.get("/api/community/follow").json()["holdings"]], ["005930"])

@@ -48,6 +48,7 @@
   paintBell();
   setInterval(() => { if (document.visibilityState === "visible") paintBell(); }, 5 * 60000);
   document.addEventListener("pt:language", paintBell);
+  document.addEventListener("pt:follow-seen", paintBell);  // 점검표에서 종목을 열어 읽으면 바로 줄인다
   $(".ws-tools")?.remove();
   const nav = h("nav", {class: "ws-nav"}, h("div", {class: "ws-bar"}, brand, menu, tools));
   function paint() {
