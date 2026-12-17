@@ -976,7 +976,8 @@ class WebLanguageTest(unittest.TestCase):
         page.set_viewport_size({"width": 360, "height": 800})
         self.assertEqual(page.locator("#m .m-lines").inner_text(), "English briefing")
         self.assertEqual(page.locator("#m .m-korea-primary, #m .m-trade").count(), 0)
-        self.assertIn("Bank of Korea rate decision", page.locator("#m .m-korea-more").inner_text())
+        # 휴대폰 첫 화면에선 수출·일정 칸을 뺐다(데스크톱·전체 터미널엔 그대로)
+        self.assertEqual(page.locator("#m .m-korea-more").count(), 0)
 
     def test_korea_research_navigation_and_source_labels(self):
         page = self.page
@@ -2437,7 +2438,8 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("Foreign flows into KOSPI", blocks.nth(1).inner_text())
         self.assertIn("Collecting flow history", blocks.nth(1).inner_text())
         page.set_viewport_size({"width": 360, "height": 800})
-        self.assertLess(page.locator("#m .m-hero").bounding_box()["y"], page.locator("#m .m-korea-more").bounding_box()["y"])
+        self.assertTrue(page.locator("#m .m-hero").is_visible())
+        self.assertEqual(page.locator("#m .m-korea-more").count(), 0)
         page.locator("#m .m-fullbtn").click()
         self.assertTrue(page.locator("#koreaMore").is_visible())
 

@@ -68,9 +68,14 @@
 /* 브리핑 */
 .m-hero { padding: 20px; }
 .m-temp { display: flex; align-items: center; gap: 14px; }
-.m-num { font: 600 64px/1 var(--mono); letter-spacing: -0.07em; }
-.m-temp div { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-.m-temp small { color: var(--m-sub); font-size: 12.5px; }
+/* 숫자는 옆 글씨와 비율이 맞게(64px는 설명 글씨의 5배라 혼자 튀었다), 칩은 한 줄로 작게·글씨는 크게 */
+.m-num { font: 600 46px/1 var(--mono); letter-spacing: -0.05em; }
+.m-temp > div { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.m-temp .m-tags { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; }
+.m-temp .m-band { padding: 1px 8px; font-size: 14px; }
+.m-temp .m-ai { margin-left: 0; padding: 1px 6px; font-size: 12.5px; vertical-align: 0; }
+.m-temp small { color: var(--m-sub); font-size: 14px; }
+.m-temp .data-time { font-size: 12.5px; }
 .m-bar { position: relative; height: 6px; margin: 16px 0 14px; border-radius: 3px; background: linear-gradient(90deg, var(--sentiment-down), var(--flat) 50%, var(--sentiment-up)); }
 .m-bar span { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: var(--m-card); border: 3px solid var(--m-ink); }
 .m-lines { list-style: none; counter-reset: l; display: grid; gap: 10px; margin: 0; padding: 0; }

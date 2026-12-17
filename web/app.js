@@ -898,15 +898,13 @@ function renderIndicatorPopularity() {
     $("#watchChips").after(box);
   }
   const items = (popularity?.items || []).filter((item) => IND_BY[item.id]);
-  for (const target of [box, $("#mIndicatorPopularity")].filter(Boolean)) target.replaceChildren(h("h3", { text: t("인기 관심 지표", "Popular indicators") }),
-    h("p", { class: "muted small", text: popularity === null ? t("인기 지표를 불러오지 못했습니다.", "Popularity is unavailable.")
-      : !popularity.ready ? t("참여 브라우저 30개 이상이면 상위 3개를 표시합니다.", "Top 3 appears after 30 browsers participate.")
-      : !items.length ? t("충분한 선택을 받은 지표가 아직 없습니다.", "No indicator has enough selections yet.")
-      : t("최근 90일 이내 참여한 브라우저 기준 · 사람 수와 다를 수 있습니다.", "Participating browsers active in the last 90 days; not unique people.") }),
+  // 글씨는 꼭 필요한 것만: 순위가 있을 때만 기준 한 줄, 참여 버튼 옆엔 무엇을 얼마나 보관하는지 한 줄
+  const status = popularity === null ? t("인기 지표를 불러오지 못했습니다.", "Popularity is unavailable.")
+    : popularity.ready && items.length ? t("최근 90일 참여 브라우저 기준", "Participating browsers, last 90 days") : "";
+  for (const target of [box, $("#mIndicatorPopularity")].filter(Boolean)) target.replaceChildren(...[h("h3", { text: t("인기 관심 지표", "Popular indicators") }),
+    status ? h("p", { class: "muted small", text: status }) : null,
     ...items.map((item, i) => h("button", { class: "ind-chip", type: "button", onclick: () => addWatch(indItem(item.id)),
       text: `${i + 1}. ${t(IND_BY[item.id].name)} · ${item.count}` })),
-    h("p", { class: "muted small", text: t("선택 참여: 지표 목록과 무작위 브라우저 식별자의 해시를 서버에 최대 90일 보관합니다. 종목은 보내지 않습니다.",
-      "Optional: your indicator list and a hashed random browser identifier are stored for up to 90 days. Stocks are not sent.") }),
     h("button", { class: "text-btn", type: "button", disabled: popularityBusy,
       text: popularityToken ? t("집계 참여 취소 및 삭제", "Stop sharing and delete") : t("지표 집계에 참여", "Share my indicators for the ranking"),
       onclick: async () => {
@@ -922,7 +920,8 @@ function renderIndicatorPopularity() {
           renderIndicatorPopularity();
         }
       } }),
-    popularityMessage ? h("p", { class: "muted small", role: "status", text: popularityMessage }) : null);
+    h("p", { class: "muted small", text: t("선택 참여 · 지표 목록만 익명으로 90일 보관(종목 제외)", "Optional · indicator list only, anonymous, kept 90 days (no stocks)") }),
+    popularityMessage ? h("p", { class: "muted small", role: "status", text: popularityMessage }) : null].filter(Boolean));
 }
 if (!TOSS) { loadIndicatorPopularity(); if (popularityToken) syncIndicatorPopularity(); }
 
