@@ -65,6 +65,17 @@ a.pol-sector:hover { text-decoration: underline; text-underline-offset: 3px; }
 .pol-sources small { display: block; color: var(--muted); font-size: 11px; }
 .pol-note { margin: 22px 0 0; color: var(--muted); font-size: 12px; }
 @media (max-width: 640px) {
-  .pol-focus h2 { display: block; margin-bottom: 6px; }
-  .pol-sectors { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pol-page .ws-hero { padding: 14px 0 8px; }
+  .pol-page .ws-hero h1 { font-size: 26px; }
+  .pol-page .ws-hero p { display: none; }
+  #polStatus { margin-bottom: 10px; font-size: 11.5px; }
+  .pol-focus { margin-bottom: 10px; padding: 12px 0 12px 12px; }
+  .pol-focus h2 { margin-right: 8px; font-size: 14px; }
+  .pol-legend { font-size: 11px; }
+  .pol-sectors { display: flex; gap: 6px; margin-top: 8px; padding-right: 12px; overflow-x: auto;
+    scroll-snap-type: x proximity; scrollbar-width: none; }
+  .pol-sectors::-webkit-scrollbar { display: none; }
+  .pol-sector-chip { flex: 0 0 auto; width: 132px; gap: 5px 6px; padding: 7px 9px; scroll-snap-align: start; }
+  .pol-sector-chip b { font-size: 12px; }
+  .pol-sector-chip small { grid-area: 1 / 2; }
 }

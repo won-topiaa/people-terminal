@@ -2,6 +2,9 @@
 
 (() => {
   if (TOSS) return;
+  const alerts = document.createElement("script");
+  alerts.src = "economic-alert.js";
+  document.body.append(alerts);
   document.documentElement.classList.add("workspace");
   const views = [
     ["dashboard", "대시보드", "Dashboard", "grid", "./?view=terminal"],
@@ -47,7 +50,7 @@
       if (label) label.textContent = localBrand.title;
     }
     menu.replaceChildren(...views.map(([key, ko, en, ic, href]) =>
-      h("a", {href, "aria-current": key === active ? "page" : null}, icon(ic), h("span", {text: t(ko, en)}))));
+      h("a", {href, "data-view": key, "aria-current": key === active ? "page" : null}, icon(ic), h("span", {text: t(ko, en)}))));
   }
   document.body.prepend(nav);
   if ($("#deskOverview") && !watch) {
@@ -68,16 +71,20 @@
   document.addEventListener("pt:language", paint);
   document.addEventListener("pt:open-dashboard", paint);
   if (watch) {
-    const heading = h("header", { class: "ws-hero watch-heading" });
+    const panel = $("#watch"), toolbar = panel.querySelector(".ph");
+    const eyebrow = h("small", { class: "ws-eyebrow" }), title = h("h1", { id: "watchT" }), tagline = h("p");
+    const add = $("#watchAdd");
+    $("#watchT").replaceWith(h("div", { class: "watch-heading" }, eyebrow, title, tagline));
+    toolbar.after(h("p", { id: "watchLoad", class: "muted small", role: "status", text: t("불러오는 중") }), $("#watchMsg"));
+    add.hidden = true;
+    panel.hidden = false;
     const describe = () => {
-      document.title = `${t("왓치리스트", "Watchlist")} · worker's terminal`;
-      heading.replaceChildren(h("small", { class: "ws-eyebrow", text: t("나의 작업 공간", "Personal workspace") }),
-        h("h1", { text: t("왓치리스트", "Watchlist") }),
-        h("p", { text: t("한국·미국 종목과 시장 지표를 한곳에서 비교하세요. 최대 10개까지 이 브라우저에만 저장됩니다.",
-          "Follow Korean and US stocks alongside market indicators. Your list of up to 10 stays in this browser.") }));
+      title.textContent = t("왓치리스트", "Watchlist");
+      document.title = `${title.textContent} · worker's terminal`;
+      eyebrow.textContent = t("나의 작업 공간", "Personal workspace");
+      tagline.textContent = t("팔로우하는 종목과 지표를 한눈에.", "The stocks and indicators you follow, at a glance.");
+      add.replaceChildren(icon("plus"), t("추가", "Add"));
     };
-    $("#board").before(heading);
-    $("#board").before(h("p", { id: "watchLoad", class: "muted", role: "status", text: t("불러오는 중") }));
     document.addEventListener("pt:language", describe);
     describe();
   }

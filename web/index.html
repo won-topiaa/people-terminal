@@ -3,14 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>worker's terminal</title>
-<link rel="alternate" hreflang="ko" href="https://workersterminal.com/?lang=ko">
-<link rel="alternate" hreflang="en" href="https://workersterminal.com/?lang=en">
-<link rel="alternate" hreflang="x-default" href="https://workersterminal.com/">
+<title>worker's terminal — 달러로 보는 한국 주식, 외국인 수급·DART 공시</title>
+<meta name="description" content="달러로 보는 코스피·코스닥, 외국인·기관 수급, DART 공시, AI 시장 브리핑을 원문 출처와 함께 한 화면에서.">
 <meta property="og:site_name" content="worker's terminal">
 <meta property="og:title" content="worker's terminal">
+<meta property="og:description" content="달러로 보는 코스피·코스닥, 외국인·기관 수급, DART 공시, AI 시장 브리핑을 원문 출처와 함께 한 화면에서.">
 <meta property="og:type" content="website">
-<meta name="twitter:card" content="summary">
+<meta property="og:image" content="https://workersterminal.com/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Worker's Terminal — Korean stocks in USD, foreign flows and DART filings">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://workersterminal.com/og-image.png">
 <script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
 <script>try{var m=localStorage.getItem("pt.disguise");var q=new URLSearchParams(location.search).get("lang"),s=localStorage.getItem("pt.lang"),l=(q==="en"||q==="ko")?q:(s==="en"||s==="ko")?s:"en";var n=(l==="en"?{sheet:"Status_Report.xlsx",slides:"Work Report.pptx",mail:"Inbox - Mail"}:{sheet:"업무현황.xlsx",slides:"업무보고.pptx",mail:"받은편지함 - 메일"})[m];if(n){document.documentElement.classList.add("disguise-on");document.title=n;}}catch(e){}</script>
 <script>if(new URLSearchParams(location.search).get("view")==="about"||(!new URLSearchParams(location.search).has("view")&&!location.hash&&!document.documentElement.classList.contains("disguise-on")&&!(function(){try{return sessionStorage.getItem("pt.terminal")}catch(e){return null}})()))document.documentElement.classList.add("landing-on");</script>
@@ -30,15 +34,15 @@
 <!-- 사이트 소개. 세션의 첫 방문(/)과 ?view=about에서 대시보드 위에 열린다. -->
 <section class="landing" id="landing" aria-labelledby="lpTitle">
   <div class="lp-hero">
-    <h1 id="lpTitle">한국 주식, 한눈에.</h1>
+    <h1 id="lpTitle">한국·미국 주식, 한눈에.</h1>
     <p class="lp-sub" id="lpSub"></p>
     <button type="button" class="lp-cta" data-lp-open id="lpOpen">터미널 열기</button>
     <a class="ws-demo-link" href="portfolio.html"><span data-l="ko">데모 포트폴리오 체험 →</span><span data-l="en">Try the demo portfolio →</span></a>
   </div>
   <div class="lp-ticker" id="lpTicker"><div class="lp-track" id="lpTrack"></div></div>
   <div class="lp-board">
-    <div class="lp-grid" id="lpGrid" aria-hidden="true"></div>
-    <div class="lp-cap" id="lpCap"></div>
+    <section class="lp-market"><div class="lp-cap" id="lpCap"></div><div class="lp-grid" id="lpGrid" aria-hidden="true"></div></section>
+    <section class="lp-market" id="lpUS" hidden><div class="lp-cap" id="lpCapUS"></div><div class="lp-grid" id="lpGridUS" aria-hidden="true"></div></section>
   </div>
   <div class="lp-foot" id="lpFoot"></div>
 </section>
@@ -63,6 +67,7 @@
     <header class="topbar">
       <nav class="tb-pill tb-nav" aria-label="메뉴">
         <a class="brand" href="./" title="worker's terminal"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" width="28" height="28"><rect width="32" height="32" rx="8" fill="#0B1220"/><path d="M7 11 L12 16 L7 21" fill="none" stroke="#35C48F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="15" y="17" width="3" height="5" rx="1" fill="#E8EDF4" opacity="0.5"/><rect x="19.5" y="13" width="3" height="9" rx="1" fill="#E8EDF4" opacity="0.78"/><rect x="24" y="8.5" width="3" height="13.5" rx="1" fill="#35C48F"/></svg></span><span class="brand-t">worker's terminal</span></a>
+        <a class="tb-page" href="investors.html">투자자</a>
         <a class="tb-page" href="research.html">리서치</a>
         <a class="tb-page" href="onchain.html">온체인</a>
         <a class="tb-page" href="groups.html">그룹 지도</a>
@@ -101,6 +106,8 @@
       <a href="#news" data-icon="news">뉴스</a>
       <a href="#cal" data-icon="calendar">일정</a>
       <div class="home-nav-pages">
+        <a href="investors.html" data-icon="users">투자자</a>
+        <a href="liquidity.html" data-icon="chart">세계 유동성</a>
         <a href="research.html" data-icon="file">리서치</a>
         <a href="onchain.html" data-icon="layers">온체인</a>
         <a href="groups.html" data-icon="building">그룹 지도</a>
@@ -213,6 +220,7 @@
             <h2 id="foreignT" data-icon="globe">외국인 투자자</h2>
             <div class="act">
               <a class="text-btn" href="guide.html">한국 시장 101</a>
+              <a class="text-btn" href="korean-stocks.html">대형주 목록</a>
               <a class="text-btn" href="groups.html">그룹 지도</a>
               <div class="seg" role="tablist" aria-label="기간" id="foreignSeg">
                 <button type="button" role="tab" data-fp="1">하루</button>
@@ -294,6 +302,7 @@
             <h2 id="watchT" data-icon="star">관심</h2>
             <div class="act">
               <span class="muted small" id="watchMsg" aria-live="polite"></span>
+              <button type="button" class="text-btn" id="watchEdit" aria-pressed="false" hidden>배치 편집</button>
               <button type="button" class="text-btn" id="watchAdd" aria-expanded="false" aria-controls="watchSearch">+ 추가</button>
             </div>
           </div>
@@ -302,6 +311,7 @@
             <ul class="results" id="watchResults" hidden></ul>
             <div class="ind-chips" id="watchChips" aria-label="자주 찾는 지표"></div>
           </div>
+          <p class="muted small" id="watchHint" hidden></p>
           <div class="tbl w" id="watchTbl"></div>
         </section>
 
@@ -430,7 +440,10 @@
         <p>투자 권유가 아닙니다.</p>
         <p id="aiNote" hidden></p>
         <p id="sources"></p>
-        <p id="errors" class="warn" hidden></p>
+        <details id="sourceStatus" class="source-status" hidden>
+          <summary id="sourceStatusLabel">데이터 수집 상태</summary>
+          <p id="errors" class="warn"></p>
+        </details>
         <p data-visits hidden></p>
         <div id="footContact"></div>
       </footer>

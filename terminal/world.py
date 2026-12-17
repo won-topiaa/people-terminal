@@ -27,7 +27,7 @@ import requests
 from pydantic import BaseModel, Field
 
 from . import ai
-from .sources import KST, _S, gnews_paused
+from .sources import KST, _S, GoogleNewsPaused, gnews_paused
 
 log = logging.getLogger("terminal.world")
 
@@ -172,7 +172,13 @@ def fetch_all() -> tuple[list[dict], list[str]]:
     with ThreadPoolExecutor(max_workers=min(FETCH_WORKERS, len(FEEDS))) as ex:
         for feed, res in zip(FEEDS, ex.map(_safe_fetch, FEEDS)):
             if isinstance(res, Exception):
-                errors.append(f"{feed[0]}: {type(res).__name__}")
+                status = res.response.status_code if isinstance(res, requests.HTTPError) and res.response is not None else None
+                if isinstance(res, GoogleNewsPaused) or (urllib.parse.urlsplit(feed[1]).hostname == "news.google.com" and status == 429):
+                    error = "Google News: HTTP 429 (요청 제한 · 자동 재시도)"
+                else:
+                    error = f"{feed[0]}: HTTP {status}" if status is not None else f"{feed[0]}: {type(res).__name__}"
+                if error not in errors:
+                    errors.append(error)
             else:
                 items.extend(res)
     return items, errors
@@ -183,7 +189,9 @@ def _safe_fetch(feed):
         try:
             return _fetch(feed)
         except requests.RequestException as e:  # 구글 뉴스가 가끔(갱신의 7%쯤) 한 번 거절한다: 잠깐 쉬고 한 번 더
-            if attempt or gnews_paused():  # 429로 쉬는 중이면 다시 묻지 않는다
+            google = urllib.parse.urlsplit(feed[1]).hostname == "news.google.com"
+            limited = isinstance(e, requests.HTTPError) and e.response is not None and e.response.status_code == 429
+            if attempt or (google and (gnews_paused() or limited)):  # 직접 RSS의 재시도는 구글 제한과 무관하다
                 return e
             time.sleep(RETRY_AFTER)
         except Exception as e:  # 한 곳이 막혀도 나머지는 보여 준다

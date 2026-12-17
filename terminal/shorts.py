@@ -30,7 +30,8 @@ LENDING = "STATSCU0100000140BO"
 MARKETS = {"KOSPI": "1", "KOSDAQ": "2"}
 DAYS = 100           # 받는 기간(달력 날짜) — 약 60거래일
 EVERY = timedelta(hours=3)
-RETRY = timedelta(minutes=30)
+RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
+_RETRY = S.RetryOnce()  # 실패하면 10분 뒤 한 번만 다시
 
 _DATA: dict = {"at": None, "trades": {}, "balance": {}, "lending": [], "errors": []}
 _lock = threading.Lock()
@@ -132,10 +133,10 @@ def _save(obj) -> None:
 
 
 def stale(now: datetime) -> bool:
-    if _tried and now - _tried < RETRY:
+    if _tried and now - _tried < _RETRY.gap(EVERY):
         return False
     try:
-        interval = RETRY if _DATA.get("errors") else EVERY
+        interval = _RETRY.wait(EVERY, bool(_DATA.get("errors")))
         return now - datetime.fromisoformat(_DATA["at"]) >= interval
     except (TypeError, KeyError, ValueError):
         return True
@@ -154,11 +155,13 @@ def refresh_soon(now: datetime) -> None:
             data = refresh(now)
             with _lock:
                 _DATA = data
+            _RETRY.record(bool(data.get("errors")))
             _save(data)
             log.info("공매도·대차: 거래 %s · 잔고 %s · 대차 %d일 %s", {k: len(v) for k, v in data["trades"].items()},
                      {k: len(v) for k, v in data["balance"].items()}, len(data["lending"]), data["errors"] or "")
         except Exception as e:
             log.warning("공매도·대차 갱신 실패: %s", type(e).__name__)
+            _RETRY.record(True)
         finally:
             with _lock:
                 _running = False

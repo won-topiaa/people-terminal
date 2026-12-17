@@ -33,7 +33,8 @@ log = logging.getLogger("terminal.earnings")
 PATH = S.CACHE / "earnings.json"
 IR_PATH = S.CACHE / "dart_ir.json"  # 공시 번호 → 본문에서 읽은 일시·목적(같은 공시를 다시 받지 않게)
 EVERY = timedelta(hours=6)
-RETRY = timedelta(minutes=30)
+RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
+_RETRY = S.RetryOnce()  # 실패하면 10분 뒤 한 번만 다시
 DAYS = 30            # 화면에 싣는 기간(오늘부터)
 NASDAQ = "https://api.nasdaq.com/api/calendar/earnings"
 DART = "https://opendart.fss.or.kr/api"
@@ -181,13 +182,13 @@ def load() -> None:
 
 def stale(now: datetime) -> bool:
     """받을 때가 됐는지: 6시간 지남(못 받은 게 있었으면 30분). 마지막 시도 뒤 30분 안엔 다시 안 간다."""
-    if _tried and now - _tried < RETRY:
+    if _tried and now - _tried < _RETRY.gap(EVERY):
         return False
     try:
         age = now - datetime.fromisoformat(_DATA["at"])
     except (TypeError, KeyError, ValueError):
         return True
-    return age >= (RETRY if _DATA.get("errors") else EVERY)
+    return age >= _RETRY.wait(EVERY, bool(_DATA.get("errors")))
 
 
 def refresh_soon(now: datetime) -> None:
@@ -202,7 +203,9 @@ def refresh_soon(now: datetime) -> None:
         global _running
         try:
             refresh(now)
+            _RETRY.record(bool(_DATA.get("errors")))
         except Exception as e:  # 예외 이름만(requests 오류 문구엔 DART 키가 든 주소가 들어간다)
+            _RETRY.record(True)
             log.warning("실적 일정 갱신 실패: %s", type(e).__name__)
         finally:
             with _lock:

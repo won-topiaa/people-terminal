@@ -2,3 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 Sitemap: https://workersterminal.com/sitemap.xml
+Sitemap: https://workersterminal.com/sitemap-stocks.xml

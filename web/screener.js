@@ -6,7 +6,14 @@
   let directory, pbCount = 0, yieldCount = 0, flowCount = 0, failed = false, archived = false, page = 0;
   const normalize = s => String(s || "").normalize("NFKC").toLowerCase().replace(/\s+/g, "");
   const threshold = id => $(id).value === "" ? null : $(id).valueAsNumber;
+  const moreIds = ["#screenMarket", "#screenCap", "#screenPb", "#screenYield", "#screenHold", "#screenFlow"];
+  function paintMore() {
+    const active = moreIds.filter(id => $(id).value !== "").length;
+    $("#screenActive").textContent = active ? ` ${active}` : "";
+    $("#screenMoreBtn").classList.toggle("on", active > 0);
+  }
   function paint() {
+    paintMore();
     document.title = `${t("종목 스크리너", "Stock screener")} · worker's terminal`;
     $("#screenMarket").options[0].textContent = t("전체", "All");
     [...$("#screenFlow").options].forEach((o, i) => { o.textContent = [t("전체", "All"), t("순매수", "Net buying"), t("순매도", "Net selling")][i]; });
@@ -101,6 +108,11 @@
     paint();
   }
   form.addEventListener("submit", e => e.preventDefault());
+  $("#screenMoreBtn").addEventListener("click", () => {
+    const open = !form.classList.contains("more-open");
+    form.classList.toggle("more-open", open);
+    $("#screenMoreBtn").setAttribute("aria-expanded", String(open));
+  });
   form.addEventListener("input", () => { page = 0; paint(); });
   form.addEventListener("reset", () => { page = 0; queueMicrotask(paint); });
   $("#screenPrev").addEventListener("click", () => { page--; paint(); });

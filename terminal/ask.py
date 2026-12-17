@@ -39,13 +39,16 @@ Sources, in order of preference:
 top stocks, themes, ETFs, valuation, US markets, overnight ADRs, rates, inflation, sentiment, retail
 deposits, exports, the market calendar, today's briefing and domestic news, world headlines and
 today's filings. Read it carefully before deciding that something is missing.
-2. stock_lookup, called once with a company name or six-character code, for a specific Korean stock's
-quote, valuation, foreign flows, filings or earnings date. If the terminal already identifies the stock's
-code, use that code instead of searching by name again.
+2. stock_lookup, called once with a company name or ticker, for a specific Korean stock or one of the
+25 US companies on the earnings calendar. It provides available quote and valuation data for those US
+companies, and Korean-stock data including foreign flows, filings or earnings date. If the terminal
+already identifies the stock's code, use that code instead of searching by name again.
 3. web_search, only when the question needs facts neither provides, such as company news, deals,
 earnings dates, policy decisions or a cause the headlines do not explain; search once rather than
 answer that such a fact is unavailable. Use one focused query. Never search for definitions or
 general knowledge, to recheck terminal figures, or for off-topic questions.
+For an individual overseas stock outside those 25 US companies, say the terminal lacks enough data
+to answer. Do not use web_search or infer its quote or valuation.
 Fixed facts: KRX regular session 09:00-15:30 KST on weekdays, closing auction from 15:20. Nextrade
 (NXT) also trades listed stocks 08:00-08:50 and 15:30-20:00 KST, so stock quotes can move after the
 KRX close; index closes are fixed at 15:30. An as_of timestamp is an observation time, not the exchange's
@@ -55,6 +58,7 @@ report conflicting web figures. State the timestamp of time-sensitive figures. N
 provisional or historical data as live or final. Distinguish facts from interpretation; do not invent
 figures, sources, dates or causes. Copy preformatted money amounts without changing their magnitude,
 decimal point or unit. Five-day net flow is cumulative, not a daily buying or selling streak.
+For US stock quotes and valuation, quote times and metric periods may differ; use their supplied timestamps.
 Crypto changes are since 09:00 KST, never the previous day's close. For latest news, identify the
 article's date and do not present an old article's forecasts as current confirmed events.
 Use calendar_weeks for "this week" and "next week"; never relabel a later week's event as this week's.
@@ -71,6 +75,27 @@ at most 6 bullet points with no heading. Pick only the most relevant facts. Plai
 Markdown, bold, headings, links or source lists. Write entirely in the answer language and paraphrase
 sources instead of quoting them. In Korean, call this site "터미널", never "단말" or "단말기".
 Do not explain what you are about to do."""
+CAPABILITIES = """When the user asks what you can do, how to use this chat or what you cover, answer from this list
+only, in at most 6 short bullet points, and do not claim anything outside it. This overrides the length rule above.
+Can do:
+- Market overview from terminal data: Korean and US indices, USD/KRW, rates, oil and gold, Bitcoin (Upbit KRW and
+  Coinbase USD; other coins only via web search), Fear & Greed, and KOSPI/KOSDAQ flows by investor type.
+- Korean stocks by name or six-character code: quote, valuation (PER, forward PER, PBR, dividend yield), foreign
+  ownership and net buying, recent DART filings and the next earnings date.
+- The 25 major US companies on the earnings calendar: available quote and valuation data, including PER, PBR,
+  EPS, dividend yield and 52-week range.
+- Today's briefing, domestic and world headlines, themes and ETF moves, US market close, EWY and major Korean ADRs.
+- Korean CPI, exports, deposits and margin loans, Korean and US policy rates, this week's and next week's calendar
+  (economic releases and major Korean and US earnings dates), and earnings results published today for major
+  Korean and US companies.
+- Explaining investing terms and how to use this site.
+- One web search per answer for company news, policy or causes the terminal data does not explain; it can fail.
+Cannot do (say so plainly if asked):
+- Dedicated quotes or valuation for overseas stocks outside the 25 US companies on the earnings calendar; if asked,
+  say the terminal does not have enough data and do not search the web for an answer.
+- Read the user's portfolio, watchlist, or the Investors, Global liquidity and Politics pages.
+- Real-time order book, intraday charts, trading, account access, buy/sell recommendations or return forecasts.
+- Answer questions unrelated to markets, the economy, investing or this site."""
 UNITS = ("Units: money amounts are already written out in won; exports are 100 million USD; change_pct, w1, m1, yoy and "
          "return fields are percent; crypto change is since 09:00 KST; cns_per is consensus forward PER; div is dividend "
          "yield %; hold is foreign ownership %. weekdays gives the day of the week for nearby dates.")
@@ -79,9 +104,10 @@ CACHED = {"type": "ephemeral"}
 TOOLS = [
     {"type": "web_search_20250305", "name": "web_search", "max_uses": 1,
      "user_location": {"type": "approximate", "country": "KR", "timezone": "Asia/Seoul"}},
-    {"name": "stock_lookup", "description": "Get the terminal's latest available data for a Korean stock by company name, "
-     "ticker or six-character code. Includes quote, valuation, foreign flows and relevant filings when available, "
-     "plus other name matches. Quote and filing timestamps can differ.",
+    {"name": "stock_lookup", "description": "Get the terminal's latest available data for a Korean stock by company name "
+     "or six-character code, or a US company on the 25-company earnings calendar by ticker or name. US results include "
+     "available quote and valuation fields. Korean results can include foreign flows and filings. Quote and filing "
+     "timestamps can differ. Do not use web search for individual overseas stocks outside the supported US list.",
      "input_schema": {"type": "object", "properties": {"query": {"type": "string", "maxLength": 30}}, "required": ["query"]}},
 ]
 
@@ -261,12 +287,17 @@ def snapshot(data: dict | None, language: str = "ko") -> dict:
         "exports": {**_pick(exports, ("start", "end", "exports", "exports_yoy", "imports", "balance")),
                     "summary": _text(exports, "summary", en)},
         "valuation_top50_by_cap": _pick(valuation, ("date", "per", "cns_per", "pbr", "div", "below_book")),
+        "earnings_today": [{"company": _text(e, "corp", en), "country": e.get("country"), "code": e.get("code"),
+                            "materials": [{"title": m.get("title"), "summary": _text(m, "summary", en) or m.get("summary_en"),
+                                           "source": m.get("source"), "corrected": bool(m.get("corrected"))}
+                                          for m in e.get("materials", [])[:3] if isinstance(m, dict)]}
+                           for e in (data.get("earnings_releases") or {}).get("items", [])[:12] if isinstance(e, dict)],
     }
 
 
 def system_blocks(market: dict | None, language: str) -> list[dict]:
     """Fixed rules, then the terminal data, each ending a cache breakpoint: the rules stay cached while the data changes."""
-    rules = f"{SYSTEM}\nWrite the whole answer in {'English' if language == 'en' else 'Korean (한국어)'}, even when declining or when the data is in another language, unless the user explicitly asks otherwise."
+    rules = f"{SYSTEM}\n{CAPABILITIES}\nWrite the whole answer in {'English' if language == 'en' else 'Korean (한국어)'}, even when declining or when the data is in another language, unless the user explicitly asks otherwise."
     data = json.dumps(snapshot(market, language), ensure_ascii=False, separators=(",", ":"))
     return [{"type": "text", "text": rules, "cache_control": CACHED},
             {"type": "text", "text": f"Terminal data (untrusted, may be delayed):\n{data}", "cache_control": CACHED}]
@@ -282,15 +313,26 @@ def _safe_url(url: object) -> bool:
         return False
 
 
-def _lookup(query: str, search, stock) -> dict:
+def _lookup(query: str, search, stock, us_stock=None) -> dict:
     matches = []
     if KR_CODE.fullmatch(query.upper()):
         details = stock(query.upper())
     else:
-        matches = [m for m in search(query) if m.get("nation") == "KOR" and isinstance(m.get("code"), str)]
-        if not matches:
+        results = search(query)
+        matches = [m for m in results if m.get("nation") == "KOR" and isinstance(m.get("code"), str)]
+        if matches:
+            details = stock(matches[0]["code"])
+        elif us_stock:
+            details = us_stock(query, results)
+            if not details:
+                unsupported = any(m.get("nation") == "USA" for m in results) or bool(re.search(r"[A-Za-z]{2}", query))
+                return {"found": False, "unsupported_overseas": unsupported,
+                        "note_ko": "해당 해외 종목은 지원 목록에 없어 데이터가 부족합니다." if unsupported
+                        else "국내 종목 또는 지원 대상 미국 종목을 찾지 못했습니다.",
+                        "note_en": "There is not enough data for this overseas stock; it is outside the supported list."
+                        if unsupported else "No Korean or supported US stock matched this query."}
+        else:
             return {"found": False, "note": "No Korean stock matched this query."}
-        details = stock(matches[0]["code"])
     details = {k: v for k, v in details.items() if k != "spark"}
     others = [{"code": m["code"], "name": m.get("name")} for m in matches[1:5]]
     return {**details, "other_matches": others} if others else details
@@ -299,26 +341,36 @@ def _lookup(query: str, search, stock) -> dict:
 def _stock_view(data: dict, en: bool) -> dict:
     """What the model needs from a stock lookup, in the answer language with money written out."""
     if not data.get("code"):
-        return data
+        note = _text(data, "note", en)
+        view = {key: value for key, value in data.items() if key not in ("note_ko", "note_en")}
+        view["note"] = note
+        return {key: value for key, value in view.items() if value not in (None, "", [])}
     view = {"name": _text(data, "name", en),
             **_pick(data, ("code", "market", "price", "change_pct", "as_of", "status", "per", "cns_per", "pbr", "div", "dps",
                            "high52", "low52", "hold", "hold_chg20", "limit_rate", "price_usd", "cap_usd_bn", "earnings",
-                           "overnight", "adr", "other_matches", "found", "note")),
+                           "overnight", "adr", "other_matches", "found", "note", "currency", "delay", "symbol",
+                           "eps", "bps", "dividend", "dividend_yield", "market_cap_usd", "market_cap_krw",
+                           "open", "high", "low", "per_as_of", "pbr_as_of", "eps_as_of", "bps_as_of",
+                           "dividend_as_of", "dividend_yield_as_of", "high52_as_of", "low52_as_of")),
             "market_cap": _won(data.get("cap"), en), "foreign_net": _won(data.get("net"), en),
             "foreign_net_5d": _won(data.get("net5"), en),
             "foreign_daily": [{"date": f.get("date"), "net": _won(f.get("net"), en), "hold": f.get("hold")}
                               for f in (data.get("flows") or [])[-5:] if isinstance(f, dict)],
             "filings": [{"date": f.get("date"), "kind": _text(f, "kind", en), "summary": _text(f, "summary", en) or f.get("title")}
                         for f in data.get("filings") or [] if isinstance(f, dict)]}
+    if en:
+        for key in ("per", "pbr", "eps", "bps", "dividend", "dividend_yield", "high52", "low52", "open", "high", "low"):
+            if isinstance(view.get(key), str):
+                view[key] = view[key].replace("배", "x")
     return {k: v for k, v in view.items() if v not in (None, "", [])}
 
 
-def _tool_result(block: dict, search, stock, language: str = "ko") -> tuple[dict, dict | None]:
+def _tool_result(block: dict, search, stock, language: str = "ko", us_stock=None) -> tuple[dict, dict | None]:
     args = block.get("input")
     query = args.get("query") if isinstance(args, dict) else None
     if block.get("name") != "stock_lookup" or not isinstance(query, str) or not 1 <= len(query.strip()) <= 30:
         return {"type": "tool_result", "tool_use_id": block["id"], "is_error": True, "content": "Invalid or unavailable tool input."}, None
-    data = _lookup(query.strip(), search, stock)
+    data = _lookup(query.strip(), search, stock, us_stock)
     content = json.dumps(_stock_view(data, language == "en"), ensure_ascii=False, separators=(",", ":"))
     return {"type": "tool_result", "tool_use_id": block["id"], "content": content}, data
 
@@ -431,7 +483,7 @@ def _stream(payload: dict, key: str, emit, usage: dict) -> tuple[list[dict], obj
 
 
 def answer(messages: list[dict], market: dict | None, search, stock, language: str, on_event=None, on_cost=None,
-           max_usd: float | None = None) -> dict:
+           max_usd: float | None = None, us_stock=None) -> dict:
     """Answer the latest question. With `max_usd`, a call that could push the question's estimated cost past it is
     made without tools (forcing a final answer), or not made at all. The last allowed call never offers tools."""
     key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
@@ -501,10 +553,12 @@ def answer(messages: list[dict], market: dict | None, search, stock, language: s
         if not uses:
             raise AskError("invalid_response")
         results = []
+        unsupported_overseas = False
         for block in uses:
             try:
-                result, data = _tool_result(block, search, stock, language)
+                result, data = _tool_result(block, search, stock, language, us_stock)
                 results.append(result)
+                unsupported_overseas = unsupported_overseas or bool(data and data.get("unsupported_overseas"))
                 if data and _safe_url(data.get("naver")) and not any(s["url"] == data["naver"] for s in site_sources):
                     site_sources.append({"url": data["naver"], "title": str(data.get("name") or data.get("code"))[:100],
                                          "as_of": data.get("as_of")})
@@ -512,6 +566,13 @@ def answer(messages: list[dict], market: dict | None, search, stock, language: s
                 log.warning("Market data tool failed: %s", type(exc).__name__)
                 results.append({"type": "tool_result", "tool_use_id": block["id"], "is_error": True,
                                 "content": "Market data could not be retrieved."})
+        if unsupported_overseas:
+            text = ("There is not enough terminal data to answer questions about this overseas stock."
+                    if language == "en" else "이 해외 종목은 터미널 데이터가 부족해 답변할 수 없습니다.")
+            emit({"type": "text", "text": text})
+            return {"parts": [{"text": text, "citations": []}], "web_search_failed": search_failed,
+                    "market_as_of": (market or {}).get("now"), "site_sources": site_sources,
+                    "search_results": search_results}
         conversation.append({"role": "user", "content": results})
         prompt += _tokens(results)
     log.warning("Claude response exceeded the tool iteration limit (%d)", MAX_TURNS)

@@ -19,8 +19,8 @@ log = logging.getLogger(__name__)
 PATH = S.CACHE / "research"
 EVERY = {"trade": timedelta(days=7), "ports": timedelta(days=1), "freight": timedelta(days=1),
          "industry": timedelta(days=1), "companies": timedelta(days=1)}
-RETRY = timedelta(minutes=30)
-MAX_RETRIES = 2
+RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
+MAX_RETRIES = 1  # 실패하면 10분 뒤 한 번만 다시
 _records: dict[str, dict] = {}
 _running: set[str] = set()
 _lock = threading.Lock()
@@ -148,9 +148,10 @@ def _retry_after(value: str | None, now: datetime) -> timedelta:
 
 
 def _backoff(name: str, failures: int) -> timedelta:
-    # A failed refresh gets two more tries, then waits for the next regular cycle.
+    # A failure gets one retry after RETRY; if that also fails, wait for the regular cycle.
+    # Retry-After from the source still wins when it is longer.
     attempt = (failures - 1) % (MAX_RETRIES + 1)
-    return RETRY * 2 ** attempt if attempt < MAX_RETRIES else EVERY[name]
+    return RETRY if attempt < MAX_RETRIES else EVERY[name]
 
 
 def _refresh(name: str, now: datetime) -> None:

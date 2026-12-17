@@ -27,7 +27,8 @@ log = logging.getLogger("terminal.foreign")
 PATH = S.CACHE / "foreign.json"
 TOP = 50                       # 수급을 보는 코스피 시가총액 상위 종목 수
 EVERY = timedelta(hours=1)     # 종목별 수급(하루 한 번 바뀜)
-RETRY = timedelta(minutes=20)  # 못 받았을 때
+RETRY = timedelta(minutes=10)  # 못 받았을 때(성공하면 원래 주기)
+_RETRY = S.RetryOnce()  # 실패하면 10분 뒤 한 번만 다시
 INFO_EVERY = timedelta(hours=6)  # 종목 요약(외국인 한도 소진율·PER·PBR·배당 — 천천히 바뀜)
 OVERNIGHT_TTL = 300            # EWY·ADR 시세(미국 장중엔 5분마다)
 
@@ -214,12 +215,12 @@ def _save(obj) -> None:
 
 
 def stale(now: datetime) -> bool:
-    if _tried and now - _tried < RETRY:
+    if _tried and now - _tried < _RETRY.gap(EVERY):
         return False
     if _DATA.get("rows") and not _DATA.get("info_at"):  # 밸류업 판 이전 저장본(PER·PBR 없음): 바로 다시
         return True
     try:
-        return now - datetime.fromisoformat(_DATA["at"]) >= (RETRY if _DATA.get("errors") else EVERY)
+        return now - datetime.fromisoformat(_DATA["at"]) >= _RETRY.wait(EVERY, bool(_DATA.get("errors")))
     except (TypeError, KeyError, ValueError):
         return True
 
@@ -238,10 +239,12 @@ def refresh_soon(now: datetime) -> None:
             data = refresh(now)
             with _lock:
                 _DATA = data
+            _RETRY.record(bool(data.get("errors")))
             _save(data)
             log.info("외국인 종목 수급 %d종목(%s)", len(data["rows"]), data.get("date"))
         except Exception as e:
             log.warning("외국인 종목 수급 갱신 실패: %s", type(e).__name__)
+            _RETRY.record(True)
         finally:
             with _lock:
                 _running = False

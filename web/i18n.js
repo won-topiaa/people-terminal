@@ -2,7 +2,39 @@
 // Korean is the source language. Only authored interface copy and known indicator
 // names go through this catalog; articles and user-entered text stay untouched.
 const EN_COPY = {
-  "대시보드 카테고리": "Dashboard categories",
+  // 서버가 영어 HTML(기본·?lang=en)을 낼 때 정적 첫 문구에도 쓰는 말(server.py _english_body)
+  "한국·미국 주식, 한눈에.": "Korean & US stocks, at a glance.", "터미널 열기": "Open dashboard",
+  "한국 시장 핵심": "Korea market essentials", "한국 수출·일정": "Korea exports & events", "한국 교역 지도": "Korea trade map",
+  "배치 편집": "Edit", "관세청 수출입 현황(잠정치)": "Korea Customs Service preliminary trade data",
+  "데이터 수집 상태": "Data collection status", "투자 아이디어 분류": "Idea categories", "우선주 괴리율": "Preferred-share discount",
+  "한국 대기업 그룹(재벌)의 상장 계열사를 누가 얼마나 가졌는지. 지분은 각 회사 정기보고서의 최대주주 현황(DART)입니다.":
+    "Who owns the listed companies of Korea's big business groups (chaebol). Stakes come from each company's latest periodic report on DART (largest shareholder and related parties).",
+  "괴리율 = 1 − 우선주 값 ÷ 보통주 값. 우선주는 의결권이 없어 보통주보다 싸게 거래됩니다.":
+    "Discount = 1 − preferred price ÷ common price. Preferred shares carry no voting rights, so they usually trade below common shares.",
+  "한국 반도체 수출 동향 · Worker's Terminal": "Korea Semiconductor Exports: Latest Export Value Index Change · Worker's Terminal",
+  "한국 반도체 수출금액지수의 최신 변화는?": "What is the latest change in Korea's semiconductor export value index?",
+  "최신 관측월": "Latest observation",
+  "반도체 수출금액지수의 전년 동월 대비 변화": "Year-over-year change in the semiconductor export value index",
+  "새 자료를 가져오지 못해 마지막 관측값을 표시합니다.": "The latest fetch failed; showing the last available observation.",
+  "최신 월별 관측값입니다. 이후 수정될 수 있습니다.": "Latest reported monthly observation; it may be revised.",
+  "현재 월별 관측값을 사용할 수 없습니다.": "The monthly observation is currently unavailable.",
+  "자료를 사용할 수 없습니다.": "Data unavailable.",
+  "이 수치는 무엇을 뜻하나요?": "What does this figure mean?",
+  "이 값은 한국은행 ECOS의 월별 반도체 수출금액지수를 같은 달 1년 전과 비교한 변화율입니다. 실제 수출액(미 달러), 수출 물량, 통관 잠정치가 아닙니다.":
+    "This is the year-over-year change in the Bank of Korea ECOS monthly semiconductor export value index. It is not export revenue in US dollars, shipment volume, or a customs preliminary release.",
+  "산식": "Formula",
+  "(해당 월 수출금액지수 ÷ 전년 동월 지수 − 1) × 100": "(current month index ÷ index for the same month one year earlier − 1) × 100",
+  "이 지표는 수출액 자체를 제공하지 않습니다. 실제 월별 수출액과 통관 기준 자료는 관세청의 수출입 무역통계를 확인하세요.":
+    "This indicator does not report export revenue itself. For monthly export amounts and customs-based trade data, consult the Korea Customs Service trade statistics.",
+  "· 월별 수출금액지수, 품목 반도체(통계표 403Y001, 항목 3091AA).":
+    " · Monthly export value index, semiconductor item (table 403Y001, item 3091AA).",
+  "출처": "Source",
+  "한국은행 ECOS": "Bank of Korea ECOS",
+  "기준월과 원출처를 함께 인용하세요. 최신 관측은 이후 수정될 수 있습니다. 이 자료는 투자 조언이 아닙니다.":
+    "Cite the observation month and original source. The latest observation may be revised. This is not investment advice.",
+  "관련 페이지": "Related pages",
+  "더 보기": "More",
+  "대시보드 카테고리": "Dashboard categories", "세계 유동성": "Global liquidity", "투자자": "Investors",
   "이름 또는 티커 검색": "Search by name or ticker",
   "기준": "As of", "마지막 표본": "Last sample", "수집": "Fetched", "작성": "Written", "정리": "Updated", "마감": "Close:", "기준금리 기준": "Policy rate as of", "일정표 기준": "Calendar as of",
   "메뉴": "Menu", "카테고리": "Categories", "브리핑": "Briefing", "관심": "Watchlist", "시장": "Market", "뉴스": "News", "일정": "Calendar",
@@ -120,7 +152,7 @@ const EN_COPY = {
   "최근 20거래일 외국인 순매수(억 원)": "Foreign net buying, last 20 sessions", "종목 코드가 없습니다.": "No stock code given.",
   "종목을 찾지 못했습니다.": "Stock not found.", "밸류업": "Value-up", "수출": "Exports", "주식시장 신용": "Market credit", "공매도·대차": "Short selling & lending",
   "테마 지도": "Korea themes", "1주": "1W", "테마 값 = 대표 종목 등락의 평균 · 네이버 증권": "Theme value = average move of its representative stocks · Naver Finance",
-  "한국 시장 101": "Korea 101", "그룹 지도": "Groups", "테마": "Themes",
+  "한국 시장 101": "Korea 101", "대형주 목록": "Top Korean stocks", "그룹 지도": "Groups", "테마": "Themes",
   "달러로 본 지수": "Indices in US dollars", "외국인 순매수·순매도": "Foreign buying & selling",
   "코스피 ETF": "KOSPI ETF", "코스닥 ETF": "KOSDAQ ETF", "ETF": "ETF", "지표": "Indicator",
 };
@@ -163,6 +195,19 @@ function tv(s) {
 // text nodes in place preserves inline icons, links, focus and unsent input.
 function bindStaticCopy(root) {
   const setters = [];
+  // 서버가 영어로 바꿔 보낸 첫 문구(원문은 data-ko·data-ko-<속성>): 한국어를 고르면 원문으로 되돌린다
+  for (const el of root.querySelectorAll("[data-ko]")) {
+    const node = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.data.trim());
+    if (!node) continue;
+    const en = node.data, ko = en.replace(en.trim(), el.dataset.ko);
+    setters.push(() => { node.data = language === "en" ? en : ko; });
+  }
+  for (const attr of ["aria-label", "title", "placeholder"]) {
+    for (const el of root.querySelectorAll(`[data-ko-${attr}]`)) {
+      const en = el.getAttribute(attr), ko = el.getAttribute(`data-ko-${attr}`);
+      setters.push(() => el.setAttribute(attr, language === "en" ? en : ko));
+    }
+  }
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
     const node = walker.currentNode, original = node.data, key = original.trim();

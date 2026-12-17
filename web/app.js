@@ -555,8 +555,16 @@ function loadWatch() {
       && (x.kind !== "ind" || IND_BY[x.code.slice(4)])).slice(0, WMAX) : [];
   } catch (_) { return []; }
 }
-function saveWatch() { try { localStorage.setItem(WKEY, JSON.stringify(WATCH)); } catch (_) { /* 이번 화면에선 쓴다 */ } }
-let WATCH = loadWatch(), watchQuotes = {}, msgTimer = null;
+function saveWatch() {
+  try { localStorage.setItem(WKEY, JSON.stringify(WATCH)); return true; }
+  catch (e) {
+    console.warn("Could not save watchlist", e);
+    note(t("브라우저에 저장하지 못했습니다. 새로고침하면 변경이 사라질 수 있습니다.",
+      "Could not save in this browser. Changes may be lost on reload."));
+    return false;
+  }
+}
+let WATCH = loadWatch(), watchQuotes = {}, msgTimer = null, watchEditing = false, watchDragging = null, watchTouch = null;
 const isWatched = (code) => WATCH.some((w) => w.code === code);
 
 async function refreshWatch(auto = false) {
@@ -588,14 +596,222 @@ function indChips(onAdd) {
   return IND_POPULAR.filter((id) => !isWatched(`ind:${id}`)).slice(0, 6)
     .map((id) => h("button", { type: "button", class: "ind-chip", onclick: () => onAdd(indItem(id)) }, `+ ${t(IND_BY[id].name)}`));
 }
+function moveWatch(code, target) {
+  const from = WATCH.findIndex((w) => w.code === code), to = WATCH.findIndex((w) => w.code === target);
+  if (from < 0 || to < 0 || from === to) return;
+  const focused = document.activeElement?.dataset.watchMove;
+  WATCH.splice(to, 0, WATCH.splice(from, 1)[0]);
+  const saved = saveWatch();
+  renderWatch();
+  if (saved) note(t("배치를 저장했습니다", "Layout saved"));
+  const card = $(`#watchTbl [data-watch-code="${CSS.escape(code)}"]`);
+  const control = focused && card?.querySelector(`[data-watch-move="${focused}"]`);
+  (control && !control.disabled ? control : card)?.focus({ preventScroll: true });
+  if (!watchOnly && typeof renderDisguise === "function") renderDisguise(DATA);
+  if (!watchOnly && typeof renderMobile === "function") renderMobile(DATA);
+}
+function setWatchEditing(editing) {
+  watchEditing = editing;
+  renderWatch();
+}
+function clearWatchDrag() {
+  watchDragging = null;
+  document.querySelectorAll("#watchTbl .watch-card").forEach((el) => el.classList.remove("dragging", "drop-target"));
+}
+function bindWatchTouch() {
+  const grid = $("#watchTbl");
+  let frame = null, blockClickUntil = 0;
+  const bounds = () => {
+    const top = $(".ws-nav").getBoundingClientRect().bottom;
+    const menu = $(".ws-links").getBoundingClientRect();
+    return { top, bottom: menu.top > top && menu.top < innerHeight ? menu.top : innerHeight };
+  };
+  const finish = (drop = false) => {
+    const touch = watchTouch;
+    if (!touch) return;
+    clearTimeout(touch.timer);
+    cancelAnimationFrame(frame);
+    frame = null;
+    watchTouch = null;
+    if (!touch.active) return;
+    touch.preview.remove();
+    clearWatchDrag();
+    blockClickUntil = Date.now() + 500;
+    if (drop && touch.target) moveWatch(touch.code, touch.target.dataset.watchCode);
+    else renderWatch();
+  };
+  const track = () => {
+    const touch = watchTouch;
+    if (!touch?.active) return;
+    touch.preview.style.transform = `translate3d(${touch.x - touch.dx}px, ${touch.y - touch.dy - 8}px, 0)`;
+    const { top, bottom } = bounds();
+    const hit = document.elementFromPoint(touch.x, Math.max(top + 1, Math.min(touch.y, bottom - 1)));
+    const card = hit?.closest("#watchTbl .watch-card");
+    const target = card && card.dataset.watchCode !== touch.code ? card : null;
+    if (touch.target !== target) {
+      touch.target?.classList.remove("drop-target");
+      touch.target = target;
+      target?.classList.add("drop-target");
+    }
+  };
+  const scroll = () => {
+    const touch = watchTouch;
+    if (!touch?.active) return;
+    const { top, bottom } = bounds();
+    if (touch.y < top + 40) window.scrollBy(0, -8);
+    else if (touch.y > bottom - 40) window.scrollBy(0, 8);
+    track();
+    frame = requestAnimationFrame(scroll);
+  };
+  grid.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1 || watchDragging) { finish(); return; }
+    finish();
+    blockClickUntil = 0;
+    const card = e.target.closest(".watch-card");
+    if (!card || (e.target.closest("button") && !e.target.closest(".watch-handle"))) return;
+    const point = e.touches[0];
+    const touch = watchTouch = { code: card.dataset.watchCode, id: point.identifier, card,
+      x: point.clientX, y: point.clientY, startX: point.clientX, startY: point.clientY, active: false, target: null };
+    touch.timer = setTimeout(() => {
+      if (watchTouch !== touch || !card.isConnected) { finish(); return; }
+      const box = card.getBoundingClientRect();
+      touch.dx = touch.x - box.left;
+      touch.dy = touch.y - box.top;
+      touch.preview = card.cloneNode(true);
+      touch.preview.classList.add("watch-drag-preview");
+      touch.preview.removeAttribute("data-watch-code");
+      touch.preview.setAttribute("aria-hidden", "true");
+      touch.preview.inert = true;
+      touch.preview.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
+      touch.preview.style.width = `${box.width}px`;
+      touch.preview.style.height = `${box.height}px`;
+      document.body.append(touch.preview);
+      touch.active = true;
+      watchDragging = touch.code;
+      card.classList.add("dragging");
+      track();
+      frame = requestAnimationFrame(scroll);
+    }, 350);
+  }, { passive: true });
+  grid.addEventListener("touchmove", (e) => {
+    const touch = watchTouch;
+    if (!touch) return;
+    const point = [...e.touches].find((p) => p.identifier === touch.id);
+    if (!point || e.touches.length !== 1) { finish(); return; }
+    touch.x = point.clientX;
+    touch.y = point.clientY;
+    if (!touch.active) {
+      if (Math.hypot(touch.x - touch.startX, touch.y - touch.startY) > 10) finish();
+      return;
+    }
+    if (!e.cancelable) { finish(); return; }
+    e.preventDefault();
+    track();
+  }, { passive: false });
+  grid.addEventListener("touchend", (e) => {
+    if (!watchTouch) return;
+    const point = [...e.changedTouches].find((p) => p.identifier === watchTouch.id);
+    if (!point) return;
+    if (watchTouch.active) {
+      watchTouch.x = point.clientX;
+      watchTouch.y = point.clientY;
+      track();
+      e.preventDefault();
+    }
+    finish(true);
+  }, { passive: false });
+  grid.addEventListener("touchcancel", () => finish(), { passive: true });
+  grid.addEventListener("contextmenu", (e) => { if (watchTouch) e.preventDefault(); });
+  grid.addEventListener("click", (e) => {
+    if (Date.now() >= blockClickUntil) return;
+    blockClickUntil = 0;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+  window.addEventListener("blur", () => finish());
+  document.addEventListener("visibilitychange", () => { if (document.hidden) finish(); });
+}
+function watchCard(w, index) {
+  const v = watchView(w), values = (v.spark || []).filter(Number.isFinite), chart = values.length >= 2;
+  const wide = chart || w.kind !== "ind" || v.name.length > 24 || String(v.value).length > 12;
+  const title = `watch-name-${index}`;
+  const move = (step) => {
+    const target = WATCH[index + step];
+    if (target) moveWatch(w.code, target.code);
+  };
+  const card = h("article", { class: `watch-card${wide ? " wide" : ""}${chart ? " with-chart" : ""}`,
+    role: "listitem", tabindex: "-1", draggable: "true", "data-watch-code": w.code, "aria-labelledby": title,
+    ondragstart: (e) => {
+      if (watchTouch || (e.target.closest("button") && !e.target.closest(".watch-handle"))) { e.preventDefault(); return; }
+      watchDragging = w.code;
+      e.dataTransfer.setData("text/plain", w.code);
+      e.dataTransfer.effectAllowed = "move";
+      card.classList.add("dragging");
+    },
+    ondragend: () => { clearWatchDrag(); renderWatch(); },
+    ondragover: (e) => {
+      if (!watchDragging || watchDragging === w.code) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      card.classList.add("drop-target");
+    },
+    ondragleave: (e) => { if (!card.contains(e.relatedTarget)) card.classList.remove("drop-target"); },
+    ondrop: (e) => {
+      if (!watchDragging) return;
+      e.preventDefault();
+      const code = watchDragging;
+      clearWatchDrag();
+      moveWatch(code, w.code);
+    },
+  },
+    h("div", { class: "watch-card-head" },
+      h("div", null, h("small", { class: "watch-category", text: v.sub }),
+        h("h3", { id: title }, link(v.url, null, v.name))),
+      h("button", { type: "button", class: "del watch-delete", "aria-label": t(`${v.name} 빼기`, `Remove ${v.name}`),
+        onclick: () => removeWatch(w.code) }, icon("x"))),
+    h("div", { class: "watch-reading" }, h("b", { class: "watch-value", text: v.value }),
+      v.chg ? h("span", { class: `watch-change ${v.tone}`, text: v.chg }) : null),
+    chart ? h("figure", { class: "watch-trend" }, spark(values),
+      h("figcaption", { text: t("최근 흐름", "Recent trend") })) : null,
+    dataTime(v.at) || (v.value === "-" ? h("small", { class: "watch-await muted", text: t("자료 대기 중", "Waiting for data") }) : null),
+    h("div", { class: "watch-card-controls", hidden: !watchEditing },
+      h("button", { type: "button", class: "watch-move watch-handle", draggable: "true", "data-watch-move": "drag",
+        "aria-label": t(`${v.name} 카드 끌어서 이동`, `Drag ${v.name} card to move`),
+      }, icon("grip")),
+      h("button", { type: "button", class: "watch-move", "data-watch-move": "-1", disabled: index === 0,
+        "aria-label": t(`${v.name} 이전 칸으로 이동`, `Move ${v.name} to the previous position`),
+        onclick: () => move(-1) }, icon("chevL")),
+      h("button", { type: "button", class: "watch-move", "data-watch-move": "1", disabled: index === WATCH.length - 1,
+        "aria-label": t(`${v.name} 다음 칸으로 이동`, `Move ${v.name} to the next position`),
+        onclick: () => move(1) }, icon("chevR"))));
+  return card;
+}
 function renderWatch() {
+  if (watchDragging) return;
   if (!TOSS) $("#deskWatch").textContent = WATCH.length
     ? t(`저장한 종목·지표 ${WATCH.length}개`, `${WATCH.length} saved ${WATCH.length === 1 ? "item" : "items"}`)
     : t("관심 종목과 지표를 추가하세요", "Add stocks and indicators to follow");
   $("#watchAdd").hidden = WATCH.length >= WMAX || !WATCH.length;  // 비면 검색 칸이 늘 열려 있어 '+ 추가'는 겹친다
+  if (!WATCH.length) watchEditing = false;
   if (!WATCH.length) toggleWatchSearch(true, false);
   $("#watchChips").replaceChildren(...indChips(addWatch));
+  renderIndicatorPopularity();
   document.dispatchEvent(new Event("pt:ask-context"));
+  if (watchOnly) {
+    const edit = $("#watchEdit");
+    edit.hidden = !WATCH.length;
+    edit.replaceChildren(icon(watchEditing ? "check" : "pencil"), watchEditing ? t("완료", "Done") : t("편집", "Edit"));
+    edit.setAttribute("aria-pressed", String(watchEditing));
+    $("#watchHint").hidden = !watchEditing;
+    $("#watchHint").textContent = t("손잡이를 끌거나 이전·다음 버튼으로 순서를 바꾸세요. 배치는 바로 저장됩니다.",
+      "Drag a handle or use the previous/next buttons to reorder. Your layout saves automatically.");
+    $("#watchTbl").className = `watch-grid${watchEditing ? " editing" : ""}`;
+    $("#watchTbl").setAttribute("role", "list");
+    $("#watchTbl").replaceChildren(...(WATCH.length ? WATCH.map(watchCard)
+      : [h("p", { class: "empty-note", text: t("종목이나 지표를 추가해 나만의 대시보드를 만드세요.",
+        "Add stocks or indicators to build your dashboard.") })]));
+    return;
+  }
   $("#watchTbl").replaceChildren(...(WATCH.length
     ? [h("div", { class: "tr head" }, h("span"), h("span", { text: t("값") }), h("span", { text: t("등락") }), h("span", { text: t("30일") }), h("span")),
       ...WATCH.map((w) => {
@@ -620,17 +836,95 @@ function addWatch(it) {
   WATCH.push(it.kind === "ind" ? { kind: "ind", code: it.code, name: it.name, market: it.market }
     : { code: it.code, name: it.name, ...(it.name_en ? { name_en: it.name_en } : {}), market: it.market || "" });
   saveWatch();
+  syncIndicatorPopularity();
   toggleWatchSearch(false);
   refreshWatch();
 }
 function removeWatch(code) {
   WATCH = WATCH.filter((x) => x.code !== code);
   saveWatch();
+  syncIndicatorPopularity();
   renderWatch();
   if (typeof renderDisguise === "function") renderDisguise(DATA);
   if (typeof renderMobile === "function") renderMobile(DATA);
 }
 const toggleInd = (id) => (isWatched(`ind:${id}`) ? removeWatch(`ind:${id}`) : addWatch(indItem(id)));
+
+const POP_TOKEN = "pt.indicatorPopularity.token";
+let popularity = null, popularityMessage = "", popularityBusy = false, popularityLeaving = false, popularityQueue = Promise.resolve();
+let popularityToken = (() => { try { return localStorage.getItem(POP_TOKEN) || ""; } catch (_) { return ""; } })();
+function syncIndicatorPopularity(remove = false) {
+  if (!popularityToken || popularityLeaving) return Promise.resolve(false);
+  if (remove) popularityLeaving = true;
+  const token = popularityToken;
+  const indicators = WATCH.filter((w) => w.kind === "ind").map((w) => w.code.slice(4));
+  popularityQueue = popularityQueue.then(() => sendIndicatorPopularity(token, indicators, remove));
+  return popularityQueue;
+}
+async function sendIndicatorPopularity(token, indicators, remove) {
+  popularityBusy = true;
+  renderIndicatorPopularity();
+  try {
+    const r = await getJSON(`${API}api/indicator-popularity`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, indicators, remove })
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    popularityMessage = "";
+    if (remove) {
+      localStorage.removeItem(POP_TOKEN);
+      popularityToken = "";
+    }
+    await loadIndicatorPopularity();
+    return true;
+  } catch (e) {
+    popularityMessage = t("집계 설정을 저장하지 못했습니다. 다시 시도해 주세요.", "Could not save your sharing preference. Please retry.");
+    return false;
+  } finally { popularityBusy = false; if (remove) popularityLeaving = false; renderIndicatorPopularity(); }
+}
+async function loadIndicatorPopularity() {
+  try {
+    const r = await getJSON(`${API}api/indicator-popularity`, { cache: "no-store" });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    popularity = r.data;
+  } catch (e) { popularity = null; }
+  renderIndicatorPopularity();
+}
+function renderIndicatorPopularity() {
+  if (TOSS) return;
+  let box = $("#indicatorPopularity");
+  if (!box) {
+    box = h("div", { id: "indicatorPopularity", class: "indicator-popularity" });
+    $("#watchChips").after(box);
+  }
+  const items = (popularity?.items || []).filter((item) => IND_BY[item.id]);
+  for (const target of [box, $("#mIndicatorPopularity")].filter(Boolean)) target.replaceChildren(h("h3", { text: t("인기 관심 지표", "Popular indicators") }),
+    h("p", { class: "muted small", text: popularity === null ? t("인기 지표를 불러오지 못했습니다.", "Popularity is unavailable.")
+      : !popularity.ready ? t("참여 브라우저 30개 이상이면 상위 3개를 표시합니다.", "Top 3 appears after 30 browsers participate.")
+      : !items.length ? t("충분한 선택을 받은 지표가 아직 없습니다.", "No indicator has enough selections yet.")
+      : t("최근 90일 이내 참여한 브라우저 기준 · 사람 수와 다를 수 있습니다.", "Participating browsers active in the last 90 days; not unique people.") }),
+    ...items.map((item, i) => h("button", { class: "ind-chip", type: "button", onclick: () => addWatch(indItem(item.id)),
+      text: `${i + 1}. ${t(IND_BY[item.id].name)} · ${item.count}` })),
+    h("p", { class: "muted small", text: t("선택 참여: 지표 목록과 무작위 브라우저 식별자의 해시를 서버에 최대 90일 보관합니다. 종목은 보내지 않습니다.",
+      "Optional: your indicator list and a hashed random browser identifier are stored for up to 90 days. Stocks are not sent.") }),
+    h("button", { class: "text-btn", type: "button", disabled: popularityBusy,
+      text: popularityToken ? t("집계 참여 취소 및 삭제", "Stop sharing and delete") : t("지표 집계에 참여", "Share my indicators for the ranking"),
+      onclick: async () => {
+        if (popularityToken) { await syncIndicatorPopularity(true); return; }
+        try {
+          const bytes = crypto.getRandomValues(new Uint8Array(32));
+          popularityToken = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+          localStorage.setItem(POP_TOKEN, popularityToken);
+          await syncIndicatorPopularity();
+        } catch (e) {
+          popularityToken = "";
+          popularityMessage = t("브라우저 저장 공간을 사용할 수 없습니다.", "Browser storage is unavailable.");
+          renderIndicatorPopularity();
+        }
+      } }),
+    popularityMessage ? h("p", { class: "muted small", role: "status", text: popularityMessage }) : null);
+}
+if (!TOSS) { loadIndicatorPopularity(); if (popularityToken) syncIndicatorPopularity(); }
 
 // ---------- 같이 보기 묶음: 따로 보면 헷갈리고 같이 보면 이해가 쉬운 지표들(휴대폰 오늘·시장·관심 탭이 쓴다)
 // 경향만 말하고 사라·팔라는 신호는 주지 않는다. pair = 날짜를 맞춰 '같이/반대로 움직인 날'을 셀 두 지표
@@ -718,6 +1012,7 @@ function addBundle(b) {
   const add = want.slice(0, room);
   add.forEach((id) => { const it = indItem(id); WATCH.push({ kind: "ind", code: it.code, name: it.name, market: it.market }); });
   saveWatch();
+  syncIndicatorPopularity();
   refreshWatch();
   return add.length < want.length ? t(`${add.length}개만 넣었습니다(관심은 ${WMAX}개까지)`, `Added ${add.length} (limit: ${WMAX})`) : t(`관심에 ${add.length}개 넣었습니다`, `Added ${add.length} to your watchlist`);
 }
@@ -1328,8 +1623,14 @@ function renderCal(d) {
 }
 document.querySelectorAll("#calSeg button").forEach((b) => b.addEventListener("click", () => { calKind = b.dataset.cal; if (DATA) renderCal(DATA); }));
 
+window.ptEconomicAdd = (id) => {
+  if (!IND_BY[id]) return false;
+  if (!isWatched(`ind:${id}`)) addWatch(indItem(id));
+  return isWatched(`ind:${id}`);
+};
+
 // 못 읽은 출처 한 줄('코스피 수급: HTTPError', '해외 The Guardian: HTTPError')의 이름 부분만 옮긴다
-const errText = (e) => language === "ko" ? e : String(e).replace(/^해외 /, "World news: ").replace(/^실적\((국내|미국)\)/, (_, c) => `Earnings (${c === "국내" ? "Korea" : "US"})`)
+const errText = (e) => language === "ko" ? e : String(e).replace("요청 제한 · 자동 재시도", "rate limited; retrying automatically").replace(/^영문 한국 뉴스 /, "Korean news in English: ").replace(/^해외 /, "World news: ").replace(/^실적\((국내|미국)\)/, (_, c) => `Earnings (${c === "국내" ? "Korea" : "US"})`)
   .replace(/^([^:]+)(?=:)/, (label) => (/[가-힣]/.test(t(label)) ? "Data source" : t(label)));
 function renderFoot(d) {
   const u = d.updated || {};
@@ -1337,7 +1638,10 @@ function renderFoot(d) {
   $("#sources").replaceChildren(`${t("출처")} `, ...d.sources.flatMap((s, i) => [i ? " · " : "", link(s.url, null, t(s.name))]));
   $("#aiNote").hidden = !aiUsed(d);
   $("#aiNote").textContent = t(AI_NOTE);
-  $("#errors").hidden = !(d.errors && d.errors.length);
+  const errorCount = (d.errors || []).length;
+  $("#sourceStatus").hidden = !errorCount;
+  if (!errorCount) $("#sourceStatus").open = false;
+  $("#sourceStatusLabel").textContent = t(`데이터 수집 상태 (${errorCount})`, `Data collection status (${errorCount})`);
   $("#errors").textContent = (d.errors || []).length ? `${t("못 읽은 출처", "Unavailable sources")}: ${d.errors.map(errText).join(" / ")}` : "";
   if (d.visits) { VISITS = d.visits; showVisits(); }
   const live = t("1분마다 갱신", "Updates every minute");
@@ -1362,6 +1666,7 @@ function render(d, languageChange = false) {
   renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
   renderForeign(d); renderOvernight(d); renderFilings(d); renderValueup(d); renderSignals(d); renderMarketCredit(d); renderThemes(d); renderKrNews(d);
   renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
+  document.dispatchEvent(new CustomEvent("pt:economic-data", { detail: d }));
   if (!TOSS) $("#valueProp").append(dashViewControl());  // 칸 수는 모든 칸을 그린 뒤에 센다
   if (typeof renderDisguise === "function") renderDisguise(d);  // 회사용 위장 화면(disguise.js)
   if (typeof renderMobile === "function") renderMobile(d, !languageChange);
@@ -1451,7 +1756,7 @@ const PANEL_SUMMARY = {
   }).join("\n"),
 };
 function panelShareInfo(panel) {
-  const title = (panel.querySelector(".ph h2")?.textContent || "").trim();
+  const title = (panel.querySelector(".ph :is(h1, h2)")?.textContent || "").trim();
   const at = DATA?.now ? `${DATA.now.slice(0, 16).replace("T", " ")} KST` : "";
   let summary = "";
   try { summary = DATA && PANEL_SUMMARY[panel.id] ? PANEL_SUMMARY[panel.id](DATA) : ""; } catch (_) { /* 숫자 없이 주소만 */ }
@@ -1535,6 +1840,8 @@ document.addEventListener("pt:language", () => {
 bindSearch($("#q"), $("#qResults"), (it) => { addWatch(it); pickPanel("watch"); }, searchInd);
 bindSearch($("#watchInput"), $("#watchResults"), addWatch, searchInd);
 $("#watchAdd").addEventListener("click", () => toggleWatchSearch($("#watchSearch").hidden));
+$("#watchEdit").addEventListener("click", () => setWatchEditing(!watchEditing));
+if (watchOnly) bindWatchTouch();
 document.addEventListener("keydown", (e) => {
   if (e.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && !$("#topSearch").hidden
       && getComputedStyle($("#topSearch")).display !== "none") { e.preventDefault(); $("#q").focus(); }

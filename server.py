@@ -28,8 +28,9 @@ import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from html import escape
+from html.parser import HTMLParser
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -62,6 +63,9 @@ from terminal import retail as R
 from terminal import shorts as SH
 from terminal import targets as TG
 from terminal import life as L
+from terminal import liquidity as LIQ
+from terminal import investors as INV
+from terminal import indicator_popularity as IP
 from terminal import names as N
 from terminal import onchain as OC
 from terminal import politics as PO
@@ -72,9 +76,11 @@ from terminal import economic_calendar as ECON
 from terminal import spillover as SP
 from terminal import visits as VS
 from terminal import watch as WL
+from terminal import us_stocks as US
 from terminal import world as W
 from terminal import x_publisher as XP
 from terminal import earnings as EARN
+from terminal import earnings_releases as ER
 from terminal import agent_data as AGENT
 
 log = logging.getLogger("terminal.server")
@@ -82,9 +88,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 QUOTES_EVERY = 60
 NEWS_EVERY = 30 * 60
-# 해외 기사 AI가 실패했으면(대개 Gemini 504, 90초 가까이 걸린다) 30분 대신 이만큼 뒤 다시.
+# 시장 뉴스·해외 기사가 실패하면(AI 실패·못 읽은 출처 포함) 30분 대신 이만큼 뒤 한 번만 다시(S.RetryOnce).
+# 그 재시도도 실패하면 원래 30분 주기로 돌아가 외부 서버를 10분마다 두드리지 않는다.
 # 같은 갱신 안에서 바로 다시 부르면 1분 시세 갱신이 3분까지 밀린다.
-WORLD_RETRY = 10 * 60
+WORLD_RETRY = int(S.RETRY.total_seconds())
 STORE = S.CACHE / "briefing.json"  # 서버를 다시 켜도 마지막 브리핑을 이어 쓴다
 FIRED = S.CACHE / "fired.json"     # 오늘 이미 알린 급변 문턱(다시 켜도 같은 긴급 브리핑을 또 내지 않게)
 FLOW_HISTORY = S.CACHE / "kospi_foreign_flow.json"
@@ -199,15 +206,17 @@ def tick(now: datetime) -> None:
 
     state["life"] = L.collect(now.date())  # 각 항목은 자기 주기로만 다시 받는다
     EARN.refresh_soon(now)  # 실적 발표일: 6시간마다 뒤에서(이번 화면은 지난 자료로)
+    ER.refresh_soon(now)
     F.refresh_soon(now)     # 종목별 외국인 수급: 1시간마다 뒤에서
     FL.refresh_soon(now)    # 주요 공시(DART + AI 요약): 20분마다 뒤에서
     X.refresh_soon(now)     # 수출 잠정치(관세청 보도자료): 6시간(발표일 낮엔 1시간)마다
     R.refresh_soon(now)     # 개인 투자자 온도(금융투자협회 예탁금·신용융자): 6시간마다
     SH.refresh_soon(now)    # 공매도 거래·잔고(거래소) · 대차잔고(금융투자협회): 3시간마다
-    K.refresh_soon(now)     # 영어로 읽는 한국 뉴스(한국 언론 영문판 RSS): 30분마다
+    K.refresh_soon(now)     # 영어로 읽는 한국 뉴스(한국 언론 영문판 RSS): 30분마다, 연결 실패 시 10분
     PO.refresh_soon(now)    # 정치·정책 이슈와 영향 업종(정치면 RSS + AI 정리): 1시간마다
     TG.refresh_soon(now)    # 미국 증권사 목표주가·코스피 목표치(뉴스 제목 + AI, 숫자는 제목과 대조): 6시간마다
     G.refresh_soon(now)     # 그룹 지도(DART 최대주주 현황): 1주일마다
+    INV.refresh_soon(now)
     SP.refresh_soon(now)    # 코인 충격 → 주식 DEX 포지션 관측: 5분 표본, 주소는 메모리에만
     FC.refresh_soon(now)
     BC.refresh_soon(now)
@@ -232,26 +241,41 @@ def tick(now: datetime) -> None:
     N.refresh_soon()  # 모르는 이름이 있으면 뒤에서 한 묶음(공개 서버만, AI가 꺼진 맥은 한국어 이름 그대로)
 
     nkey = B.news_key(mode, market, now)  # 주말·미국장이 쉰 출근 시간엔 이틀 치 뉴스
-    stale = not state["news_at"] or (now - datetime.fromisoformat(state["news_at"])).total_seconds() >= NEWS_EVERY
-    if stale or state["news_mode"] != nkey:
+    every = timedelta(seconds=NEWS_EVERY)
+    stale = not state["news_at"] or now - datetime.fromisoformat(state["news_at"]) >= every
+    retry = state.setdefault("news_retry", S.RetryOnce())  # 실패하면 10분 뒤 한 번만 다시, 그것도 실패하면 30분 뒤
+    tried = state.get("news_tried")
+    waiting = retry.fails and tried is not None and now - tried < retry.gap(every)
+    if (stale or state["news_mode"] != nkey) and not waiting:
+        state["news_tried"] = now
         try:
             state["items"] = S.news(nkey)
             state["news_at"], state["news_mode"] = now.isoformat(timespec="seconds"), nkey
+            retry.record(False)
         except Exception as e:
-            log.warning("뉴스 수집 실패, 직전 뉴스 유지: %s", e)
+            retry.record(True)
+            log.warning("뉴스 수집 실패, 직전 뉴스 유지(%d분 뒤 다시): %s", retry.gap(every).total_seconds() // 60, e)
 
     w = state["world"]
-    every = WORLD_RETRY if w and w.get("ai_error") else NEWS_EVERY
-    if not w or (now - datetime.fromisoformat(w["at"])).total_seconds() >= every:
+    retry = state.setdefault("world_retry", S.RetryOnce())
+    tried = state.get("world_tried")
+    failed = bool(w and (w.get("ai_error") or w.get("errors")))
+    due = not w or now - datetime.fromisoformat(w["at"]) >= retry.wait(every, failed)
+    if due and not (retry.fails and tried is not None and now - tried < retry.gap(every)):
+        state["world_tried"] = now
         try:
             fresh = W.world_top(now, prev=w)
             if fresh["articles"] or not w:
                 state["world"] = fresh
+            retry.record(bool(fresh.get("ai_error") or fresh.get("errors")))
             how = fresh["by"] if fresh["by"] != "ai" else ("ai 새로" if fresh.get("ai_at") == fresh["at"] else "ai 그대로")
             if fresh.get("ai_error"):
-                how += f" · AI {fresh['ai_error']}, {WORLD_RETRY // 60}분 뒤 다시"
+                how += f" · AI {fresh['ai_error']}"
+            if retry.fails:
+                how += f" · {retry.gap(every).total_seconds() // 60:.0f}분 뒤 다시"
             log.info("해외 기사 %d건(%s) %s", len(fresh["articles"]), how, fresh["errors"] or "")
         except Exception as e:
+            retry.record(True)
             log.warning("해외 기사 수집 실패, 직전 목록 유지: %s", e)
 
     today = now.date().isoformat()
@@ -315,6 +339,10 @@ async def loop() -> None:
                     log.info("오래된 문의 %d건 지움", n)
             except Exception:
                 log.exception("문의 정리 실패")
+            try:
+                await asyncio.to_thread(IP.prune)
+            except Exception:
+                log.exception("인기 지표 오래된 기록 정리 실패")
         await asyncio.sleep(QUOTES_EVERY)
 
 
@@ -322,12 +350,14 @@ async def loop() -> None:
 async def lifespan(_: FastAPI):
     _load_brief()
     EARN.load()
+    ER.load()
     F.load()
     FL.load()
     X.load()
     R.load()
     SH.load()
     G.load()
+    INV.load()
     PO.load()
     TG.load()
     RS.load()
@@ -412,6 +442,19 @@ def etf_detail() -> JSONResponse:
     return JSONResponse({"error": "ETF 시세를 모으는 중입니다."}, status_code=503)
 
 
+@app.get("/api/earnings-releases")
+def earnings_releases() -> JSONResponse:
+    now = S.now_kst()
+    ER.refresh_soon(now)
+    return JSONResponse(ER.view(now), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/investors")
+def investors() -> JSONResponse:
+    INV.refresh_soon(S.now_kst())
+    return JSONResponse(INV.view(), headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/politics")
 def politics() -> JSONResponse:
     data = PO.view()
@@ -454,6 +497,40 @@ def onchain_stocks() -> JSONResponse:
         log.warning("Onchain view failed: %s", e)
         return JSONResponse({"error": "온체인 시세를 불러오지 못했습니다."}, status_code=503)
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/liquidity")
+def liquidity() -> JSONResponse:
+    return JSONResponse(LIQ.view(), headers={"Cache-Control": "no-store"})
+
+
+class IndicatorPopularityIn(BaseModel):
+    token: str = Field(min_length=64, max_length=64)
+    indicators: list[str] = Field(default_factory=list, max_length=10)
+    remove: bool = False
+
+
+@app.get("/api/indicator-popularity")
+def indicator_popularity() -> JSONResponse:
+    try:
+        return JSONResponse(IP.ranking(), headers={"Cache-Control": "no-store"})
+    except (OSError, ValueError):
+        log.exception("Indicator popularity read failed")
+        return JSONResponse({"error": "인기 지표를 불러오지 못했습니다."}, status_code=503)
+
+
+@app.post("/api/indicator-popularity")
+def update_indicator_popularity(body: IndicatorPopularityIn, request: Request) -> JSONResponse:
+    if not IP.allowed(_ip(request), body.token):
+        return JSONResponse({"error": "잠시 뒤 다시 시도해 주세요."}, status_code=429)
+    try:
+        IP.update(body.token, body.indicators, body.remove)
+        return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
+    except ValueError:
+        raise HTTPException(422, "잘못된 지표입니다.")
+    except OSError:
+        log.exception("Indicator popularity update failed")
+        return JSONResponse({"error": "인기 지표 설정을 저장하지 못했습니다."}, status_code=503)
 
 
 @app.get("/api/search")
@@ -731,6 +808,8 @@ def ask(body: AskIn, request: Request) -> JSONResponse | StreamingResponse:
     if not _ai_configured():
         return JSONResponse({"error": "not_configured"}, status_code=503)
     market = state["payload"] or ({**state["snap"], "stale": True} if _fresh(state["snap"], "now") else None)
+    if market:
+        market = {**market, "earnings_releases": ER.view(S.now_kst())}
     cache_key = ASK_ANSWERS.key([turn.model_dump() for turn in turns], market, body.language)
     if cached := ASK_ANSWERS.get(cache_key):
         done = {"type": "done", **cached, "cached": True}
@@ -772,7 +851,8 @@ def ask(body: AskIn, request: Request) -> JSONResponse | StreamingResponse:
         event: dict = {"type": "error", "error": "provider_error"}
         try:
             result = ASK.answer([turn.model_dump() for turn in turns], market, WL.search, stock, body.language,
-                                on_event=emit, on_cost=add, max_usd=AL.RESERVE_USD if who else None)
+                                on_event=emit, on_cost=add, max_usd=AL.RESERVE_USD if who else None,
+                                us_stock=US.lookup)
             ASK_ANSWERS.put(cache_key, result)
             event = {"type": "done", **result}
         except ASK.AskError as exc:
@@ -957,41 +1037,193 @@ def _ver(name: str) -> str | None:
     return hit[1]
 
 
-# 검색 노출: ?lang=en으로 열면 자바스크립트가 돌기 전 HTML부터 영어(html lang·제목·설명)
+# 검색 노출: 기본(언어 지정 없음)과 ?lang=en은 자바스크립트가 돌기 전 HTML부터 영어(html lang·제목·설명·첫 문구).
+# 화면 기본 언어(i18n.js)도 영어라 크롤러(구글·X·레딧 등)와 사람이 같은 쪽을 본다. 한국어 원문은 ?lang=ko.
+SITE = "https://workersterminal.com"
 EN_META = {
-    "index.html": ("worker's terminal — Korean stock market terminal in English", None),  # 링크 미리보기는 이름만
-    "etf.html": ("Korean ETF sectors · worker's terminal", "Sector returns and volatility of Korean ETFs: today, 1 month, 3 months."),
+    "index.html": ("Worker's Terminal — Korean Stocks in USD, Foreign Flows & DART Filings",
+                   "An English terminal for Korean stocks: KOSPI and KOSDAQ in USD, daily foreign and institutional "
+                   "flows, DART filings and an AI market briefing, with links to the original sources."),
+    "etf.html": ("Korean Sector ETFs — Returns & Volatility · Worker's Terminal",
+                 "Korean sector ETF returns today, over 1 and 3 months, with volatility — next to KOSPI in USD, "
+                 "foreign flows and DART filings."),
     "stock.html": ("Korean stock · worker's terminal", "A Korean stock on one page: price in won and dollars, valuation, foreign ownership and flows, recent filings."),
-    "guide.html": ("Korea market 101 · worker's terminal", "Trading hours, price limits, settlement, taxes, accounts and short selling for foreign investors in Korean stocks."),
-    "groups.html": ("Korean business groups · worker's terminal", "Samsung, SK, Hyundai Motor, LG, Hanwha and HD Hyundai: who owns what, and preferred-share discounts."),
+    "guide.html": ("Korea Stock Market 101 for Foreign Investors — Hours, Limits, Taxes · Worker's Terminal",
+                   "Trading hours, price limits, settlement, taxes, accounts and short selling for foreign investors "
+                   "in Korean stocks, plus KOSPI in USD and foreign flows."),
+    "groups.html": ("Korean Chaebol Ownership Map — Samsung, SK, Hyundai, LG · Worker's Terminal",
+                    "Who owns what inside Samsung, SK, Hyundai Motor, LG, Hanwha and HD Hyundai, from DART "
+                    "largest-shareholder filings, plus preferred-share discounts."),
     "research.html": ("Korea Research · worker's terminal",
                       "Key Korean filings, product-by-partner trade, port volumes and ocean freight, and company profiles for overseas investors."),
     "onchain.html": ("Stocks on-chain · worker's terminal",
                      "Korean and US stock perpetuals on Hyperliquid: on-chain price vs the KRX close, open interest and funding."),
+    "liquidity.html": ("Global liquidity · worker's terminal",
+                       "Compare money stocks and central-bank assets across major economies."),
     "backtest.html": ("Korea–US stock backtest · worker's terminal",
                       "Test whether a US stock's regular-session move carried over to a Korean stock the next session."),
     "portfolio.html": ("Demo portfolio · worker's terminal",
                        "Track a demo or your own portfolio of Korean and US stocks in USD: value over time, cost basis, returns, currency impact and holding news."),
     "basket.html": ("Basket backtest · worker's terminal",
                     "Backtest Korean and US stocks alone or together, with historical exchange rates and buy-and-hold returns in USD."),
-    "discover.html": ("Discover · worker's terminal", "Explore Korean stock collections by industry, valuation, dividends, price moves, foreign flows and shareholder filings."),
+    "discover.html": ("Discover Korean Stocks — Themes, Value, Dividends & Foreign Flows · Worker's Terminal",
+                      "Explore Korean stock collections by industry, valuation, dividends, price moves, foreign and "
+                      "institutional flows and DART shareholder filings."),
     "screener.html": ("Stock screener · worker's terminal", "Filter KOSPI and KOSDAQ stocks by market cap, P/B and dividend yield."),
-    "community.html": ("Community · worker's terminal", "Read investor discussions on Workers Terminal. Sign in with Google to start a topic or reply."),
+    "community.html": ("Korean Stock Market Community — Investor Discussions · Worker's Terminal",
+                       "Discuss Korean stocks with other investors: KOSPI moves, foreign flows and DART filings. "
+                       "Anyone can read; sign in with Google to post or reply."),
     "politics.html": ("Korean politics & policy · worker's terminal",
                       "Korean political and policy news that can move KOSPI, grouped by issue, with the sectors each could affect."),
+    "investors.html": ("Investors in Korean stocks · worker's terminal",
+                       "Track global managers' Korean large-holding disclosures, reported changes and original DART filings. Not a live trade feed."),
+    "semiconductor-exports.html": (
+        "Korea Semiconductor Exports: Latest Export Value Index Change · Worker's Terminal",
+        "The latest year-over-year change in South Korea's monthly semiconductor export value index, with observation month, calculation, and the original Bank of Korea ECOS source. This is an index change, not export dollars or shipment volume."),
+}
+# 자바스크립트가 직접 다시 칠하는 첫 문구만 영어로(i18n.js bindStaticCopy가 한국어 원문을 열쇠로 쓰는 글은 그대로 둔다).
+EN_BODY = {  # 번역표와 다르게 쓸 곳(빈 칸 채우기·검색용 제목). 화면이 열리면 각 쪽 js가 언어에 맞게 다시 쓴다
+    "index.html": (('<p class="lp-sub" id="lpSub"></p>',
+                    '<p class="lp-sub" id="lpSub">Foreign flows, filings and chip data — with the original sources.</p>'),),
+    "groups.html": (('<h1 id="grTitle">그룹 지도</h1>', '<h1 id="grTitle" data-ko="그룹 지도">Korean business groups</h1>'),),
 }
 
+# 정적 첫 문구: 화면이 쓰는 번역표(i18n.js의 EN_COPY)로 본문 글자·aria-label·title·placeholder를 영어로 바꾼다.
+# 원문은 data-ko(속성은 data-ko-<이름>)에 남겨, 한국어를 고른 사람이 언어 지정 없는 주소로 와도 i18n.js가 되돌린다.
+# data-l="ko"·lang="ko" 묶음(영문 짝이 따로 있다)과 script·style 안은 건드리지 않는다.
+I18N = WEB / "i18n.js"
+_COPY_PAIR = re.compile(r'"((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)"')
+_copy: tuple[float, dict[str, str]] = (-1.0, {})
 
-def localize(html: str, name: str, lang: str | None) -> str:
-    if lang != "en" or name not in EN_META:
+
+def _en_copy() -> tuple[float, dict[str, str]]:
+    global _copy
+    mtime = I18N.stat().st_mtime
+    if _copy[0] != mtime:
+        src = I18N.read_text(encoding="utf-8")
+        start = src.index("const EN_COPY = {")
+        block = src[start:src.index("\n};", start)]
+        _copy = (mtime, {json.loads(f'"{ko}"'): json.loads(f'"{en}"') for ko, en in _COPY_PAIR.findall(block)})
+    return _copy
+
+
+class _EnglishBody(HTMLParser):
+    VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+    ATTRS = ("aria-label", "title", "placeholder")
+
+    def __init__(self, html: str, copy: dict[str, str]):
+        super().__init__(convert_charrefs=False)
+        self.copy, self.lines = copy, [0]
+        self.lines += [i + 1 for i, ch in enumerate(html) if ch == "\n"]
+        self.stack: list[list] = []          # [태그, 시작 위치, 건너뛸지, 이미 data-ko를 달았는지]
+        self.tags: dict[int, tuple[str, str, list[str]]] = {}  # 시작 태그 위치 → (원래 태그, 바꾼 태그, 덧붙일 속성)
+        self.texts: list[tuple[int, str, str]] = []
+
+    def _pos(self) -> int:
+        line, col = self.getpos()
+        return self.lines[line - 1] + col
+
+    def _translate(self, ko: str | None) -> str | None:
+        en = self.copy.get(ko) if ko else None
+        return en if en and en != ko else None
+
+    def handle_starttag(self, tag, attrs, void=False):
+        pos, orig, a = self._pos(), self.get_starttag_text(), dict(attrs)
+        raw = orig
+        skip = (bool(self.stack) and self.stack[-1][2]) or tag in ("script", "style", "title", "textarea") \
+            or a.get("data-l") == "ko" or a.get("lang") == "ko"
+        extra = []
+        if not skip:
+            for name in self.ATTRS:
+                ko = a.get(name)
+                en = self._translate(ko)
+                if en and f' {name}="{ko}"' in raw:
+                    raw = raw.replace(f' {name}="{ko}"', f' {name}="{escape(en, quote=True)}"', 1)
+                    extra.append(f' data-ko-{name}="{escape(ko, quote=True)}"')
+        self.tags[pos] = (orig, raw, extra)
+        if not void and tag not in self.VOID:
+            self.stack.append([tag, pos, skip, False])
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs, void=True)
+
+    def handle_endtag(self, tag):
+        for i in range(len(self.stack) - 1, -1, -1):
+            if self.stack[i][0] == tag:
+                del self.stack[i:]
+                break
+
+    def handle_data(self, data):
+        if not self.stack or self.stack[-1][2] or self.stack[-1][3]:
+            return
+        ko = data.strip()
+        if (en := self._translate(ko)) is None:
+            return
+        parent = self.stack[-1]
+        parent[3] = True
+        self.texts.append((self._pos(), data, data.replace(ko, escape(en, quote=False), 1)))
+        self.tags[parent[1]][2].append(f' data-ko="{escape(ko, quote=True)}"')
+
+    def rewrite(self, html: str) -> str:
+        self.feed(html)
+        self.close()
+        edits = [(pos, len(old), new) for pos, old, new in self.texts]
+        for pos, (orig, raw, extra) in self.tags.items():
+            if extra or raw != orig:
+                cut = 2 if raw.endswith("/>") else 1
+                edits.append((pos, len(orig), raw[:-cut] + "".join(extra) + raw[-cut:]))
+        for pos, length, new in sorted(edits, reverse=True):
+            html = html[:pos] + new + html[pos + length:]
         return html
-    title, desc = EN_META[name]
-    html = html.replace('<html lang="ko">', '<html lang="en">', 1)
-    html = re.sub(r"<title>.*?</title>", f"<title>{title}</title>", html, count=1)
-    if desc is None:
+
+
+_english_cache: dict[tuple[str, float], str] = {}
+
+
+def _english_body(name: str, html: str) -> str:
+    mtime, copy = _en_copy()
+    key = (hashlib.sha256(html.encode()).hexdigest() + name, mtime)
+    if key not in _english_cache:
+        if len(_english_cache) > 64:
+            _english_cache.clear()
+        _english_cache[key] = _EnglishBody(html, copy).rewrite(html)
+    return _english_cache[key]
+
+
+def _set_meta(html: str, attr: str, value: str) -> str:
+    return re.sub(rf'(<meta {attr} content=")[^"]*(")', lambda m: f"{m[1]}{value}{m[2]}", html)
+
+
+def _page_url(name: str, lang: str | None, code: str | None = None) -> str:
+    query = {}
+    if name == "stock.html" and code and re.fullmatch(r"\w{6}", code):
+        query["code"] = code
+    if lang in ("en", "ko"):
+        query["lang"] = lang
+    path = "/" if name == "index.html" else f"/{name}"
+    return SITE + path + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
+
+
+def localize(html: str, name: str, lang: str | None, code: str | None = None) -> str:
+    if name not in EN_META:
         return html
-    html = re.sub(r'(<meta (?:name="description"|property="og:description") content=")[^"]*(")', rf"\g<1>{desc}\g<2>", html)
-    return re.sub(r'(<meta property="og:title" content=")[^"]*(")', rf"\g<1>{title}\g<2>", html)
+    if lang != "ko":
+        title, desc = (escape(x, quote=True) for x in EN_META[name])
+        html = html.replace('<html lang="ko">', '<html lang="en">', 1)
+        html = re.sub(r"<title>.*?</title>", lambda _: f"<title>{title}</title>", html, count=1)
+        for attr in ('name="description"', 'property="og:description"'):
+            html = _set_meta(html, attr, desc)
+        html = _set_meta(html, 'property="og:title"', title)
+        for ko, en in EN_BODY.get(name, ()):
+            html = html.replace(ko, en, 1)
+        html = _english_body(name, html)
+    url = escape(_page_url(name, lang, code), quote=True)
+    alts = "".join(f'<link rel="alternate" hreflang="{hl}" href="{escape(_page_url(name, q, code), quote=True)}">\n'
+                   for hl, q in (("en", "en"), ("ko", "ko"), ("x-default", None)))
+    locale = "ko_KR" if lang == "ko" else "en_US"
+    head = (f'<link rel="canonical" href="{url}">\n{alts}<meta property="og:url" content="{url}">\n'
+            f'<meta property="og:locale" content="{locale}">\n')
+    return html.replace("</head>", head + "</head>", 1)
 
 
 def _stock_name(code: str) -> tuple[str, str | None] | None:
@@ -1008,10 +1240,85 @@ def stock_meta(html: str, code: str | None, lang: str | None) -> str:
     if not found:
         return html
     ko, en = found
-    label = f"{en or ko} ({code}) · Korean stock" if lang == "en" else f"{ko}({code})"
+    label = f"{en or ko} ({code}) · Korean stock" if lang != "ko" else f"{ko}({code})"
     title = escape(f"{label} · worker's terminal", quote=True)
     html = re.sub(r"<title>.*?</title>", f"<title>{title}</title>", html, count=1)
-    return re.sub(r'(<meta property="og:title" content=")[^"]*(")', lambda m: f"{m[1]}{title}{m[2]}", html)
+    html = re.sub(r'(<meta property="og:title" content=")[^"]*(")', lambda m: f"{m[1]}{title}{m[2]}", html)
+    if lang != "ko":  # 해외 검색어("Samsung Electronics stock price in USD")에 맞는 종목별 설명
+        name = en or ko
+        desc = escape(f"{name} ({code}) Korean stock: share price in won and US dollars, valuation, "
+                      f"foreign ownership and flows, and recent DART filings in English.", quote=True)
+        for attr in ('name="description"', 'property="og:description"'):
+            html = _set_meta(html, attr, desc)
+    return html
+
+
+STOCK_DIRECTORY_SIZE = 200
+
+
+def _top_stocks(limit: int = STOCK_DIRECTORY_SIZE) -> tuple[list[dict], str | None]:
+    """해외 방문자·검색엔진용 종목 목록: 리서치 종목 목록(시가총액 순)에서 앞쪽만 쓴다. 네트워크는 쓰지 않는다."""
+    data = RS.snapshot("companies") or {}
+    rows = [r for r in data.get("rows") or []
+            if isinstance(r.get("code"), str) and WL.KR_CODE.match(r["code"]) and r.get("name")]
+    return rows[:limit], data.get("through")
+
+
+def _stock_href(code: str) -> str:
+    return f"stock.html?code={code}&lang=en"
+
+
+def stock_directory(html: str) -> str:
+    rows, through = _top_stocks()
+    fx = S.num(_usdkrw().get("value"))
+    lines, items = [], []
+    for rank, row in enumerate(rows, 1):
+        code, ko = row["code"], row["name"]
+        en = row.get("name_en") or N.en(ko) or ko
+        cap = row.get("cap")
+        cap_text = "—"
+        if isinstance(cap, (int, float)) and cap > 0:
+            cap_text = f"₩{cap / 10000:,.1f}tn" if cap >= 10000 else f"₩{cap / 10:,.0f}bn"
+            if fx and fx > 0:
+                cap_text += f" · ${cap * 1e8 / fx / 1e9:,.1f}bn"
+        hold = row.get("hold")
+        hold_text = f"{hold:.1f}%" if isinstance(hold, (int, float)) and math.isfinite(hold) else "—"
+        href = escape(_stock_href(code), quote=True)
+        korean = f' <span class="muted small" lang="ko">{escape(ko)}</span>' if en != ko else ""
+        lines.append(f'<tr><td>{rank}</td><td><a href="{href}">{escape(en)}</a>{korean}</td><td>{code}</td>'
+                     f'<td>{escape(str(row.get("market") or ""))}</td><td>{cap_text}</td><td>{hold_text}</td></tr>')
+        items.append({"@type": "ListItem", "position": rank, "name": f"{en} ({code})",
+                      "url": f"{SITE}/{_stock_href(code)}"})
+    if rows:
+        status = (f"Market caps as of {escape(str(through))}" if through else "Latest available market caps") + \
+                 (" · USD at the latest won–dollar rate." if fx else ".") + " Source: Naver Finance, DART."
+    else:
+        status = "The company directory is temporarily unavailable. Please check back later."
+        lines.append('<tr><td colspan="6">Directory unavailable.</td></tr>')
+    jsonld = {"@context": "https://schema.org", "@type": "ItemList",
+              "name": "Largest Korean stocks by market cap", "url": f"{SITE}/korean-stocks.html",
+              "numberOfItems": len(items), "itemListElement": items}
+    for token, value in {"__STOCKS_ROWS__": "\n".join(lines), "__STOCKS_COUNT__": str(len(rows) or ""),
+                         "__STOCKS_STATUS__": status,
+                         "__STOCKS_JSONLD__": json.dumps(jsonld, ensure_ascii=False).replace("</", "<\\/")}.items():
+        html = html.replace(token, value)
+    return html
+
+
+def stock_sitemap() -> str:
+    def alt(code: str, lang: str) -> str:
+        href = f"{SITE}/stock.html?code={code}&amp;lang={lang}"
+        return f'    <xhtml:link rel="alternate" hreflang="{lang}" href="{href}"/>\n'
+
+    urls = []
+    for row in _top_stocks()[0]:
+        code = row["code"]
+        for lang in ("en", "ko"):
+            urls.append(f"  <url><loc>{SITE}/stock.html?code={code}&amp;lang={lang}</loc>\n"
+                        f"{alt(code, 'en')}{alt(code, 'ko')}  </url>")
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
+            + "\n".join(urls) + "\n</urlset>\n")
 
 
 def _agent_response(response: JSONResponse) -> dict | None:
@@ -1104,7 +1411,37 @@ app.router.routes.extend(agent_http.routes)
 
 
 def page_html(name: str, lang: str | None = None, code: str | None = None) -> str:
-    html = localize((WEB / name).read_text(encoding="utf-8"), name, lang)
+    html = (WEB / name).read_text(encoding="utf-8")
+    if name == "semiconductor-exports.html":
+        metric = (state.get("life") or {}).get("semiconductor_exports")
+        month = metric.get("as_of") if isinstance(metric, dict) else None
+        change = metric.get("change_pct") if isinstance(metric, dict) else None
+        valid_month = isinstance(month, str) and re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month)
+        try:
+            change = float(change)
+            valid_change = math.isfinite(change)
+        except (TypeError, ValueError):
+            valid_change = False
+        if valid_month and valid_change:
+            month_text = month
+            change_text = f"{change:+.1f}%"
+            errors = (state.get("life") or {}).get("errors") or []
+            status = ("새 자료를 가져오지 못해 마지막 관측값을 표시합니다."
+                      if any(str(error).startswith("반도체 수출금액지수:") for error in errors)
+                      else "최신 월별 관측값입니다. 이후 수정될 수 있습니다.")
+        else:
+            month_text, change_text = "—", "자료를 사용할 수 없습니다."
+            status = "현재 월별 관측값을 사용할 수 없습니다."
+        for token, value in {
+            "__SEMI_MONTH_ISO__": month if valid_month else "",
+            "__SEMI_MONTH__": month_text,
+            "__SEMI_CHANGE__": change_text,
+            "__SEMI_STATUS__": status,
+        }.items():
+            html = html.replace(token, escape(value, quote=True))
+    if name == "korean-stocks.html":
+        html = stock_directory(html)
+    html = localize(html, name, lang, code)
     if name == "stock.html":
         html = stock_meta(html, code, lang)
     return ASSET.sub(lambda m: f'{m[1]}="{m[2]}?v={v}"' if (v := _ver(m[2])) else m[0], html)
@@ -1113,6 +1450,11 @@ def page_html(name: str, lang: str | None = None, code: str | None = None) -> st
 @app.get("/", include_in_schema=False)
 def home(lang: str | None = None) -> HTMLResponse:
     return HTMLResponse(page_html("index.html", lang), headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/sitemap-stocks.xml", include_in_schema=False)
+def sitemap_stocks() -> Response:
+    return Response(stock_sitemap(), media_type="application/xml", headers={"Cache-Control": "public, max-age=3600"})
 
 
 @app.get("/{page}.html", include_in_schema=False)

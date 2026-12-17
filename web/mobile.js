@@ -139,12 +139,6 @@ function mToday(d) {
   const insights = koreaInsights(d);
 
   out.push(h("div", { class: "value-prop" }, ...valueHighlights()));
-  out.push(h("article", { class: "m-card m-korea-primary" }, mHead(t("한국 시장 핵심", "Korea market essentials"),
-    link("research.html", { class: "m-more" }, t("한국 리서치"), icon("chevR"))),
-    h("div", { class: "korea-insights" }, ...insights.slice(0, 2))));
-  const trade = typeof tradeHomeView === "function" ? tradeHomeView(() => renderMobile(DATA)) : null;
-  if (trade) out.push(h("article", { class: "m-card m-trade" }, mHead(t("한국 교역 지도", "Korea trade map"),
-    link(`research.html?tab=industry&flow=${TRADE_HOME.flow}`, { class: "m-more" }, t("리서치"), icon("chevR"))), trade));
   out.push(h("article", { class: "m-card m-hero" },
     h("div", { class: "m-temp" }, h("span", { class: "m-num", text: temp.score ?? "--" }),
       h("div", null, mBand(b.label), briefAi(b) ? mAi("AI 요약") : null, h("small", { text: t("시장 온도 · 100점 만점") }), dataTime(b.at, "작성"))),
@@ -222,6 +216,7 @@ function mWatch() {
     h("div", { class: "m-search" }, icon("search"), input),
     results,
     chips.length ? h("div", { class: "m-indchips" }, h("small", { text: t("자주 찾는 지표") }), h("div", null, chips)) : null,
+    TOSS ? null : h("div", { id: "mIndicatorPopularity", class: "m-card indicator-popularity" }),
     (() => {
       const bs = BUNDLES.filter((b) => b.ids.some((id) => IND_BY[id] && !isWatched(`ind:${id}`)));
       return bs.length ? h("div", { class: "m-indchips" }, h("small", { text: t("같이 보면 좋은 지표 묶음으로 넣기", "Add related indicators as a group") }),
@@ -435,8 +430,10 @@ function renderMobile(d, auto = false) {
     : mTab === "watch" ? mWatch() : mTab === "market" ? mMarket(d) : mTab === "news" ? mNews(d) : mToday(d);
   root.replaceChildren(title, h("div", { class: "m-settings" },
       h("nav", { class: "m-pages", "aria-label": t("페이지", "Pages") },
+        TOSS ? null : h("a", { class: "m-page", href: "investors.html", text: t("투자자") }),
         TOSS ? null : h("a", { class: "m-page", href: "research.html", text: t("리서치") }),
         TOSS ? null : h("a", { class: "m-page", href: "onchain.html", text: t("온체인") }),
+        TOSS ? null : h("a", { class: "m-page", href: "liquidity.html", text: t("세계 유동성") }),
         h("a", { class: "m-page", href: "groups.html", text: t("그룹 지도") }),
         h("a", { class: "m-page", href: "etf.html", text: t("ETF 섹터") }),
         TOSS ? null : h("a", { class: "m-page m-backtest", href: "backtest.html", text: t("백테스트") }))),
@@ -447,6 +444,7 @@ function renderMobile(d, auto = false) {
     h("nav", { class: "m-nav", "aria-label": t("탭") }, M_TABS.map(([k, label, ic]) => h("button", { type: "button",
       class: k === mTab ? "on" : null, "aria-current": k === mTab ? "page" : null, onclick: () => mGo(k) }, icon(ic), h("span", { text: t(label) })))));
   if (!TOSS) root.querySelector(".m-body").before(root.querySelector(".m-nav"));
+  if (!TOSS && mTab === "watch") renderIndicatorPopularity();
 }
 
 // 전체 터미널을 보다가 간단한 화면으로 돌아오는 버튼

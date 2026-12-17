@@ -217,6 +217,24 @@ class SurgeTest(unittest.TestCase):
         self.assertEqual(set(B.surge_marks(m, "2026-11-18")), {"2026-11-18:KOSPI:down:0", "2026-11-18:foreign:sell:1"})
 
 
+class RetryOnceTest(unittest.TestCase):
+    def test_failure_retries_once_after_ten_minutes_then_regular_cycle(self):
+        from datetime import timedelta
+        from terminal import life, sources as S
+
+        every = timedelta(hours=6)
+        retry = S.RetryOnce()
+        self.assertEqual(retry.wait(every, failed=True), timedelta(minutes=10))  # 다시 켠 뒤 남은 오류도 한 번은 10분 뒤
+        steps = []
+        for failed in (True, True, True, False):
+            retry.record(failed)
+            steps.append((retry.gap(every), retry.wait(every, failed)))
+        ten = timedelta(minutes=10)
+        self.assertEqual(steps, [(ten, ten), (every, every), (ten, ten), (ten, every)])
+        self.assertEqual(retry.wait(timedelta(minutes=5), failed=True), timedelta(minutes=5))  # 주기가 더 짧으면 주기
+        self.assertEqual([life.retry_after(86400, n) for n in (1, 2, 3)], [600, 86400, 600])  # BLS 하루 한도 보호
+
+
 class GoogleNewsPauseTest(unittest.TestCase):
     def test_429_pauses_every_google_news_caller(self):
         import requests
@@ -228,11 +246,57 @@ class GoogleNewsPauseTest(unittest.TestCase):
         with mock.patch("requests.adapters.HTTPAdapter.send", return_value=limited) as send:
             self.assertEqual(S._S.get("https://news.google.com/rss/search?q=a").status_code, 429)
             self.assertTrue(S.gnews_paused())
-            with self.assertRaises(requests.ConnectionError):
+            with self.assertRaises(S.GoogleNewsPaused):
                 W._S.get("https://news.google.com/rss/search?q=b")  # 해외 기사도 같은 세션: 15분 동안 묻지 않는다
             self.assertEqual(send.call_count, 1)
             S._S.get("https://m.stock.naver.com/x")  # 다른 곳은 그대로
             self.assertEqual(send.call_count, 2)
+
+    def test_google_requests_are_spaced_across_callers(self):
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+        from unittest import mock
+        from terminal import sources as S
+
+        adapter = S._GoogleNews()
+        starts = []
+
+        def send(*args, **kwargs):
+            starts.append(time.monotonic())
+            return mock.Mock(status_code=200)
+
+        with mock.patch.object(S, "GNEWS_SPACING", 0.03), \
+             mock.patch("requests.adapters.HTTPAdapter.send", side_effect=send), \
+             ThreadPoolExecutor(max_workers=3) as pool:
+            list(pool.map(lambda _: adapter.send(None), range(3)))
+        self.assertEqual(len(starts), 3)
+        self.assertGreaterEqual(starts[-1] - starts[0], 0.055)
+
+    def test_rate_limit_wakes_waiting_requests_without_sending(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        from unittest import mock
+        from terminal import sources as S
+
+        adapter = S._GoogleNews()
+        entered, release = threading.Event(), threading.Event()
+
+        def limited(*args, **kwargs):
+            entered.set()
+            self.assertTrue(release.wait(2))
+            return mock.Mock(status_code=429)
+
+        with mock.patch.object(S, "GNEWS_SPACING", 5), \
+             mock.patch("requests.adapters.HTTPAdapter.send", side_effect=limited) as send, \
+             ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(adapter.send, None)
+            self.assertTrue(entered.wait(2))
+            second = pool.submit(adapter.send, None)
+            release.set()
+            self.assertEqual(first.result(timeout=2).status_code, 429)
+            with self.assertRaises(S.GoogleNewsPaused):
+                second.result(timeout=2)
+            self.assertEqual(send.call_count, 1)
 
 
 class TemperatureTest(unittest.TestCase):
@@ -359,6 +423,62 @@ class WorldTest(unittest.TestCase):
         with mock.patch.object(W, "RETRY_AFTER", 0), mock.patch.object(W._S, "get", side_effect=[refused, refused]) as get:
             self.assertIsInstance(W._safe_fetch(feed), requests.HTTPError)
         self.assertEqual(get.call_count, 2)
+
+    def test_google_rate_limit_is_one_notice_and_direct_feed_errors_remain(self):
+        import requests
+        from unittest import mock
+        from terminal import sources as S
+        limited = requests.Response()
+        limited.status_code = 429
+        unavailable = requests.Response()
+        unavailable.status_code = 503
+        feeds = [("Reuters", W._gn("a")), ("Reuters", W._gn("b")), ("AP", W._gn("c")),
+                 ("CNBC", "https://www.cnbc.com/rss"), ("BBC", "https://feeds.bbci.co.uk/rss"),
+                 ("The Guardian", "https://www.theguardian.com/business/rss")]
+
+        def fetch(feed):
+            if feed == feeds[0]:
+                return requests.HTTPError(response=limited)
+            if feed[1].startswith("https://news.google.com/"):
+                return S.GoogleNewsPaused("Google News paused after 429")
+            if feed[0] == "CNBC":
+                return requests.ConnectionError("reset")
+            if feed[0] == "The Guardian":
+                return requests.HTTPError(response=unavailable)
+            return [self.art("BBC", "Stocks rally")]
+
+        with mock.patch.object(W, "FEEDS", feeds), mock.patch.object(W, "_safe_fetch", side_effect=fetch):
+            items, errors = W.fetch_all()
+        self.assertEqual([item["source"] for item in items], ["BBC"])
+        self.assertEqual(errors, ["Google News: HTTP 429 (요청 제한 · 자동 재시도)",
+                                  "CNBC: ConnectionError", "The Guardian: HTTP 503"])
+        with mock.patch.object(W, "FEEDS", feeds), mock.patch.object(W, "_safe_fetch", return_value=[]):
+            self.assertEqual(W.fetch_all(), ([], []))
+
+    def test_google_pause_does_not_disable_direct_feed_retry(self):
+        import requests
+        from unittest import mock
+        ok = mock.Mock(content=b"<rss><channel><item><title>Stocks rise</title></item></channel></rss>")
+        with mock.patch.object(W, "gnews_paused", return_value=True), \
+                mock.patch.object(W.time, "sleep") as sleep, \
+                mock.patch.object(W._S, "get", side_effect=[requests.ConnectionError("reset"), ok]) as get:
+            items = W._safe_fetch(("BBC", "https://feeds.bbci.co.uk/rss"))
+        self.assertEqual([item["title"] for item in items], ["Stocks rise"])
+        self.assertEqual(get.call_count, 2)
+        sleep.assert_called_once_with(W.RETRY_AFTER)
+
+    def test_google_429_is_not_immediately_retried(self):
+        import requests
+        from unittest import mock
+        response = requests.Response()
+        response.status_code = 429
+        error = requests.HTTPError(response=response)
+        with mock.patch.object(W, "gnews_paused", return_value=False), \
+                mock.patch.object(W.time, "sleep") as sleep, \
+                mock.patch.object(W._S, "get", side_effect=error) as get:
+            self.assertIs(W._safe_fetch(("Reuters", W._gn("stocks"))), error)
+        self.assertEqual(get.call_count, 1)
+        sleep.assert_not_called()
 
     def test_ai_off_without_key(self):
         import os
@@ -667,11 +787,11 @@ class PageTest(unittest.TestCase):
         c = TestClient(server.app)
         rows = {"rows": [{"code": "005930", "name": "삼성전자"}, {"code": "000001", "name": "<b>\"x\"</b>"}]}
         with mock.patch.object(server.RS, "snapshot", return_value=rows):
-            ko = c.get("/stock.html?code=005930").text
+            ko = c.get("/stock.html?code=005930&lang=ko").text
             self.assertIn("<title>삼성전자(005930) · worker&#x27;s terminal</title>", ko)
             self.assertIn('og:title" content="삼성전자(005930)', ko)
-            en = c.get("/stock.html?code=005930&lang=en").text
-            self.assertIn("<title>Samsung Electronics (005930) · Korean stock", en)
+            for en in (c.get("/stock.html?code=005930&lang=en").text, c.get("/stock.html?code=005930").text):
+                self.assertIn("<title>Samsung Electronics (005930) · Korean stock", en)
             self.assertNotIn("<b>", c.get("/stock.html?code=000001").text)  # 이름은 이스케이프
             for bad in ("999999", "abc", "0059301", ""):
                 r = c.get(f"/stock.html?code={bad}")
@@ -1066,14 +1186,14 @@ class UsLifeTest(unittest.TestCase):
             self.assertEqual(got["us_prices"]["cpi"]["value"], 1)             # 못 받으면 직전 값
             self.assertIn("미국 물가: BlsError", got["errors"])
             n = calls["bls"]
-            clock.t += 59 * 60
+            clock.t += 9 * 60
             got = L.collect(today)
-            self.assertEqual(calls["bls"], n)                                 # 1시간 안엔 다시 안 감(한도 보호)
+            self.assertEqual(calls["bls"], n)                                 # 10분 안엔 다시 안 감
             self.assertIn("미국 물가: BlsError", got["errors"])               # 화면엔 계속 알림
             fail["bls"] = False
             clock.t += 2 * 60
             got = L.collect(today)
-            self.assertEqual((calls["bls"], got["us_prices"]["cpi"]["value"]), (n + 1, n + 1))  # 1시간 뒤 다시 받음
+            self.assertEqual((calls["bls"], got["us_prices"]["cpi"]["value"]), (n + 1, n + 1))  # 10분 뒤 다시 받음
             self.assertNotIn("미국 물가: BlsError", got["errors"])
             self.assertEqual(set(L.stamps()) >= {"미국 기준금리", "미국 물가", "환율"}, True)
             # 다시 켠 뒤(메모리 캐시가 빈 상태): 6시간 안이면 BLS에 묻지 않고 파일 값, 실패해도 파일의 마지막 값
@@ -1095,7 +1215,7 @@ class UsLifeTest(unittest.TestCase):
             L._CACHE.clear(); L._FAILED.clear()
 
     def test_retry_after(self):
-        self.assertEqual([L.retry_after(t) for t in (50, 600, 3 * 3600, 6 * 3600)], [50, 100, 1800, 3600])
+        self.assertEqual([L.retry_after(t) for t in (50, 600, 3 * 3600, 6 * 3600)], [50, 600, 600, 600])
 
     def test_us_rates_panel(self):
         from terminal import build
@@ -1771,9 +1891,11 @@ class EarningsTest(unittest.TestCase):
             self.assertFalse(EARN.stale(at("2026-11-22T15:59")))                  # 10:00에 받음, 6시간 안
             self.assertTrue(EARN.stale(at("2026-11-22T16:00")))
             EARN._DATA = {**EARN._DATA, "errors": ["실적(미국) 1일 못 읽음: TimeoutError"]}
-            self.assertTrue(EARN.stale(at("2026-11-22T10:30")))                   # 못 받은 게 있으면 30분 뒤
+            self.assertFalse(EARN.stale(at("2026-11-22T10:09")))
+            self.assertTrue(EARN.stale(at("2026-11-22T10:10")))                   # 못 받은 게 있으면 10분 뒤
             EARN._tried = at("2026-11-22T16:10")
-            self.assertFalse(EARN.stale(at("2026-11-22T16:30")))                  # 마지막 시도 30분 안엔 다시 안 감
+            self.assertFalse(EARN.stale(at("2026-11-22T16:19")))                  # 마지막 시도 10분 안엔 다시 안 감
+            self.assertTrue(EARN.stale(at("2026-11-22T16:20")))
         finally:
             EARN._tried = saved
 
@@ -1966,8 +2088,9 @@ class ServerTickTest(unittest.TestCase):
                 ):
                     stack.enter_context(mock.patch.object(mod, name, fn))
                 market = {"indices": [{"key": "KOSPI", "change_pct": 0.1}], "macro": [], "flows": [], "errors": []}
-                for ai_error, expected in ((None, 0), ("ServerError", 1)):
-                    world = {"at": start.isoformat(), "articles": [{"link": "x"}], "by": "ai", "errors": []}
+                for ai_error, errors, expected in ((None, [], 0), ("ServerError", [], 1),
+                                                   (None, ["Reuters: ConnectionError"], 1)):
+                    world = {"at": start.isoformat(), "articles": [{"link": "x"}], "by": "ai", "errors": errors}
                     if ai_error:
                         world["ai_error"] = ai_error
                     calls.clear()
@@ -1978,6 +2101,93 @@ class ServerTickTest(unittest.TestCase):
         finally:
             server.state.clear()
             server.state.update(old_state)
+
+    def test_market_news_failure_retries_in_ten_minutes_then_normal_cycle(self):
+        import server
+        from contextlib import ExitStack
+        from datetime import timedelta
+        from unittest import mock
+        start = datetime(2026, 11, 19, 10, 0, tzinfo=KST)
+        calls, fail = [], [True]
+
+        def news(mode):
+            calls.append(mode)
+            if fail[0]:
+                raise ConnectionError("Google News paused after 429")
+            return [{"title": "t"}]
+        old_state = dict(server.state)
+        try:
+            with ExitStack() as stack:
+                for mod, name, fn in (
+                    (server.S, "collect_market", lambda: {"indices": [], "macro": [], "flows": [], "errors": []}),
+                    (server.L, "collect", lambda today: {}),
+                    (server.E, "fetch_list", lambda: []),
+                    (server.S, "news", news),
+                    (server.W, "world_top", lambda now, prev=None: {"articles": [], "by": "rules", "errors": [],
+                                                                     "at": now.isoformat()}),
+                    (server.EARN, "refresh_soon", lambda now: None),
+                    (server.F, "refresh_soon", lambda now: None),
+                    (server.FL, "refresh_soon", lambda now: None),
+                    (server.X, "refresh_soon", lambda now: None),
+                    (server.R, "refresh_soon", lambda now: None),
+                    (server.K, "refresh_soon", lambda now: None),
+                    (server.G, "refresh_soon", lambda now: None),
+                    (server.TH, "view", lambda sectors=None: []),
+                    (server.F, "overnight", lambda: None),
+                    (server, "_save", lambda *a: None),
+                ):
+                    stack.enter_context(mock.patch.object(mod, name, fn))
+                market = {"indices": [{"key": "KOSPI", "change_pct": 0.1}], "macro": [], "flows": [], "errors": []}
+                server.state.update(market=market, brief=None, news_at=None, news_mode=None, news_failed_at=None,
+                                    world={"at": start.isoformat(), "articles": [], "by": "rules", "errors": []},
+                                    fired=set(), etf_rows=[])
+                with self.assertLogs("terminal.server", level="WARNING"):
+                    server.tick(start)
+                server.tick(start + timedelta(minutes=9))
+                self.assertEqual(len(calls), 1)                                # 1분마다 두드리지 않는다
+                fail[0] = False
+                recovered = start + timedelta(minutes=10)
+                server.tick(recovered)
+                self.assertEqual((len(calls), server.state["news_at"]), (2, recovered.isoformat()))
+                server.tick(recovered + timedelta(minutes=29))
+                self.assertEqual(len(calls), 2)                                # 성공하면 원래 30분 주기
+        finally:
+            server.state.clear()
+            server.state.update(old_state)
+
+    def test_collectors_with_errors_retry_in_ten_minutes(self):
+        from datetime import timedelta
+        from unittest.mock import patch
+        from terminal import exports as X, filings as FL, groups as G, retail as R
+        now = at("2026-12-15T02:00")
+        for mod, extra in ((X, {"releases": []}), (FL, {}), (G, {}), (R, {"settlement": {}})):
+            with self.subTest(mod.__name__):
+                data = {"at": now.isoformat(), "errors": ["down"], **extra}
+                with patch.object(mod, "_DATA", data), patch.object(mod, "_tried", now):
+                    self.assertFalse(mod.stale(now + timedelta(minutes=10) - timedelta(seconds=1)))
+                    self.assertTrue(mod.stale(now + timedelta(minutes=10)))
+                    data["errors"] = []
+                    self.assertFalse(mod.stale(now + timedelta(minutes=10)))  # 성공하면 원래 주기
+
+    def test_calendars_retry_failures_in_ten_minutes(self):
+        from datetime import timedelta
+        from unittest.mock import patch
+        from terminal import earnings_releases as ER, fomc_calendar as FC
+        now = at("2026-12-15T02:00")
+        for mod, flag, value, normal in ((ER, "_DATA", {"at": None, "items": [], "errors": ["down"]}, timedelta(minutes=20)),
+                                         (FC, "_failed", True, timedelta(hours=24))):
+            with self.subTest(mod.__name__), patch.object(mod, flag, value), patch.object(mod, "_tried", now), \
+                    patch.object(mod, "_running", False), patch.object(mod.threading, "Thread") as thread, \
+                    patch.object(mod, "_load", lambda: None, create=True):
+                mod.refresh_soon(now + timedelta(minutes=9))
+                self.assertEqual(thread.call_count, 0)
+                mod.refresh_soon(now + timedelta(minutes=10))
+                self.assertEqual(thread.call_count, 1)
+            ok = {"at": None, "items": [], "errors": []} if flag == "_DATA" else False
+            with patch.object(mod, flag, ok), patch.object(mod, "_tried", now), patch.object(mod, "_running", False), \
+                    patch.object(mod.threading, "Thread") as thread, patch.object(mod, "_load", lambda: None, create=True):
+                mod.refresh_soon(now + normal - timedelta(seconds=1))
+                self.assertEqual(thread.call_count, 0)                         # 성공하면 원래 주기
 
 
 if __name__ == "__main__":
@@ -2365,7 +2575,7 @@ class ResearchRefreshTest(unittest.TestCase):
             RS.refresh_soon(now + timedelta(hours=2))
             self.assertEqual(thread.call_args.kwargs["args"], ("trade",))
 
-    def test_two_retries_then_notice_until_next_cycle(self):
+    def test_failure_retries_once_after_ten_minutes_then_waits_for_regular_cycle(self):
         from datetime import timedelta
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -2382,13 +2592,9 @@ class ResearchRefreshTest(unittest.TestCase):
                 with self.assertLogs(RS.log, level="WARNING"):
                     RS._refresh("freight", now)
                 waits.append(RS.status()["freight"]["next_check_at"])
-            self.assertEqual(waits, [(now + d).isoformat() for d in
-                                     (timedelta(minutes=30), timedelta(hours=1), timedelta(days=1))])
-            self.assertTrue(RS.status()["freight"]["error"])                  # 세 번 모두 실패하면 알림
-            with self.assertLogs(RS.log, level="WARNING"):
-                RS._refresh("freight", now)                                   # 다음 정기 주기: 다시 세 번
-            self.assertEqual(RS.status()["freight"]["next_check_at"], (now + timedelta(minutes=30)).isoformat())
-            self.assertTrue(RS.status()["freight"]["error"])                  # 성공 전까지 알림 유지
+            retry, regular = (now + timedelta(minutes=10)).isoformat(), (now + RS.EVERY["freight"]).isoformat()
+            self.assertEqual(waits, [retry, regular, retry])  # 실패 → 10분 뒤 한 번, 그것도 실패 → 원래 주기
+            self.assertTrue(RS.status()["freight"]["error"])  # 재시도까지 실패하면 알림
             fetch.side_effect, fetch.return_value = None, good
             RS._refresh("freight", now)
             self.assertFalse(RS.status()["freight"]["error"])
@@ -2741,7 +2947,7 @@ class SecondTierTest(unittest.TestCase):
                                           "trades KOSDAQ HTTP 500, balance KOSDAQ HTTP 500"])
         self.assertTrue(fresh["lending"])
 
-    def test_shorts_retries_errors_in_thirty_minutes_and_success_in_three_hours(self):
+    def test_shorts_retries_errors_in_ten_minutes_and_success_in_three_hours(self):
         from datetime import timedelta
         from unittest.mock import patch
         from terminal import shorts as SH
@@ -2749,11 +2955,11 @@ class SecondTierTest(unittest.TestCase):
         now = at("2026-12-12T12:00:00")
         data = {"at": now.isoformat(), "errors": ["공매도·대차: trades KOSPI HTTP 500"]}
         with patch.object(SH, "_DATA", data), patch.object(SH, "_tried", None):
-            self.assertFalse(SH.stale(now + timedelta(minutes=30) - timedelta(seconds=1)))
-            self.assertTrue(SH.stale(now + timedelta(minutes=30)))
-            with patch.object(SH, "_tried", now + timedelta(minutes=30)):
-                self.assertFalse(SH.stale(now + timedelta(minutes=60) - timedelta(seconds=1)))
-                self.assertTrue(SH.stale(now + timedelta(minutes=60)))
+            self.assertFalse(SH.stale(now + timedelta(minutes=10) - timedelta(seconds=1)))
+            self.assertTrue(SH.stale(now + timedelta(minutes=10)))
+            with patch.object(SH, "_tried", now + timedelta(minutes=10)):
+                self.assertFalse(SH.stale(now + timedelta(minutes=20) - timedelta(seconds=1)))
+                self.assertTrue(SH.stale(now + timedelta(minutes=20)))
             data["errors"] = []
             self.assertFalse(SH.stale(now + timedelta(hours=3) - timedelta(seconds=1)))
             self.assertTrue(SH.stale(now + timedelta(hours=3)))
@@ -2844,22 +3050,165 @@ class ThirdTierTest(unittest.TestCase):
         self.assertTrue(K.MARKET.search("Seoul stocks rise for 4th day"))
         self.assertIsNone(K.MARKET.search("Seoul Philharmonic to perform carol"))
 
+    def test_krnews_retries_connection_reset_and_keeps_failures_visible(self):
+        import requests
+        from unittest import mock
+        from terminal import krnews as K
+        feed = K.FEEDS[0]
+        ok = mock.Mock(content=b"<rss><channel><item><title>Seoul stocks rise</title></item>"
+                               b"<item><title>Seoul orchestra performs</title></item></channel></rss>")
+        error = requests.ConnectionError("reset")
+        with mock.patch.object(W.time, "sleep"), mock.patch.object(W, "gnews_paused", return_value=True), \
+                mock.patch.object(W._S, "get", side_effect=[error, ok]) as get:
+            got = K._safe(feed)
+        self.assertEqual([x["title"] for x in got], ["Seoul stocks rise"])
+        self.assertEqual(get.call_count, 2)
+        with mock.patch.object(W.time, "sleep"), mock.patch.object(W._S, "get", side_effect=error) as get:
+            self.assertIs(K._safe(feed), error)
+        self.assertEqual(get.call_count, 2)
+
+    def test_krnews_rechecks_connection_failure_early_and_restores_normal_interval(self):
+        from datetime import timedelta
+        from unittest import mock
+
+        import requests
+
+        from terminal import krnews as K
+
+        now = at("2026-12-15 02:34")
+        ked, yonhap = (next(f for f in K.FEEDS if f[0] == name) for name in ("KED Global", "Yonhap"))
+        ked_items = [{"source": "KED Global", "title": "Korean exports grow", "link": "ked", "published": now}]
+        yonhap_items = [{"source": "Yonhap", "title": "Seoul stocks rise", "link": "yna", "published": now}]
+        result = requests.ConnectionError("reset")
+
+        with mock.patch.object(K, "_DATA", {"at": None, "items": [], "errors": []}), \
+                mock.patch.object(K, "_running", False), mock.patch.object(K, "FEEDS", [ked, yonhap]), \
+                mock.patch.object(K, "_safe", side_effect=lambda f: result if f == ked else yonhap_items), \
+                mock.patch.object(K, "threading") as threading:
+            thread = threading.Thread
+            thread.return_value.start.side_effect = lambda: thread.call_args.kwargs["target"]()
+            K.refresh_soon(now)
+            self.assertEqual(K.errors(), ["영문 한국 뉴스 KED Global: ConnectionError"])
+            self.assertEqual([x["source"] for x in K.latest()["items"]], ["Yonhap"])
+            K.refresh_soon(now + timedelta(minutes=9))
+            self.assertEqual(thread.call_count, 1)
+
+            result = ked_items
+            recovered = now + timedelta(minutes=10)
+            K.refresh_soon(recovered)
+            self.assertEqual(K.errors(), [])
+            self.assertEqual({x["source"] for x in K.latest()["items"]}, {"KED Global", "Yonhap"})
+            K.refresh_soon(recovered + timedelta(minutes=29))
+            self.assertEqual(thread.call_count, 2)
+            K.refresh_soon(recovered + timedelta(minutes=30))
+            self.assertEqual(thread.call_count, 3)
+
     def test_english_html_for_search_engines(self):
+        import re
         import server
         html = server.page_html("index.html", "en")
         self.assertIn('<html lang="en">', html)
-        self.assertIn("Korean stock market terminal in English", html)
-        self.assertIn('hreflang="en"', html)
-        self.assertIn('<html lang="ko">', server.page_html("index.html"))
-        for page in (html, server.page_html("index.html")):  # 링크 미리보기는 이름만
-            self.assertIn('<meta property="og:title" content="worker\'s terminal">', page)
-            self.assertNotRegex(page, r'<meta (name|property)="(og:)?description"')
-        self.assertIn("Korea market 101", server.page_html("guide.html", "en"))
+        self.assertIn("<title>Worker&#x27;s Terminal — Korean Stocks in USD, Foreign Flows &amp; DART Filings</title>", html)
+        self.assertRegex(html, r'<meta name="description" content="[^"]*KOSPI and KOSDAQ in USD[^"]*DART filings')
+        self.assertIn('<meta name="twitter:card" content="summary_large_image">', html)
+        self.assertIn('<meta property="og:image" content="https://workersterminal.com/og-image.png">', html)
+        self.assertIn('<link rel="canonical" href="https://workersterminal.com/?lang=en">', html)
+        self.assertIn('hreflang="ko" href="https://workersterminal.com/?lang=ko"', html)
+        self.assertIn('<h1 id="lpTitle" data-ko="한국·미국 주식, 한눈에.">Korean &amp; US stocks, at a glance.</h1>', html)
+        plain = server.page_html("index.html")  # 언어 지정 없는 크롤러도 영어(화면 기본 언어와 같다)
+        self.assertIn('<html lang="en">', plain)
+        self.assertIn('<link rel="canonical" href="https://workersterminal.com/">', plain)
+        self.assertNotIn(">한국·미국 주식, 한눈에.<", plain)
+        ko = server.page_html("index.html", "ko")
+        self.assertIn('<html lang="ko">', ko)
+        self.assertIn("한국·미국 주식, 한눈에.", ko)
+        self.assertIn('og:locale" content="ko_KR"', ko)
+        self.assertIn('og:image" content="https://workersterminal.com/og-image.png"', ko)
+        for name in ("etf.html", "discover.html", "groups.html", "community.html", "guide.html"):
+            page = server.page_html(name, "en")
+            self.assertIn('<html lang="en">', page, name)
+            self.assertIn("Worker&#x27;s Terminal</title>", page, name)
+            self.assertIn('summary_large_image', page, name)
+            self.assertNotRegex(page, r'<meta (name="description"|property="og:(title|description)") content="[^"]*[가-힣]', name)
+            # 자바스크립트를 안 돌리는 크롤러가 보는 본문 첫 문구도 영어(한국어 원문은 data-ko, 영문 짝이 있는 data-l="ko"는 그대로)
+            body = re.sub(r'<script.*?</script>|<(\w+)[^>]*(data-l="ko"|lang="ko")[^>]*>.*?</\1>', '', page[page.index('<body'):], flags=re.S)
+            self.assertEqual([x for x in re.findall(r'>([^<]*)<', body) if re.search('[가-힣]', x)], [], name)
+            self.assertNotRegex(re.sub(r'data-ko[\w-]*="[^"]*"', '', body), r'(aria-label|title|placeholder)="[^"]*[가-힣]', name)
+        self.assertIn('<h1 id="grTitle" data-ko="그룹 지도">Korean business groups</h1>', server.page_html("groups.html"))
         research = server.page_html("research.html", "en")
-        self.assertIn('<html lang="en">', research)
         self.assertIn("<title>Korea Research", research)
         self.assertIn('src="research.js?v=', research)
         self.assertIn("<title>Stocks on-chain", server.page_html("onchain.html", "en"))
+        stock = server.page_html("stock.html", "en", "005930")
+        self.assertIn('<link rel="canonical" href="https://workersterminal.com/stock.html?code=005930&amp;lang=en">', stock)
+
+    def test_sitemap_lists_every_language_of_public_pages(self):
+        import re
+        import server
+        xml = (server.WEB / "sitemap.xml").read_text()
+        locs = set(re.findall(r"<loc>([^<]+)</loc>", xml))
+        for name in server.EN_META:
+            if name == "stock.html":
+                continue
+            base = "https://workersterminal.com/" + ("" if name == "index.html" else name)
+            self.assertLessEqual({base, base + "?lang=en", base + "?lang=ko"}, locs, name)
+
+    def test_korean_stock_directory_and_sitemap_link_english_stock_pages(self):
+        import json
+        import re
+        import server
+        from unittest.mock import patch
+
+        rows = [{"code": "005930", "name": "삼성전자", "name_en": "Samsung Electronics", "market": "KOSPI",
+                 "cap": 4_000_000, "hold": 51.234},
+                {"code": "196170", "name": "알테오젠", "name_en": None, "market": "KOSDAQ", "cap": 500, "hold": None}]
+        market = {"macro": [{"key": "usdkrw", "value": 1400}]}
+        with patch.object(server.RS, "snapshot", return_value={"through": "2026-12-16", "rows": rows}), \
+                patch.dict(server.state, {"market": market}):
+            page = server.page_html("korean-stocks.html")
+            xml = server.stock_sitemap()
+            stock = server.page_html("stock.html", "en", "005930")
+        self.assertIn('<a href="stock.html?code=005930&amp;lang=en">Samsung Electronics</a>', page)
+        self.assertIn("₩400.0tn · $285.7bn", page)
+        self.assertIn("51.2%", page)
+        self.assertIn("Market caps as of 2026-12-16", page)
+        data = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', page, re.S)[1])
+        self.assertEqual(data["itemListElement"][0]["url"], "https://workersterminal.com/stock.html?code=005930&lang=en")
+        self.assertNotIn("__STOCKS_", page)
+        self.assertIn("<loc>https://workersterminal.com/stock.html?code=196170&amp;lang=en</loc>", xml)
+        self.assertIn('hreflang="ko" href="https://workersterminal.com/stock.html?code=005930&amp;lang=ko"', xml)
+        self.assertRegex(stock, r'<meta name="description" content="Samsung Electronics \(005930\) Korean stock: share price in won and US dollars')
+
+        with patch.object(server.RS, "snapshot", return_value=None):
+            self.assertIn("Directory unavailable.", server.page_html("korean-stocks.html"))
+
+    def test_semiconductor_export_page_renders_latest_index_with_limits_and_source(self):
+        import re
+        import server
+        from unittest.mock import patch
+
+        life = {"semiconductor_exports": {"as_of": "2026-11", "change_pct": 270.5,
+                                          "source": "한국은행 ECOS", "url": "https://ecos.bok.or.kr/"}}
+        with patch.dict(server.state, {"life": life}):
+            page = server.page_html("semiconductor-exports.html")
+            self.assertIn("<html lang=\"en\">", page)
+            self.assertIn("<title>Korea Semiconductor Exports: Latest Export Value Index Change", page)
+            self.assertIn("Latest observation", page)
+            self.assertIn(">2026-11</time>", page)
+            self.assertIn(">+270.5%</strong>", page)
+            self.assertIn("It is not export revenue in US dollars, shipment volume", page)
+            self.assertIn("https://ecos.bok.or.kr/", page)
+            body = re.sub(r"<[^>]+>", "", page[page.index("<body"):])
+            self.assertNotRegex(body, r"[가-힣]")
+
+            korean = server.page_html("semiconductor-exports.html", "ko")
+            self.assertIn("<html lang=\"ko\">", korean)
+            self.assertIn("한국 반도체 수출금액지수의 최신 변화는?", korean)
+            self.assertIn(">+270.5%</strong>", korean)
+
+        with patch.dict(server.state, {"life": None}):
+            unavailable = server.page_html("semiconductor-exports.html")
+        self.assertIn("Data unavailable.", unavailable)
 
 
 class OnchainTest(unittest.TestCase):

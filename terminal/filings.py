@@ -33,7 +33,8 @@ TOP = 50
 DAYS = 7               # 화면에 싣는 기간
 KEEP = 14              # 파일에 두는 기간
 EVERY = timedelta(minutes=20)
-RETRY = timedelta(minutes=20)
+RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
+_RETRY = S.RetryOnce()  # 실패하면 10분 뒤 한 번만 다시
 SHOW = 30              # 화면에 싣는 개수
 BODY = 2500            # AI에 보내는 본문 글자 수
 ASK = 12               # 한 번에 묻는 공시 수
@@ -276,10 +277,10 @@ def _save(obj) -> None:
 
 
 def stale(now: datetime) -> bool:
-    if _tried and now - _tried < RETRY:
+    if _tried and now - _tried < _RETRY.gap(EVERY):
         return False
     try:
-        return now - datetime.fromisoformat(_DATA["at"]) >= EVERY
+        return now - datetime.fromisoformat(_DATA["at"]) >= _RETRY.wait(EVERY, bool(_DATA.get("errors")))
     except (TypeError, KeyError, ValueError):
         return True
 
@@ -297,11 +298,13 @@ def refresh_soon(now: datetime) -> None:
             data = refresh(now)
             with _lock:
                 _DATA = data
+            _RETRY.record(bool(data.get("errors")))
             _save(data)
             n_ai = sum(1 for v in data["items"].values() if v.get("by") == "ai")
             log.info("공시 %d건(AI 요약 %d) %s", len(data["items"]), n_ai, data["errors"] or "")
         except Exception as e:
             log.warning("공시 갱신 실패: %s", type(e).__name__)
+            _RETRY.record(True)
         finally:
             with _lock:
                 _running = False
@@ -340,6 +343,14 @@ def research(today: date) -> dict:
             "return_partial": not data.get("backfilled"),
             "major": _published(data, today, DAYS, SHOW),
             "returns": _published(data, today, BACKFILL, SHOW, returns_only=True)}
+
+
+def earnings_today(today: date) -> list[dict]:
+    """All same-day results, without the dashboard's newest-30-filings cap."""
+    data = _DATA
+    items = {key: row for key, row in data.get("items", {}).items()
+             if row.get("kind") == "earnings" and row.get("date") == today.strftime("%Y%m%d")}
+    return _published({**data, "items": items}, today, 0, len(items))
 
 
 def returns_by_code(today: date, days: int = BACKFILL) -> dict[str, list[dict]]:
