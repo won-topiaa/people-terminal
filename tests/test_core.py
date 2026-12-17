@@ -533,6 +533,29 @@ class WorldTest(unittest.TestCase):
         self.assertEqual(out["ai_error"], "RuntimeError")
 
 
+    def test_feed_errors_hidden_when_other_feeds_fill_the_list(self):
+        """구글 뉴스 429 같은 피드 오류는 다른 피드로 기사가 충분하면 화면에 안 띄운다. 모자라면 그대로 알린다."""
+        from unittest import mock
+        err = ["Google News: HTTP 429 (요청 제한 · 자동 재시도)"]
+        titles = ["Fed holds rates steady", "Oil jumps on supply fears", "Nvidia earnings beat estimates",
+                  "Treasury yields slide", "Bitcoin rallies past record", "Tariffs hit European carmakers",
+                  "Kospi climbs on Samsung", "Gold slips as dollar firms", "Tesla shares tumble",
+                  "ECB raises rates", "Yen weakens after BOJ", "Apple unveils AI chip"]
+        many = [self.art(src, t, 1) for t, src in zip(titles, ["CNBC", "BBC", "Investing.com", "Fortune"] * 3)]
+        with mock.patch.object(W, "fetch_all", return_value=(many, list(err))), \
+             mock.patch.object(W.ai, "enabled", return_value=False):
+            self.assertEqual(W.world_top(self.now, use_ai=False)["errors"], [])
+        few = [self.art("CNBC", t, 1) for t in self.TITLES]
+        with mock.patch.object(W, "fetch_all", return_value=(few, list(err))), \
+             mock.patch.object(W.ai, "enabled", return_value=False):
+            self.assertEqual(W.world_top(self.now, use_ai=False)["errors"], err)
+
+    def test_investing_com_plain_utc_date(self):
+        xml = (b"<rss><channel><item><title>Oil prices settle up</title><pubDate>2026-12-17 22:24:16</pubDate>"
+               b"<link>https://www.investing.com/news/a</link></item></channel></rss>")
+        got = W.parse_feed("Investing.com", xml)[0]["published"]
+        self.assertEqual(got.isoformat(), "2026-12-18T07:24:16+09:00")
+
     def test_ai_repicks_when_last_picks_aged_out(self):
         """새 기사가 없어도 지난번 고른 기사가 빠져 7건 밑으로 남으면 다시 고른다(목록이 줄기만 하지 않게)."""
         from unittest import mock
@@ -1859,14 +1882,45 @@ class EarningsTest(unittest.TestCase):
             if d == date(2026, 11, 24):
                 raise TimeoutError()
             return [{"symbol": "MRVL", "time": "time-after-hours"}] if d == date(2026, 12, 1) else []
-        EARN._nasdaq_day = fake
+        def no_backup():
+            raise ConnectionError()
+        real_backup = EARN._backup_rows
+        EARN._nasdaq_day, EARN._backup_rows = fake, no_backup
         try:
             prev = [{"date": "2026-11-25", "us_date": "2026-11-24", "time_kst": "새벽", "ticker": "DELL", "country": "US", "title": "델 실적"}]
             got, errs = EARN.us_events(date(2026, 11, 22), prev, days=12)
         finally:
-            EARN._nasdaq_day = real
+            EARN._nasdaq_day, EARN._backup_rows = real, real_backup
         self.assertEqual([e["ticker"] for e in got], ["DELL", "MRVL"])
         self.assertEqual(errs, ["실적(미국) 1일 못 읽음: TimeoutError"])
+
+    def test_nasdaq_down_uses_backup_dates_and_known_time(self):
+        """Nasdaq이 막히면 예비 출처의 날짜를 쓰고, 시각은 전에 받은 값을 잇는다. 예비에서 빠진 회사는 지난 자료."""
+        from datetime import date
+        from unittest import mock
+        EARN = self.EARN
+
+        def down(d):
+            raise TimeoutError()
+        backup = ({"2026-11-24": [{"symbol": "DELL"}], "2026-11-25": [{"symbol": "MU"}]}, {"MRVL"})
+        prev = [{"date": "2026-11-25", "us_date": "2026-11-24", "time_kst": "새벽", "ticker": "DELL", "country": "US"},
+                {"date": "2026-12-02", "us_date": "2026-12-01", "time_kst": "새벽", "ticker": "MRVL", "country": "US"}]
+        with mock.patch.object(EARN, "_nasdaq_day", down), mock.patch.object(EARN, "_backup_rows", return_value=backup):
+            got, errs = EARN.us_events(date(2026, 11, 22), prev, days=12)
+        self.assertEqual(errs, [])
+        by = {e["ticker"]: e for e in got}
+        self.assertEqual(sorted(by), ["DELL", "MRVL", "MU"])
+        self.assertEqual((by["DELL"]["date"], by["DELL"]["time_kst"]), ("2026-11-25", "새벽"))  # 아는 시각
+        self.assertEqual((by["MU"]["date"], by["MU"]["time_kst"]), ("2026-11-25", EARN.NO_TIME))  # 모르는 시각
+
+    def test_backup_date_parses_stockanalysis_data(self):
+        from unittest import mock
+        EARN = self.EARN
+        page = {"nodes": [None, {"type": "data", "data": [{"earningsDate": 1, "x": 2}, "Jan 14, 2027", "y"]}]}
+        resp = mock.Mock(json=lambda: page, raise_for_status=lambda: None)
+        with mock.patch.object(EARN.S._S, "get", return_value=resp) as get:
+            self.assertEqual(EARN._backup_date("TSM"), "2027-01-14")
+        self.assertIn("/stocks/tsm/", get.call_args[0][0])
 
     def test_past_report_keeps_known_time(self):
         """Nasdaq은 지난 발표의 시각을 지운다. 발표 당일(한국 새벽) 아침 갱신에도 '오늘 새벽'으로 남아야 한다."""
@@ -2188,6 +2242,62 @@ class ServerTickTest(unittest.TestCase):
                     patch.object(mod.threading, "Thread") as thread, patch.object(mod, "_load", lambda: None, create=True):
                 mod.refresh_soon(now + normal - timedelta(seconds=1))
                 self.assertEqual(thread.call_count, 0)                         # 성공하면 원래 주기
+
+class OilBackupTest(unittest.TestCase):
+    """네이버가 WTI 일별 가격을 로그인 뒤로 숨겼다(401). 야후 → FRED 순으로 받고, 화면 오류는 내지 않는다."""
+
+    def setUp(self):
+        from terminal import sources as S
+        self.S = S
+        S._NAVER_BLOCKED.clear()
+        self.detail = {"result": {"closePrice": "81.17", "fluctuations": "-", "fluctuationsRatio": "-",
+                                  "localTradedAt": "2026-12-17T16:05:00-06:00", "marketStatus": "CLOSE",
+                                  "endUrl": "https://m.stock.naver.com/marketindex/energy/CLcv1"}}
+
+    def tearDown(self):
+        self.S._NAVER_BLOCKED.clear()
+
+    def _blocked(self, *a, **k):
+        import requests
+        resp = requests.Response()
+        resp.status_code = 401
+        raise requests.HTTPError("401", response=resp)
+
+    def test_yahoo_fills_price_change_and_line(self):
+        from unittest import mock
+        S = self.S
+        y = {"value": 80.64, "prev": 78.34, "day": "2026-12-17", "as_of": "2026-12-17T16:59:58-05:00",
+             "history": [{"localTradedAt": "2026-12-17", "closePrice": 80.64},
+                         {"localTradedAt": "2026-12-16", "closePrice": 78.34}]}
+        with mock.patch.object(S, "_json", return_value=self.detail), \
+             mock.patch.object(S, "_history", side_effect=self._blocked) as hist, \
+             mock.patch.object(S, "_yahoo_daily", return_value=y):
+            q = S.market_index("energy", "CLcv1", "wti", "유가(WTI)", "달러")
+            S.market_index("energy", "CLcv1", "wti", "유가(WTI)", "달러")
+        self.assertEqual((q["value"], q["change"], q["change_pct"]), (80.64, 2.3, 2.94))
+        self.assertEqual(q["spark"], [78.34, 80.64])
+        self.assertEqual(q["url"], "https://m.stock.naver.com/marketindex/energy/CLcv1")
+        self.assertEqual(hist.call_count, 1)  # 막힌 걸 알면 6시간은 네이버를 다시 두드리지 않는다
+
+    def test_fred_line_when_yahoo_also_fails(self):
+        from unittest import mock
+        S = self.S
+        fred = [{"localTradedAt": "2026-12-15", "closePrice": "77.73"}, {"localTradedAt": "2026-12-14", "closePrice": "79.19"}]
+        with mock.patch.object(S, "_json", return_value=self.detail), \
+             mock.patch.object(S, "_history", side_effect=self._blocked), \
+             mock.patch.object(S, "_yahoo_daily", side_effect=RuntimeError("429")), \
+             mock.patch.object(S, "_fred_daily", return_value=fred):
+            q = S.market_index("energy", "CLcv1", "wti", "유가(WTI)", "달러")
+        self.assertEqual((q["value"], q["change"]), (81.17, None))  # 네이버는 등락을 '-'로 가린다 → 비워 둔다
+        self.assertEqual(q["spark"], [79.19, 77.73, 81.17])
+
+    def test_other_products_still_raise(self):
+        from unittest import mock
+        S = self.S
+        with mock.patch.object(S, "_json", return_value=self.detail), \
+             mock.patch.object(S, "_history", side_effect=self._blocked):
+            with self.assertRaises(Exception):
+                S.market_index("exchange", "FX_USDKRW", "usdkrw", "환율", "원")
 
 
 if __name__ == "__main__":
@@ -3445,3 +3555,4 @@ class PredictionMarketTest(unittest.TestCase):
         r = P.cpi_from([ev], self.NOW)
         self.assertEqual((r["month"], r["median"]), ("2026-11", 3.7))
         self.assertEqual(r["buckets"], [{"value": 3.6, "prob": 0.24}, {"value": 3.7, "prob": 0.46}, {"value": 3.8, "prob": 0.18}])
+

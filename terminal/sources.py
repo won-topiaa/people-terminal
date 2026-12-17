@@ -279,10 +279,105 @@ def world_index(code: str, name: str, note: str = "") -> dict:
                   spark, url=b.get("endUrl", ""), delay=b.get("delayTimeName", ""), note=note, days=days)
 
 
+# 네이버가 CME 상품(WTI 등)의 일별 가격을 2026-12부터 로그인 뒤로 숨겼다(401). 현재가는 주지만 등락도 '-'.
+# 그래서 이력이 막히면 같은 상품을 다른 곳에서 받는다: 야후(현재가·등락·30일 한 묶음) → FRED(30일선만, 1~2일 늦음).
+YAHOO_CHART = "https://query1.finance.yahoo.com/v8/finance/chart"
+FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+FRED_UA = "workers-terminal/1.0 (+https://workersterminal.com)"  # GCE에서 FRED는 크롬 흉내 UA면 멈춘다(life.py)
+BACKUP = {"CLcv1": {"yahoo": "CL=F", "fred": "DCOILWTICO"}}
+_NAVER_BLOCKED: dict[str, float] = {}  # 이력이 막힌 상품 → 막힌 시각. 6시간은 네이버를 다시 두드리지 않는다
+NAVER_RETRY_AFTER = 6 * 3600
+
+
+def _yahoo_daily(symbol: str) -> dict:
+    """야후 일봉 한 묶음 → 현재가·전일 대비·최근 30거래일(날짜는 거래소 시각 기준)."""
+    def get():
+        # 야후는 크롬 흉내 UA를 429로 막고 우리 이름 UA는 받는다(2026-12-18 확인). query1이 막히면 query2
+        for host in ("query1", "query2"):
+            r = _S.get(f"{YAHOO_CHART.replace('query1', host)}/{urllib.parse.quote(symbol)}",
+                       params={"range": "2mo", "interval": "1d"}, headers={"User-Agent": FRED_UA}, timeout=10)
+            if r.status_code != 429:
+                break
+        r.raise_for_status()
+        res = ((r.json().get("chart") or {}).get("result") or [None])[0]
+        if not res:
+            raise ValueError("야후 빈 응답")
+        m = res.get("meta") or {}
+        tz = timezone(timedelta(seconds=int(m.get("gmtoffset") or 0)))
+        closes = ((res.get("indicators") or {}).get("quote") or [{}])[0].get("close") or []
+        rows = [(datetime.fromtimestamp(t, tz).date().isoformat(), round(c, 4))
+                for t, c in zip(res.get("timestamp") or [], closes) if c is not None]
+        v = num(m.get("regularMarketPrice"))
+        if v is None or len(rows) < 2:
+            raise ValueError("야후 값 없음")
+        at = datetime.fromtimestamp(int(m.get("regularMarketTime") or 0), tz)
+        day = at.date().isoformat()
+        past = [c for d, c in rows if d < day]
+        prev = past[-1] if past else None
+        return {"value": v, "as_of": at.isoformat(), "day": day, "prev": prev,
+                "history": [{"localTradedAt": d, "closePrice": c} for d, c in reversed(rows)]}
+    return _HISTORY.get(f"yahoo:{symbol}", 5 * 60, get)
+
+
+def _fred_daily(series: str) -> list:
+    """FRED 일별 값(최근 → 과거). 30일선만 그린다(하루 이틀 늦게 올라온다)."""
+    def get():
+        start = (date.today() - timedelta(days=60)).isoformat()
+        r = _S.get(FRED_CSV, params={"id": series, "cosd": start}, headers={"User-Agent": FRED_UA}, timeout=15)
+        r.raise_for_status()
+        rows = []
+        for line in r.text.splitlines()[1:]:
+            d, _, v = line.partition(",")
+            if num(v) is not None:
+                rows.append({"localTradedAt": d, "closePrice": v})
+        if len(rows) < 2:
+            raise ValueError("FRED 값 없음")
+        return list(reversed(rows))
+    return _HISTORY.get(f"fred:{series}", HISTORY_TTL, get)
+
+
+def _market_backup(code: str, b: dict, key: str, name: str, unit: str, naver_err: Exception) -> dict:
+    """네이버 이력이 막혔을 때. 다 막히면 처음 오류(네이버)를 그대로 올린다."""
+    alt = BACKUP.get(code)
+    if not alt:
+        raise naver_err
+    url = b.get("endUrl", "") or b.get("newPcUrl", "")
+    try:
+        y = _yahoo_daily(alt["yahoo"])
+        v, prev = y["value"], y["prev"]
+        change = round(v - prev, 4) if prev else None
+        pct = round(change / prev * 100, 2) if change is not None else None
+        spark, days = _spark_days(y["history"], v, y["day"])
+        return _quote(key, name, v, change, pct, y["as_of"], b.get("marketStatus"), spark, unit=unit,
+                      url=url, delay=b.get("delayTimeName", ""), days=days)
+    except Exception:
+        pass
+    v = num(b.get("closePrice"))
+    if v is None:
+        raise naver_err
+    as_of = b.get("localTradedAt", "")
+    try:
+        h = _fred_daily(alt["fred"])
+    except Exception:
+        h = []  # 선은 없어도 현재가는 보인다
+    spark, days = _spark_days(h, v, as_of[:10])
+    return _quote(key, name, v, None, None, as_of, b.get("marketStatus"), spark, unit=unit,
+                  url=url, delay=b.get("delayTimeName", ""), days=days)
+
+
 def market_index(category: str, code: str, key: str, name: str, unit: str) -> dict:
     """환율(exchange) · 유가(energy) · 국채(bond)."""
     b = _json(f"{NAVER_M}/front-api/marketIndex/productDetail?category={category}&reutersCode={code}")["result"]
-    h = _history(f"{NAVER_M}/front-api/marketIndex/prices?category={category}&reutersCode={code}&page=1&pageSize=30")
+    blocked = _NAVER_BLOCKED.get(code)
+    if blocked and time.time() - blocked < NAVER_RETRY_AFTER:
+        return _market_backup(code, b, key, name, unit, RuntimeError("네이버 이력 막힘(401)"))
+    try:
+        h = _history(f"{NAVER_M}/front-api/marketIndex/prices?category={category}&reutersCode={code}&page=1&pageSize=30")
+    except Exception as e:
+        if code in BACKUP:
+            _NAVER_BLOCKED[code] = time.time()
+        return _market_backup(code, b, key, name, unit, e)
+    _NAVER_BLOCKED.pop(code, None)
     v = num(b.get("closePrice"))
     as_of = b.get("localTradedAt", "")
     spark, days = _spark_days(h, v, as_of[:10])

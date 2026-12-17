@@ -19,7 +19,7 @@ import time
 import urllib.parse
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import List
 
@@ -54,6 +54,20 @@ FEEDS = [
     ("MarketWatch", "https://feeds.content.dowjones.io/public/rss/mw_topstories"),
     # 공개 RSS — AI (AI 칩·모델 기사가 여기서 먼저 나온다)
     ("TechCrunch", "https://techcrunch.com/category/artificial-intelligence/feed/"),
+    # 공개 RSS — 구글 뉴스가 429로 15분 쉬어도 같은 주제가 비지 않게 둔 직접 피드(2026-12-18 확인, 모두 200).
+    # 인베스팅닷컴은 로이터 기사를 그대로 싣는다(증시·경제·원자재). CNBC 아시아·유럽 = 중국·일본·유럽 증시,
+    # 코인텔레그래프·디크립트 = 코인, 유로뉴스 = 유럽, SCMP = 중국, 연준 = 발표문
+    ("Investing.com", "https://www.investing.com/rss/news_25.rss"),
+    ("Investing.com", "https://www.investing.com/rss/news_14.rss"),
+    ("Investing.com", "https://www.investing.com/rss/news_11.rss"),
+    ("CNBC", "https://www.cnbc.com/id/19832390/device/rss/rss.html"),
+    ("CNBC", "https://www.cnbc.com/id/19794221/device/rss/rss.html"),
+    ("Fortune", "https://fortune.com/feed/"),
+    ("Euronews", "https://www.euronews.com/rss?level=vertical&name=business"),
+    ("SCMP", "https://www.scmp.com/rss/92/feed"),
+    ("Cointelegraph", "https://cointelegraph.com/rss"),
+    ("Decrypt", "https://decrypt.co/feed"),
+    ("Federal Reserve", "https://www.federalreserve.gov/feeds/press_all.xml"),
     # 구글 뉴스 검색 — 통신사·매체별(site: 그 매체 기사만, 최근 1일)
     ("Reuters", _gn("site:reuters.com (stocks OR markets OR economy OR fed) when:1d")),
     ("Reuters", _gn('site:reuters.com ("Federal Reserve" OR FOMC OR "rate cut" OR inflation OR Powell) when:1d')),
@@ -79,12 +93,13 @@ PAYWALL_TITLE = re.compile(r"buy it now|analyst calls|biggest calls|stocks? to b
                            r"should you buy|is it a buy|buy the dip|sell it now", re.I)
 # 같은 기사를 여러 곳이 썼을 때 대표로 보여 줄 순서
 PRIORITY = {"Reuters": 3, "AP": 3, "Bloomberg": 3, "CNBC": 2, "Yahoo Finance": 2, "BBC": 2, "The Guardian": 2,
-            "MarketWatch": 2, "Nikkei Asia": 2, "CoinDesk": 1, "TechCrunch": 1, "Investing.com": 1}
+            "MarketWatch": 2, "Nikkei Asia": 2, "Federal Reserve": 2, "Investing.com": 2, "Fortune": 1, "Euronews": 1,
+            "SCMP": 1, "CoinDesk": 1, "Cointelegraph": 1, "Decrypt": 1, "TechCrunch": 1}
 PER_FEED = 25
 HOURS = 24
 LIMIT = 10
 PER_SOURCE = 4
-FETCH_WORKERS = 20  # 피드를 동시에 받는 수(24개 피드가 두 바퀴 안에 끝난다)
+FETCH_WORKERS = 20  # 피드를 동시에 받는 수(35개 피드가 두 바퀴 안에 끝난다)
 
 # 시장 낱말과 무게. 제목에 있으면 그대로, 요약에만 있으면 절반.
 TERMS = {
@@ -131,6 +146,18 @@ def _summary(desc: str) -> str | None:
     return d[: cut + 1] if cut >= 60 else d.rsplit(" ", 1)[0] + "…"
 
 
+def _published(text: str | None) -> datetime | None:
+    """RFC 822 날짜. 인베스팅닷컴은 '2026-12-17 22:24:16'(UTC)으로 준다."""
+    try:
+        return parsedate_to_datetime(text).astimezone(KST)
+    except (TypeError, ValueError):
+        pass
+    try:
+        return datetime.strptime((text or "").strip(), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).astimezone(KST)
+    except ValueError:
+        return None
+
+
 def parse_feed(source: str, xml_bytes: bytes) -> list[dict]:
     root = ET.fromstring(xml_bytes)
     out = []
@@ -143,10 +170,7 @@ def parse_feed(source: str, xml_bytes: bytes) -> list[dict]:
         link_url = (it.findtext("link") or "").strip()
         if not title or any(p in link_url for p in PAYWALL) or title.startswith(("CNBC Pro", "PRO:")) or PAYWALL_TITLE.search(title):
             continue
-        try:
-            published = parsedate_to_datetime(it.findtext("pubDate")).astimezone(KST)
-        except (TypeError, ValueError):
-            published = None
+        published = _published(it.findtext("pubDate"))
         # 구글 뉴스 요약은 기사 링크 목록이라 쓰지 않는다
         summary = None if "news.google.com" in (it.findtext("link") or "") else _summary(it.findtext("description"))
         out.append({"source": source, "title": title, "summary": summary,
@@ -370,6 +394,11 @@ def world_top(now: datetime, use_ai: bool = True, prev: dict | None = None) -> d
                 ai_error = type(e).__name__
             if not picked and (picked := _carry(prev, links)):
                 ai_links, ai_at = (prev or {}).get("ai_links"), (prev or {}).get("ai_at")
+    if errors and len(cands) >= LIMIT:
+        # 피드 몇 곳이 막혀도 다른 곳에서 기사가 충분히 모였으면 화면엔 알리지 않는다(기록에만).
+        # 구글 뉴스 429는 하루 몇 번씩 15분 쉬고 저절로 풀리는데, 그때마다 '못 읽은 출처'가 떠서 고장처럼 보였다
+        log.info("해외 피드 일부 못 읽음(후보 %d건으로 충분): %s", len(cands), " / ".join(errors))
+        errors = []
     if ai_error and not picked:
         errors.append(f"AI: {ai_error}")  # 지난 AI 기사로 메웠으면 화면엔 알리지 않는다(기록에만)
     articles = picked or cands[:LIMIT]

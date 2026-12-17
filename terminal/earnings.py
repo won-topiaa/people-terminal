@@ -221,6 +221,41 @@ def _nasdaq_day(d: date) -> list[dict]:
     return ((r.json() or {}).get("data") or {}).get("rows") or []
 
 
+# 예비 출처: StockAnalysis 종목 페이지 자료(__data.json)의 다음(또는 막 지난) 실적 발표일. 시각(장 전·장 후)은 없어서
+# 전에 Nasdaq에서 받은 같은 회사·같은 날의 시각을 이어 쓴다(us_events의 known). 25종목을 4개씩 받아 2초 안팎
+BACKUP_URL = "https://stockanalysis.com/stocks/{}/__data.json"
+BACKUP_UA = "workers-terminal/1.0 (+https://workersterminal.com)"
+
+
+def _backup_date(sym: str) -> str | None:
+    r = S._S.get(BACKUP_URL.format(sym.lower()), headers={"User-Agent": BACKUP_UA}, timeout=10)
+    r.raise_for_status()
+    for node in r.json().get("nodes") or []:
+        data = (node or {}).get("data") or []
+        for v in data:
+            if isinstance(v, dict) and isinstance(v.get("earningsDate"), int):
+                text = data[v["earningsDate"]]
+                try:
+                    return datetime.strptime(str(text).strip(), "%b %d, %Y").date().isoformat()
+                except ValueError:
+                    return None
+    return None
+
+
+def _backup_rows() -> tuple[dict[str, list[dict]], set[str]]:
+    """(미국 날짜 → Nasdaq 모양의 줄 목록, 못 받은 티커). 절반 넘게 못 받으면 예비 출처도 실패로 본다."""
+    syms = [x[0] for x in US]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        got = list(pool.map(lambda sym: _try(_backup_date, sym), syms))
+    if sum(1 for _, err in got if err) * 2 > len(syms):
+        raise RuntimeError(next(err for _, err in got if err))
+    out: dict[str, list[dict]] = {}
+    for sym, (day, _) in zip(syms, got):
+        if day:
+            out.setdefault(day, []).append({"symbol": sym})
+    return out, {sym for sym, (_, err) in zip(syms, got) if err}
+
+
 def us_event(row: dict, us_day: date) -> dict | None:
     """Nasdaq 한 줄 → 한국 시간 일정. 목록에 없는 회사면 None."""
     hit = next((x for x in US if x[0] == (row.get("symbol") or "").upper()), None)
@@ -243,9 +278,19 @@ def us_events(today: date, prev: list[dict], days: int = DAYS + 3) -> tuple[list
     span = [d for d in span if d.weekday() < 5]
     with ThreadPoolExecutor(max_workers=4) as pool:
         got = list(pool.map(lambda d: _try(_nasdaq_day, d), span))
+    backup = None
+    if any(err for _, err in got):  # Nasdaq이 막히면(2026-12-18 하루 내내 응답 없음) 다른 곳에서 날짜만이라도
+        backup, backup_err = _try(_backup_rows)
+        if backup_err:
+            log.info("실적(미국) 예비 출처도 실패: %s", backup_err)
     out, failed = [], []
     for d, (rows, err) in zip(span, got):
-        if err:
+        if err and backup is not None:
+            rows, missing = backup[0].get(d.isoformat(), []), backup[1]
+            # 예비 출처에서 못 받은 회사는 지난 자료의 그날 일정을 둔다
+            out += [e for e in prev if e.get("country") == "US" and e.get("us_date") == d.isoformat()
+                    and e.get("ticker") in missing]
+        elif err:
             failed.append(err)
             out += [e for e in prev if e.get("country") == "US" and e.get("us_date") == d.isoformat()]
             continue
