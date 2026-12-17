@@ -205,6 +205,22 @@ class RunTest(TempDB):
             self.assertEqual(db.execute("SELECT day FROM runs WHERE market='USA'").fetchone()[0], "2026-12-17")
 
 
+class WeightTest(unittest.TestCase):
+    def test_normalize_sums_to_100(self):
+        self.assertEqual(FW.normalize({"trend": 1, "momentum": 1, "fundamentals": 1, "news": 1}), FW.DEFAULT_WEIGHTS)
+        w = FW.normalize({"trend": 1, "momentum": 1, "fundamentals": 1, "news": 0})
+        self.assertEqual(sum(w.values()), 100)
+        self.assertEqual(sorted(w.values()), [0, 33, 33, 34])
+        with self.assertRaises(ValueError):
+            FW.normalize({"trend": 0})
+
+    def test_change_score(self):
+        secs = {"trend": {"status": "check"}, "news": {"status": "changed"}, "momentum": {"status": "same"}}
+        self.assertEqual(FW.change_score(secs, FW.DEFAULT_WEIGHTS), 38)
+        self.assertEqual(FW.change_score(secs, {"trend": 100, "momentum": 0, "fundamentals": 0, "news": 0}), 100)
+        self.assertEqual(FW.change_score({"trend": {"status": "first"}}, FW.DEFAULT_WEIGHTS), 0)
+
+
 class ApiTest(CommunityCase):
     def setUp(self):
         super().setUp()
@@ -254,6 +270,34 @@ class ApiTest(CommunityCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual([x["code"] for x in self.client.get("/api/community/follow").json()["holdings"]], ["005930"])
 
+    def test_weights_decide_which_changes_alert(self):
+        self.sign_in()
+        self.post("/api/community/follow/holdings", {"code": "005930"})
+        data = self.client.get("/api/community/follow").json()
+        self.assertEqual(data["weights"], FW.DEFAULT_WEIGHTS)
+        self.assertFalse(data["weights_set"])
+        closes = [100 + i * 0.5 for i in range(199)]
+        FW.run_code("005930", NOW - timedelta(days=1), fetch=lambda c, n: raw(closes=closes))
+        FW.run_code("005930", NOW, fetch=lambda c, n: raw(closes=closes + [80]))  # 추세 '확인 필요' + 모멘텀 '달라짐'
+        item = self.client.get("/api/community/follow").json()["holdings"][0]
+        self.assertEqual(item["score"], 38)  # (25×2 + 25×1) / 2
+        self.assertTrue(item["unread"])
+        self.assertEqual(set(item["short"]), set(FW.KEYS))
+        # 회사 쪽만 보는 사람에게는 차트 변화로 알리지 않는다
+        r = self.client.put("/api/community/follow/weights", json={"trend": 0, "momentum": 0, "fundamentals": 1, "news": 1},
+                            headers={"Origin": ORIGIN})
+        self.assertEqual(r.json()["weights"], {"trend": 0, "momentum": 0, "fundamentals": 50, "news": 50})
+        data = self.client.get("/api/community/follow").json()
+        self.assertTrue(data["weights_set"])
+        self.assertEqual((data["holdings"][0]["score"], data["holdings"][0]["unread"]), (0, False))
+        self.assertEqual(self.client.get("/api/community/follow/alerts").json(), {"unread": 0, "changes": 0})
+        r = self.client.put("/api/community/follow/weights", json={"trend": 0, "momentum": 0, "fundamentals": 0, "news": 0},
+                            headers={"Origin": ORIGIN})
+        self.assertEqual(r.status_code, 400)
+        r = self.client.put("/api/community/follow/weights", json={"trend": 1, "momentum": 1, "fundamentals": 1, "news": 1},
+                            headers={"Origin": "https://evil.test"})
+        self.assertEqual(r.status_code, 403)
+
     def test_cross_origin_writes_refused(self):
         self.sign_in()
         r = self.client.post("/api/community/follow/holdings", json={"code": "005930"}, headers={"Origin": "https://evil.test"})
@@ -272,10 +316,12 @@ class ApiTest(CommunityCase):
     def test_withdraw_deletes_holdings(self):
         self.sign_in()
         self.post("/api/community/follow/holdings", {"code": "005930"})
+        self.client.put("/api/community/follow/weights", json={"trend": 1, "momentum": 1, "fundamentals": 1, "news": 2}, headers={"Origin": ORIGIN})
         r = self.client.delete("/api/community/membership", headers={"Origin": ORIGIN})
         self.assertEqual(r.status_code, 200)
         with FW.connection() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM holdings").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM prefs").fetchone()[0], 0)
 
 
 if __name__ == "__main__":

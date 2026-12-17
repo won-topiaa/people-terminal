@@ -1849,9 +1849,69 @@ html.watch-only:not(.disguise-on) body .app { display: block !important; }
 .fw-news a:hover { text-decoration: underline; }
 .fw-news small { display: block; font-size: 11.5px; }
 .fw-dfoot { display: flex; justify-content: flex-end; margin-top: 14px; }
+/* 비중 조이스틱: 위 펀더멘털 · 오른쪽 모멘텀 · 아래 추세 · 왼쪽 소식 */
+.fw-top { position: relative; }
+.fw-wbtn { position: absolute; top: 4px; right: 0; }
+.fw-weights { margin-bottom: 18px; padding: 16px 18px; }
+.fw-weights > p { margin: 2px 0 12px; }
+.fw-weights .ph { justify-content: space-between; padding: 0; margin-bottom: 4px; }
+.fw-weights .ph h2 { margin: 0; padding: 0; font-size: 17px; color: var(--ink); }
+.fw-joy { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px 28px; align-items: center; }
+.fw-padwrap { position: relative; padding: 24px 52px; user-select: none; -webkit-user-select: none; }
+.fw-pad { position: relative; width: 180px; height: 180px; border-radius: 50%; touch-action: none; cursor: grab;
+  background: radial-gradient(circle, var(--surface) 0 30%, var(--band) 100%); border: 1px solid var(--line-2); }
+.fw-pad:active { cursor: grabbing; }
+.fw-pad:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.fw-axis { position: absolute; background: var(--line); }
+.fw-axis.h { left: 10%; right: 10%; top: 50%; height: 1px; }
+.fw-axis.v { top: 10%; bottom: 10%; left: 50%; width: 1px; }
+.fw-ring { position: absolute; inset: 30%; border-radius: 50%; border: 1px dashed var(--line-2); }
+.fw-zone { position: absolute; font-size: 10.5px; color: var(--muted); pointer-events: none; }
+.fw-zone.co { top: 2px; left: 0; }
+.fw-zone.ch { bottom: 2px; right: 0; }
+.fw-knob { position: absolute; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; pointer-events: none;
+  background: var(--accent); box-shadow: 0 3px 10px rgb(0 0 0 / 0.3), inset 0 -3px 0 rgb(0 0 0 / 0.18); }
+.fw-dir { position: absolute; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.fw-dir.d-up { top: 0; left: 50%; transform: translateX(-50%); }
+.fw-dir.d-down { bottom: 0; left: 50%; transform: translateX(-50%); }
+.fw-dir.d-left { left: 0; top: 50%; transform: translateY(-50%); }
+.fw-dir.d-right { right: 0; top: 50%; transform: translateY(-50%); }
+.fw-wlist { display: grid; gap: 10px; }
+.fw-wrow { display: grid; grid-template-columns: 70px minmax(0, 1fr) 42px; align-items: center; gap: 10px; font-size: 14px; }
+.fw-wrow b { text-align: right; font-family: var(--mono); }
+.fw-wbar { display: block; height: 8px; border-radius: 4px; background: var(--band); overflow: hidden; }
+.fw-wbar i { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
+.fw-wbar.mini { width: 44px; height: 4px; margin-top: 3px; }
+.fw-wact { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 4px; }
+/* 점검표 표 */
+.fw-table { width: 100%; border-collapse: separate; border-spacing: 0; margin-bottom: 10px; border: 1px solid var(--line);
+  border-radius: 14px; overflow: hidden; background: var(--surface); font-size: 14px; }
+.fw-table th, .fw-table td { padding: 11px 12px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--line); }
+.fw-table tr:last-child > * { border-bottom: 0; }
+.fw-table thead th { padding: 8px 12px; background: var(--band); color: var(--muted); font-size: 12px; font-weight: 600; }
+.fw-table tbody th { white-space: nowrap; font-weight: 700; }
+.fw-table .w { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+.fw-table .now { color: var(--ink-2); line-height: 1.4; }
+.fw-table tr.changed .now, .fw-table tr.check .now { color: var(--ink); font-weight: 600; }
+.fw-table .st { text-align: right; }
+.fw-score { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 4px 10px;
+  margin: 0 2px 12px; font-size: 13.5px; }
+.fw-score b { font: 800 16px/1 var(--mono); }
+.fw-sbar { display: block; height: 6px; border-radius: 3px; background: var(--band); overflow: hidden; }
+.fw-sbar i { display: block; height: 100%; background: var(--muted); }
+.fw-sbar i.on { background: #ff3b30; }
+.fw-more { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; height: 42px; margin-bottom: 10px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.fw-more .ic { width: 16px; height: 16px; }
 @media (max-width: 640px) {
   .fw-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px 6px; }
   .fw-logo { width: 58px; height: 58px; }
   .fw-add-row { grid-template-columns: 1fr; }
+  .fw-joy { grid-template-columns: 1fr; justify-items: center; }
+  .fw-wlist { width: 100%; }
+  .fw-table th, .fw-table td { padding: 10px 8px; }
+  .fw-table thead th { padding: 7px 8px; }
+  .fw-table .w { font-size: 12px; }
+  .fw-table .now { font-size: 13px; }
 }
 .page.follow > .foot { margin-top: 36px; }

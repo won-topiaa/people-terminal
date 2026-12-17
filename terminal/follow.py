@@ -79,6 +79,7 @@ def _init(path: Path) -> None:
                 PRIMARY KEY(code, key, date));
             CREATE TABLE IF NOT EXISTS runs(market TEXT PRIMARY KEY, day TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS corps(code TEXT PRIMARY KEY, corp_code TEXT);
+            CREATE TABLE IF NOT EXISTS prefs(member INTEGER PRIMARY KEY, weights TEXT NOT NULL);
         """)
 
 
@@ -526,6 +527,69 @@ def compare(check: dict, prev: dict | None) -> dict:
 
 
 STATUS_RANK = {"first": 0, "same": 0, "changed": 1, "check": 2}
+KEYS = ("trend", "momentum", "fundamentals", "news")
+# 회원이 조이스틱으로 정하는 칸별 비중(%, 합 100). 정하기 전엔 고르게
+DEFAULT_WEIGHTS = {k: 25 for k in KEYS}
+# 변화 크기 = Σ 비중 × 수준(그대로 0 · 달라짐 1 · 확인 필요 2) ÷ 2 → 0~100. 이 값 이상이어야 알림(배지)
+# 고른 비중(25)이면 한 칸만 달라져도 12.5로 알린다. 비중을 낮춘 칸(예: 13)은 '확인 필요'일 때만 알린다
+ALERT_MIN = 10
+
+
+def change_score(sections: dict, weights: dict) -> int:
+    return round(sum(weights.get(k, 0) * STATUS_RANK[(sections.get(k) or {}).get("status", "same")] for k in KEYS) / 2)
+
+
+def short(check: dict) -> dict[str, dict]:
+    """표에 넣는 칸별 '지금' 한 마디(사실만)."""
+    out = {}
+    t = check.get("trend") or {}
+    marks = [t.get(f"above{k}") for k in (20, 60, 120) if t.get(f"above{k}") is not None]
+    out["trend"] = _l(f"이평선 {len(marks)}개 중 {sum(marks)}개 위", f"Above {sum(marks)} of {len(marks)} MAs") if marks else _l("-", "-")
+    m = check.get("momentum") or {}
+    if m.get("ret20") is not None and m.get("rel20") is not None:
+        out["momentum"] = _l(f"20일 {_pct(m['ret20'])} · 지수보다 {m['rel20']:+.1f}%p", f"20d {_pct(m['ret20'])} · {m['rel20']:+.1f} pts vs index")
+    elif m.get("ret20") is not None:
+        out["momentum"] = _l(f"20일 {_pct(m['ret20'])}", f"20d {_pct(m['ret20'])}")
+    else:
+        out["momentum"] = _l("-", "-")
+    f = check.get("fundamentals") or {}
+    q, c = f.get("quarter") or {}, f.get("consensus") or {}
+    if q.get("profit_yoy") is not None:
+        out["fundamentals"] = _l(f"영업이익 {_pct(q['profit_yoy'])} (전년비)", f"Op. profit {_pct(q['profit_yoy'])} YoY")
+    elif q.get("revenue_yoy") is not None:
+        out["fundamentals"] = _l(f"매출 {_pct(q['revenue_yoy'])} (전년비)", f"Revenue {_pct(q['revenue_yoy'])} YoY")
+    elif c.get("target") and t.get("close"):
+        out["fundamentals"] = _l(f"목표가 평균까지 {_pct((c['target'] / t['close'] - 1) * 100)}", f"{_pct((c['target'] / t['close'] - 1) * 100)} to target mean")
+    else:
+        out["fundamentals"] = _l("-", "-")
+    items = check.get("new_items") or []
+    n_fil = sum(x.get("kind") == "filing" for x in items)
+    out["news"] = (_l(f"새 소식 {len(items)}건" + (f" · 공시 {n_fil}" if n_fil else ""), f"{len(items)} new" + (f" · {n_fil} filings" if n_fil else ""))
+                   if items else _l("새 소식 없음", "Nothing new"))
+    return out
+
+
+def get_weights(db, member: int) -> tuple[dict, bool]:
+    row = db.execute("SELECT weights FROM prefs WHERE member=?", (member,)).fetchone()
+    if not row:
+        return dict(DEFAULT_WEIGHTS), False
+    try:
+        got = json.loads(row[0])
+        return {k: int(got.get(k, 0)) for k in KEYS}, True
+    except (ValueError, TypeError, AttributeError):
+        return dict(DEFAULT_WEIGHTS), False
+
+
+def normalize(weights: dict) -> dict:
+    """정수 %로 합 100(큰 나머지 순으로 1씩)."""
+    total = sum(max(0, float(weights.get(k, 0))) for k in KEYS)
+    if total <= 0:
+        raise ValueError("all_zero")
+    raw = {k: max(0, float(weights.get(k, 0))) * 100 / total for k in KEYS}
+    out = {k: int(v) for k, v in raw.items()}
+    for k in sorted(KEYS, key=lambda k: raw[k] - out[k], reverse=True)[:100 - sum(out.values())]:
+        out[k] += 1
+    return out
 
 
 def overall(sections: dict) -> str:
@@ -695,22 +759,24 @@ def member_of(request: Request) -> int:
         return CM._member(db, request)
 
 
-def _view(row: sqlite3.Row, db) -> dict:
+def _view(row: sqlite3.Row, db, weights: dict | None = None) -> dict:
+    weights = weights or DEFAULT_WEIGHTS
     check = latest_check(db, row["code"])
     th = None
     if row["thesis"] and check:
         got = db.execute("SELECT body FROM theses WHERE code=? AND key=? ORDER BY date DESC LIMIT 1",
                          (row["code"], thesis_key(row["thesis"]))).fetchone()
         th = json.loads(got[0]) if got else None
-    unread = bool(check and check["date"] > (row["seen"] or "") and
-                  (check.get("status") in ("changed", "check") or (th or {}).get("related")))
+    score = change_score(check.get("sections") or {}, weights) if check else 0
+    unread = bool(check and check["date"] > (row["seen"] or "") and (score >= ALERT_MIN or (th or {}).get("related")))
     # 아이콘 위 숫자(카톡 배지처럼): 안 읽은 점검의 바뀐 점 수 + 산 이유 관련 소식
     changes = 0
     if unread:
         changes = sum(len(sec["notes"]) for sec in (check.get("sections") or {}).values()
                       if sec.get("status") in ("changed", "check")) + bool((th or {}).get("related"))
     return {"code": row["code"], "name": row["name"], "nation": row["nation"], "thesis": row["thesis"],
-            "created": row["created"], "unread": unread, "changes": changes,
+            "created": row["created"], "unread": unread, "changes": changes, "score": score,
+            "short": short(check) if check else None,
             "check": None if not check else {k: check.get(k) for k in (
                 "date", "at", "prev_date", "status", "sections", "facts", "new_items", "url", "name_en", "errors")},
             "thesis_check": th}
@@ -720,9 +786,11 @@ def _view(row: sqlite3.Row, db) -> dict:
 def follow_list(request: Request):
     member = member_of(request)
     with connection() as db:
+        weights, chosen = get_weights(db, member)
         rows = db.execute("SELECT * FROM holdings WHERE member=? ORDER BY created", (member,)).fetchall()
-        items = [_view(r, db) for r in rows]
-    return {"holdings": items, "unread": sum(x["unread"] for x in items), "max": MAX_HOLDINGS}
+        items = [_view(r, db, weights) for r in rows]
+    return {"holdings": items, "unread": sum(x["unread"] for x in items), "max": MAX_HOLDINGS,
+            "weights": weights, "weights_set": chosen, "alert_min": ALERT_MIN}
 
 
 @router.get("/alerts")
@@ -730,8 +798,9 @@ def follow_alerts(request: Request):
     """머리말 종 숫자만(가볍게)."""
     member = member_of(request)
     with connection() as db:
+        weights, _ = get_weights(db, member)
         rows = db.execute("SELECT * FROM holdings WHERE member=?", (member,)).fetchall()
-        views = [_view(r, db) for r in rows]
+        views = [_view(r, db, weights) for r in rows]
         return {"unread": sum(v["unread"] for v in views), "changes": sum(v["changes"] for v in views)}
 
 
@@ -795,6 +864,28 @@ def follow_remove(code: str, request: Request):
     return {"ok": True}
 
 
+class Weights(BaseModel):
+    trend: float = Field(ge=0, le=100)
+    momentum: float = Field(ge=0, le=100)
+    fundamentals: float = Field(ge=0, le=100)
+    news: float = Field(ge=0, le=100)
+
+
+@router.put("/weights")
+def follow_weights(body: Weights, request: Request):
+    """조이스틱으로 정한 칸별 비중. 합이 100이 아니어도 비율대로 맞춰 저장한다."""
+    member = member_of(request)
+    if member != 0:
+        CM.same_origin(request)
+    try:
+        weights = normalize(body.model_dump())
+    except ValueError:
+        raise HTTPException(400, "all_zero")
+    with connection(write=True) as db:
+        db.execute("INSERT OR REPLACE INTO prefs(member,weights) VALUES(?,?)", (member, json.dumps(weights)))
+    return {"ok": True, "weights": weights}
+
+
 class Seen(BaseModel):
     code: str | None = Field(default=None, max_length=16)
 
@@ -819,6 +910,7 @@ def delete_member(member: int) -> None:
     """회원 탈퇴 때 등록 종목도 지운다."""
     with connection(write=True) as db:
         db.execute("DELETE FROM holdings WHERE member=?", (member,))
+        db.execute("DELETE FROM prefs WHERE member=?", (member,))
 
 
 CM.ON_WITHDRAW.append(delete_member)

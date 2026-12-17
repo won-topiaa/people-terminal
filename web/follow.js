@@ -48,6 +48,92 @@ function logo(code, size = "") {
   return box;
 }
 
+// ---------------------------------------------------------------- 비중 조이스틱
+// 위 = 펀더멘털, 오른쪽 = 모멘텀, 아래 = 추세, 왼쪽 = 소식. 가운데 = 넷 다 25%.
+// 손잡이 위치 p에서 칸별 비중 ∝ exp(K · p·방향) — 끝까지 밀어도 반대쪽이 0이 되지는 않는다.
+const DIRS = { fundamentals: [0, 1], momentum: [1, 0], trend: [0, -1], news: [-1, 0] };
+const KEYS = ["trend", "momentum", "fundamentals", "news"];
+const NAMES = Object.fromEntries(SECTIONS.map(([k, ko, en]) => [k, [ko, en]]));
+const K = 1.6;
+
+function weightsAt(x, y) {
+  const raw = Object.fromEntries(KEYS.map((k) => [k, Math.exp(K * (x * DIRS[k][0] + y * DIRS[k][1]))]));
+  const total = KEYS.reduce((a, k) => a + raw[k], 0);
+  const exact = Object.fromEntries(KEYS.map((k) => [k, (raw[k] * 100) / total]));
+  const out = Object.fromEntries(KEYS.map((k) => [k, Math.floor(exact[k])]));
+  const left = 100 - KEYS.reduce((a, k) => a + out[k], 0);
+  [...KEYS].sort((a, b) => (exact[b] - out[b]) - (exact[a] - out[a])).slice(0, left).forEach((k) => out[k]++);
+  return out;
+}
+
+function pointOf(w) {
+  const lg = (a, b) => Math.log(Math.max(w[a], 0.5) / Math.max(w[b], 0.5)) / (2 * K);
+  let x = lg("momentum", "news"), y = lg("fundamentals", "trend");
+  const r = Math.hypot(x, y);
+  if (r > 1) { x /= r; y /= r; }
+  return [x, y];
+}
+
+function weightsPanel() {
+  const box = $("#fwWeights");
+  let [x, y] = pointOf(FW.weights);
+  const knob = h("span", { class: "fw-knob" });
+  const pad = h("div", { class: "fw-pad", tabindex: "0", role: "slider", "aria-label": t("칸별 비중 조이스틱", "Weight joystick") },
+    h("span", { class: "fw-ring" }), h("span", { class: "fw-axis h" }), h("span", { class: "fw-axis v" }),
+    knob);
+  const dirLabel = (k, pos) => h("span", { class: `fw-dir ${pos}`, text: t(...NAMES[k]) });
+  const bars = Object.fromEntries(KEYS.map((k) => [k, h("i")]));
+  const nums = Object.fromEntries(KEYS.map((k) => [k, h("b")]));
+  const paint = () => {
+    knob.style.left = `${50 + x * 50}%`;
+    knob.style.top = `${50 - y * 50}%`;
+    const w = weightsAt(x, y);
+    for (const k of KEYS) { bars[k].style.width = `${w[k]}%`; nums[k].textContent = `${w[k]}%`; }
+    pad.setAttribute("aria-valuetext", KEYS.map((k) => `${t(...NAMES[k])} ${w[k]}%`).join(", "));
+  };
+  const moveTo = (e) => {
+    const r = pad.getBoundingClientRect();
+    x = ((e.clientX - r.left) / r.width) * 2 - 1;
+    y = 1 - ((e.clientY - r.top) / r.height) * 2;
+    const d = Math.hypot(x, y);
+    if (d > 1) { x /= d; y /= d; }
+    if (d < 0.08) { x = 0; y = 0; } // 가운데 근처는 딱 고르게
+    paint();
+  };
+  pad.addEventListener("pointerdown", (e) => { pad.setPointerCapture(e.pointerId); moveTo(e); });
+  pad.addEventListener("pointermove", (e) => { if (pad.hasPointerCapture(e.pointerId)) moveTo(e); });
+  pad.addEventListener("keydown", (e) => {
+    const step = { ArrowUp: [0, 0.1], ArrowDown: [0, -0.1], ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0] }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    x += step[0]; y += step[1];
+    const d = Math.hypot(x, y);
+    if (d > 1) { x /= d; y /= d; }
+    paint();
+  });
+  const save = h("button", { type: "button", class: "fw-btn", text: t("이대로 저장", "Save") });
+  save.addEventListener("click", async () => {
+    save.disabled = true;
+    const r = await send("PUT", "/weights", weightsAt(x, y));
+    save.disabled = false;
+    if (r.ok) { box.hidden = true; load(); }
+  });
+  box.replaceChildren(
+    h("div", { class: "ph" }, h("h2", { text: t("무엇을 더 중요하게 볼까요?", "What matters most to you?") }),
+      FW.weights_set ? h("button", { type: "button", class: "text-btn", text: t("닫기", "Close"), onclick: () => { box.hidden = true; } }) : null),
+    h("p", { class: "muted small", text: t("손잡이를 끌어 정합니다. 비중이 큰 칸이 바뀌면 알림이 뜨고, 작은 칸은 크게 바뀔 때만 뜹니다.",
+      "Drag the knob. Changes in heavier areas trigger alerts; lighter areas alert only on big changes.") }),
+    h("div", { class: "fw-joy" },
+      h("div", { class: "fw-padwrap" }, h("span", { class: "fw-zone co", text: t("↖ 회사 중심", "↖ Company") }), h("span", { class: "fw-zone ch", text: t("차트 중심 ↘", "Chart ↘") }),
+        dirLabel("fundamentals", "d-up"), dirLabel("momentum", "d-right"), dirLabel("trend", "d-down"), dirLabel("news", "d-left"), pad),
+      h("div", { class: "fw-wlist" },
+        ...KEYS.map((k) => h("div", { class: "fw-wrow" }, h("span", { text: t(...NAMES[k]) }), h("span", { class: "fw-wbar" }, bars[k]), nums[k])),
+        h("div", { class: "fw-wact" },
+          h("button", { type: "button", class: "text-btn", text: t("고르게", "Even"), onclick: () => { x = 0; y = 0; paint(); } }), save))));
+  paint();
+  box.hidden = false;
+}
+
 // ---------------------------------------------------------------- 첫 화면: 아이콘 바둑판
 
 function tile(item) {
@@ -72,16 +158,42 @@ function openAdd() {
 }
 
 function renderHome() {
+  $("#fwWeightsBtn").hidden = !FW.weights_set;
+  if (!FW.weights_set && $("#fwWeights").hidden) weightsPanel();
   $("#fwTiles").replaceChildren(...FW.holdings.map(tile), ...(FW.holdings.length < FW.max ? [addTile()] : []));
 }
 
 // ---------------------------------------------------------------- 종목 점검표
 
+function scoreBox(item) {
+  const sc = item.score || 0;
+  return h("div", { class: "fw-score" },
+    h("span", { text: t("변화 크기", "Change score") }),
+    h("span", { class: "fw-sbar" }, h("i", { style: `width:${sc}%`, class: sc >= FW.alert_min ? "on" : "" })),
+    h("b", { text: `${sc}` }), h("small", { class: "muted", text: "/100" }));
+}
+
+function weightTable(item) {
+  const c = item.check;
+  const rows = [...KEYS].sort((a, b) => FW.weights[b] - FW.weights[a]).map((k) => {
+    const sec = (c.sections || {})[k] || { status: "same", notes: [] };
+    const now = sec.notes.length ? L(sec.notes[0]) : L((item.short || {})[k]) || "-";
+    return h("tr", { class: sec.status },
+      h("th", { scope: "row", text: t(...NAMES[k]) }),
+      h("td", { class: "w" }, h("span", { text: `${FW.weights[k]}%` }), h("span", { class: "fw-wbar mini" }, h("i", { style: `width:${FW.weights[k]}%` }))),
+      h("td", { class: "now", text: now }),
+      h("td", { class: "st" }, chip(sec.status)));
+  });
+  return h("table", { class: "fw-table" },
+    h("thead", null, h("tr", null, h("th", { text: t("항목", "Area") }), h("th", { text: t("비중", "Weight") }),
+      h("th", { text: t("지금", "Now") }), h("th", { text: t("전날 대비", "Vs prev.") }))),
+    h("tbody", null, rows));
+}
+
 function sectionBox(c, key, ko, en) {
   const sec = (c.sections || {})[key] || { status: "same", notes: [] };
   const facts = (c.facts || {})[key] || [];
   const items = key === "news" ? c.new_items || [] : [];
-  const changed = sec.status === "changed" || sec.status === "check";
   const summary = sec.notes.length ? L(sec.notes[0]) + (sec.notes.length > 1 ? t(` 외 ${sec.notes.length - 1}개`, ` +${sec.notes.length - 1} more`) : "")
     : key === "news" ? (items.length ? t(`새 소식 ${items.length}건`, `${items.length} new items`) : t("새 소식 없음", "No new items"))
     : facts.length ? L(facts[0]) : t("자료 없음", "No data");
@@ -94,7 +206,7 @@ function sectionBox(c, key, ko, en) {
   } else if (facts.length) {
     body.push(h("ul", { class: "fw-facts" }, facts.map((f) => h("li", { text: L(f) }))));
   }
-  return h("details", { class: `fw-sec ${sec.status}`, open: changed },
+  return h("details", { class: `fw-sec ${sec.status}`, open: true },
     h("summary", null, h("span", { class: "fw-sec-t" }, h("b", { text: t(ko, en) }), chip(sec.status)),
       h("span", { class: "fw-sec-s", text: summary })),
     ...(body.length ? [h("div", { class: "fw-sec-b" }, ...body)] : []));
@@ -132,6 +244,21 @@ function thesisRow(item) {
   return box;
 }
 
+let showMore = false;
+function detailBlock(item) {
+  const c = item.check;
+  const order = [...SECTIONS].sort((a, b) => FW.weights[b[0]] - FW.weights[a[0]]);  // 표와 같은 순서(비중 큰 칸부터)
+  const secs = h("div", { class: "fw-secs", hidden: !showMore }, order.map(([k, ko, en]) => sectionBox(c, k, ko, en)));
+  const more = h("button", { type: "button", class: "fw-more" });
+  const paint = () => {
+    secs.hidden = !showMore;
+    more.replaceChildren(t(showMore ? "간단히 보기" : "자세히 보기", showMore ? "Show less" : "Show details"), icon(showMore ? "chevU" : "chevD"));
+  };
+  more.addEventListener("click", () => { showMore = !showMore; paint(); });
+  paint();
+  return [weightTable(item), scoreBox(item), more, secs];
+}
+
 function renderDetail(item) {
   const c = item.check;
   const name = language === "en" && c?.name_en ? c.name_en : item.name;
@@ -157,8 +284,7 @@ function renderDetail(item) {
             : t(`${dayText(c.date)} 첫 점검 · 다음 거래일부터 비교`, `First check ${dayText(c.date)} · comparisons start next session`)) : "")),
       c ? chip(c.status) : null),
     thesisRow(item),
-    c ? h("div", { class: "fw-secs" }, SECTIONS.map(([k, ko, en]) => sectionBox(c, k, ko, en)))
-      : h("p", { class: "muted small", text: t("첫 점검을 만드는 중입니다. 잠시 뒤 자동으로 나타납니다.", "Building the first check. It will appear shortly.") }),
+    ...(c ? detailBlock(item) : [h("p", { class: "muted small", text: t("첫 점검을 만드는 중입니다. 잠시 뒤 자동으로 나타납니다.", "Building the first check. It will appear shortly.") })]),
     c && (c.errors || []).length ? h("p", { class: "muted small", text: t("일부 자료를 받지 못했습니다: ", "Some data was unavailable: ") + c.errors.join(", ") }) : null,
     h("div", { class: "fw-dfoot" }, remove)].filter(Boolean));
   // 열어 본 종목은 읽은 것으로(배지를 지운다)
@@ -188,6 +314,7 @@ function paintStatic() {
   document.title = t("내 종목 점검표 · worker's terminal", "My stock check-up · Worker's Terminal");
   $("#fwTitle").textContent = t("내 종목 점검표", "My stock check-up");
   $("#fwIntro").textContent = t("변화가 생기면 아이콘에 숫자가 뜹니다.", "A number appears on the icon when something changes.");
+  $("#fwWeightsBtn").textContent = t("비중 조절", "Weights");
   $("#fwAddT").textContent = t("종목 추가", "Add a stock");
   $("#fwAddClose").textContent = t("닫기", "Close");
   $("#fwQuery").placeholder = t("종목 검색 (한국·미국)", "Search Korean or US stocks");
@@ -217,6 +344,7 @@ const pickedText = () => {
   $("#fwAddBtn").disabled = !picked;
 };
 bindSearch($("#fwQuery"), $("#fwResults"), (it) => { if (it.kind !== "ind") { picked = it; pickedText(); } });
+$("#fwWeightsBtn").addEventListener("click", () => { if ($("#fwWeights").hidden) weightsPanel(); else $("#fwWeights").hidden = true; });
 $("#fwAddClose").addEventListener("click", () => { $("#fwAddBox").hidden = true; picked = null; pickedText(); });
 $("#fwAddBtn").addEventListener("click", async () => {
   if (!picked) return;
@@ -231,7 +359,7 @@ $("#fwAddBtn").addEventListener("click", async () => {
   }
 });
 window.addEventListener("hashchange", route);
-document.addEventListener("pt:language", () => { paintStatic(); pickedText(); route(); });
+document.addEventListener("pt:language", () => { paintStatic(); pickedText(); route(); if (!$("#fwWeights").hidden) weightsPanel(); });
 paintStatic();
 load();
 setInterval(() => { if (document.visibilityState === "visible" && !current()) load(); }, 5 * 60000);
