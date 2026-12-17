@@ -56,13 +56,34 @@ const KEYS = ["trend", "momentum", "fundamentals", "news"];
 const NAMES = Object.fromEntries(SECTIONS.map(([k, ko, en]) => [k, [ko, en]]));
 const K = 1.6;
 
+// 소수 비중을 정수 %로, 합은 정확히 100(나머지가 큰 칸부터 1씩)
+function to100(exact) {
+  const ks = Object.keys(exact);
+  const out = Object.fromEntries(ks.map((k) => [k, Math.floor(exact[k])]));
+  const left = 100 - ks.reduce((a, k) => a + out[k], 0);
+  [...ks].sort((a, b) => (exact[b] - out[b]) - (exact[a] - out[a])).slice(0, left).forEach((k) => out[k]++);
+  return out;
+}
+
 function weightsAt(x, y) {
   const raw = Object.fromEntries(KEYS.map((k) => [k, Math.exp(K * (x * DIRS[k][0] + y * DIRS[k][1]))]));
   const total = KEYS.reduce((a, k) => a + raw[k], 0);
-  const exact = Object.fromEntries(KEYS.map((k) => [k, (raw[k] * 100) / total]));
-  const out = Object.fromEntries(KEYS.map((k) => [k, Math.floor(exact[k])]));
-  const left = 100 - KEYS.reduce((a, k) => a + out[k], 0);
-  [...KEYS].sort((a, b) => (exact[b] - out[b]) - (exact[a] - out[a])).slice(0, left).forEach((k) => out[k]++);
+  return to100(Object.fromEntries(KEYS.map((k) => [k, (raw[k] * 100) / total])));
+}
+
+// 한 칸을 숫자로 정하면 free 칸들이 지금 비율대로 남은 %를 나눠 갖는다(합은 늘 100).
+// free에 없는 칸(앞서 직접 적은 칸)은 그대로 둔다. 적은 값이 남은 몫보다 크면 남은 몫까지만
+function rebalance(w, key, value, free) {
+  const fixed = KEYS.filter((k) => k !== key && !free.includes(k));
+  const fixedSum = fixed.reduce((a, k) => a + w[k], 0);
+  const v = Math.max(0, Math.min(100 - fixedSum, Math.round(Number(value) || 0)));
+  const rest = 100 - fixedSum - v;
+  const sum = free.reduce((a, k) => a + w[k], 0);
+  const exact = {};
+  for (const k of free) exact[k] = sum > 0 ? (w[k] * rest) / sum : rest / free.length;
+  const out = { ...w, [key]: v };
+  if (free.length) Object.assign(out, to100({ ...exact, _: 100 - rest }));
+  delete out._;
   return out;
 }
 
@@ -76,19 +97,42 @@ function pointOf(w) {
 
 function weightsPanel() {
   const box = $("#fwWeights");
-  let [x, y] = pointOf(FW.weights);
+  let w = { ...FW.weights };
+  const SUM_NOTE = () => t("숫자를 적으면 아직 안 적은 칸이 비율대로 맞춰져 합계는 늘 100%입니다.", "Typed numbers stay; the other areas rescale so the total stays 100%.");
+  const sumNote = h("p", { class: "muted small fw-wsum", role: "status", text: SUM_NOTE() });
+  let typed = []; // 숫자로 직접 적은 칸(나중에 다른 칸을 고쳐도 그대로)
+  let [x, y] = pointOf(w);
   const knob = h("span", { class: "fw-knob" });
   const pad = h("div", { class: "fw-pad", tabindex: "0", role: "slider", "aria-label": t("칸별 비중 조이스틱", "Weight joystick") },
     h("span", { class: "fw-ring" }), h("span", { class: "fw-axis h" }), h("span", { class: "fw-axis v" }),
     knob);
   const dirLabel = (k, pos) => h("span", { class: `fw-dir ${pos}`, text: t(...NAMES[k]) });
   const bars = Object.fromEntries(KEYS.map((k) => [k, h("i")]));
-  const nums = Object.fromEntries(KEYS.map((k) => [k, h("b")]));
-  const paint = () => {
+  // 세부 조정: 칸마다 숫자 칸(%). 적고 나면(엔터·칸 이동) 나머지 칸이 비율대로 맞춰지고 손잡이도 따라간다
+  const nums = Object.fromEntries(KEYS.map((k) => {
+    const input = h("input", { type: "number", min: "0", max: "100", step: "1", inputmode: "numeric",
+      "aria-label": `${t(...NAMES[k])} %` });
+    input.addEventListener("change", () => {
+      typed = [...typed.filter((o) => o !== k), k];
+      let free = KEYS.filter((o) => !typed.includes(o));
+      if (!free.length) { typed = [k]; free = KEYS.filter((o) => o !== k); } // 넷 다 적었으면 방금 칸만 고정
+      const asked = Math.round(Number(input.value) || 0);
+      w = rebalance(w, k, input.value, free);
+      sumNote.textContent = asked > w[k]
+        ? t(`직접 적은 다른 칸이 ${100 - w[k]}%라서 ${t(...NAMES[k])} 칸은 ${w[k]}%까지만 됩니다.`, `Other typed areas take ${100 - w[k]}%, so ${t(...NAMES[k])} is capped at ${w[k]}%.`)
+        : SUM_NOTE();
+      [x, y] = pointOf(w);
+      paint(false);
+    });
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") input.blur(); });
+    input.addEventListener("focus", () => input.select());
+    return [k, input];
+  }));
+  const paint = (fromKnob = true) => {
     knob.style.left = `${50 + x * 50}%`;
     knob.style.top = `${50 - y * 50}%`;
-    const w = weightsAt(x, y);
-    for (const k of KEYS) { bars[k].style.width = `${w[k]}%`; nums[k].textContent = `${w[k]}%`; }
+    if (fromKnob) { w = weightsAt(x, y); typed = []; }
+    for (const k of KEYS) { bars[k].style.width = `${w[k]}%`; nums[k].value = w[k]; }
     pad.setAttribute("aria-valuetext", KEYS.map((k) => `${t(...NAMES[k])} ${w[k]}%`).join(", "));
   };
   const moveTo = (e) => {
@@ -114,23 +158,25 @@ function weightsPanel() {
   const save = h("button", { type: "button", class: "fw-btn", text: t("이대로 저장", "Save") });
   save.addEventListener("click", async () => {
     save.disabled = true;
-    const r = await send("PUT", "/weights", weightsAt(x, y));
+    const r = await send("PUT", "/weights", w);
     save.disabled = false;
     if (r.ok) { box.hidden = true; load(); }
   });
   box.replaceChildren(
     h("div", { class: "ph" }, h("h2", { text: t("무엇을 더 중요하게 볼까요?", "What matters most to you?") }),
       FW.weights_set ? h("button", { type: "button", class: "text-btn", text: t("닫기", "Close"), onclick: () => { box.hidden = true; } }) : null),
-    h("p", { class: "muted small", text: t("손잡이를 끌어 정합니다. 비중이 큰 칸이 바뀌면 알림이 뜨고, 작은 칸은 크게 바뀔 때만 뜹니다.",
-      "Drag the knob. Changes in heavier areas trigger alerts; lighter areas alert only on big changes.") }),
+    h("p", { class: "muted small", text: t("손잡이를 끌어 정하고, 숫자 칸에 직접 적어 세밀하게 고칠 수 있습니다. 비중이 큰 칸이 바뀌면 알림이 뜨고, 작은 칸은 크게 바뀔 때만 뜹니다.",
+      "Drag the knob, or type exact numbers. Changes in heavier areas trigger alerts; lighter areas alert only on big changes.") }),
     h("div", { class: "fw-joy" },
       h("div", { class: "fw-padwrap" }, h("span", { class: "fw-zone co", text: t("↖ 회사 중심", "↖ Company") }), h("span", { class: "fw-zone ch", text: t("차트 중심 ↘", "Chart ↘") }),
         dirLabel("fundamentals", "d-up"), dirLabel("momentum", "d-right"), dirLabel("trend", "d-down"), dirLabel("news", "d-left"), pad),
       h("div", { class: "fw-wlist" },
-        ...KEYS.map((k) => h("div", { class: "fw-wrow" }, h("span", { text: t(...NAMES[k]) }), h("span", { class: "fw-wbar" }, bars[k]), nums[k])),
+        ...KEYS.map((k) => h("div", { class: "fw-wrow" }, h("span", { text: t(...NAMES[k]) }), h("span", { class: "fw-wbar" }, bars[k]),
+          h("label", { class: "fw-wnum" }, nums[k], h("span", { text: "%" })))),
+        sumNote,
         h("div", { class: "fw-wact" },
           h("button", { type: "button", class: "text-btn", text: t("고르게", "Even"), onclick: () => { x = 0; y = 0; paint(); } }), save))));
-  paint();
+  paint(false);
   box.hidden = false;
 }
 

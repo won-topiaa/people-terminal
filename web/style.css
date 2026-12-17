@@ -1877,8 +1877,13 @@ html.watch-only:not(.disguise-on) body .app { display: block !important; }
 .fw-dir.d-left { left: 0; top: 50%; transform: translateY(-50%); }
 .fw-dir.d-right { right: 0; top: 50%; transform: translateY(-50%); }
 .fw-wlist { display: grid; gap: 10px; }
-.fw-wrow { display: grid; grid-template-columns: 70px minmax(0, 1fr) 42px; align-items: center; gap: 10px; font-size: 14px; }
-.fw-wrow b { text-align: right; font-family: var(--mono); }
+.fw-wrow { display: grid; grid-template-columns: 70px minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 14px; }
+.fw-wnum { display: inline-flex; align-items: center; gap: 3px; font: 700 14px var(--mono); }
+.fw-wnum input { width: 54px; height: 32px; padding: 0 6px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface);
+  color: var(--ink); font: 700 15px var(--mono); text-align: right; -moz-appearance: textfield; }
+.fw-wnum input::-webkit-inner-spin-button, .fw-wnum input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.fw-wnum input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fw-wsum { margin: 0; font-size: 12px; }
 .fw-wbar { display: block; height: 8px; border-radius: 4px; background: var(--band); overflow: hidden; }
 .fw-wbar i { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
 .fw-wbar.mini { width: 44px; height: 4px; margin-top: 3px; }
