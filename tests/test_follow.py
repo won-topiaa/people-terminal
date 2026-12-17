@@ -220,6 +220,18 @@ class WeightTest(unittest.TestCase):
         self.assertEqual(FW.change_score(secs, {"trend": 100, "momentum": 0, "fundamentals": 0, "news": 0}), 100)
         self.assertEqual(FW.change_score({"trend": {"status": "first"}}, FW.DEFAULT_WEIGHTS), 0)
 
+    def test_check_always_alerts_changed_follows_weights(self):
+        low = {"trend": 4, "momentum": 4, "fundamentals": 46, "news": 46}
+        changed = {"trend": {"status": "changed", "notes": [{"ko": "a"}]}}
+        check = {"trend": {"status": "check", "notes": [{"ko": "a"}, {"ko": "b"}]}}
+        self.assertTrue(FW.alerting(changed, FW.DEFAULT_WEIGHTS))
+        self.assertFalse(FW.alerting(changed, low))
+        self.assertTrue(FW.alerting(check, low))
+        self.assertTrue(FW.alerting({}, low, related=True))
+        self.assertEqual(FW.badge_count(check, {**low, "trend": 0}), 2)
+        self.assertEqual(FW.badge_count(changed, {**low, "trend": 0}), 0)
+        self.assertEqual(FW.badge_count(changed, low, related=True), 2)
+
 
 class ApiTest(CommunityCase):
     def setUp(self):
@@ -283,14 +295,14 @@ class ApiTest(CommunityCase):
         self.assertEqual(item["score"], 38)  # (25×2 + 25×1) / 2
         self.assertTrue(item["unread"])
         self.assertEqual(set(item["short"]), set(FW.KEYS))
-        # 회사 쪽만 보는 사람에게는 차트 변화로 알리지 않는다
+        # 회사 쪽만 보는 사람이라도 추세 '확인 필요'는 알린다(모멘텀 '달라짐'은 숫자에서 빠진다)
         r = self.client.put("/api/community/follow/weights", json={"trend": 0, "momentum": 0, "fundamentals": 1, "news": 1},
                             headers={"Origin": ORIGIN})
         self.assertEqual(r.json()["weights"], {"trend": 0, "momentum": 0, "fundamentals": 50, "news": 50})
         data = self.client.get("/api/community/follow").json()
         self.assertTrue(data["weights_set"])
-        self.assertEqual((data["holdings"][0]["score"], data["holdings"][0]["unread"]), (0, False))
-        self.assertEqual(self.client.get("/api/community/follow/alerts").json(), {"unread": 0, "changes": 0})
+        self.assertEqual((data["holdings"][0]["score"], data["holdings"][0]["unread"]), (0, True))
+        self.assertEqual(self.client.get("/api/community/follow/alerts").json(), {"unread": 1, "changes": 4})
         r = self.client.put("/api/community/follow/weights", json={"trend": 0, "momentum": 0, "fundamentals": 0, "news": 0},
                             headers={"Origin": ORIGIN})
         self.assertEqual(r.status_code, 400)

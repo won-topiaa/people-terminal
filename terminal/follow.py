@@ -531,8 +531,25 @@ KEYS = ("trend", "momentum", "fundamentals", "news")
 # 회원이 조이스틱으로 정하는 칸별 비중(%, 합 100). 정하기 전엔 고르게
 DEFAULT_WEIGHTS = {k: 25 for k in KEYS}
 # 변화 크기 = Σ 비중 × 수준(그대로 0 · 달라짐 1 · 확인 필요 2) ÷ 2 → 0~100. 이 값 이상이어야 알림(배지)
-# 고른 비중(25)이면 한 칸만 달라져도 12.5로 알린다. 비중을 낮춘 칸(예: 13)은 '확인 필요'일 때만 알린다
+# 고른 비중(25)이면 한 칸만 달라져도 12.5로 알린다. 비중을 낮춘 칸의 '달라짐'은 알리지 않을 수 있다.
+# '확인 필요'(120일선 이탈·목표가 크게 바뀜·중요 공시 등)는 비중과 상관없이 늘 알린다(사용자 결정 2026-12-17)
 ALERT_MIN = 10
+
+
+def alerting(sections: dict, weights: dict, related: bool = False) -> bool:
+    if related or any((sections.get(k) or {}).get("status") == "check" for k in KEYS):
+        return True
+    return change_score(sections, weights) >= ALERT_MIN
+
+
+def badge_count(sections: dict, weights: dict, related: bool = False) -> int:
+    """아이콘 위 숫자: 알릴 만한 바뀐 점 수('확인 필요' 칸은 늘, '달라짐' 칸은 비중이 있을 때만) + 산 이유 관련 소식."""
+    n = 0
+    for k in KEYS:
+        sec = sections.get(k) or {}
+        if sec.get("status") == "check" or (sec.get("status") == "changed" and weights.get(k, 0) > 0):
+            n += len(sec.get("notes") or [])
+    return n + bool(related)
 
 
 def change_score(sections: dict, weights: dict) -> int:
@@ -768,12 +785,10 @@ def _view(row: sqlite3.Row, db, weights: dict | None = None) -> dict:
                          (row["code"], thesis_key(row["thesis"]))).fetchone()
         th = json.loads(got[0]) if got else None
     score = change_score(check.get("sections") or {}, weights) if check else 0
-    unread = bool(check and check["date"] > (row["seen"] or "") and (score >= ALERT_MIN or (th or {}).get("related")))
+    related = bool((th or {}).get("related"))
+    unread = bool(check and check["date"] > (row["seen"] or "") and alerting(check.get("sections") or {}, weights, related))
     # 아이콘 위 숫자(카톡 배지처럼): 안 읽은 점검의 바뀐 점 수 + 산 이유 관련 소식
-    changes = 0
-    if unread:
-        changes = sum(len(sec["notes"]) for sec in (check.get("sections") or {}).values()
-                      if sec.get("status") in ("changed", "check")) + bool((th or {}).get("related"))
+    changes = badge_count(check.get("sections") or {}, weights, related) if unread else 0
     return {"code": row["code"], "name": row["name"], "nation": row["nation"], "thesis": row["thesis"],
             "created": row["created"], "unread": unread, "changes": changes, "score": score,
             "short": short(check) if check else None,

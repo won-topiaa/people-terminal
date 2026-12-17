@@ -165,8 +165,8 @@ function weightsPanel() {
   box.replaceChildren(
     h("div", { class: "ph" }, h("h2", { text: t("무엇을 더 중요하게 볼까요?", "What matters most to you?") }),
       FW.weights_set ? h("button", { type: "button", class: "text-btn", text: t("닫기", "Close"), onclick: () => { box.hidden = true; } }) : null),
-    h("p", { class: "muted small", text: t("손잡이를 끌어 정하고, 숫자 칸에 직접 적어 세밀하게 고칠 수 있습니다. 비중이 큰 칸이 바뀌면 알림이 뜨고, 작은 칸은 크게 바뀔 때만 뜹니다.",
-      "Drag the knob, or type exact numbers. Changes in heavier areas trigger alerts; lighter areas alert only on big changes.") }),
+    h("p", { class: "muted small", text: t("손잡이를 끌어 정하고, 숫자 칸에 직접 적어 세밀하게 고칠 수 있습니다. 비중이 큰 칸은 달라지기만 해도 알림이 뜹니다. '확인 필요'는 비중과 상관없이 늘 알립니다.",
+      "Drag the knob, or type exact numbers. Heavier areas alert on any change; 'Worth a look' always alerts, whatever the weight.") }),
     h("div", { class: "fw-joy" },
       h("div", { class: "fw-padwrap" }, h("span", { class: "fw-zone co", text: t("↖ 회사 중심", "↖ Company") }), h("span", { class: "fw-zone ch", text: t("차트 중심 ↘", "Chart ↘") }),
         dirLabel("fundamentals", "d-up"), dirLabel("momentum", "d-right"), dirLabel("trend", "d-down"), dirLabel("news", "d-left"), pad),
