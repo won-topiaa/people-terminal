@@ -451,6 +451,8 @@ const demoMove = (label, m) => h("span", { class: "demo-move" }, h("b", { text: 
 function renderDemo() {
   const card = $("#deskDemo");
   if (!DEMO || !card) return;
+  card.classList.remove("demo-skel");
+  card.removeAttribute("aria-busy");
   const top = DEMO.holdings.slice(0, 2), more = DEMO.holdings.length - top.length;
   const start = new Date(`${DEMO.start}T00:00:00`).toLocaleDateString(t("ko-KR", "en-US"), { year: "numeric", month: "short", day: "numeric" });
   card.classList.add("demo-on");
@@ -472,7 +474,16 @@ async function loadDemo() {
   try {
     const r = await getJSON(`${API}api/portfolio/demo`, { cache: "no-store" }, 20000);
     if (r.ok && r.data?.holdings?.length) { DEMO = r.data; keepJSON("demo", r.data); renderDemo(); }
-  } catch (_) { /* 원래 바로가기 문구 그대로 */ }
+  } catch (_) { /* 아래에서 바로가기로 */ }
+  if (!DEMO) demoShortcut();
+}
+// 데모 계좌를 못 받았으면(정적 호스팅·서버 오류) 자리 잡던 빈 카드를 걷고 원래 바로가기 문구로
+function demoShortcut() {
+  const card = $("#deskDemo");
+  if (!card?.classList.contains("demo-skel")) return;
+  card.classList.remove("demo-on", "demo-skel");
+  card.removeAttribute("aria-busy");
+  card.querySelectorAll(":scope > :is(.demo-head, .demo-value, .demo-moves, .spark, .demo-note)").forEach((e) => e.remove());
 }
 
 // ---------- 관심: 종목과 지표를 함께. 목록은 이 브라우저에만(localStorage). 종목 검색·시세는 서버가 있을 때만.
@@ -1671,6 +1682,7 @@ function renderPc(d) {
   renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
   if (!TOSS) $("#valueProp").append(dashViewControl());  // 칸 수는 모든 칸을 그린 뒤에 센다
   tabEmpty();
+  $("#board").classList.add("board-ready");  // 자리 잡던 칸 높이(style.css)를 푼다
   if (!watchOnly && !TRADE_HOME.asked) loadTradeHome();
 }
 function showPc() {
@@ -1710,7 +1722,7 @@ function showLoadState(stamp, message) {
   loadStamp = stamp;
   LOAD_MSG = message;
   $("#stamp").textContent = t(stamp);
-  if (!TOSS) $("#deskStatus").textContent = t(message);
+  if (!TOSS) { $("#deskStatus").textContent = t(message); $("#deskStatus").removeAttribute("data-pending"); }
   if (watchOnly) { $("#watchLoad").textContent = t(message); return; }
   if (typeof renderMobile === "function") renderMobile(null);
 }
@@ -1892,6 +1904,8 @@ if (watchOnly) refreshWatch();
 else if (!TOSS) renderWatch();
 // 아래 메뉴로 다른 페이지에 갔다 돌아왔으면, 그때 받아 둔 시세·데모 계좌부터 바로 그린다('저장된 자료'로 표시,
 // 실시간 점은 안 켠다). 새 자료는 늘 하던 대로 load()가 받아 다시 그린다. 이 뒤에 불리는 mobile.js·landing.js도 DATA로 그린다
+// 소개 줄(한국 시장을 3분 안에 · 무료 · 핵심만/모든 칸)은 자료와 상관없어 먼저 채운다(자료가 오며 줄이 생겨 판이 밀리지 않게)
+if (!TOSS && !watchOnly) $("#valueProp").replaceChildren(...valueHighlights(), dashViewControl());
 {
   const kept = keptJSON("terminal");
   if (kept && !DATA) render({ ...kept, stale: true }, false, true);

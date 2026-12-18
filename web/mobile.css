@@ -55,6 +55,7 @@
 .m-hello { padding: 10px 2px 14px; }
 .m-hello h1 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.15; }
 .m-hello p { margin: 4px 0 0; color: var(--m-sub); font-size: 14px; }
+.m-hello p:empty::before { content: "\00a0"; }  /* 날짜 전에도 한 줄 자리(화면 밀림 방지) */
 .m-body { display: grid; gap: 10px; }
 .m-settings { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .m-pages { display: flex; gap: 6px; margin-right: auto; }

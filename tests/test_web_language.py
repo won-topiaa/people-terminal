@@ -1242,6 +1242,31 @@ class WebLanguageTest(unittest.TestCase):
                 page.wait_for_url(SITE + "?view=terminal")
                 self.assertTrue(page.locator(menu).get_by_role("link", name="Investors").is_visible())
 
+    def test_dashboard_layout_does_not_jump_when_data_arrives(self):
+        # 자료가 오기 전 빈 카드·칸이 다 찬 모양과 같은 자리를 잡아, 자료가 와도 위쪽 칸이 밀리지 않는다(휴대폰·PC)
+        self.demo = DEMO_ACCOUNT
+        spots = ["#deskDemo", "#deskQuotes", ".desk-section-head", "#m .m-hello", ".board-head", "#valueProp", "#board"]
+        where = ("(s) => s.map(q => { const e = document.querySelector(q); if (!e) return null;"
+                 " const r = e.getBoundingClientRect(); return r.height ? [q, Math.round(r.top + scrollY), Math.round(r.height)] : null; })"
+                 ".filter(Boolean)")
+        for width, height in ((390, 844), (1440, 900)):
+            page = self.page.context.new_page()  # 폭마다 새 쪽(붙잡은 요청이 앞 쪽과 섞이지 않게)
+            self.addCleanup(page.close)
+            page.set_viewport_size({"width": width, "height": height})
+            held, released = [], []
+            page.route("**/api/**", lambda route: route.fallback() if released else held.append(route))
+            page.goto(SITE + "?view=terminal&lang=ko", wait_until="domcontentloaded")
+            page.wait_for_function("document.querySelector('#deskDemo.demo-skel')")
+            before = page.evaluate(where, spots)
+            released.append(True)
+            for route in held:
+                route.fallback()  # 붙잡아 둔 요청을 시험 서버(serve)로 보낸다
+            page.wait_for_function("!document.querySelector('#deskDemo.demo-skel') && document.querySelectorAll('#deskQuotes .tk:not(.tk-skel)').length")
+            after = page.evaluate(where, spots)
+            # 판(#board)은 칸이 차며 아래로 길어질 수 있다: 위치만 같으면 된다
+            self.assertEqual([x[:2] for x in before], [x[:2] for x in after], f"{width}px")
+            self.assertEqual([x for x in before if x[0] != "#board"], [x for x in after if x[0] != "#board"], f"{width}px")
+
     def test_phone_simple_view_defers_pc_panels_but_keeps_visitor_count(self):
         # 휴대폰 간단 화면은 숨은 PC 칸을 미루지만(pcStale), 누적 방문자 줄은 시세 응답으로 계속 채운다
         self.data = {**DATA, "visits": {"total": 1234, "today": 56}}

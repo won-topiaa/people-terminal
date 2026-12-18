@@ -54,14 +54,15 @@
     <a class="desk-about" href="./?view=about"><span data-l="ko">사이트 소개</span><span data-l="en">About this terminal</span> →</a>
   </header>
   <div class="desk-shortcuts">
-    <a class="desk-shortcut desk-demo" id="deskDemo" href="portfolio.html"><span class="desk-symbol" data-icon="briefcase"></span><span><b><span data-l="ko">데모 포트폴리오</span><span data-l="en">Demo portfolio</span></b>
-      <small><span data-l="ko">한국·미국 종목으로 과거 수익률 비교</span><span data-l="en">Backtest a basket of Korean and US stocks</span></small></span><i aria-hidden="true">→</i></a>
+    <!-- 데모 계좌 카드: 자료가 오기 전에도 같은 모양·크기의 빈 카드(demo-skel)로 자리를 잡아 둔다(화면 밀림 방지). 못 받으면 app.js가 원래 바로가기로 되돌린다 -->
+    <a class="desk-shortcut desk-demo demo-on demo-skel" id="deskDemo" href="portfolio.html" aria-busy="true"><span class="desk-symbol" data-icon="briefcase"></span><span><b><span data-l="ko">데모 포트폴리오</span><span data-l="en">Demo portfolio</span></b>
+      <small><span data-l="ko">한국·미국 종목으로 과거 수익률 비교</span><span data-l="en">Backtest a basket of Korean and US stocks</span></small></span><i aria-hidden="true">→</i><span class="demo-head"><span class="demo-logos" aria-hidden="true"><span class="demo-logo skel"></span><span class="demo-logo skel"></span></span><b class="demo-title"><span data-l="ko">데모 포트폴리오</span><span data-l="en">Demo portfolio</span></b></span><span class="demo-value" aria-hidden="true"><strong class="skel-t">US$000,000</strong><span class="skel-t">↗ 00.0%</span></span><span class="demo-moves" aria-hidden="true"><span class="demo-move"><b class="skel-t">1D</b><span class="skel-t">↗ US$0,000 (0.0%)</span></span><span class="demo-move"><b class="skel-t">3M</b><span class="skel-t">↘ US$00,000 (00.0%)</span></span></span><span class="spark skel" aria-hidden="true"><i></i></span><small class="demo-note skel-t" aria-hidden="true">&nbsp;</small></a>
     <a class="desk-shortcut" href="./?view=watchlist"><span class="desk-symbol" data-icon="star"></span><span><b><span data-l="ko">내 왓치리스트</span><span data-l="en">My watchlist</span></b>
       <small id="deskWatch"></small></span><i aria-hidden="true">→</i></a>
   </div>
   <div class="desk-section-head"><h2><span data-l="ko">시장 한눈에 보기</span><span data-l="en">Market snapshot</span></h2><span id="deskStamp"></span></div>
   <div id="deskQuotes"></div>
-  <p id="deskStatus" class="muted small" role="status">불러오는 중</p>
+  <p id="deskStatus" class="muted small" role="status" data-pending>불러오는 중</p>
 </section>
 <div class="app">
   <div class="main home-main">
@@ -121,7 +122,7 @@
     <!-- 보드 머리줄: 지금 브리핑 이름 · 주요 지수 칩 · 하루 노선과 시각 -->
     <div class="board-head">
       <p class="bh-title" id="boardTitle">브리핑</p>
-      <div class="bh-chips" id="tickers" aria-label="주요 지수"><span class="skel tk-skel"></span><span class="skel tk-skel"></span><span class="skel tk-skel"></span><span class="skel tk-skel"></span></div>
+      <div class="bh-chips" id="tickers" aria-label="주요 지수"><span class="tk tk-skel" aria-hidden="true"><b class="skel-t">KOSPI</b><strong class="tk-value skel-t">0,000.00</strong><span class="c skel-t">+0.00%</span><span class="spark skel"><i></i></span></span><span class="tk tk-skel" aria-hidden="true"><b class="skel-t">KOSPI</b><strong class="tk-value skel-t">0,000.00</strong><span class="c skel-t">+0.00%</span><span class="spark skel"><i></i></span></span><span class="tk tk-skel" aria-hidden="true"><b class="skel-t">KOSPI</b><strong class="tk-value skel-t">0,000.00</strong><span class="c skel-t">+0.00%</span><span class="spark skel"><i></i></span></span><span class="tk tk-skel" aria-hidden="true"><b class="skel-t">KOSPI</b><strong class="tk-value skel-t">0,000.00</strong><span class="c skel-t">+0.00%</span><span class="spark skel"><i></i></span></span></div>
       <div class="bh-right">
         <ol class="line" id="line" aria-label="하루 브리핑 노선">
           <li data-mode="MORNING"><span class="stop"></span><b>출근</b><small>06:30</small></li>

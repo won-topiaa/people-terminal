@@ -341,7 +341,9 @@ html.disguise-on .ask-widget { display: none; }
 .home-nav { display: none; }
 @media (min-width: 820px) {
   .home-main { display: grid; grid-template-columns: 148px minmax(0, 1fr);
-    grid-template-areas: "top top" "nav heading" "nav summary" "nav board"; }
+    grid-template-areas: "top top" "nav heading" "nav summary" "nav board";
+    /* 왼쪽 메뉴가 판보다 길 때(자료 전) 남는 높이는 판 줄로만: 머리줄·소개 줄이 늘었다 줄며 판이 밀리지 않게 */
+    grid-template-rows: auto auto auto 1fr; }
   .home-main > .topbar { grid-area: top; }
   .home-main > .board-head { grid-area: heading; }
   .home-main > .value-prop { grid-area: summary; }
@@ -1316,8 +1318,22 @@ html.landing-on.workspace .landing { bottom: var(--ws-bottom, 0px); }
 #screenQuery { scroll-margin-top: calc(var(--top-h) + 32px); }
 #deskQuotes .tk-value { font: 650 clamp(15px, 1.3vw, 19px)/1.45 var(--font); letter-spacing: -.02em; }
 #deskQuotes .spark { width: 100%; height: 22px; margin: 4px 0 0; }
-#deskQuotes .spark:empty { display: none; }
+#deskQuotes .spark:empty { visibility: hidden; }  /* 작은 그래프가 없어도 자리는 둔다(빈 카드와 높이가 같아 밀리지 않게) */
 #deskStatus:empty { display: none; }
+/* 첫 자료 전 PC 칸: 대개 다 찬 칸 높이쯤으로 잡아 둔다. 자료가 와서 칸이 자라도 화면 안의 다른 칸이 밀려 내려가지 않게
+   (첫 화면엔 맨 윗줄 칸의 윗부분만 보이고 그 아래 칸은 처음부터 화면 밖). app.js renderPc가 board-ready를 붙인다 */
+#board:not(.board-ready) .panel:not([hidden]) { min-height: 320px; }
+/* 자료가 와야 켜지는 핵심 칸(금리·공포탐욕·관심·외국인 등)도 그 자리를 미리 잡는다(나중에 끼어들며 옆 칸을 밀지 않게) */
+#board:not(.board-ready) .panel.core[hidden] { display: block !important; min-height: 320px; }
+/* 칸 제목 밑 날짜 줄(…KST 작성)도 자료 전부터 한 줄 자리(.data-time과 같은 높이) */
+#board:not(.board-ready) .card-date:empty { padding: 0 14px 4px; }
+#board:not(.board-ready) .card-date:empty::before { content: "\00a0"; display: block; font: 400 11px/1.45 var(--font); }
+/* 화면 밀림 방지: 처음 '불러오는 중'은 읽어 주기만 하고 자리를 차지하지 않는다(시세 자리는 빈 카드가 잡는다). 오류 문구는 app.js가 data-pending을 지워 보인다 */
+#deskStatus[data-pending] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* 자료 전 빈 카드: 진짜 카드와 같은 줄·글자 크기로 만들고 글자만 투명하게(높이가 같아 자료가 와도 안 밀린다) */
+.skel-t { color: transparent !important; background: var(--hover); border-radius: 6px; }
+#deskQuotes .tk-skel { width: auto; height: auto; }
+.desk-demo.demo-skel > :is(.desk-symbol, span:not([class]), i) { display: none; }
 .workspace:not(.watch-only) .home-main { max-width: 1480px; margin: auto; }
 .workspace .board-head { flex-wrap: wrap; }
 .workspace .board-head .bh-right { flex-wrap: wrap; }
