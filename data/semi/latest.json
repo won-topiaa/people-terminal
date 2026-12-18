@@ -1,8 +1,8 @@
 {
  "version": 2,
- "score": 32,
+ "score": 31,
  "band": "공포",
- "change": 0.9,
+ "change": -0.3,
  "spark": [
   51.8,
   50.9,
@@ -63,7 +63,7 @@
   22.0,
   24.8,
   31.3,
-  32.2
+  31.0
  ],
  "as_of": "20261218",
  "markets": [
@@ -231,33 +231,33 @@
    "name": "국내 · KODEX 반도체",
    "url": "https://m.stock.naver.com/domestic/stock/091160/total",
    "date": "20261218",
-   "score": 35,
+   "score": 33,
    "band": "공포",
-   "change": 1.8,
+   "change": -0.6,
    "groups": [
     {
      "key": "trend",
      "name": "추세",
-     "score": 20,
+     "score": 19,
      "weight": 1.0,
      "items": [
       {
        "key": "mom",
        "name": "125일 평균 대비",
-       "value": "-22.2%",
-       "score": 7
+       "value": "-23.6%",
+       "score": 5
       },
       {
        "key": "dd",
        "name": "1년 고점 대비",
-       "value": "-50.4%",
-       "score": 3
+       "value": "-51.3%",
+       "score": 2
       },
       {
        "key": "rsi",
        "name": "RSI(14일)",
-       "value": "51",
-       "score": 51
+       "value": "49",
+       "score": 49
       }
      ]
     },
@@ -270,7 +270,7 @@
       {
        "key": "rv",
        "name": "20일 변동성(낮을수록 탐욕)",
-       "value": "72%",
+       "value": "73%",
        "score": 16
       }
      ]
@@ -278,14 +278,14 @@
     {
      "key": "breadth",
      "name": "종목 폭",
-     "score": 31,
+     "score": 25,
      "weight": 1.0,
      "items": [
       {
        "key": "breadth",
        "name": "50일선 위 종목 비율",
-       "value": "12%",
-       "score": 12
+       "value": "0%",
+       "score": 0
       },
       {
        "key": "strength",
@@ -298,20 +298,20 @@
     {
      "key": "flow",
      "name": "자금 흐름",
-     "score": 42,
+     "score": 39,
      "weight": 1.0,
      "items": [
       {
        "key": "rs",
        "name": "상대 강도(60일)",
-       "value": "-4.5%",
-       "score": 28
+       "value": "-5.5%",
+       "score": 25
       },
       {
        "key": "upratio",
        "name": "오른 날 거래대금 비중(20일)",
-       "value": "56%",
-       "score": 61
+       "value": "55%",
+       "score": 55
       },
       {
        "key": "foreign",
@@ -396,9 +396,9 @@
     31.0,
     31.3,
     33.6,
-    35.3
+    33.0
    ]
   }
  ],
- "generated_at": "2026-12-18T10:43:10+09:00"
+ "generated_at": "2026-12-18T23:26:19+09:00"
 }
