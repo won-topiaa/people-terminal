@@ -1,6 +1,6 @@
 # Workers Terminal
 
-> Korean and global market data and research.
+> Korean and global market data and research. Free to use, with no sign-up, login or paid plan (Google sign-in is only needed to post in Community).
 
 - [Data for agents](https://workersterminal.com/agent-data): crawlable, linked snapshots explicitly cleared for redistribution.
 - [Korea market guide](https://workersterminal.com/guide.html?lang=en): introduction to Korean market rules.

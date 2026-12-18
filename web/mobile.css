@@ -70,6 +70,7 @@
 .m-temp { display: flex; align-items: center; gap: 14px; }
 /* 숫자는 옆 글씨와 비율이 맞게(64px는 설명 글씨의 5배라 혼자 튀었다), 칩은 한 줄로 작게·글씨는 크게 */
 .m-num { font: 600 46px/1 var(--mono); letter-spacing: -0.05em; }
+.m-num.pending { font: 600 18px/1.3 var(--font); letter-spacing: -0.01em; color: var(--muted); }
 .m-temp > div { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
 .m-temp .m-tags { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; }
 .m-temp .m-band { padding: 1px 8px; font-size: 14px; }

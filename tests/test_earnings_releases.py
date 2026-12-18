@@ -58,6 +58,24 @@ class EarningsReleasesTest(unittest.TestCase):
         self.assertEqual(result["items"], [cached])
         self.assertEqual(result["errors"], ["NVDA: OSError"])
 
+    def test_us_materials_get_korean_once_and_keep_it_on_refetch(self):
+        us = {"id": "https://example.org/mu", "date": "2026-12-13", "country": "US", "corp": "마이크론",
+              "title": "Micron reports record results", "summary_en": "Revenue rose.", "summary_ko": None}
+        kr = {"id": "20261213000001", "country": "KR", "summary_ko": "매출 10조 원"}
+        batch = er.EarningsKoBatch(items=[er.EarningsKo(id=0, title_ko="마이크론, 사상 최대 실적",
+                                                         summary_ko="매출이 늘었습니다.")])
+        with patch.object(er.ai, "enabled", return_value=True), \
+                patch.object(er.ai, "structured", return_value=batch) as call:
+            first = er.translate([us, kr], [])
+            again = er.translate([us, kr], first)
+        self.assertEqual(call.call_count, 1)
+        self.assertEqual(first[0]["title_ko"], "마이크론, 사상 최대 실적")
+        self.assertEqual(again[0]["summary_ko"], "매출이 늘었습니다.")
+        self.assertEqual(again[1], kr)
+        with patch.object(er.ai, "enabled", return_value=True), \
+                patch.object(er.ai, "structured", side_effect=RuntimeError("quota")):
+            self.assertIsNone(er.translate([us], [])[0]["summary_ko"])
+
     def test_api_does_not_depend_on_market_snapshot(self):
         import server
         payload = {"now": NOW.isoformat(), "items": [], "errors": ["partial"]}

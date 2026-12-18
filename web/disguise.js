@@ -69,7 +69,7 @@ function sections(d) {
   const out = [];
   const c = cellOf;
 
-  const sum = [[c(t("기준")), c(`${day} ${hm(d.now)}`)], [c(t("시장 온도")), c(`${temp.score ?? "-"} / 100 (${t(b.label || "-")})`)],
+  const sum = [[c(t("기준")), c(`${day} ${hm(d.now)}`)], [c(t("시장 온도")), c(temp.score == null ? pendingText() : `${temp.score} / 100 (${t(b.label || "-")})`)],
     ...briefLines(b).list.map((l, i) => [c(t(`요약 ${i + 1}`, `Summary ${i + 1}`)), c(l)])];
   const week = d.mode === "WEEKEND" ? ((d.week || {}).indices || []) : [];
   if (week.length) sum.push([c(t("이번 주")), c(week.map((q) => `${t(q.name)} ${pct(q.change_pct)}`).join(" · "))]);
@@ -94,7 +94,7 @@ function sections(d) {
     gz.push([c(t("반도체 공포탐욕")), c(t("합계")), c(sm.score), c(t(sm.band)), c(sgn(sm.change), tone(sm.change))]);
     sm.markets.forEach((m) => gz.push([c(t("반도체 공포탐욕")), c(t(m.key === "US" ? "미국" : "국내")), c(m.score), c(t(m.band)), c(sgn(m.change), tone(m.change))]));
   }
-  gz.push([c(t("시장 온도")), c(t("종합", "Overall")), c(temp.score ?? "-"), c(t(b.label || "-")), c("")]);
+  gz.push([c(t("시장 온도")), c(t("종합", "Overall")), c(temp.score ?? pendingText()), c(t(b.label || "-")), c("")]);
   out.push({ id: "mood", name: t("지표", "Indicators"), sender: t("지표 모니터링", "Indicator Monitoring"), subject: t("지표 점검 결과 공유", "Indicator check results"),
     title: t("심리 지표", "Sentiment indicators"), head: [t("구분", "Category"), t("항목", "Item"), t("점수", "Score"), t("구간", "Zone"), t("전일", "1D")],
     widths: [130, 140, 70, 100, 70], rows: gz });

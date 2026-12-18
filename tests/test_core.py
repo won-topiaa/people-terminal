@@ -3275,11 +3275,12 @@ class ThirdTierTest(unittest.TestCase):
         self.assertIn("한국·미국 주식, 한눈에.", ko)
         self.assertIn('og:locale" content="ko_KR"', ko)
         self.assertIn('og:image" content="https://workersterminal.com/og-image.png"', ko)
-        for name in ("etf.html", "discover.html", "groups.html", "community.html", "guide.html"):
+        for name in sorted(server.EN_META):
             page = server.page_html(name, "en")
             self.assertIn('<html lang="en">', page, name)
-            self.assertIn("Worker&#x27;s Terminal</title>", page, name)
-            self.assertIn('summary_large_image', page, name)
+            if name in ("etf.html", "discover.html", "groups.html", "community.html", "guide.html"):
+                self.assertIn("Worker&#x27;s Terminal</title>", page, name)
+                self.assertIn('summary_large_image', page, name)
             self.assertNotRegex(page, r'<meta (name="description"|property="og:(title|description)") content="[^"]*[가-힣]', name)
             # 자바스크립트를 안 돌리는 크롤러가 보는 본문 첫 문구도 영어(한국어 원문은 data-ko, 영문 짝이 있는 data-l="ko"는 그대로)
             body = re.sub(r'<script.*?</script>|<(\w+)[^>]*(data-l="ko"|lang="ko")[^>]*>.*?</\1>', '', page[page.index('<body'):], flags=re.S)
@@ -3292,6 +3293,35 @@ class ThirdTierTest(unittest.TestCase):
         self.assertIn("<title>Stocks on-chain", server.page_html("onchain.html", "en"))
         stock = server.page_html("stock.html", "en", "005930")
         self.assertIn('<link rel="canonical" href="https://workersterminal.com/stock.html?code=005930&amp;lang=en">', stock)
+
+    def test_korean_choice_cookie_serves_korean_first_html(self):
+        from fastapi.testclient import TestClient
+        import server
+        client = TestClient(server.app)
+        plain = client.get("/")
+        self.assertIn('<html lang="en">', plain.text)
+        self.assertIn("Cookie", plain.headers["vary"])
+        ko = client.get("/", cookies={"pt_lang": "ko"}).text
+        self.assertIn('<html lang="ko">', ko)
+        self.assertIn(">한국·미국 주식, 한눈에.<", ko)
+        self.assertIn('<link rel="canonical" href="https://workersterminal.com/">', ko)  # 정식 주소는 쿠키와 상관없이 같다
+        self.assertIn('<html lang="en">', client.get("/?lang=en", cookies={"pt_lang": "ko"}).text)  # 주소의 lang이 이긴다
+        self.assertIn('<html lang="ko">', client.get("/research.html", cookies={"pt_lang": "ko"}).text)
+        self.assertIn('<html lang="en">', client.get("/research.html", cookies={"pt_lang": "xx"}).text)
+        # 쿠키가 아직 없는 사람: 기억한 언어와 HTML 언어가 다르면 i18n.js가 칠할 때까지 가린다(실패해도 1.5초 뒤 보임)
+        self.assertIn("lang-swap", plain.text[:plain.text.index("</head>")])
+        self.assertIn('pt_lang=', plain.text)
+        self.assertNotIn("lang-swap", server.page_html("korean-stocks.html"))  # i18n.js가 없는 쪽은 가리지 않는다
+
+    def test_free_access_is_stated_for_people_and_crawlers(self):
+        import server
+        en = server.page_html("index.html")
+        self.assertRegex(en, r'<meta name="description" content="A free [^"]*no sign-up required')
+        self.assertIn("100% free · No sign-up or login required", en)
+        ko = server.page_html("index.html", "ko")
+        self.assertRegex(ko, r'<meta name="description" content="100% 무료·회원가입 없이')
+        self.assertIn("100% 무료 · 회원가입·로그인 없이 바로 이용", ko)
+        self.assertIn("100% 무료 · 가입·로그인 없이 모든 화면 이용", ko)  # 대시보드 머리말에도
 
     def test_sitemap_lists_every_language_of_public_pages(self):
         import re

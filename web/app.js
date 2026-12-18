@@ -43,6 +43,7 @@ const briefAi = (b) => (briefLines(b).lang === "en" && language === "en" ? b.lin
 function valueHighlights() {
   return [
     h("strong", { text: t("한국 시장을 3분 안에", "Korea's market in three minutes") }),
+    h("b", { class: "free-badge", text: t("100% 무료 · 가입 없이 이용", "100% free · No sign-up") }),
     ...[t("달러 기준 한국 증시", "Korean stocks in USD"),
       t("외국인 투자자 수급", "Foreign investor flows"),
       t("한·영 시장 브리핑", "English market briefing")].map((text) => h("span", { text })),
@@ -118,7 +119,9 @@ function renderBrief(d) {
   $("#urgent").hidden = !urgent;
   if (urgent) $("#urgent").textContent = language === "ko" ? b.reason : b.reason_en || "Alert";
   $("#aiChip").hidden = !briefAi(b);
-  $("#tempScore").textContent = temp.score ?? "--";
+  // 점수가 아직 없으면 '-- /100' 대신 '업데이트 예정'(style.css .score[data-state])
+  $("#tempScore").parentElement.dataset.state = temp.score == null ? "pending" : "ready";
+  $("#tempScore").textContent = temp.score ?? pendingText();
   $("#tempBand").textContent = t(b.label || "-");
   $("#tempBand").className = `band-chip ${TEMP_TONE[b.label] || "flat"}`;
   panelTime("#briefDate", b.at, "작성");
@@ -533,7 +536,7 @@ function indView(id, d) {
   if (fi) return { value: String(fi.score), chg: fi.band, tone: TEMP_TONE[fi.band] || "flat", spark: fi.spark, url: F.url, at: id === "fg_cnn" ? fi.fg_date : F.as_of };
   const SM = L.semi, si = SM && { semi: SM, semi_us: SM.markets[0], semi_kr: SM.markets[1] }[id];
   if (si) return { value: String(si.score), chg: si.band, tone: TEMP_TONE[si.band] || "flat", spark: si.spark, url: si.url, at: si.date || si.as_of };
-  if (id === "temp") { const b = d.briefing || {}, t = b.temperature || {}; return { value: String(t.score ?? "-"), chg: b.label || "", tone: TEMP_TONE[b.label] || "flat", at: b.at }; }
+  if (id === "temp") { const b = d.briefing || {}, t = b.temperature || {}; return { value: t.score == null ? pendingText() : String(t.score), chg: b.label || "", tone: TEMP_TONE[b.label] || "flat", at: b.at }; }
   if (id === "apt" && L.house) { const s = L.house.seoul; return { value: String(Math.round(s.score)), chg: s.band, tone: APT_TONE[s.band_key] || "flat", url: L.house.url, at: L.house.month }; }
   return none;
 }

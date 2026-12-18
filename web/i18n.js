@@ -32,7 +32,8 @@ const EN_COPY = {
   "한국은행 ECOS": "Bank of Korea ECOS",
   "기준월과 원출처를 함께 인용하세요. 최신 관측은 이후 수정될 수 있습니다. 이 자료는 투자 조언이 아닙니다.":
     "Cite the observation month and original source. The latest observation may be revised. This is not investment advice.",
-  "관련 페이지": "Related pages",
+  "관련 페이지": "Related pages", "한국 · 반도체 · 월별 자료": "Korea · Semiconductors · Monthly data",
+  "한국 산업·교역·반도체 자료": "Korean industry, trade and semiconductor data", "관세청": "Korea Customs Service",
   "더 보기": "More",
   "대시보드 카테고리": "Dashboard categories", "세계 유동성": "Global liquidity", "투자자": "Investors",
   "이름 또는 티커 검색": "Search by name or ticker",
@@ -43,7 +44,8 @@ const EN_COPY = {
   "회사용 화면": "Office view", "엑셀": "Sheet", "메일": "Mail",
   "누르면 업무 화면처럼 바뀝니다. ` 키(숫자 1 왼쪽)로 터미널과 오갑니다": "Switch to an office-style view. Press ` (left of 1) to go back and forth.",
   "하루 브리핑 노선": "Daily briefing schedule (KST)", "출근": "Pre-open", "장중": "Live", "퇴근": "Close",
-  "출퇴근 3분 브리핑": "Three-minute market briefing", "불러오는 중": "Loading…", "아직 자료가 없습니다.": "No data yet.",
+  "출퇴근 3분 브리핑": "Three-minute market briefing", "불러오는 중": "Loading…", "불러오는 중…": "Loading…",
+  "업데이트 예정": "Pending update", "이 탭의 자료는 다음 업데이트 때 채워집니다.": "This tab fills in at the next data update.",
   "AI 요약": "AI summary", "AI 번역": "AI translation", "시장 온도": "Market temperature", "온도 계산법": "How the score is calculated",
   "공포": "Fear", "탐욕": "Greed", "중립": "Neutral", "극단적 공포": "Extreme fear", "극단적 탐욕": "Extreme greed",
   "이번 주": "This week", "미국장": "US market", "시장 현황": "Market overview", "코스피 전망": "KOSPI outlook", "국내": "Korea", "미국": "US", "수급": "Investor flows",
@@ -154,6 +156,9 @@ const EN_COPY = {
   "테마 지도": "Korea themes", "1주": "1W", "테마 값 = 대표 종목 등락의 평균 · 네이버 증권": "Theme value = average move of its representative stocks · Naver Finance",
   "한국 시장 101": "Korea 101", "대형주 목록": "Top Korean stocks", "그룹 지도": "Groups", "테마": "Themes",
   "달러로 본 지수": "Indices in US dollars", "외국인 순매수·순매도": "Foreign buying & selling",
+  "90일": "90 days", "180일": "180 days", "365일": "365 days", "730일": "730 days", "1095일": "1095 days", "상승": "Up", "하락": "Down",
+  "주주환원 발표": "Shareholder-return announcements", "순매수": "Net buying", "순매도": "Net selling", "증권사 목표주가": "Analyst price targets",
+  "기간별 평가액": "Value over time", "종목 이름 또는 티커 검색": "Search for a company or ticker", "정치·정책 분류": "Issue types",
   "코스피 ETF": "KOSPI ETF", "코스닥 ETF": "KOSDAQ ETF", "ETF": "ETF", "지표": "Indicator",
 };
 
@@ -170,10 +175,18 @@ let language = window.PT_TOSS ? "ko" : "en";
   } else if (stored === "en" || stored === "ko") language = stored;
 })();
 document.documentElement.lang = language;
+// 서버가 다음 화면부터 첫 HTML을 이 언어로 주게 쿠키에도 적는다(server.py localize). 토스 미니앱은 서버 HTML을 안 쓴다
+function rememberLanguage() {
+  if (window.PT_TOSS) return;
+  try { document.cookie = `pt_lang=${language};path=/;max-age=31536000;samesite=lax`; } catch (_) { /* 쿠키 없이도 화면은 바뀐다 */ }
+}
+try { if (new URLSearchParams(location.search).get("lang") || localStorage.getItem("pt.lang")) rememberLanguage(); } catch (_) { /* 저장소 없음 */ }
 const englishCopy = (ko) => Object.hasOwn(EN_COPY, ko) ? EN_COPY[ko] : ko;
 const t = (ko, en = englishCopy(ko)) => language === "en" ? en : ko;
 // 서버가 영어판(…_en)을 같이 주는 글(브리핑·이슈·일정 설명): 영어 화면이면 영어판, 없으면 한국어 원문.
 // langOf는 그 글의 lang 속성(읽어 주기·글꼴이 맞게)
+// 아직 수집 전인 점수(시장 온도 등): '-- /100' 대신 뜻이 분명한 말
+const pendingText = () => t("업데이트 예정", "Pending update");
 const enOr = (ko, en) => (language === "en" && en ? en : ko);
 const langOf = (ko, en) => (language === "en" && en ? "en" : "ko");
 // 종목·ETF 이름: 영어 화면이면 서버의 name_en(서버도 모르면 한국어 이름 그대로)
@@ -197,7 +210,9 @@ function bindStaticCopy(root) {
   const setters = [];
   // 서버가 영어로 바꿔 보낸 첫 문구(원문은 data-ko·data-ko-<속성>): 한국어를 고르면 원문으로 되돌린다
   for (const el of root.querySelectorAll("[data-ko]")) {
-    const node = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.data.trim());
+    // 서버가 옮긴 글 마디(번역표의 영어와 같은 것). 앞에 ': ' 같은 다른 글 마디가 있어도 그걸 고르지 않는다
+    const texts = [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE && n.data.trim());
+    const node = texts.find((n) => n.data.trim() === englishCopy(el.dataset.ko).trim()) || texts[0];
     if (!node) continue;
     const en = node.data, ko = en.replace(en.trim(), el.dataset.ko);
     setters.push(() => { node.data = language === "en" ? en : ko; });
@@ -224,6 +239,10 @@ function bindStaticCopy(root) {
   document.addEventListener("pt:language", paint);
 }
 bindStaticCopy(document.body);
+// server.py LANG_GUARD가 다른 언어 HTML을 가려 두었다면, 각 쪽 js가 첫 문구를 다 칠한 뒤(DOMContentLoaded) 보인다
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", () => document.documentElement.classList.remove("lang-swap"));
+} else document.documentElement.classList.remove("lang-swap");
 
 function initLanguage(btn) {
   const paint = () => {
@@ -237,6 +256,7 @@ function initLanguage(btn) {
     language = t("en", "ko");
     document.documentElement.lang = language;
     try { localStorage.setItem("pt.lang", language); } catch (_) { /* still works for this page */ }
+    rememberLanguage();
     document.dispatchEvent(new Event("pt:language"));
     if (focused && document.activeElement !== btn) btn.focus({ preventScroll: true });
   });

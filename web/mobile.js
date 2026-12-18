@@ -139,9 +139,9 @@ function mToday(d) {
 
   out.push(h("div", { class: "value-prop" }, ...valueHighlights()));
   out.push(h("article", { class: "m-card m-hero" },
-    h("div", { class: "m-temp" }, h("span", { class: "m-num", text: temp.score ?? "--" }),
+    h("div", { class: "m-temp" }, h("span", { class: `m-num${temp.score == null ? " pending" : ""}`, text: temp.score ?? pendingText() }),
       h("div", null, h("div", { class: "m-tags" }, mBand(b.label), briefAi(b) ? mAi("AI 요약") : null), h("small", { text: t("시장 온도 · 100점 만점") }), dataTime(b.at, "작성"))),
-    h("div", { class: "m-bar", "aria-hidden": "true" }, h("span", { style: `left:${temp.score ?? 50}%` })),
+    temp.score == null ? null : h("div", { class: "m-bar", "aria-hidden": "true" }, h("span", { style: `left:${temp.score}%` })),
     change ? h("p", { class: "brief-change", text: change }) : null,
     language === "en" && lines.lang === "ko" && lines.list.length ? h("small", { text: "Briefing in Korean" }) : null,
     h("ol", { class: "m-lines", lang: lines.lang }, lines.list.map((l) => h("li", { text: l }))),
@@ -265,7 +265,7 @@ function mMarket(d) {
     if (sm) rows.push(mRow("반도체 공포탐욕", "합계", String(sm.score), mBand(sm.band), null, "semi", sm.as_of),
       ...sm.markets.map((m) => mRow("반도체 공포탐욕", m.key === "US" ? "미국" : "국내", String(m.score), mBand(m.band), null, m.key === "US" ? "semi_us" : "semi_kr", m.date)));
     const t = (d.briefing || {}).temperature || {};
-    rows.push(mRow("시장 온도", "이 터미널", String(t.score ?? "-"), mBand(d.briefing.label), null, "temp", d.briefing.at));
+    rows.push(mRow("시장 온도", "이 터미널", t.score == null ? pendingText() : String(t.score), mBand(d.briefing.label), null, "temp", d.briefing.at));
     out.push(h("article", { class: "m-card" }, mHead("투자 심리"), h("div", { class: "m-list" }, rows)));
   }
   if (show("credit") && (d.retail || c === "credit")) out.push(h("article", { class: "m-card" }, mHead("주식시장 신용"),

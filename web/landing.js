@@ -68,11 +68,13 @@ function renderLanding(d) {
 
   const kospi = (d.flows || []).find((f) => f.market === "KOSPI");
   const filings = (d.filings?.items || []).length;
+  const freeNote = $("#lpFoot .lp-free-note");  // 무료·무가입 안내는 시세가 바뀌어도 늘 남긴다
   $("#lpFoot").replaceChildren(...[
     filings ? h("span", { text: t(`최근 7일 주요 공시 ${filings}${filings >= 30 ? "+" : ""}건, 원문 링크 포함`,
       `${filings}${filings >= 30 ? "+" : ""} key filings in the last 7 days, linked to the source`) }) : null,
     kospi ? h("span", { text: t(`${kospi.date} 코스피 외국인 ${eok(kospi.foreign)} · 상승 ${kospi.rise} · 하락 ${kospi.fall}종목`,
       `${kospi.date} KOSPI foreign ${eok(kospi.foreign)} · ${kospi.rise} up · ${kospi.fall} down`) }) : null,
+    freeNote,
   ].filter(Boolean));
 }
 

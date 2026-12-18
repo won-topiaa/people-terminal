@@ -395,3 +395,28 @@ function shareButton(opts, { label = "이 화면 공유", labelEn = "Share this 
   btn.id = "shareBtn";
   right.insertBefore(btn, right.querySelector("#themeBtn"));
 })();
+
+// ---------- '불러오는 중' 표시: 글자만 있으면 멈춘 화면처럼 보여, 그 글이 있는 동안만 data-loading을 붙인다
+// (style.css의 도는 표시 + aria-busy). 각 쪽 js가 글을 바꾸면 저절로 빠진다. 바뀐 곳만 보므로 1분 갱신에도 가볍다
+const LOADING_TEXT = /^(?:불러오는 중|Loading|데이터 모으는 중|Collecting data|Collecting market data)(?:…|\.\.\.)?$/;
+function markLoading(el) {
+  if (!el || el.nodeType !== 1) return;
+  const busy = !el.childElementCount && LOADING_TEXT.test(el.textContent.trim());
+  if (busy === el.hasAttribute("data-loading")) return;
+  el.toggleAttribute("data-loading", busy);
+  if (busy) el.setAttribute("aria-busy", "true"); else el.removeAttribute("aria-busy");
+}
+function markLoadingIn(root) {
+  if (root.nodeType === 3) return markLoading(root.parentElement);
+  if (root.nodeType !== 1) return;
+  markLoading(root);
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) if (walk.currentNode.length < 40) markLoading(walk.currentNode.parentElement);
+}
+markLoadingIn(document.body);
+new MutationObserver((records) => {
+  for (const r of records) {
+    if (r.type === "characterData") markLoading(r.target.parentElement);
+    else { markLoading(r.target); r.addedNodes.forEach(markLoadingIn); }
+  }
+}).observe(document.body, { childList: true, subtree: true, characterData: true });

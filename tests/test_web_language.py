@@ -468,6 +468,27 @@ class WebLanguageTest(unittest.TestCase):
         dialog.get_by_role("button", name="닫기", exact=True).click()
         self.assertEqual(dialog.count(), 0)
 
+    def test_us_earnings_alert_stays_korean_in_korean_view(self):
+        self.data = None
+        base = {"title": "Micron Reports Record Results", "summary_en": "Revenue rose to $13.6 billion.",
+                "country": "US", "source": "Yahoo Finance RSS", "url": "https://example.org/mu"}
+        items = [{"id": "mu", "date": "2026-11-24", "corp": "마이크론", "corp_en": "Micron", "country": "US",
+                  "materials": [{**base, "title_ko": "마이크론, 사상 최대 실적", "summary_ko": "매출이 136억 달러로 늘었습니다."}]},
+                 {"id": "nvda", "date": "2026-11-24", "corp": "엔비디아", "corp_en": "Nvidia", "country": "US",
+                  "materials": [{**base, "id": "x", "title": "Nvidia reports results"}]}]
+        self.page.route("**/api/earnings-releases", lambda route: route.fulfill(json={"now": NOW, "items": items}))
+        page = self.page
+        page.goto(SITE + "groups.html?lang=ko")
+        dialog = page.locator("#economicAlert")
+        dialog.wait_for(state="visible")
+        self.assertIn("마이크론, 사상 최대 실적", dialog.inner_text())
+        self.assertNotIn("Revenue", dialog.inner_text())
+        page.keyboard.press("Escape")
+        self.assertIn("엔비디아 실적 자료", dialog.inner_text())
+        self.assertIn("한국어 요약을 준비하고 있습니다", dialog.inner_text())
+        self.assertFalse(dialog.locator("details p").is_visible())  # 영어 원문은 접혀 있다
+        self.assertNotIn("Nvidia reports", dialog.inner_text())
+
     def test_indicator_popularity_requires_opt_in_and_removes_record(self):
         requests = []
         def popularity(route):

@@ -8,7 +8,11 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from typing import List
 
+from pydantic import BaseModel, Field
+
+from . import ai
 from . import earnings as E
 from . import filings as F
 from . import sources as S
@@ -55,6 +59,51 @@ def pick_us(ticker, rows, now):
     return out
 
 
+class EarningsKo(BaseModel):
+    id: int = Field(description="자료 번호")
+    title_ko: str = Field(description="한국어 제목. 40자 이내. 원문 제목에 없는 사실은 쓰지 않는다")
+    summary_ko: str = Field(description="한국어 한두 문장 요약(80자 이내, 합니다체). 주어진 제목·요약에 있는 내용만")
+
+
+class EarningsKoBatch(BaseModel):
+    items: List[EarningsKo] = Field(description="받은 자료마다 하나씩")
+
+
+def translate(rows, previous):
+    """미국 실적 자료에 한국어 제목·요약을 붙인다(한국어 화면의 실적 알림이 영어로 뜨지 않게).
+    이미 옮긴 자료(같은 id)는 그 번역을 다시 쓰고, 새 자료만 한 번에 AI로 옮긴다. AI가 꺼졌거나 실패하면 그대로 둔다."""
+    done = {r["id"]: r for r in previous if r.get("summary_ko") and r.get("title_ko")}
+    out, todo = [], []
+    for row in rows:
+        old = done.get(row["id"])
+        if old:
+            row = {**row, "title_ko": old["title_ko"], "summary_ko": old["summary_ko"]}
+        elif row.get("country") == "US" and not row.get("summary_ko"):
+            todo.append(len(out))
+        out.append(row)
+    if not todo or not ai.enabled():
+        return out
+    lines = [f"[{i}] ({out[i]['corp']}) {out[i]['title']} — {out[i].get('summary_en') or ''}" for i in todo]
+    prompt = """미국 기업 실적 발표 기사 제목·요약을 한국 개인 투자자가 읽을 한국어로 옮기세요.
+
+[원칙]
+1. 주어진 제목·요약에 있는 내용만 씁니다. 숫자·사실을 지어내지 않습니다.
+2. 매수·매도 권유나 전망 단정은 쓰지 않습니다.
+3. 회사 이름은 괄호 안 한국어 표기를 씁니다. 숫자·단위는 원문 그대로 옮깁니다.
+
+[자료]
+""" + "\n".join(lines)
+    try:
+        batch = ai.structured(prompt, EarningsKoBatch)
+    except Exception as error:  # 번역이 없어도 알림은 원문 링크로 뜬다
+        log.warning("Earnings translation failed: %s", type(error).__name__)
+        return out
+    for item in (batch.items if batch else []):
+        if item.id in todo and item.title_ko.strip() and item.summary_ko.strip():
+            out[item.id] = {**out[item.id], "title_ko": item.title_ko.strip(), "summary_ko": item.summary_ko.strip()}
+    return out
+
+
 def refresh(now):
     now = now.astimezone(S.KST)
     def fetch(company):
@@ -73,7 +122,7 @@ def refresh(now):
                 errors.append(error)
     # Keep verified same-day releases if one feed temporarily fails.
     items = {row["id"]: row for row in _DATA["items"] + items if row.get("date") == now.date().isoformat()}
-    return {"at": now.isoformat(), "items": list(items.values()), "errors": errors}
+    return {"at": now.isoformat(), "items": translate(list(items.values()), _DATA["items"]), "errors": errors}
 
 
 def load():

@@ -34,7 +34,7 @@ from html.parser import HTMLParser
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Cookie, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -1042,8 +1042,8 @@ def _ver(name: str) -> str | None:
 SITE = "https://workersterminal.com"
 EN_META = {
     "index.html": ("Worker's Terminal — Korean Stocks in USD, Foreign Flows & DART Filings",
-                   "An English terminal for Korean stocks: KOSPI and KOSDAQ in USD, daily foreign and institutional "
-                   "flows, DART filings and an AI market briefing, with links to the original sources."),
+                   "A free English terminal for Korean stocks, no sign-up required: KOSPI and KOSDAQ in USD, daily "
+                   "foreign and institutional flows, DART filings and an AI market briefing, with links to the original sources."),
     "etf.html": ("Korean Sector ETFs — Returns & Volatility · Worker's Terminal",
                  "Korean sector ETF returns today, over 1 and 3 months, with volatility — next to KOSPI in USD, "
                  "foreign flows and DART filings."),
@@ -1204,10 +1204,26 @@ def _page_url(name: str, lang: str | None, code: str | None = None) -> str:
     return SITE + path + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
 
 
-def localize(html: str, name: str, lang: str | None, code: str | None = None) -> str:
+# 한국어를 고른 사람: 주소에 ?lang이 없어도 첫 HTML부터 한국어로(i18n.js가 고를 때마다 이 쿠키에 적는다).
+# 검색엔진·처음 온 사람은 쿠키가 없어 지금처럼 영어. 같은 주소가 쿠키에 따라 달라지므로 Vary: Cookie
+# 쿠키가 아직 없는 사람(이 기능 전에 한국어를 고른 사람)이 영어 HTML을 받으면 i18n.js가 다시 칠할 때까지 잠깐 가린다.
+# 그 사이 쿠키도 적어 다음부터는 서버가 바로 한국어로 준다. 스크립트가 실패해도 1.5초 뒤엔 보인다
+LANG_GUARD = ('<style>html.lang-swap body{visibility:hidden}</style>\n'
+              '<script>(function(){try{var d=document.documentElement,q=new URLSearchParams(location.search).get("lang"),'
+              's=localStorage.getItem("pt.lang"),c=(q==="en"||q==="ko")?q:(s==="en"||s==="ko")?s:null,l=c||"en";'
+              'if(c)document.cookie="pt_lang="+c+";path=/;max-age=31536000;samesite=lax";'
+              'if(l!==d.lang){d.classList.add("lang-swap");setTimeout(function(){d.classList.remove("lang-swap")},1500)}'
+              '}catch(e){}})();</script>')
+
+
+def localize(html: str, name: str, lang: str | None, code: str | None = None, pref: str | None = None) -> str:
+    """lang = 주소의 ?lang(정식 주소·hreflang에 쓴다), pref = 쿠키에 기억한 언어(주소에 lang이 없을 때만 본문 언어를 정한다)."""
+    if "i18n.js" in html:
+        html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n' + LANG_GUARD, 1)
     if name not in EN_META:
         return html
-    if lang != "ko":
+    shown = lang if lang in ("en", "ko") else pref if pref in ("en", "ko") else None
+    if shown != "ko":
         title, desc = (escape(x, quote=True) for x in EN_META[name])
         html = html.replace('<html lang="ko">', '<html lang="en">', 1)
         html = re.sub(r"<title>.*?</title>", lambda _: f"<title>{title}</title>", html, count=1)
@@ -1220,7 +1236,7 @@ def localize(html: str, name: str, lang: str | None, code: str | None = None) ->
     url = escape(_page_url(name, lang, code), quote=True)
     alts = "".join(f'<link rel="alternate" hreflang="{hl}" href="{escape(_page_url(name, q, code), quote=True)}">\n'
                    for hl, q in (("en", "en"), ("ko", "ko"), ("x-default", None)))
-    locale = "ko_KR" if lang == "ko" else "en_US"
+    locale = "ko_KR" if shown == "ko" else "en_US"
     head = (f'<link rel="canonical" href="{url}">\n{alts}<meta property="og:url" content="{url}">\n'
             f'<meta property="og:locale" content="{locale}">\n')
     return html.replace("</head>", head + "</head>", 1)
@@ -1410,7 +1426,7 @@ def agent_data_page(dataset: str, path: str = Query("", max_length=1024),
 app.router.routes.extend(agent_http.routes)
 
 
-def page_html(name: str, lang: str | None = None, code: str | None = None) -> str:
+def page_html(name: str, lang: str | None = None, code: str | None = None, pref: str | None = None) -> str:
     html = (WEB / name).read_text(encoding="utf-8")
     if name == "semiconductor-exports.html":
         metric = (state.get("life") or {}).get("semiconductor_exports")
@@ -1441,15 +1457,18 @@ def page_html(name: str, lang: str | None = None, code: str | None = None) -> st
             html = html.replace(token, escape(value, quote=True))
     if name == "korean-stocks.html":
         html = stock_directory(html)
-    html = localize(html, name, lang, code)
+    html = localize(html, name, lang, code, pref)
     if name == "stock.html":
-        html = stock_meta(html, code, lang)
+        html = stock_meta(html, code, lang if lang in ("en", "ko") else pref)
     return ASSET.sub(lambda m: f'{m[1]}="{m[2]}?v={v}"' if (v := _ver(m[2])) else m[0], html)
 
 
+HTML_HEADERS = {"Cache-Control": "no-cache", "Vary": "Cookie"}
+
+
 @app.get("/", include_in_schema=False)
-def home(lang: str | None = None) -> HTMLResponse:
-    return HTMLResponse(page_html("index.html", lang), headers={"Cache-Control": "no-cache"})
+def home(lang: str | None = None, pt_lang: str | None = Cookie(None)) -> HTMLResponse:
+    return HTMLResponse(page_html("index.html", lang, pref=pt_lang), headers=HTML_HEADERS)
 
 
 @app.get("/sitemap-stocks.xml", include_in_schema=False)
@@ -1458,10 +1477,11 @@ def sitemap_stocks() -> Response:
 
 
 @app.get("/{page}.html", include_in_schema=False)
-def page(page: str, lang: str | None = None, code: str | None = None) -> HTMLResponse:
+def page(page: str, lang: str | None = None, code: str | None = None,
+         pt_lang: str | None = Cookie(None)) -> HTMLResponse:
     if not re.fullmatch(r"[\w-]+", page) or not (WEB / f"{page}.html").is_file():
         raise HTTPException(404)
-    return HTMLResponse(page_html(f"{page}.html", lang, code), headers={"Cache-Control": "no-cache"})
+    return HTMLResponse(page_html(f"{page}.html", lang, code, pt_lang), headers=HTML_HEADERS)
 
 
 # .html을 뺀 화면 주소(community, discover/ …). 정식 주소는 sitemap·안쪽 링크·공유 주소가 쓰는 .html이라

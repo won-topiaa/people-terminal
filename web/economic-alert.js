@@ -25,6 +25,19 @@
       return { ids: korea ? ["base", "ktb3y", "KOSPI", "usd"] : ["fed", "us2y", "us10y", ".IXIC", "usd"], ko: "정책금리 전망은 채권금리·환율·주식에 영향을 줄 수 있습니다.", en: "Rate expectations can affect bond yields, currencies and stocks." };
     return { ids: korea ? ["KOSPI", "ktb3y", "usd"] : [".INX", "us10y", "usd"], ko: "발표 결과는 경기와 금리 전망에 영향을 줄 수 있습니다.", en: "The release may affect growth and rate expectations." };
   }
+  // 경제 일정 공급처(Trading Economics)는 영어 이름만 준다: 한국어 화면에선 흔한 지표를 한국어로, 모르는 건 '나라 경제지표'로
+  const KO_EVENTS = [[/core pce/i, "근원 PCE 물가"], [/pce/i, "PCE 물가"], [/core (?:inflation|cpi)/i, "근원 소비자물가"],
+    [/inflation|cpi/i, "소비자물가"], [/ppi|producer price/i, "생산자물가"], [/gdp/i, "GDP 성장률"],
+    [/non ?farm|payroll/i, "비농업 고용"], [/unemployment/i, "실업률"], [/retail sales/i, "소매판매"],
+    [/fed interest rate|fomc/i, "FOMC 금리 결정"], [/interest rate/i, "기준금리 결정"], [/ism|pmi/i, "구매관리자지수(PMI)"],
+    [/balance of trade|exports/i, "무역수지·수출"], [/personal (?:income|spending)/i, "개인소득·소비"]];
+  const KO_COUNTRY = { US: "미국", KR: "한국", CN: "중국", JP: "일본", EU: "유로존", EA: "유로존", DE: "독일", GB: "영국" };
+  function koTitle(event) {
+    const title = event.title || "";
+    if (/[가-힣]/.test(title)) return title;
+    const name = (KO_EVENTS.find(([re]) => re.test(title)) || [])[1] || "경제지표 발표";
+    return `${KO_COUNTRY[event.country] || ""} ${name}`.trim();
+  }
   function watchlist() {
     const value = JSON.parse(localStorage.getItem(WATCH) || "[]");
     if (!Array.isArray(value)) throw new Error("invalid watchlist");
@@ -108,19 +121,28 @@
         : t("다가오는 경제지표", "Upcoming economic releases");
       dialog.querySelector(".text-btn").textContent = t("닫기", "Close");
       if (earnings) {
-        body.replaceChildren(...event.materials.map(material => h("article", {class: "economic-alert-event"},
-          h("h3", {lang: material.country === "US" ? "en" : language,
-            text: material.country === "US" || language === "ko" ? material.title : material.kind_en || "Earnings"}),
-          h("p", {lang: language === "ko" && material.summary_ko ? "ko" : material.summary_en ? "en" : language,
-            text: (language === "ko" ? material.summary_ko || material.summary_en : material.summary_en) ||
-              t("요약 자료가 없습니다. 원문을 확인하세요.", "A summary is unavailable. Read the original release.")}),
-          material.corrected ? h("p", {text: t("정정 공시", "Corrected filing")}) : null,
-          safeUrl(material.url) ? h("a", {href: material.url, target: "_blank", rel: "noopener noreferrer",
-            text: t(`원문 확인 · ${material.source}`, `Read source · ${material.source}`)}) : null)));
+        // 한국어 화면엔 한국어만: 미국 자료는 서버가 옮긴 title_ko·summary_ko, 아직 없으면 한국어 안내 + 접힌 영어 원문
+        body.replaceChildren(...event.materials.map(material => {
+          const us = material.country === "US";
+          const title = language === "ko" ? (us ? material.title_ko || `${event.corp} 실적 자료` : material.title)
+            : us ? material.title : material.kind_en || "Earnings";
+          const summary = language === "ko" ? material.summary_ko : material.summary_en;
+          const original = language === "ko" && !summary && us && material.summary_en;
+          return h("article", {class: "economic-alert-event"},
+            h("h3", {lang: language === "en" && !us ? "en" : language, text: title}),
+            h("p", {lang: language, text: summary || (original
+              ? "한국어 요약을 준비하고 있습니다. 원문(영어)에서 확인하세요."
+              : t("요약 자료가 없습니다. 원문을 확인하세요.", "A summary is unavailable. Read the original release."))}),
+            original ? h("details", {class: "muted small"}, h("summary", {text: "영어 원문 요약 보기"}),
+              h("p", {lang: "en", text: material.summary_en})) : null,
+            material.corrected ? h("p", {text: t("정정 공시", "Corrected filing")}) : null,
+            safeUrl(material.url) ? h("a", {href: material.url, target: "_blank", rel: "noopener noreferrer",
+              text: t(`원문 확인 · ${material.source}${us ? " (영어)" : ""}`, `Read source · ${material.source}`)}) : null);
+        }));
         return;
       }
       const item = impact(event);
-      const title = language === "en" ? event.title_en || event.title : event.title;
+      const title = language === "en" ? event.title_en || event.title : event.title_ko || koTitle(event);
       body.replaceChildren(h("article", { class: "economic-alert-event" },
           h("h3", { text: `${event.date} · ${title}` }),
           event.time_kst ? h("p", { class: "muted small", text: `${event.time_kst} KST` }) : null,
