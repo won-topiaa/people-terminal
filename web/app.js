@@ -194,15 +194,21 @@ function renderKorea(d) {
 }
 
 // 홈 '한국 교역 지도': 대표 품목(집적회로)의 수출·수입 핵심만. 누르면 리서치 산업 탭으로 간다
-const TRADE_HOME = { flow: "X", data: null };
+const TRADE_HOME = { flow: "X", data: null, asked: false };
 const TRADE_HOME_HS = "8542";
 
+function useTradeHome(data) {
+  const trade = data?.trade;
+  if (trade?.products?.[TRADE_HOME_HS]?.flows?.X && trade.products[TRADE_HOME_HS].flows.M) TRADE_HOME.data = trade;
+}
 async function loadTradeHome() {
+  TRADE_HOME.asked = true;
+  const kept = keptJSON("research");  // 리서치·발견에서 막 받아 둔 것이 있으면 먼저
+  if (kept) { useTradeHome(kept); renderTradeHome(); }
   try {
     let r = await getJSON(`${API}api/research`, { cache: "no-store" });
     if (!API && r.status === 404) r = await getJSON("data/research.json", { cache: "no-store" });
-    const trade = r.ok ? r.data?.trade : null;
-    if (trade?.products?.[TRADE_HOME_HS]?.flows?.X && trade.products[TRADE_HOME_HS].flows.M) TRADE_HOME.data = trade;
+    if (r.ok) { keepJSON("research", r.data); useTradeHome(r.data); }
   } catch (error) {
     console.warn("Could not load trade map:", error.message);
   }
@@ -465,7 +471,7 @@ function renderDemo() {
 async function loadDemo() {
   try {
     const r = await getJSON(`${API}api/portfolio/demo`, { cache: "no-store" }, 20000);
-    if (r.ok && r.data?.holdings?.length) { DEMO = r.data; renderDemo(); }
+    if (r.ok && r.data?.holdings?.length) { DEMO = r.data; keepJSON("demo", r.data); renderDemo(); }
   } catch (_) { /* 원래 바로가기 문구 그대로 */ }
 }
 
@@ -1645,7 +1651,6 @@ function renderFoot(d) {
   if (!errorCount) $("#sourceStatus").open = false;
   $("#sourceStatusLabel").textContent = t(`데이터 수집 상태 (${errorCount})`, `Data collection status (${errorCount})`);
   $("#errors").textContent = (d.errors || []).length ? `${t("못 읽은 출처", "Unavailable sources")}: ${d.errors.map(errText).join(" / ")}` : "";
-  if (d.visits) { VISITS = d.visits; showVisits(); }
   const live = t("1분마다 갱신", "Updates every minute");
   // 해외에서 보면 한국 시각 옆에 내 시각도(머리줄이 길어져 날짜는 짧게)
   const day = AWAY ? new Date(d.now).toLocaleDateString(t("ko-KR", "en-US"), { month: "short", day: "numeric", timeZone: "Asia/Seoul" }) : localDay(d.now);
@@ -1653,27 +1658,46 @@ function renderFoot(d) {
     LIVE && !d.stale ? h("span", { class: "live", title: live, "aria-label": live }) : "");
 }
 
-function render(d, languageChange = false) {
+// 휴대폰(폭 640px 이하)의 간단 화면에선 PC 터미널(.app)이 숨어 있다(토스는 늘). 그때는 25개쯤 되는 PC 칸을 그리지 않고
+// 미뤄 두었다가(pcStale) '전체 터미널 보기'·칸 주소(#)·화면이 넓어질 때 showPc()로 한 번에 그린다. 교역 지도 자료(약 150KB)도 그때 받는다
+const PHONE = matchMedia("(max-width: 640px)");
+let pcStale = false;
+const pcShown = () => !TOSS && !(PHONE.matches && !document.documentElement.classList.contains("m-full"));
+function renderPc(d) {
+  pcStale = false;
+  renderBrief(d); renderKorea(d); renderTickers(d); renderFG(d); renderSemi(d); renderMarket(d); renderKospiTargets(d);
+  renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
+  renderForeign(d); renderOvernight(d); renderFilings(d); renderValueup(d); renderSignals(d); renderMarketCredit(d); renderThemes(d); renderKrNews(d);
+  renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
+  if (!TOSS) $("#valueProp").append(dashViewControl());  // 칸 수는 모든 칸을 그린 뒤에 센다
+  tabEmpty();
+  if (!watchOnly && !TRADE_HOME.asked) loadTradeHome();
+}
+function showPc() {
+  if (pcStale && DATA) renderPc(DATA);
+}
+PHONE.addEventListener("change", () => { if (pcShown()) showPc(); });
+// saved = 다른 페이지에서 막 받아 둔 시세(keptJSON)로 먼저 그리는 것: 관심 시세는 새로 묻지 않는다(곧 load()가 다시 그린다)
+function render(d, languageChange = false, saved = false) {
   // 연준 금리를 못 읽은 때 서버는 국채만 us_rates_partial로 보낸다(예전 화면 호환). 새 화면은 같은 칸으로 쓴다
   if (d.life && !d.life.us_rates && d.life.us_rates_partial) d = { ...d, life: { ...d.life, us_rates: d.life.us_rates_partial } };
   DATA = d;
   if (watchOnly) {
     $("#watchLoad").textContent = d.stale || !LIVE ? t("저장된 시세입니다.", "Showing a saved market snapshot.") : "";
-    if (languageChange) renderWatch(); else refreshWatch(true);
+    if (languageChange || saved) renderWatch(); else refreshWatch(true);
     return;
   }
   if (!heatMarket) heatMarket = d.heatmap_default || "KR";
-  renderBrief(d); renderKorea(d); renderTickers(d); renderFG(d); renderSemi(d); renderMarket(d); renderKospiTargets(d);
-  if (languageChange) renderWatch(); else refreshWatch(true);
-  renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
-  renderForeign(d); renderOvernight(d); renderFilings(d); renderValueup(d); renderSignals(d); renderMarketCredit(d); renderThemes(d); renderKrNews(d);
-  renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
+  // 휴대폰 간단 화면에선 PC 칸이 숨어 있으니 그리지 않는다(대시보드 묶음의 시세 칸만). 주소에 칸 이름(#)이 있으면 그 칸을 열어야 해서 그린다
+  if (pcShown() || (!render.done && !TOSS && location.hash.length > 1)) renderPc(d);
+  else { renderTickers(d); pcStale = true; }
+  if (languageChange || saved) renderWatch(); else refreshWatch(true);
+  // 누적 방문자: PC 바닥글과 휴대폰·토스 화면이 같이 쓴다(PC 칸을 미룬 때도 1분마다 갱신)
+  if (d.visits) { VISITS = d.visits; showVisits(); }
   document.dispatchEvent(new CustomEvent("pt:economic-data", { detail: d }));
-  if (!TOSS) $("#valueProp").append(dashViewControl());  // 칸 수는 모든 칸을 그린 뒤에 센다
   if (typeof renderDisguise === "function") renderDisguise(d);  // 회사용 위장 화면(disguise.js)
   if (typeof renderMobile === "function") renderMobile(d, !languageChange);
   if (typeof renderLanding === "function") renderLanding(d);  // 첫 화면 시세 띠·대장주 칸(landing.js)
-  tabEmpty();
   if (!render.done) {  // 첫 화면: 주소의 #칸 이름이 있으면 그 칸, 없으면 브리핑을 고른 상태로
     render.done = true;
     if (!pickPanel(location.hash.slice(1), true)) navOn("brief");
@@ -1696,6 +1720,7 @@ async function load() {
     const r = await getJSON(`${API}api/terminal`, { cache: "no-store" });
     if (r.ok) {
       LIVE = true; loadFails = 0;
+      keepJSON("terminal", r.data);
       render(r.data);
       if (r.data.stale) retryTimer = setTimeout(load, 10000);  // 서버가 막 켜져 저장본을 줬다: 곧 새 자료로
       return;
@@ -1724,7 +1749,8 @@ async function load() {
 // ---------- 메뉴: 누른 칸으로 가고 그 칸 테두리와 왼쪽 메뉴의 해당 묶음을 강조한다.
 // (3열 화면에선 칸 대부분이 첫 화면 안이라, 스크롤 위치로 메뉴를 켜면 누른 것과 다른 메뉴가 켜졌다)
 function pickPanel(id, scroll = true) {
-  const panel = document.getElementById(id);
+  const panel = id ? document.getElementById(id) : null;
+  if (panel?.classList.contains("panel")) showPc();  // 휴대폰에서 칸 주소로 오면 미뤄 둔 PC 칸부터
   if (!panel || panel.hidden || !panel.classList.contains("panel")) return false;
   if (!dashAll && !panel.classList.contains("core")) setDashView(true, false);  // 핵심 밖 칸으로 가면 이번만 모든 칸
   if (!TOSS && !watchOnly && matchMedia("(max-width: 640px)").matches) document.documentElement.classList.add("m-full");
@@ -1864,8 +1890,16 @@ syncTabs();
 $("#footContact").replaceWith(contactBox());
 if (watchOnly) refreshWatch();
 else if (!TOSS) renderWatch();
+// 아래 메뉴로 다른 페이지에 갔다 돌아왔으면, 그때 받아 둔 시세·데모 계좌부터 바로 그린다('저장된 자료'로 표시,
+// 실시간 점은 안 켠다). 새 자료는 늘 하던 대로 load()가 받아 다시 그린다. 이 뒤에 불리는 mobile.js·landing.js도 DATA로 그린다
+{
+  const kept = keptJSON("terminal");
+  if (kept && !DATA) render({ ...kept, stale: true }, false, true);
+  const keptDemo = !TOSS && !watchOnly && keptJSON("demo");
+  if (keptDemo?.holdings?.length) { DEMO = keptDemo; renderDemo(); }
+}
 load();
-if (!watchOnly) loadTradeHome();
+if (!watchOnly && !TRADE_HOME.asked && pcShown()) loadTradeHome();  // 휴대폰 간단 화면이면 renderPc가 부를 때 받는다
 if (!TOSS && !watchOnly) {
   loadDemo();
   setInterval(() => { if (document.visibilityState === "visible") loadDemo(); }, 300000);

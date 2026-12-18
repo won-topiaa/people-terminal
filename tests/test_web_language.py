@@ -196,6 +196,7 @@ class WebLanguageTest(unittest.TestCase):
         self.stock = STOCK
         self.screener = None
         self.targets = None
+        self.releases = None
         context.route("**/*", self.serve)
         self.page = context.new_page()
         errors = []
@@ -291,7 +292,7 @@ class WebLanguageTest(unittest.TestCase):
         payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": [], "api/stock": self.stock, "api/groups": GROUPS,
                    "api/research": self.research, "data/research.json": self.research_snapshot,
                    "api/onchain": self.onchain, "api/politics": self.politics, "api/investors": self.investors, "api/portfolio/demo": self.demo,
-                   "api/screener": self.screener, "api/stock/targets": self.targets}.get(path)
+                   "api/screener": self.screener, "api/stock/targets": self.targets, "api/alerts": self.alerts()}.get(path)
         if payload is not None and not self.offline:
             route.fulfill(content_type="application/json", body=json.dumps(payload))
         elif (path or "index.html") in server.EN_META:
@@ -303,6 +304,11 @@ class WebLanguageTest(unittest.TestCase):
             route.fulfill(path=WEB / path)
         else:
             route.fulfill(status=404, body="")
+
+    def alerts(self):
+        # 서버 /api/alerts와 같은 모양: 시세 중 일정 칸만 + 실적 발표
+        cal = {k: self.data[k] for k in ("now", "economic_calendar", "schedule", "checkpoints") if k in self.data} if self.data else None
+        return {"calendar": cal, "releases": self.releases or {"now": NOW, "items": []}}
 
     def test_investor_disclosures_filter_and_localize_on_mobile(self):
         self.investors = {"at": NOW, "status": "ready", "days": 90, "source_url": "https://opendart.fss.or.kr/",
@@ -420,13 +426,12 @@ class WebLanguageTest(unittest.TestCase):
         us = {**kr, "id": "2026-11-24:US:NVDA", "corp": "엔비디아", "corp_en": "Nvidia",
               "materials": [{**material, "country": "US", "title": "Nvidia reports quarterly results",
                              "url": "javascript:alert(1)", "source": "Yahoo Finance RSS"}]}
-        self.page.route("**/api/earnings-releases", lambda route: route.fulfill(json={
-            "now": NOW, "items": [kr, us, {**kr, "id": "old", "date": "2026-11-23"}], "errors": []}))
+        self.releases = {"now": NOW, "items": [kr, us, {**kr, "id": "old", "date": "2026-11-23"}], "errors": []}
         page = self.page
         page.goto(SITE + "groups.html?lang=en")
         dialog = page.locator("#economicAlert")
         dialog.wait_for(state="visible")
-        page.wait_for_function("performance.getEntriesByType('resource').some(e => e.name.includes('earnings-releases'))")
+        page.wait_for_function("performance.getEntriesByType('resource').some(e => e.name.includes('api/alerts'))")
         first = dialog.locator("h2").inner_text()
         self.assertEqual(page.locator("dialog[open]").count(), 1)
         dialog.get_by_role("button", name="Close", exact=True).click()
@@ -453,7 +458,7 @@ class WebLanguageTest(unittest.TestCase):
                     "country": "US", "source": "Yahoo Finance RSS", "url": "https://example.org/results"}
         items = [{"id": name, "date": "2026-11-24", "corp": name, "corp_en": name, "materials": [material]}
                  for name in ("Nvidia", "Micron")]
-        self.page.route("**/api/earnings-releases", lambda route: route.fulfill(json={"now": NOW, "items": items}))
+        self.releases = {"now": NOW, "items": items}
         page = self.page
         page.set_viewport_size({"width": 390, "height": 844})
         page.goto(SITE + "groups.html?lang=en")
@@ -476,7 +481,7 @@ class WebLanguageTest(unittest.TestCase):
                   "materials": [{**base, "title_ko": "마이크론, 사상 최대 실적", "summary_ko": "매출이 136억 달러로 늘었습니다."}]},
                  {"id": "nvda", "date": "2026-11-24", "corp": "엔비디아", "corp_en": "Nvidia", "country": "US",
                   "materials": [{**base, "id": "x", "title": "Nvidia reports results"}]}]
-        self.page.route("**/api/earnings-releases", lambda route: route.fulfill(json={"now": NOW, "items": items}))
+        self.releases = {"now": NOW, "items": items}
         page = self.page
         page.goto(SITE + "groups.html?lang=ko")
         dialog = page.locator("#economicAlert")
@@ -514,7 +519,7 @@ class WebLanguageTest(unittest.TestCase):
         self.page.set_viewport_size({"width": 390, "height": 844})
         self.page.route("**/api/indicator-popularity", lambda route: route.fulfill(json={"ready": False, "items": []}))
         self.page.goto(SITE + "?view=terminal&lang=en")
-        self.page.locator("#m").get_by_role("button", name="Watchlist").click()
+        self.page.locator("#mTabs").get_by_role("button", name="Watchlist").click()  # 탭 줄은 대시보드 묶음 위(#mTabs)
         self.page.locator("#mIndicatorPopularity").get_by_role("button", name="Share my indicators for the ranking").wait_for()
 
     def test_first_visit_opens_about_then_dashboard_with_real_quotes(self):
@@ -1237,6 +1242,20 @@ class WebLanguageTest(unittest.TestCase):
                 page.wait_for_url(SITE + "?view=terminal")
                 self.assertTrue(page.locator(menu).get_by_role("link", name="Investors").is_visible())
 
+    def test_phone_simple_view_defers_pc_panels_but_keeps_visitor_count(self):
+        # 휴대폰 간단 화면은 숨은 PC 칸을 미루지만(pcStale), 누적 방문자 줄은 시세 응답으로 계속 채운다
+        self.data = {**DATA, "visits": {"total": 1234, "today": 56}}
+        page = self.page
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(SITE + "?view=terminal&lang=ko")
+        visits = page.locator("#m [data-visits]")
+        visits.wait_for()
+        self.assertTrue(page.evaluate("pcStale"))
+        self.assertTrue(visits.inner_text().strip())
+        self.assertFalse(any("api/research" in e for e in page.evaluate("performance.getEntriesByType('resource').map(e => e.name)")))
+        page.locator(".m-fullbtn").first.click()  # 전체 터미널을 열면 미룬 칸을 그린다
+        page.wait_for_function("!pcStale")
+
     def test_mobile_workspace_omits_watchlist_but_keeps_dashboard_interest(self):
         page = self.page
         page.goto(SITE + "?view=terminal&lang=en")
@@ -1246,7 +1265,7 @@ class WebLanguageTest(unittest.TestCase):
             page.set_viewport_size({"width": width, "height": 844})
             self.assertFalse(watch.is_visible())
             self.assertEqual(page.locator(".ws-links a:visible").count(), 6)
-        page.locator("#m").get_by_role("button", name="Watchlist", exact=True).click()
+        page.locator("#mTabs").get_by_role("button", name="Watchlist", exact=True).click()
         self.assertTrue(page.locator("#m .m-search input").is_visible())
         page.locator("#languageBtn").click()
         self.assertFalse(watch.is_visible())
@@ -1666,6 +1685,10 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.locator("#polSectors a").get_attribute("aria-label"), "Defense: 1 issue")
 
         page.route("**/api/politics", lambda route: route.fulfill(status=503, json={"error": "collecting"}))
+        page.goto(SITE + "politics.html?lang=en")  # 이 탭에서 막 본 자료가 있으면 서버가 모으는 중이어도 그것을 보여 준다
+        issues.first.wait_for()
+        self.assertIn("Related", issues.first.inner_text())
+        page.evaluate("sessionStorage.clear()")  # 받아 둔 것이 없으면 '모으는 중'
         page.goto(SITE + "politics.html?lang=en")
         page.get_by_text("Collecting political news. We'll try again shortly.", exact=True).wait_for()
 
@@ -2555,6 +2578,8 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("up 5 points", page.locator(".m-hero .brief-change").inner_text())
         page.evaluate("render({...DATA, briefing: {...DATA.briefing, previous: null}, updated: {}})")
         self.assertFalse(page.locator(".m-hero .brief-change").is_visible())
+        page.set_viewport_size({"width": 1440, "height": 900})  # 휴대폰 폭에선 PC 칸을 미뤘다가, 넓히면 마지막 자료로 그린다
+        page.wait_for_function("!pcStale")  # 폭이 바뀐 알림(matchMedia change)은 조금 뒤에 온다
         self.assertFalse(page.locator("#marketDate time").count())
 
     def test_source_fallback_and_short_update_delay_are_localized(self):

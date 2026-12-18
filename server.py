@@ -433,6 +433,25 @@ def terminal() -> JSONResponse:
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
 
+@app.get("/api/alerts")
+def alerts() -> JSONResponse:
+    """경제 일정·실적 발표 알림(economic-alert.js)에 쓰는 것만 한 번에.
+    알림은 모든 페이지에서 돌아서, 시세 전체(/api/terminal, 50KB)를 페이지마다 받던 것을 몇 KB로 줄인다."""
+    now = S.now_kst()
+    ER.refresh_soon(now)
+    src, stale = state["payload"], False
+    if not src and _fresh(state["snap"], "now"):
+        src, stale = state["snap"], True
+    calendar = None
+    if src:
+        calendar = {k: src[k] for k in ("now", "economic_calendar", "schedule") if k in src}
+        if not calendar.get("schedule") and src.get("checkpoints"):
+            calendar["checkpoints"] = src["checkpoints"]
+        if stale:
+            calendar["stale"] = True
+    return JSONResponse({"calendar": calendar, "releases": ER.view(now)}, headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/etf")
 def etf_detail() -> JSONResponse:
     if state["etf_detail"]:

@@ -387,11 +387,12 @@ function mGo(tab) {
   mTab = tab;
   document.documentElement.classList.toggle("desk-subview", tab !== "today");
   renderMobile(DATA);
-  if (!TOSS) $('#m .m-nav [aria-current="page"]')?.focus({preventScroll: true});
+  if (!TOSS) $('#mTabs .m-nav [aria-current="page"]')?.focus({preventScroll: true});
   window.scrollTo({ top: 0, behavior: "instant" });  // 천천히 미끄러지면 탭이 안 바뀐 것처럼 보인다
 }
 function mFull(on) {
   document.documentElement.classList.toggle("m-full", on);
+  if (on && typeof showPc === "function") showPc();  // 간단 화면에선 PC 칸을 미뤄 두었다(app.js renderPc)
   // 전체 보기는 '브리핑' 탭부터(showTab이 맨 위로 올린다)
   if (on && typeof showTab === "function") showTab(document.querySelector(".tabbar a"));
   else {
@@ -411,6 +412,17 @@ function mShareInfo(d) {
   return { title: "worker's terminal", url: shareUrl(),
     text: [`worker's terminal${at ? t(` (${at} 기준)`, ` (as of ${at})`) : ""}`, summary].filter(Boolean).join("\n") };
 }
+const mNav = () => h("nav", { class: "m-nav", "aria-label": t("탭") }, M_TABS.map(([k, label, ic]) => h("button", { type: "button",
+  class: k === mTab ? "on" : null, "aria-current": k === mTab ? "page" : null, onclick: () => mGo(k) }, icon(ic), h("span", { text: t(label) }))));
+function mTabs() {
+  let bar = $("#mTabs");
+  if (!bar) {
+    bar = h("div", { id: "mTabs" });
+    const desk = $("#deskOverview");
+    if (desk) desk.before(bar); else $("#m").before(bar);
+  }
+  return bar;
+}
 function renderMobile(d, auto = false) {
   const root = $("#m");
   if (!root) return;
@@ -424,7 +436,7 @@ function renderMobile(d, auto = false) {
       mTab === "news" && d && newsAi(d) ? mAi() : null));
   const body = !d ? [h("p", { class: "m-empty", text: t(LOAD_MSG || "데이터를 모으는 중입니다.") })]
     : mTab === "watch" ? mWatch() : mTab === "market" ? mMarket(d) : mTab === "news" ? mNews(d) : mToday(d);
-  root.replaceChildren(title, h("div", { class: "m-settings" },
+  root.replaceChildren(...[title, h("div", { class: "m-settings" },
       h("nav", { class: "m-pages", "aria-label": t("페이지", "Pages") },
         TOSS ? null : h("a", { class: "m-page", href: "investors.html", text: t("투자자") }),
         TOSS ? null : h("a", { class: "m-page", href: "research.html", text: t("리서치") }),
@@ -437,9 +449,10 @@ function renderMobile(d, auto = false) {
       h("div", { class: "m-foot" }, h("p", { "data-visits": true, hidden: !visitsText(VISITS), text: visitsText(VISITS) }),
         // 토스 안에선 PC·웹의 전체 터미널로 가는 길(웹에선 이미 그 사이트라 안 보임). 바깥 링크라 openURL로 열린다
         TOSS ? h("p", { class: "m-site" }, link(SITE_URL, null, t("더 자세히 보기 · workersterminal.com", "More on workersterminal.com"))) : null, M_CONTACT)),
-    h("nav", { class: "m-nav", "aria-label": t("탭") }, M_TABS.map(([k, label, ic]) => h("button", { type: "button",
-      class: k === mTab ? "on" : null, "aria-current": k === mTab ? "page" : null, onclick: () => mGo(k) }, icon(ic), h("span", { text: t(label) })))));
-  if (!TOSS) root.querySelector(".m-body").before(root.querySelector(".m-nav"));
+    TOSS ? mNav() : null].filter(Boolean));
+  // 웹: 탭 줄은 '대시보드' 묶음보다 위, 머리 막대 바로 밑에 붙여 둔다. 예전엔 '오늘'에서만 보이는 대시보드 묶음(약 560px)
+  // 아래에 있어서, 탭을 바꿀 때마다 탭 줄이 화면 아래쪽 ↔ 위쪽으로 크게 튀었다
+  if (!TOSS) mTabs().replaceChildren(mNav());
   if (!TOSS && mTab === "watch") renderIndicatorPopularity();
 }
 

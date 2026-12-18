@@ -2,10 +2,13 @@
    알약 칩 · 화면 아래 떠 있는 유리 알약 메뉴 · 고정폭 숫자.
    색은 터미널과 같은 설정을 따르고 공포·탐욕 색은 고정한다. */
 
-#m, .m-back { display: none; }
+#m, .m-back, #mTabs { display: none; }
 @media (max-width: 640px) {
   html:not(.m-full) .app, html:not(.m-full) .tabbar { display: none !important; }
   html:not(.m-full) #m { display: block; }
+  /* 웹 휴대폰의 오늘·관심·시장·뉴스 탭 줄: 머리 막대 바로 밑에 붙어 있어 탭을 바꿔도, 아래로 내려도 그 자리(mobile.js mTabs) */
+  html.workspace:not(.m-full):not(.watch-only):not(.toss) #mTabs { display: block; position: sticky; top: var(--top-h); z-index: 60;
+    padding: 8px var(--ws-gutter, 16px); background: var(--bg); border-bottom: 1px solid var(--line); }
   html.m-full .m-back { display: inline-flex; }
 }
 
@@ -18,8 +21,9 @@
   background-repeat: no-repeat; color: var(--m-ink);
   font: 15px/1.5 var(--font); letter-spacing: -0.006em; font-variant-numeric: tabular-nums;
 }
+#mTabs { --m-sub: var(--muted); --m-active: var(--accent); --m-active-ink: var(--on-accent); --m-nav: var(--glass); }
 #m a { color: inherit; text-decoration: none; }
-#m button { font: inherit; color: inherit; }
+#m button, #mTabs button { font: inherit; color: inherit; }
 #m .ic { width: 18px; height: 18px; }
 #m .up { color: var(--up); } #m .down { color: var(--down); } #m .flat { color: var(--m-sub); }
 #m .sentiment-up { color: var(--sentiment-up); } #m .sentiment-down { color: var(--sentiment-down); }
@@ -232,13 +236,13 @@ html.toss .m-nav { bottom: calc(14px + max(env(safe-area-inset-bottom), var(--to
 .workspace #m { background: var(--bg); padding-bottom: 24px; }
 .workspace #m .m-pages { flex-wrap: wrap; gap: 4px; }
 .workspace #m .m-page { height: 28px; padding-inline: 7px; font-size: 11px; border-radius: 5px; }
-.workspace .m-nav { position: static; transform: none; width: 100%; margin: 10px 0;
+.workspace .m-nav { position: static; transform: none; width: 100%; margin: 0;
   grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--surface); box-shadow: none; border-radius: 9px; backdrop-filter: none; padding: 3px; }
-.workspace #m .m-nav button { flex-direction: row; gap: 4px; height: 40px; padding: 0 2px; border-radius: 6px; font-size: 13px; }
+.workspace .m-nav button { flex-direction: row; gap: 4px; height: 40px; padding: 0 2px; border-radius: 6px; font-size: 13px; }
 .workspace .m-nav button.on { background: var(--band); color: var(--ws-key) !important; }
-.workspace #m .m-nav .ic { width: 14px; height: 14px; }
-@media (max-width: 374px) { .workspace #m .m-nav .ic { display: none; } }
-html.disguise-on #m, html.disguise-on .m-back, html.landing-on .m-back { display: none !important; }
+.workspace .m-nav .ic { width: 14px; height: 14px; }
+@media (max-width: 374px) { .workspace .m-nav .ic { display: none; } }
+html.disguise-on #m, html.disguise-on #mTabs, html.landing-on #mTabs, html.disguise-on .m-back, html.landing-on .m-back { display: none !important; }
 
 /* 외국인 눈으로: 카드 안 작은 소제목 · 코스피 칸의 달러 기준 등락(영어 화면) */
 #m .m-sub { display: block; margin: 8px 0 2px; color: var(--m-sub); font-size: 12px; font-weight: 600; }

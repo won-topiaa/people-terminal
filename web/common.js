@@ -18,6 +18,27 @@ async function getJSON(url, opts = {}, ms = 8000) {
     clearTimeout(t);
   }
 }
+// 아래 메뉴로 페이지를 오갈 때 빈 '불러오는 중' 대신 바로 전에 받은 자료부터 보여 준다(이 탭 안, 기본 10분까지).
+// 페이지는 받아 둔 것을 먼저 그리고, 늘 하던 대로 새로 받아 다시 그린다. 저장 칸이 차면 예전 것을 비우고 한 번 더 해 본다
+const KEEP_PREFIX = "pt.keep:";
+function keptJSON(key, maxAge = 600000) {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(KEEP_PREFIX + key) || "null");
+    if (s && typeof s.at === "number" && Date.now() - s.at >= 0 && Date.now() - s.at < maxAge) return s.data;
+  } catch (_) { /* 저장본 없음 */ }
+  return null;
+}
+function keepJSON(key, data) {
+  if (data == null) return;
+  const text = JSON.stringify({ at: Date.now(), data });
+  try { sessionStorage.setItem(KEEP_PREFIX + key, text); }
+  catch (_) {
+    try {
+      for (const k of Object.keys(sessionStorage)) if (k.startsWith(KEEP_PREFIX)) sessionStorage.removeItem(k);
+      sessionStorage.setItem(KEEP_PREFIX + key, text);
+    } catch (_) { /* 저장 불가(사생활 보호 모드 등): 이번만 */ }
+  }
+}
 // 첫 화면 다시 시도 간격: 3초·5초·8초·12초 뒤부터 15초(토스 검수 '첫 접속 20초 안'에 들게 처음엔 짧게)
 const retryIn = (n) => [3000, 5000, 8000, 12000][n] || 15000;
 

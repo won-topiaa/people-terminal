@@ -84,3 +84,27 @@ class EarningsReleasesTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), payload)
         self.assertEqual(response.headers["cache-control"], "no-store")
+
+    def test_alerts_sends_only_calendar_fields_and_releases(self):
+        import server
+        releases = {"now": NOW.isoformat(), "items": [], "errors": []}
+        payload = {"now": NOW.isoformat(), "economic_calendar": {"state": "ok", "upcoming": []},
+                   "schedule": [{"date": "2026-12-14", "title": "CPI"}], "checkpoints": [{"x": 1}],
+                   "briefing": {"lines": ["big"]}, "foreign": {"rows": [1, 2, 3]}}
+        with patch.object(server.ER, "refresh_soon"), patch.object(server.ER, "view", return_value=releases), \
+                patch.dict(server.state, {"payload": payload}):
+            body = TestClient(server.app).get("/api/alerts")
+        self.assertEqual(body.status_code, 200)
+        self.assertEqual(body.headers["cache-control"], "no-store")
+        self.assertEqual(body.json(), {"calendar": {k: payload[k] for k in ("now", "economic_calendar", "schedule")},
+                                       "releases": releases})
+
+    def test_alerts_without_market_data_still_sends_releases(self):
+        import server
+        releases = {"now": NOW.isoformat(), "items": [], "errors": []}
+        with patch.object(server.ER, "refresh_soon"), patch.object(server.ER, "view", return_value=releases), \
+                patch.dict(server.state, {"payload": None, "snap": None}):
+            body = TestClient(server.app).get("/api/alerts").json()
+        self.assertIsNone(body["calendar"])
+        self.assertEqual(body["releases"], releases)
+

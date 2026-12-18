@@ -176,14 +176,15 @@
     document.addEventListener("pt:language", paint);
     document.body.append(dialog); paint(); dialog.showModal();
   }
+  // 일정·실적 알림에 필요한 것만 한 번에 받는다(예전엔 페이지마다 시세 전체 50KB + 실적을 따로 받았다).
+  // 대시보드는 app.js가 받은 시세도 pt:economic-data로 넘겨준다(같은 일정은 queue에서 한 번만)
   async function load() {
-    await Promise.all([["terminal", show], ["earnings-releases", releases]].map(async ([path, accept]) => {
-      try {
-        const r = await getJSON(`${API}api/${path}`, { cache: "no-store" });
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        accept(r.data);
-      } catch (e) { console.warn(`${path} alerts unavailable`, e); }
-    }));
+    try {
+      const r = await getJSON(`${API}api/alerts`, { cache: "no-store" });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      show(r.data?.calendar);
+      releases(r.data?.releases);
+    } catch (e) { console.warn("alerts unavailable", e); }
   }
   document.addEventListener("pt:economic-data", (event) => show(event.detail));
   document.addEventListener("close", () => queueMicrotask(drain), true);
