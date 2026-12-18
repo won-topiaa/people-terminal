@@ -158,7 +158,7 @@ const EN_COPY = {
   "달러로 본 지수": "Indices in US dollars", "외국인 순매수·순매도": "Foreign buying & selling",
   "90일": "90 days", "180일": "180 days", "365일": "365 days", "730일": "730 days", "1095일": "1095 days", "상승": "Up", "하락": "Down",
   "주주환원 발표": "Shareholder-return announcements", "순매수": "Net buying", "순매도": "Net selling", "증권사 목표주가": "Analyst price targets",
-  "기간별 평가액": "Value over time", "종목 이름 또는 티커 검색": "Search for a company or ticker", "정치·정책 분류": "Issue types",
+  "광고": "Advertisement", "기간별 평가액": "Value over time", "종목 이름 또는 티커 검색": "Search for a company or ticker", "정치·정책 분류": "Issue types",
   "코스피 ETF": "KOSPI ETF", "코스닥 ETF": "KOSDAQ ETF", "ETF": "ETF", "지표": "Indicator",
 };
 

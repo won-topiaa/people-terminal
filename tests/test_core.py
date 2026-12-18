@@ -3313,6 +3313,31 @@ class ThirdTierTest(unittest.TestCase):
         self.assertIn('pt_lang=', plain.text)
         self.assertNotIn("lang-swap", server.page_html("korean-stocks.html"))  # i18n.js가 없는 쪽은 가리지 않는다
 
+    def test_adsense_is_off_until_configured_and_only_on_dashboard(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        import server
+        client = TestClient(server.app)
+        ads = Path(tempfile.mkdtemp()) / "ads.json"
+        with patch.object(server, "ADS_FILE", ads):
+            self.assertEqual(client.get("/ads.txt").status_code, 404)  # 파일 없음
+            self.assertNotIn("adsense", server.page_html("index.html"))
+            ads.write_text(json.dumps({"client": "ca-pub-12<script>", "slot": "1"}))
+            self.assertNotIn("adsense", server.page_html("index.html"))  # 형식이 틀리면 꺼 둔다
+            ads.write_text(json.dumps({"client": "ca-pub-1234567890123456", "slot": ""}))
+            index = server.page_html("index.html")
+            self.assertIn('<meta name="google-adsense-account" content="ca-pub-1234567890123456">', index)
+            self.assertNotIn("PT_ADS", index)  # 광고 단위가 없으면 계정 확인용만
+            self.assertEqual(client.get("/ads.txt").text, "google.com, pub-1234567890123456, DIRECT, f08c47fec0942fa0\n")
+            ads.write_text(json.dumps({"client": "ca-pub-1234567890123456", "slot": "9876543210"}))
+            self.assertIn('"slot": "9876543210"', server.page_html("index.html", "ko"))
+            self.assertNotIn("adsense", server.page_html("research.html"))
+            self.assertNotIn("pagead2", server.page_html("index.html"))  # 스크립트는 ads.js가 칸이 보일 때만
+        self.assertEqual(json.loads((server.S.ROOT / "ads.json").read_text())["client"], "")  # 저장소 기본값은 꺼짐
+
     def test_free_access_is_stated_for_people_and_crawlers(self):
         import server
         en = server.page_html("index.html")

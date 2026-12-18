@@ -7,6 +7,9 @@
   html:not(.m-full) .app, html:not(.m-full) .tabbar { display: none !important; }
   html:not(.m-full) #m { display: block; }
   html.m-full .m-back { display: inline-flex; }
+  /* 광고 칸이 있으면 아래 메뉴에 가리지 않게 여백을 #m 대신 광고 칸 아래에 둔다 */
+  html.has-ad:not(.m-full) #m { padding-bottom: 12px; }
+  html.has-ad:not(.m-full) .ad-slot { margin: 0; padding: 4px 16px calc(104px + env(safe-area-inset-bottom)); background: var(--bg); }
 }
 
 /* 색은 style.css의 같은 이름 값을 따른다(밝게·어둡게 함께 바뀜) */

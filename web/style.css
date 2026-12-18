@@ -1201,6 +1201,10 @@ html.landing-on .landing { position: fixed; inset: 0; z-index: 1000; display: fl
 .desk-free { margin-top: 10px; }
 .value-prop .free-badge { padding: 3px 10px 3px 8px; font-size: 12px; }
 .lp-free-note { color: var(--ink-2); font-family: var(--font); }
+/* 광고 한 칸(ads.js): 대시보드 맨 아래, 작게. 회사용 화면·첫 소개 화면에선 숨기고, 안 채워지면 칸째 숨긴다 */
+.ad-slot { max-width: 970px; margin: 8px auto 28px; padding: 0 12px; }
+.ad-label { margin: 0 0 4px; color: var(--muted); font-size: 11px; letter-spacing: .04em; text-align: center; }
+html.disguise-on .ad-slot, html.landing-on .ad-slot, .ad-slot:has(ins[data-ad-status="unfilled"]) { display: none !important; }
 @media (max-width: 720px) {
   .lp-nav a { display: none; }
   .lp-open { padding: 8px 12px; font-size: 14px; }

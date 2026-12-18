@@ -468,6 +468,47 @@ class WebLanguageTest(unittest.TestCase):
         dialog.get_by_role("button", name="닫기", exact=True).click()
         self.assertEqual(dialog.count(), 0)
 
+    def test_dashboard_ad_loads_once_when_seen_and_never_in_office_view(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        ads = Path(tempfile.mkdtemp()) / "ads.json"
+        ads.write_text('{"client": "ca-pub-1234567890123456", "slot": "1234567890"}')
+        self.addCleanup(ads.unlink)
+        hits = []
+        def adsense(route):
+            hits.append(route.request.url)
+            route.fulfill(content_type="text/javascript", body="")
+        self.page.context.route("https://pagead2.googlesyndication.com/**", adsense)
+        with patch.object(server, "ADS_FILE", ads):
+            self.page.goto(SITE)
+            slot = self.page.locator("#adSlot")
+            slot.scroll_into_view_if_needed()
+            self.page.locator("#adSlot ins.adsbygoogle").wait_for(state="attached")
+            self.assertEqual(self.page.locator("#adSlot ins").get_attribute("data-ad-slot"), "1234567890")
+            self.assertEqual(slot.locator(".ad-label").inner_text(), "광고")
+            self.assertEqual(len(hits), 1)
+            self.page.evaluate("document.dispatchEvent(new Event('pt:language'))")
+            self.page.wait_for_timeout(200)
+            self.assertEqual(self.page.locator("#adSlot ins").count(), 1)  # 다시 그려도 광고를 새로 부르지 않는다
+
+            office = self.page.context.new_page()
+            office.add_init_script('localStorage.setItem("pt.disguise", "sheet")')
+            office.goto(SITE)
+            office.wait_for_timeout(800)
+            self.assertFalse(office.locator("#adSlot").is_visible())
+            self.assertEqual(office.locator("#adSlot ins").count(), 0)
+            self.assertEqual(len(hits), 1)
+            office.close()
+
+    def test_no_ad_code_without_configuration(self):
+        requests = []
+        self.page.on("request", lambda r: requests.append(r.url) if "googlesyndication" in r.url else None)
+        self.page.goto(SITE)
+        self.page.wait_for_timeout(500)
+        self.assertTrue(self.page.locator("#adSlot").is_hidden())
+        self.assertEqual(requests, [])
+
     def test_us_earnings_alert_stays_korean_in_korean_view(self):
         self.data = None
         base = {"title": "Micron Reports Record Results", "summary_en": "Revenue rose to $13.6 billion.",

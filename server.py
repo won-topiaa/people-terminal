@@ -1426,6 +1426,54 @@ def agent_data_page(dataset: str, path: str = Query("", max_length=1024),
 app.router.routes.extend(agent_http.routes)
 
 
+# 광고(구글 애드센스): 저장소 맨 위 ads.json. 값이 없으면 광고 코드를 전혀 내보내지 않는다.
+# 광고는 대시보드(index.html) 맨 아래 한 칸뿐이라 그 쪽에만 넣는다. 스크립트는 web/ads.js가 칸이 보일 때만 불러온다
+# (회사용 화면·토스 미니앱·첫 소개 화면에선 안 불러온다). 계정 확인은 메타 태그와 /ads.txt로 한다
+ADS_FILE = S.ROOT / "ads.json"
+_ads: tuple[float, dict] = (-1.0, {})
+
+
+def ads_config() -> dict:
+    global _ads
+    try:
+        mtime = ADS_FILE.stat().st_mtime
+    except OSError:
+        return {}
+    if _ads[0] != mtime:
+        try:
+            raw = json.loads(ADS_FILE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raw = {}
+        client = str(raw.get("client") or "").strip()
+        slot = str(raw.get("slot") or "").strip()
+        conf = {}
+        if re.fullmatch(r"ca-pub-\d{10,20}", client):
+            conf["client"] = client
+            if re.fullmatch(r"\d{6,20}", slot):
+                conf["slot"] = slot
+        _ads = (mtime, conf)
+    return _ads[1]
+
+
+def _ads_head(html: str) -> str:
+    conf = ads_config()
+    if not conf:
+        return html
+    head = f'<meta name="google-adsense-account" content="{conf["client"]}">\n'
+    if conf.get("slot"):
+        head += f'<script>window.PT_ADS={json.dumps(conf)};</script>\n'
+    return html.replace("</head>", head + "</head>", 1)
+
+
+@app.get("/ads.txt", include_in_schema=False)
+def ads_txt() -> Response:
+    conf = ads_config()
+    if not conf:
+        raise HTTPException(404)
+    line = f'google.com, {conf["client"].removeprefix("ca-")}, DIRECT, f08c47fec0942fa0\n'
+    return Response(line, media_type="text/plain", headers={"Cache-Control": "public, max-age=3600"})
+
+
 def page_html(name: str, lang: str | None = None, code: str | None = None, pref: str | None = None) -> str:
     html = (WEB / name).read_text(encoding="utf-8")
     if name == "semiconductor-exports.html":
@@ -1458,6 +1506,8 @@ def page_html(name: str, lang: str | None = None, code: str | None = None, pref:
     if name == "korean-stocks.html":
         html = stock_directory(html)
     html = localize(html, name, lang, code, pref)
+    if name == "index.html":
+        html = _ads_head(html)
     if name == "stock.html":
         html = stock_meta(html, code, lang if lang in ("en", "ko") else pref)
     return ASSET.sub(lambda m: f'{m[1]}="{m[2]}?v={v}"' if (v := _ver(m[2])) else m[0], html)

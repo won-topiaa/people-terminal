@@ -456,6 +456,9 @@
 <!-- 휴대폰 전용 화면(폭 640px 이하). mobile.js가 채운다 -->
 <div id="m"></div>
 
+<!-- 광고 한 칸(구글 애드센스). ads.json에 값이 있을 때만 ads.js가 켠다. PC·휴대폰 모두 대시보드 맨 아래 -->
+<aside class="ad-slot" id="adSlot" aria-label="광고" hidden><p class="ad-label">광고</p></aside>
+
 <!-- 회사용 위장 화면(스프레드시트·슬라이드·메일). disguise.js가 채운다 -->
 <div id="disguise" lang="ko"></div>
 
@@ -477,5 +480,6 @@
 <script src="mobile.js"></script>
 <script src="ask.js"></script>
 <script src="landing.js"></script>
+<script src="ads.js"></script>
 </body>
 </html>
