@@ -1803,3 +1803,43 @@ html.watch-only:not(.disguise-on) body .app { display: block !important; }
 .economic-alert-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .economic-alert-event { border-top: 1px solid var(--border, #d6dae0); padding: 14px 0; }
 .economic-alert-event h3 { font-size: 15px; margin: 0 0 8px; }
+
+/* ---------- 기준일(as-of, common.js asOf): 숫자 옆 한 줄. 늦은 값은 '지연'을 붙여 주황, 기준일이 없으면 '—' */
+.data-time.is-stale { color: var(--warn); font-weight: 600; }
+.data-time.is-stale::before { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 5px 1px 0; border-radius: 50%; background: currentColor; vertical-align: middle; }
+.data-time.asof-none { color: var(--muted); }
+.tk .tk-asof { display: none; }  /* 알약 모양 칩(토스 등)엔 자리가 없다: 툴팁에 있다 */
+#deskQuotes .tk .tk-asof { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+#deskQuotes .tk .tk-asof.skel-t { width: 5.5em; }
+
+/* ---------- 표 행으로 바로 가기(#row-… · 노트 링크): 1.8초 은은하게 밝혔다가 사라진다 */
+[data-row] { scroll-margin: calc(var(--top-h, 56px) + 16px) 0 96px; }
+.row-flash { animation: row-flash 1.8s ease-out; border-radius: 6px; }
+@keyframes row-flash {
+  0%, 30% { background-color: color-mix(in srgb, var(--warn) 16%, transparent); box-shadow: inset 3px 0 0 var(--warn); }
+  100% { background-color: transparent; box-shadow: inset 3px 0 0 transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .row-flash { animation: none; background-color: color-mix(in srgb, var(--warn) 14%, transparent); box-shadow: inset 3px 0 0 var(--warn); }
+}
+
+/* ---------- Macro → Korea 노트(브리핑 칸 아래 · 휴대폰 오늘 탭 카드) */
+.macro-note { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+.macro-note summary { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding-right: 18px; cursor: pointer; list-style: none; }
+.macro-note summary::-webkit-details-marker { display: none; }
+.macro-note summary::after { content: "▾"; position: absolute; top: 1px; right: 0; color: var(--muted); font-size: 11px; }
+.macro-note:not([open]) summary::after { content: "▸"; }
+.macro-note .mn-kicker { color: var(--muted); font: 700 10.5px/1.6 var(--font); letter-spacing: .04em; text-transform: uppercase; }
+.macro-note summary b { color: var(--ink); font-weight: 700; }
+.macro-note .mn-when { display: inline; }
+.macro-note .mn-head { flex-basis: 100%; color: var(--ink-2); font-size: 12.5px; }
+.macro-note .mn-facts { margin: 10px 0 6px; padding: 0; list-style: none; display: grid; gap: 5px; }
+.macro-note .mn-facts li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 10px; }
+.macro-note .mn-facts .mn-v { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.macro-note .mn-facts .mn-asof { grid-column: 1 / -1; margin-top: -2px; }
+.macro-note .mn-cite { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.macro-note .mn-cite:hover, .macro-note .mn-cite:focus-visible { text-decoration-color: currentColor; }
+.macro-note .mn-since, .macro-note .mn-korea { margin: 8px 0 0; line-height: 1.6; }
+.macro-note .mn-since small { color: var(--muted); }
+.macro-note .mn-foot { margin: 8px 0 0; color: var(--muted); font-size: 11.5px; }
+.macro-note .mn-foot a { color: inherit; text-decoration: underline; }

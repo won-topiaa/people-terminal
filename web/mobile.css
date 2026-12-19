@@ -250,3 +250,5 @@ html.disguise-on #m, html.disguise-on #mTabs, html.landing-on #mTabs, html.disgu
 #m .m-usd { color: var(--m-sub); font-size: 11.5px; }
 #m .m-usd span { font-family: var(--mono); font-weight: 600; }
 #m .m-fil p { -webkit-line-clamp: 4; }  /* 공시 요약은 숫자가 많아 네 줄까지 */
+/* Macro → Korea 노트: 휴대폰 오늘 탭에선 다른 카드와 같은 모양 */
+#m .macro-note.m-card { margin-top: 0; padding: 14px 16px; border-radius: 20px; font-size: 13.5px; }

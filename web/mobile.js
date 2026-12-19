@@ -22,10 +22,13 @@ const mHead = (title, more, ai) => h("div", { class: "m-h" }, h("h2", null, t(ti
 const mAi = (text = "AI") => h("span", { class: "m-ai", title: t("생성형 AI가 쓴 글", "AI-generated content"), text: t(text) });
 const mMore = (label, tab) => h("button", { type: "button", class: "m-more", onclick: () => mGo(tab) }, t(label), icon("chevR"));
 // chg가 null이면 값이 등락 칸까지 쓴다(미국 기준금리 '3.75~4.00%'처럼 긴 값이 이름을 가리지 않게)
-function mRow(name, sub, value, chg, url, fav, at) {
-  const kids = [h("span", { class: "m-rn" }, h("b", { text: t(name) }), sub ? h("small", { text: t(sub) }) : null, dataTime(at)),
+// at = 기준일(app.js rowAsOf 규칙으로 '지연'까지). fav 키에 PC 표와 같은 행이 있으면 data-row(노트 링크·#row-…가 찾는다)
+function mRow(name, sub, value, chg, url, fav, at, asOfOpts) {
+  const kids = [h("span", { class: "m-rn" }, h("b", { text: t(name) }), sub ? h("small", { text: t(sub) }) : null,
+    asOfOpts ? asOfTag(at, { label: "", required: true, ...asOfOpts }) : dataTime(at)),
     h("span", { class: chg == null ? "m-rv m-rv-wide" : "m-rv", text: value }), chg];
   const row = url ? link(url, { class: "m-row" }, ...kids) : h("div", { class: "m-row" }, ...kids);
+  if (fav && ROW_OF[fav]) row.dataset.row = ROW_OF[fav];
   if (!fav) return row;
   // ☆ 누르면 관심에 넣고 빼기(지표)
   const on = isWatched(`ind:${fav}`);
@@ -150,6 +153,8 @@ function mToday(d) {
       : us && d.mode !== "MORNING" && d.mode !== "WEEKEND" ? h("p", { class: "m-us" }, h("b", { text: us.open ? t("미국장 거래 중", "US market open") : t(`미국장 ${md(us.date)} 마감`, `US close: ${md(us.date)}`) }),
         ...us.indices.slice(0, 2).flatMap((q) => [" · ", `${t(q.name)} `, mChg(q.change_pct)])) : null));
 
+  const note = macroNote(d, "m-card");  // Macro → Korea(접고 펴기, 이름을 누르면 시장 탭의 그 행으로)
+  if (note) out.push(note);
   // 영어 화면: 코스피·코스닥 칸에 달러 기준 등락도(외국인은 달러로 수익을 센다)
   const usdRow = (key) => language === "en" && (d.usd_view?.rows || []).find((r) => r.key === key);
   out.push(h("div", { class: "m-tiles" }, idx.map((q) => link(q.url, { class: "m-tile" },
@@ -246,7 +251,8 @@ function mMarket(d) {
   if (c === "all") out.push(h("button", { type: "button", class: "m-card m-bnav", onclick: mGoPair },
     h("span", null, h("b", { text: t("같이 보면 좋은 지표") }), h("small", { text: `${BUNDLES.slice(0, 3).map((b) => t(b.name)).join(" · ")} ${t(`외 ${BUNDLES.length - 3}개`, `and ${BUNDLES.length - 3} more`)}` })), icon("chevR")));
   if (show("idx")) out.push(h("article", { class: "m-card" }, mHead("지수"),
-    h("div", { class: "m-list" }, d.indices.map((q) => mRow(q.name, q.key === ".VIX" ? "공포지수" : "", fmt(q.value), mChg(q.change_pct), q.url, q.key, q.as_of)))));
+    h("div", { class: "m-list" }, d.indices.map((q) => mRow(q.name, q.key === ".VIX" ? "공포지수" : "", fmt(q.value), mChg(q.change_pct), q.url, q.key, q.as_of,
+      rowAsOf(d, q.key.startsWith(".") ? "us" : "kr", { close: q.status !== "OPEN" }))))));
   const kospiTgt = show("idx") && kospiTargetNodes(d);
   if (kospiTgt) out.push(h("article", { class: "m-card" }, mHead("코스피 전망"), h("div", { class: "tg m-tg" }, ...kospiTgt)));
   if (show("foreign")) out.push(...[mUsdCard(d), mOvernightCard(d), mForeignCard(d)].filter(Boolean),
@@ -254,10 +260,10 @@ function mMarket(d) {
   if (show("value") && d.valuation) out.push(mValueCard(d));
   if (show("fx")) out.push(h("article", { class: "m-card" }, mHead("환율 · 금리 · 유가 · 코인"),
     h("div", { class: "m-list" },
-      ...(L.fx || []).map((q) => mRow(q.name, "원", fmt(q.value, q.value < 300 ? 2 : 1), mChg(q.change_pct), q.url, q.key === "usdkrw" ? "usd" : q.key, q.as_of)),
-      L.usd_broad ? mRow(L.usd_broad.name, "", fmt(L.usd_broad.value, 1), mChg(L.usd_broad.change_pct), L.usd_broad.url, "usd_broad", L.usd_broad.as_of) : null,
+      ...(L.fx || []).map((q) => mRow(q.name, "원", fmt(q.value, q.value < 300 ? 2 : 1), mChg(q.change_pct), q.url, q.key === "usdkrw" ? "usd" : q.key, q.as_of, rowAsOf(d, "daily"))),
+      L.usd_broad ? mRow(L.usd_broad.name, "", fmt(L.usd_broad.value, 1), mChg(L.usd_broad.change_pct), L.usd_broad.url, "usd_broad", L.usd_broad.as_of, rowAsOf(d, "weekly")) : null,
       ...macroOf(d).filter((q) => q.key !== "usdkrw").map((q) => mRow(q.name, "", quoteValue(q),
-        mChg(q.key === "us10y" ? q.change : q.change_pct, q.key === "us10y" ? q.change_text : null), q.url, q.key, q.as_of)))));
+        mChg(q.key === "us10y" ? q.change : q.change_pct, q.key === "us10y" ? q.change_text : null), q.url, q.key, q.as_of, rowAsOf(d, "daily"))))));
   if (show("mood")) {
     const fg = L.fear_greed, sm = L.semi, rows = [];
     if (fg) rows.push(mRow("공포탐욕지수", "CNN", String(fg.cnn.score), mBand(fg.cnn.band), null, "fg_cnn", fg.cnn.fg_date),
@@ -292,14 +298,14 @@ function mMarket(d) {
     const rows = [];
     if (L.rates) {
       const r = L.rates;
-      rows.push(mRow("기준금리", r.next_mpc ? `${t("다음 금통위", "Next BOK meeting")} ${md(r.next_mpc.date)}` : "", `${r.base.value.toFixed(2)}%`, null, null, "base", r.base.as_of));
+      rows.push(mRow("기준금리", r.next_mpc ? `${t("다음 금통위", "Next BOK meeting")} ${md(r.next_mpc.date)}` : "", `${r.base.value.toFixed(2)}%`, null, null, "base", r.base.as_of, rowAsOf(d, "daily")));
     }
     // 미국은 한국 바로 아래에(나란히 견주게)
     const u = L.us_rates;
-    if (u?.policy) rows.push(mRow("미국 기준금리", u.next_fomc ? `${t("다음 FOMC", "Next FOMC")} ${md(u.next_fomc.date)}` : "", fedRange(u.policy), null, null, "fed", u.policy.as_of));
+    if (u?.policy) rows.push(mRow("미국 기준금리", u.next_fomc ? `${t("다음 FOMC", "Next FOMC")} ${md(u.next_fomc.date)}` : "", fedRange(u.policy), null, null, "fed", u.policy.as_of, rowAsOf(d, "daily")));
     const spread = u?.items.find((x) => x.key === "us10y2y");
-    if (spread) rows.push(mRow(spread.name, "", `${spread.value.toFixed(3)}%p`, mChg(spread.change, pp(spread.change, 3)), null, "us10y2y", spread.as_of));
-    if (L.rates) L.rates.items.filter((x) => ["deposit", "mortgage"].includes(x.key)).forEach((x) => rows.push(mRow(x.name, "", `${x.value.toFixed(2)}%`, mChg(x.change, pp(x.change)), null, x.key, x.as_of)));
+    if (spread) rows.push(mRow(spread.name, "", `${spread.value.toFixed(3)}%p`, mChg(spread.change, pp(spread.change, 3)), null, "us10y2y", spread.as_of, rowAsOf(d, "us")));
+    if (L.rates) L.rates.items.filter((x) => ["deposit", "mortgage"].includes(x.key)).forEach((x) => rows.push(mRow(x.name, "", `${x.value.toFixed(2)}%`, mChg(x.change, pp(x.change)), null, x.key, x.as_of, rowAsOf(d, "monthly"))));
     const cpiRow = (P, name, fav) => mRow(name, "1년 전보다", `${P.cpi.value.toFixed(1)}%`, mChg(P.cpi.change, pp(P.cpi.change, 1)), null, fav, P.cpi.as_of);
     if (L.prices) rows.push(cpiRow(L.prices, "소비자물가", "cpi"));
     if (L.us_prices) rows.push(cpiRow(L.us_prices, "미국 소비자물가", "us_cpi"));

@@ -122,7 +122,7 @@
     <!-- 보드 머리줄: 지금 브리핑 이름 · 주요 지수 칩 · 하루 노선과 시각 -->
     <div class="board-head">
       <p class="bh-title" id="boardTitle">브리핑</p>
-      <div class="bh-chips" id="tickers" aria-label="주요 지수"><span class="tk tk-skel" aria-hidden="true"><b class="skel-t">KOSPI</b><strong class="tk-value skel-t">0,000.00</strong><span class="c skel-t">+0.00%</span><span class="spark skel"><i></i></span></span><span class="tk tk-skel" aria-hidden="true"><b class="skel-t">KOSPI</b><strong class="tk-value skel-t">0,000.00</strong><span class="c skel-t">+0.00%</span><span class="spark skel"><i></i></span></span><span class="tk tk-skel" aria-hidden="true"><b class="skel-t">KOSPI</b><strong class="tk-value skel-t">0,000.00</strong><span class="c skel-t">+0.00%</span><span class="spark skel"><i></i></span></span><span class="tk tk-skel" aria-hidden="true"><b class="skel-t">KOSPI</b><strong class="tk-value skel-t">0,000.00</strong><span class="c skel-t">+0.00%</span><span class="spark skel"><i></i></span></span></div>
+      <div class="bh-chips" id="tickers" aria-label="주요 지수"><span class="tk tk-skel" aria-hidden="true"><b class="skel-t">KOSPI</b><strong class="tk-value skel-t">0,000.00</strong><span class="c skel-t">+0.00%</span><span class="spark skel"><i></i></span><small class="data-time tk-asof skel-t">00/00 00:00</small></span><span class="tk tk-skel" aria-hidden="true"><b class="skel-t">KOSPI</b><strong class="tk-value skel-t">0,000.00</strong><span class="c skel-t">+0.00%</span><span class="spark skel"><i></i></span><small class="data-time tk-asof skel-t">00/00 00:00</small></span><span class="tk tk-skel" aria-hidden="true"><b class="skel-t">KOSPI</b><strong class="tk-value skel-t">0,000.00</strong><span class="c skel-t">+0.00%</span><span class="spark skel"><i></i></span><small class="data-time tk-asof skel-t">00/00 00:00</small></span><span class="tk tk-skel" aria-hidden="true"><b class="skel-t">KOSPI</b><strong class="tk-value skel-t">0,000.00</strong><span class="c skel-t">+0.00%</span><span class="spark skel"><i></i></span><small class="data-time tk-asof skel-t">00/00 00:00</small></span></div>
       <div class="bh-right">
         <ol class="line" id="line" aria-label="하루 브리핑 노선">
           <li data-mode="MORNING"><span class="stop"></span><b>출근</b><small>06:30</small></li>
@@ -265,6 +265,7 @@
             <p class="source-language muted small" id="briefLanguage" lang="en">Briefing in Korean</p>
             <ol class="lines" id="lines" lang="ko"></ol>
             <div id="briefBasis"></div>
+            <div id="macroNote"></div>
             <div class="us" id="usBox" hidden>
               <div class="us-h"><b>미국장</b><span class="chip" id="usWhen"></span></div>
               <div class="us-idx" id="usIdx"></div>

@@ -103,13 +103,68 @@ function krHoursText(ymd) {
   if (!AWAY) return base;
   return `${base} = ${localClock(kstDate(ymd, "09:00"), false, false)}–${localClock(kstDate(ymd, "15:30"), false)}`;
 }
-function dataTime(raw, label = "기준") {
-  const stamp = stampText(raw);
-  if (!stamp) return null;
-  const full = t(`${stamp} ${label}`, `${t(label)} ${stamp}`);
-  const el = h("time", { class: "data-time", datetime: raw.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3"), title: full, text: full });
-  if (label === "수집" && stamp.endsWith(" KST")) {
+// ---------- 기준일(as-of) 공통 규칙. 표·카드·노트가 모두 이것으로 숫자 옆에 '이 숫자가 언제 값인지'를 단다.
+// raw는 API가 준 실제 기준 필드(as_of·date·period·month·at) 그대로 — 없으면 '—'이지 지어내지 않는다.
+// 짧은 글: 날짜 12/18 · 시각 12/18 20:15 · 월 2026년 11월 · 분기 2026년 3분기 (올해가 아니면 연도까지)
+//          en: Dec 18 · Dec 18, 20:15 KST · Nov 2026 · Q3 2026 / FY2026 Q3
+// opts.label  = 붙일 말(기준·수집·작성·수급 기준…). opts.close = 장 마감 값('12/18 종가', 그 시장 현지 날짜)
+// opts.behind = 이 날짜(YYYY-MM-DD)보다 이르면 '지연'(같은 표의 최신 거래일보다 한 칸 밀린 행)
+// opts.maxDays = 기준일이 지금(서버 시각 opts.now)보다 이만큼(일) 넘게 오래면 '지연'
+const AS_OF_LABEL_EN = { "기준": "As of", "수집": "Fetched", "작성": "Written", "마감": "Close", "정리": "Compiled",
+  "수급 기준": "Flows as of", "기준금리 기준": "Policy rate as of", "일정표 기준": "Calendar as of", "마지막 표본": "Last sample",
+  "발표": "Announced", "주간": "Week of" };
+const kstYmd = (iso) => { const ms = Date.parse(iso); return Number.isFinite(ms) ? new Date(ms + 9 * 3600e3).toISOString().slice(0, 10) : ""; };
+const dayGap = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400e3);
+function shortDay(ymd, year) {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const en = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  return y === year ? t(`${m}/${d}`, en) : t(ymd, `${en}, ${y}`);
+}
+function asOf(raw, opts = {}) {
+  if (!raw || typeof raw !== "string") return null;
+  const now = opts.now || new Date().toISOString(), today = kstYmd(now) || new Date().toISOString().slice(0, 10);
+  const year = Number(today.slice(0, 4));
+  let text = "", day = "", full = stampText(raw), m;
+  const v = raw.trim().replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+  if ((m = /^(FY)?(\d{4})[- ]?Q([1-4])$/i.exec(v))) {
+    text = t(`${m[2]}년 ${m[3]}분기`, m[1] ? `FY${m[2]} Q${m[3]}` : `Q${m[3]} ${m[2]}`);
+    day = `${m[2]}-${String(m[3] * 3).padStart(2, "0")}-01`;
+    full = text;
+  } else if (/^\d{4}-(0[1-9]|1[0-2])$/.test(v)) {
+    text = full; day = `${v}-01`;
+  } else if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    day = v; text = shortDay(v, year);
+  } else if (/(Z|[+-]\d\d:\d\d)$/.test(v) && Number.isFinite(Date.parse(v))) {
+    if (opts.close) { day = v.slice(0, 10); text = shortDay(day, year); }  // 마감 값은 그 시장 현지 날짜(미국장 = 뉴욕 날짜)
+    else {
+      day = kstYmd(v);
+      const clock = new Date(Date.parse(v) + 9 * 3600e3).toISOString().slice(11, 16);
+      text = t(`${shortDay(day, year)} ${clock}`, `${shortDay(day, year)}, ${clock} KST`);
+    }
+  } else return null;
+  const label = opts.close ? "" : (opts.label ?? "기준");
+  text = opts.close ? t(`${text} 종가`, `${text} close`)
+    : label ? t(`${text} ${label}`, `${AS_OF_LABEL_EN[label] || t(label)} ${text}`) : text;
+  let why = "";
+  if (opts.behind && day && day < opts.behind) why = t(`최신 거래일(${shortDay(opts.behind, year)})보다 늦은 자료`, `Behind the latest session (${shortDay(opts.behind, year)})`);
+  else if (opts.maxDays && day && dayGap(day, today) > opts.maxDays) {
+    const n = dayGap(day, today);
+    why = t(`${n}일 전 자료 · 갱신이 늦어지고 있습니다`, `${n} days old · update delayed`);
+  }
+  return { text: why ? t(`${text} · 지연`, `${text} · delayed`) : text, full: [full && t(`${full} ${opts.close ? "종가" : label || "기준"}`, `${opts.close ? "Close" : AS_OF_LABEL_EN[label] || "As of"} ${full}`), why].filter(Boolean).join(" · "),
+    iso: v.length === 7 ? v : v.slice(0, Math.max(10, v.length)), day, stale: !!why };
+}
+// 숫자 옆에 다는 기준일 한 줄(<time>). raw가 없으면 null, opts.required면 '—'(기준일 없음)
+function asOfTag(raw, opts = {}) {
+  const a = asOf(raw, opts);
+  if (!a) return opts.required ? h("span", { class: `data-time asof-none ${opts.cls || ""}`.trim(), title: t("기준일 없음", "No as-of date"), text: "—" }) : null;
+  return h("time", { class: `data-time${a.stale ? " is-stale" : ""} ${opts.cls || ""}`.trim(), datetime: a.iso, title: a.full, text: a.text });
+}
+function dataTime(raw, label = "기준", opts = {}) {
+  const el = asOfTag(raw, { ...opts, label });
+  if (el && label === "수집" && /(Z|[+-]\d\d:\d\d)$/.test(raw)) {
     el.dataset.collected = raw;
+    el.dataset.short = el.textContent;
     showAge(el);
   }
   return el;
@@ -117,7 +172,7 @@ function dataTime(raw, label = "기준") {
 function showAge(el) {
   const mins = Math.floor((Date.now() - Date.parse(el.dataset.collected)) / 60000);
   el.textContent = mins >= 0 && mins < 60
-    ? (mins ? t(`${mins}분 전 수집`, `Fetched ${mins} min ago`) : t("방금 수집", "Just fetched")) : el.title;
+    ? (mins ? t(`${mins}분 전 수집`, `Fetched ${mins} min ago`) : t("방금 수집", "Just fetched")) : el.dataset.short || el.title;
 }
 const refreshAges = () => { if (!document.hidden) document.querySelectorAll("time[data-collected]").forEach(showAge); };
 setInterval(refreshAges, 60000);

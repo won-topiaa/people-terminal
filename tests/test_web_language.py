@@ -1267,6 +1267,99 @@ class WebLanguageTest(unittest.TestCase):
             self.assertEqual([x[:2] for x in before], [x[:2] for x in after], f"{width}px")
             self.assertEqual([x for x in before if x[0] != "#board"], [x for x in after if x[0] != "#board"], f"{width}px")
 
+    def note_data(self):
+        """Macro → Korea 노트와 기준일 규칙을 볼 자료: 코스피 11/24 종가, 수급은 하루 밀린 11/23, 국채는 기준일 없음."""
+        kospi = {"key": "KOSPI", "name": "코스피", "value": 2500, "change_pct": 0.5, "status": "CLOSE",
+                 "as_of": "2026-11-24T16:10:00+09:00", "spark": [1, 2, 3], "days": ["2026-11-20", "2026-11-21", "2026-11-24"]}
+        note = {"id": "fomc-test", "event": "fomc", "title": "FOMC 금리 결정", "title_en": "FOMC rate decision",
+                "event_at": "2026-11-20T04:00:00+09:00", "source": "https://www.federalreserve.gov/x",
+                "facts": [{"key": "kospi", "label": "코스피", "label_en": "KOSPI", "value": 2500, "change": 0.5, "unit": "index",
+                           "change_unit": "pct", "as_of": kospi["as_of"], "close": True, "row": "row-kospi", "by": "auto"},
+                          {"key": "usdkrw", "label": "원/달러", "label_en": "USD/KRW", "value": None, "change": None, "unit": "krw",
+                           "change_unit": "pct", "as_of": None, "close": False, "row": "row-usdkrw", "by": "auto"},
+                          {"key": "kospi_foreign_flow", "label": "코스피 외국인 순매수", "label_en": "KOSPI foreign net buying",
+                           "value": -1200, "change": None, "unit": "eok", "change_unit": "", "as_of": "2026-11-23", "close": False,
+                           "row": "row-kospi-foreign-flow", "by": "auto"}],
+                "since": {"from": "2026-11-20", "to": "2026-11-24", "sessions": 2,
+                          "kospi": {"from": 2400, "to": 2500, "change_pct": 4.17, "row": "row-kospi"},
+                          "foreign": {"sum": -3000, "row": "row-kospi-foreign-flow"}},
+                "korea": "", "korea_en": ""}
+        return {**DATA, "indices": [kospi],
+                "flows": [{"market": "KOSPI", "date": "2026-11-23", "foreign": -1200, "institution": 300, "individual": 900,
+                           "rise": 400, "fall": 450, "steady": 50}],
+                "macro": [{"key": "us10y", "name": "미 국채 10년", "value": 4.4, "value_text": "4.400%", "change": 0.01,
+                           "change_text": "+0.010%p", "as_of": None}],
+                "life": {"fx": [{"key": "usdkrw", "name": "달러", "value": 1400, "change_pct": 0.1, "as_of": "2026-11-24T15:30:00+09:00"}],
+                         "rates": {"base": {"value": 3.25, "as_of": "2026-11-24"}, "items": [
+                             {"key": "ktb3y", "name": "국고채 3년", "value": 2.9, "change": 0.01, "as_of": "2026-11-21"},
+                             {"key": "ktb10y", "name": "국고채 10년", "value": 3.1, "change": 0.01, "as_of": "2026-11-20"}]}},
+                "macro_note": note}
+
+    def test_macro_note_cites_rows_with_as_of_and_marks_late_or_missing_dates(self):
+        self.data = self.note_data()
+        page = self.page
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.goto(SITE + "?view=terminal&lang=ko")
+        note = page.locator("#macroNote .macro-note")
+        self.assertIn("FOMC 금리 결정", note.locator("summary").inner_text())
+        self.assertIn("11/20 04:00 발표", note.locator("summary").inner_text())
+        facts = note.locator(".mn-facts li")
+        self.assertEqual(facts.nth(0).locator("time").inner_text(), "11/24 종가")
+        self.assertEqual(facts.nth(1).locator(".mn-v").inner_text(), "—")  # 값이 없으면 지어내지 않는다
+        self.assertEqual(facts.nth(1).locator(".asof-none").inner_text(), "—")
+        self.assertIn("지연", facts.nth(2).locator("time").inner_text())  # 수급 11/23 < 코스피 최신 거래일 11/24
+        self.assertIn("11/20 종가 → 11/24 종가 · 2거래일", note.locator(".mn-since").inner_text())
+        # 표: 지수 칩·시장 현황 행에 기준일, 수급은 밀린 날짜라 '지연', 기준일 없는 행은 '—'
+        self.assertEqual(page.locator("#deskQuotes .tk .tk-asof").first.inner_text(), "11/24 종가")
+        self.assertEqual(page.locator("#row-kospi time").inner_text(), "11/24 종가")
+        self.assertIn("is-stale", page.locator("#row-kospi-flow .fl-h time").get_attribute("class"))
+        self.assertEqual(page.locator("#row-us10y .asof-none").inner_text(), "—")
+        # 툴팁의 '종가'는 마감 값에만(환율처럼 장중 값은 '기준')
+        self.assertIn("종가", page.locator("#row-kospi time").get_attribute("title"))
+        self.assertNotIn("종가", page.locator("#row-usdkrw time").get_attribute("title"))
+        # 국고채(ECOS)는 전 거래일 값이 정상: 코스피 11/24의 전 거래일 11/21이면 지연 아님, 그보다 밀리면 지연
+        self.assertNotIn("is-stale", page.locator("#row-rate-ktb3y time").get_attribute("class"))
+        self.assertIn("is-stale", page.locator("#row-rate-ktb10y time").get_attribute("class"))
+        # 노트 이름 → 그 행으로 옮기고 잠깐 밝힌다(주소도 그 행)
+        note.locator("a.mn-cite", has_text="코스피 외국인 순매수").first.click()
+        page.wait_for_function("document.querySelector('#row-kospi-foreign-flow').classList.contains('row-flash')")
+        self.assertEqual(page.evaluate("location.hash"), "#row-kospi-foreign-flow")
+        # 부드럽게 옮겨 가므로 다 옮겨 간 뒤 화면 안에 있는지
+        page.wait_for_function("(() => { const r = document.querySelector('#row-kospi-foreign-flow').getBoundingClientRect();"
+                               " return r.top >= 0 && r.bottom <= innerHeight; })()", timeout=3000)
+        page.wait_for_function("!document.querySelector('.row-flash')", timeout=4000)
+        # 영어 화면도 같은 규칙
+        page.locator("#languageBtn").click()
+        self.assertEqual(page.locator("#row-kospi time").inner_text(), "Nov 24 close")
+        self.assertIn("delayed", page.locator("#row-kospi-flow .fl-h time").inner_text())
+
+    def test_row_address_opens_its_panel_and_phone_note_switches_tab(self):
+        self.data = self.note_data()
+        page = self.page
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.goto(SITE + "?view=terminal&lang=ko&focus=kospi-flow")
+        page.wait_for_function("document.querySelector('#row-kospi-flow')?.classList.contains('row-flash')")
+        self.assertEqual(page.evaluate("location.hash"), "#row-kospi-flow")
+        # 휴대폰 간단 화면: 시장 탭에 같은 행이 있으면 탭을 바꿔 그 행으로, 없으면(수급) 전체 터미널의 그 칸으로
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(SITE + "?view=terminal&lang=ko")
+        # 휴대폰 노트는 접힌 채로 시작(제목 줄을 눌러야 숫자가 보인다). 1분 갱신으로 다시 그려도 펼친 그대로
+        note = page.locator("#m .macro-note")
+        self.assertFalse(note.evaluate("e => e.open"))
+        self.assertFalse(note.locator(".mn-facts").is_visible())
+        note.locator("summary").click()
+        page.wait_for_function("mNoteOpen")  # toggle 이벤트가 닿은 뒤
+        page.evaluate("renderMobile(DATA, true)")
+        self.assertTrue(page.locator("#m .macro-note").evaluate("e => e.open"))
+        page.locator("#m .macro-note a.mn-cite", has_text="코스피").first.click()
+        page.wait_for_function("document.querySelector('#m [data-row=\"row-kospi\"]')?.classList.contains('row-flash')")
+        self.assertEqual(page.locator('#mTabs [aria-current="page"]').inner_text(), "시장")
+        self.assertFalse(page.evaluate("document.documentElement.classList.contains('m-full')"))
+        page.locator('#mTabs button', has_text="오늘").click()
+        page.locator("#m .macro-note a.mn-cite", has_text="코스피 외국인 순매수").first.click()
+        page.wait_for_function("document.querySelector('#row-kospi-foreign-flow')?.classList.contains('row-flash')")
+        self.assertTrue(page.evaluate("document.documentElement.classList.contains('m-full')"))
+
     def test_phone_simple_view_defers_pc_panels_but_keeps_visitor_count(self):
         # 휴대폰 간단 화면은 숨은 PC 칸을 미루지만(pcStale), 누적 방문자 줄은 시세 응답으로 계속 채운다
         self.data = {**DATA, "visits": {"total": 1234, "today": 56}}
@@ -1352,7 +1445,8 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.locator("#watchTbl .tr").count(), 0)
         self.assertEqual(base.locator(".watch-value").inner_text(), "3.25%")
         self.assertEqual(stock.locator("h3").inner_text(), "SK Telecom")
-        self.assertIn("2026-11-24", kospi.locator(".data-time").inner_text())
+        self.assertIn("Nov 24", kospi.locator(".data-time").inner_text())
+        self.assertIn("2026-11-24", kospi.locator(".data-time").get_attribute("title"))
         self.assertGreater(kospi.bounding_box()["width"], base.bounding_box()["width"])
         self.assertGreater(kospi.bounding_box()["height"], base.bounding_box()["height"])
         self.assertFalse(base.locator(".watch-card-controls").is_visible())
@@ -2585,14 +2679,16 @@ class WebLanguageTest(unittest.TestCase):
         page.clock.set_fixed_time(datetime.fromisoformat(NOW))
         page.goto(SITE)
         self.assertEqual(page.locator("#marketDate").inner_text(), "1분 전 수집")
-        self.assertIn("2026-11-24 06:00 KST", page.locator("#marketTbl time").inner_text())
+        # 숫자 옆엔 짧게(장 마감 값 = 그 시장 날짜의 종가), 마우스를 올리면 전체 시각
+        self.assertEqual(page.locator("#marketTbl time").inner_text(), "11/23 종가")
+        self.assertIn("2026-11-24 06:00 KST", page.locator("#marketTbl time").get_attribute("title"))
         self.assertEqual(page.locator("#pricesDate").inner_text(), "2026년 10월 기준")
         page.locator('#pricesSeg [data-c="US"]').click()
         self.assertEqual(page.locator("#pricesDate").inner_text(), "2026년 9월 기준")
         self.assertIn("5점 하락", page.locator("#briefChange").inner_text())
         page.clock.set_fixed_time(datetime.fromisoformat("2026-11-24T17:00:00+09:00"))
         page.locator("#languageBtn").click()
-        self.assertEqual(page.locator("#marketDate").inner_text(), "Fetched 2026-11-24 15:59 KST")
+        self.assertEqual(page.locator("#marketDate").inner_text(), "Fetched Nov 24, 15:59 KST")
         self.assertIn("down 5 points", page.locator("#briefChange").inner_text())
         self.assertEqual(page.locator("#pricesDate").inner_text(), "As of Sep 2026")
         page.set_viewport_size({"width": 360, "height": 800})

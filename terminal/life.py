@@ -174,15 +174,19 @@ def fed(today: date) -> dict:
 
 
 def pmms_from_csv(text: str) -> dict:
-    """프레디맥 PMMS 표(date=월/일/연, pmms30=30년 고정) → 마지막 주 값과 한 주 전보다."""
+    """프레디맥 PMMS 표(date=월/일/연, pmms30=30년 고정) → 마지막 주 값과 한 주 전보다.
+    2022-11 뒤 행부터 칸이 따옴표로 싸여 온다("12/17/2026","7.15"). 예전엔 줄을 쉼표로만 갈라 따옴표 행을 다 버려서
+    2022-11-10 값이 계속 '최신'으로 나갔다 → csv로 읽고, 날짜순으로 정렬한다."""
     rows = []
-    for line in text.strip().splitlines()[1:]:
-        c = line.split(",")
+    for c in list(csv.reader(io.StringIO(text.lstrip("\ufeff").strip())))[1:]:
         try:  # 빈 칸·설명 줄 같은 이상한 줄 하나로 전체를 못 읽지 않게
-            m, d, y = (int(x) for x in c[0].split("/"))
-            rows.append((f"{y:04d}-{m:02d}-{d:02d}", float(c[1])))
+            m, d, y = (int(x) for x in c[0].strip().split("/"))
+            rows.append((date(y, m, d).isoformat(), float(c[1])))
         except (ValueError, IndexError):
             continue
+    rows.sort()
+    if len(rows) < 2:
+        raise ValueError("PMMS 자료가 부족합니다")
     (d1, v1), (_, v0) = rows[-1], rows[-2]
     return {"key": "us_mortgage", "name": "30년 주담대", "value": v1, "change": round(v1 - v0, 2), "as_of": d1}
 

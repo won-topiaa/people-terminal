@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 from datetime import date, datetime
 
@@ -31,6 +32,9 @@ from . import targets as TG
 from . import world as W
 from . import bea_calendar as BC
 from . import economic_calendar as ECON
+from . import macro_note as MN
+
+log = logging.getLogger("terminal.build")
 
 
 def kr_last_trade_day(market: dict) -> str | None:
@@ -203,7 +207,7 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
     usd_view = F.usd_view(market)
     order = [".INX", ".IXIC", ".DJI", ".VIX", "KOSPI", "KOSDAQ"] if mode == "MORNING" else ["KOSPI", "KOSDAQ", ".INX", ".IXIC", ".DJI", ".VIX"]
     indices = sorted(market["indices"], key=lambda q: order.index(q["key"]) if q["key"] in order else 99)
-    return {
+    out = {
         "now": now.isoformat(timespec="seconds"),
         "mode": mode,
         "mode_label": B.MODES[mode]["label"],
@@ -262,6 +266,13 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
             {"name": "실질 공포탐욕지수", "what": "CNN·실질 공포탐욕지수", "url": L.RFG_SITE},
         ],
     }
+    # Macro → Korea 노트(data/macro_notes.json + 위 자료로 채운 숫자). 노트가 깨져도 화면 전체는 나가게
+    try:
+        out["macro_note"] = MN.view(out, now)
+    except Exception as e:
+        log.warning("Macro→Korea 노트 조립 실패: %s", type(e).__name__)
+        out["macro_note"] = None
+    return out
 
 
 def build_once(use_ai: bool = True, previous: dict | None = None) -> tuple[dict, dict]:
