@@ -69,12 +69,9 @@ def _points(rows) -> list:
 def fetch_series(spec: tuple) -> list:
     kind, code, multiplier = spec
     if kind == "fred":
-        with _fred_lock:
-            response = S._S.get("https://fred.stlouisfed.org/graph/fredgraph.csv",
-                                params={"id": code, "cosd": START},
-                                headers={"User-Agent": requests.utils.default_user_agent()}, timeout=30)
-        response.raise_for_status()
-        reader = csv.DictReader(io.StringIO(response.text))
+        with _fred_lock:  # 날짜 붙여 막히면 날짜 없이 다시(_points가 START 앞은 버린다)
+            text = S.fred_csv(code, START, timeout=30)
+        reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
         if not reader.fieldnames or code not in reader.fieldnames or "observation_date" not in reader.fieldnames:
             raise ValueError("unexpected FRED response")
         rows = ((r["observation_date"], r[code]) for r in reader)

@@ -287,6 +287,29 @@ YAHOO_CHART = "https://query1.finance.yahoo.com/v8/finance/chart"
 FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv"
 FRED_UA = "workers-terminal/1.0 (+https://workersterminal.com)"  # GCE에서 FRED는 크롬 흉내 UA면 멈춘다(life.py)
 BACKUP = {"CLcv1": {"yahoo": "CL=F", "fred": "DCOILWTICO"}}
+FRED_RETRY_WAIT = 2.0  # 막힌 뒤 마지막으로 한 번 더 묻기 전 쉬는 초
+
+
+def fred_csv(ids: str, start: str | None = None, end: str | None = None, timeout: float = 20) -> str:
+    """FRED 그래프 CSV 본문. 2026-12-19부터 FRED(앞단 Akamai)가 날짜 범위(cosd·coed)를 붙인 요청을 403으로 막고,
+    같은 계열을 날짜 없이(전체 기간) 물으면 주는 때가 있다. 그래서 날짜 붙여 한 번 → 날짜 없이 한 번 → 잠깐 쉬고 한 번 더.
+    날짜 없이 받으면 전체 기간이 오니, 부르는 쪽이 늘 날짜를 다시 거른다."""
+    dated = {"id": ids, **({"cosd": start} if start else {}), **({"coed": end} if end else {})}
+    tries = ([dated] if start or end else []) + [{"id": ids}, {"id": ids}]
+    last: Exception | None = None
+    for i, params in enumerate(tries):
+        if i == len(tries) - 1:
+            time.sleep(FRED_RETRY_WAIT)
+        try:
+            r = _S.get(FRED_CSV, params=params, headers={"User-Agent": FRED_UA}, timeout=timeout)
+            r.raise_for_status()
+            if "observation_date" not in r.text[:200]:
+                raise ValueError("FRED CSV가 아닌 응답")
+            return r.text
+        except (requests.RequestException, ValueError) as e:
+            last = e
+    log.info("FRED %s 실패(%d번): %s", ids, len(tries), type(last).__name__)
+    raise last
 _NAVER_BLOCKED: dict[str, float] = {}  # 이력이 막힌 상품 → 막힌 시각. 6시간은 네이버를 다시 두드리지 않는다
 NAVER_RETRY_AFTER = 6 * 3600
 
@@ -330,12 +353,10 @@ def _fred_daily(series: str) -> list:
     """FRED 일별 값(최근 → 과거). 30일선만 그린다(하루 이틀 늦게 올라온다)."""
     def get():
         start = (date.today() - timedelta(days=60)).isoformat()
-        r = _S.get(FRED_CSV, params={"id": series, "cosd": start}, headers={"User-Agent": FRED_UA}, timeout=15)
-        r.raise_for_status()
         rows = []
-        for line in r.text.splitlines()[1:]:
+        for line in fred_csv(series, start, timeout=15).splitlines()[1:]:
             d, _, v = line.partition(",")
-            if num(v) is not None:
+            if d >= start and num(v) is not None:  # 날짜 없이 받으면 전체 기간이 온다
                 rows.append({"localTradedAt": d, "closePrice": v})
         if len(rows) < 2:
             raise ValueError("FRED 값 없음")

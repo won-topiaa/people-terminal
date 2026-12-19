@@ -1132,12 +1132,12 @@ class UsLifeTest(unittest.TestCase):
             path = Path(tmp) / "us_prices.json"
             saved = json.dumps({"fetched": 1, "data": {"cpi": {"value": 3.0}}})
             path.write_text(saved)
-            for text in ("<html>Service unavailable</html>",
-                         "observation_date,CPIAUCNS,CPILFENS\n2026-11-01,105,208\n"):
-                with self.subTest(text=text), patch.object(L, "US_PRICES_PATH", path), \
+            for text, why in (("<html>Service unavailable</html>", "FRED CSV가 아닌 응답"),
+                              ("observation_date,CPIAUCNS,CPILFENS\n2026-11-01,105,208\n", "observations are insufficient")):
+                with self.subTest(text=text), patch.object(L, "US_PRICES_PATH", path), patch.object(L.S, "FRED_RETRY_WAIT", 0), \
                         patch.object(L.S._S, "post", side_effect=L.requests.ReadTimeout), \
                         patch.object(L.S._S, "get", return_value=Mock(text=text)), self.assertLogs(L.log, "WARNING"):
-                    with self.assertRaisesRegex(ValueError, "observations are insufficient"):
+                    with self.assertRaisesRegex(ValueError, why):
                         L.us_prices_kept(date(2026, 12, 12))
                 self.assertEqual(path.read_text(), saved)
 
@@ -1160,6 +1160,45 @@ class UsLifeTest(unittest.TestCase):
             L.broad_dollar(date(2026, 11, 26))
         self.assertEqual(get.call_args.kwargs["headers"]["User-Agent"], L.FRED_UA)
         self.assertNotIn("Mozilla", L.FRED_UA)
+
+    def test_fred_retries_without_dates_then_once_more(self):
+        """FRED가 날짜 붙인 요청을 403으로 막으면(2026-12-19) 날짜 없이 → 잠깐 쉬고 한 번 더."""
+        import requests
+        from unittest import mock
+
+        def reply(code, text="observation_date,X\n2026-12-01,1\n"):
+            r = mock.Mock(status_code=code, text=text if code == 200 else "<HTML>Access Denied</HTML>")
+            r.raise_for_status.side_effect = None if code == 200 else requests.HTTPError(f"{code}")
+            return r
+        with mock.patch.object(L.S, "FRED_RETRY_WAIT", 0):
+            with mock.patch.object(L.S._S, "get", side_effect=[reply(403), reply(200)]) as get:
+                self.assertIn("2026-12-01", L.S.fred_csv("X", "2026-11-01", "2026-12-19"))
+            self.assertEqual([c.kwargs["params"] for c in get.call_args_list],
+                             [{"id": "X", "cosd": "2026-11-01", "coed": "2026-12-19"}, {"id": "X"}])
+            with mock.patch.object(L.S._S, "get", side_effect=[reply(403), reply(403), reply(200)]) as get:
+                L.S.fred_csv("X", "2026-11-01")
+            self.assertEqual(get.call_count, 3)
+            with mock.patch.object(L.S._S, "get", side_effect=[reply(200, "<HTML>blocked</HTML>")] * 3):
+                with self.assertRaises(ValueError):  # 200이어도 CSV가 아니면 실패
+                    L.S.fred_csv("X", "2026-11-01")
+
+    def test_broad_dollar_falls_back_to_fed_h10(self):
+        from datetime import date
+        from unittest import mock
+        import requests
+        h10 = ('"Series Description","Broad Dollar Index -- Nominal, Daily","Major Dollar Index -- Nominal, Daily"\n'
+               '"Unit:","Number","Number"\n"Unique Identifier: ","H10/H10/JRXWTFB_N.B","H10/H10/JRXWTFN_N.B"\n'
+               '"Time Period","JRXWTFB_N.B","JRXWTFN_N.B"\n2026-12-09,124.5577,117.5\n2026-12-10,ND,ND\n'
+               '2026-12-11,125.1602,118.3\n')
+        resp = mock.Mock(text=h10)
+        with mock.patch.object(L.S, "fred_csv", side_effect=requests.HTTPError("403")), \
+                mock.patch.object(L.S._S, "get", return_value=resp) as get:
+            got = L.broad_dollar(date(2026, 12, 19))
+        self.assertIn("federalreserve.gov", get.call_args.args[0])
+        self.assertEqual((got["value"], got["as_of"], got["days"]), (125.16, "2026-12-11", ["2026-12-09", "2026-12-11"]))
+        self.assertEqual(got["source"], "미 연방준비제도(H.10)")
+        with self.assertRaisesRegex(ValueError, "머리줄"):
+            L.broad_dollar_from_h10("<html>error</html>")
 
     def test_pmms_skips_odd_lines(self):
         csv = "date,pmms30\n11/12/2026,7.11\n주: 설명 줄\n11/19/2026,7.28\n,\n"
@@ -1239,6 +1278,9 @@ class UsLifeTest(unittest.TestCase):
 
     def test_retry_after(self):
         self.assertEqual([L.retry_after(t) for t in (50, 600, 3 * 3600, 6 * 3600)], [50, 600, 600, 600])
+        # 한도 없는 곳은 될 때까지 10분마다(두 번째 실패 뒤에도 6시간을 기다리지 않는다)
+        self.assertEqual([L.retry_after(6 * 3600, n, keep_trying=True) for n in (1, 2, 3)], [600, 600, 600])
+        self.assertEqual(L.retry_after(6 * 3600, 2), 6 * 3600)
 
     def test_us_rates_panel(self):
         from terminal import build
@@ -1298,6 +1340,23 @@ class WatchTest(unittest.TestCase):
 
 
 class PortfolioTest(unittest.TestCase):
+    def test_won_dollar_falls_back_to_fed_h10_table(self):
+        from datetime import date
+        from unittest import mock
+        import requests
+        from terminal import portfolio as P
+        page = ("<tr>\n<th id=\"r1\" headers=\"a1\"> 9-DEC-26 </th>\n<td headers=\"a2 a1 r1\">   1330.7100   </td>\n</tr>"
+                "<tr>\n<th id=\"r1\" headers=\"a1\">10-DEC-26 </th>\n<td headers=\"a2 a1 r1\">  ND  </td>\n</tr>"
+                "<tr>\n<th id=\"r1\" headers=\"a1\">11-DEC-26 </th>\n<td headers=\"a2 a1 r1\">   1325.2800   </td>\n</tr>"
+                "<tr>\n<th id=\"r1\" headers=\"a1\"> 3-JAN-00 </th>\n<td headers=\"a2 a1 r1\">   1128.0000   </td>\n</tr>")
+        P._FX.clear()
+        with mock.patch.object(P.S, "fred_csv", side_effect=requests.HTTPError("403")), \
+                mock.patch.object(P.S._S, "get", return_value=mock.Mock(text=page)) as get:
+            got = P._exchange_rates(date(2026, 12, 1), date(2026, 12, 19))
+        P._FX.clear()
+        self.assertIn("federalreserve.gov", get.call_args.args[0])
+        self.assertEqual(got, {date(2026, 12, 9): 1330.71, date(2026, 12, 11): 1325.28})  # 휴일(ND)·범위 밖은 뺀다
+
     def test_common_sessions_historical_fx_and_initial_not_rebalanced_weights(self):
         from terminal import portfolio as P
         a, b, c, d, e = [date(2025, 1, i) for i in range(1, 6)]

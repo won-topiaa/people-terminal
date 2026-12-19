@@ -52,16 +52,39 @@ def _closes(code: str, end: date) -> dict[date, float]:
     return {d: close for d, (_, close) in BT._history("domestic" if korean else "foreign", code, end).items()}
 
 
+# FRED가 막히면 같은 값(DEXKOUS = 연준 H.10 원/달러)을 연준 H.10 과거 자료 쪽(2000년부터 일별 표)에서
+H10_KRW = "https://www.federalreserve.gov/releases/h10/hist/dat00_ko.htm"
+_H10_ROW = re.compile(r"<th[^>]*>\s*(\d{1,2}-[A-Za-z]{3}-\d{2})\s*</th>\s*<td[^>]*>\s*([\d.]+)\s*</td>")
+
+
+def h10_krw(text: str, start: date, end: date) -> dict[date, float]:
+    out = {}
+    for day, raw in _H10_ROW.findall(text):
+        try:
+            d = datetime.strptime(day, "%d-%b-%y").date()
+        except ValueError:
+            continue
+        if start <= d <= end and (v := S.num(raw)) is not None and math.isfinite(v) and v > 0:
+            out[d] = v
+    if len(out) < 2:
+        raise ValueError("H.10 원/달러 값이 없습니다")
+    return out
+
+
 def _exchange_rates(start: date, end: date) -> dict[date, float]:
     def load():
-        response = S._S.get(L.FRED_CSV, params={"id": "DEXKOUS", "cosd": start.isoformat(), "coed": end.isoformat()},
-                            headers={"User-Agent": L.FRED_UA}, timeout=15)
+        try:
+            rows = csv.DictReader(io.StringIO(S.fred_csv("DEXKOUS", start.isoformat(), end.isoformat(), timeout=15).lstrip("\ufeff")))
+            if not {"observation_date", "DEXKOUS"}.issubset(rows.fieldnames or []):
+                raise ValueError("unexpected FRED response")
+            # 날짜 없이 받았으면 전체 기간이 와서 다시 거른다
+            return {d: v for r in rows if start <= (d := date.fromisoformat(r["observation_date"])) <= end
+                    and (v := S.num(r["DEXKOUS"])) is not None and math.isfinite(v) and v > 0}
+        except (HTTPError, OSError, ValueError) as e:
+            S.log.warning("FRED 원/달러 실패(%s): 연준 H.10에서 받습니다", type(e).__name__)
+        response = S._S.get(H10_KRW, headers={"User-Agent": L.FRED_UA}, timeout=30)
         response.raise_for_status()
-        rows = csv.DictReader(io.StringIO(response.text.lstrip("\ufeff")))
-        if not {"observation_date", "DEXKOUS"}.issubset(rows.fieldnames or []):
-            raise ValueError("unexpected FRED response")
-        return {date.fromisoformat(r["observation_date"]): v for r in rows
-                if (v := S.num(r["DEXKOUS"])) is not None and math.isfinite(v) and v > 0}
+        return h10_krw(response.text, start, end)
     return _FX.get((start, end), S.HISTORY_TTL, load)
 
 

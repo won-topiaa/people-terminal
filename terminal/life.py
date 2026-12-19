@@ -45,6 +45,10 @@ BLS_CPI, BLS_CORE = "CUUR0000SA0", "CUUR0000SA0L1E"  # 도시 소비자물가(�
 FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv"
 FRED_PRICES = {BLS_CPI: "CPIAUCNS", BLS_CORE: "CPILFENS"}
 BROAD_DOLLAR = "DTWEXBGS"  # 연준 무역가중 광의 달러지수(재화·서비스)
+# FRED가 막히면 같은 지수를 연준 H.10 자료 내려받기에서(광의·주요국·OITP 달러지수 묶음, 최근 30일, 열 JRXWTFB_N.B)
+H10_DOLLAR = ("https://www.federalreserve.gov/datadownload/Output.aspx?rel=H10&series=122e3bcb627e8e53f1bf72a1a09cfb81"
+              "&lastobs=30&from=&to=&filetype=csv&label=include&layout=seriescolumn")
+H10_BROAD = "JRXWTFB_N.B"
 # GCE 서버에서 FRED CSV는 크롬 흉내 UA면 응답이 멈추고 우리 이름 UA면 바로 온다
 FRED_UA = "workers-terminal/1.0 (+https://workersterminal.com)"
 
@@ -220,11 +224,9 @@ def _us_prices_pack(series: dict[str, list[tuple[str, float]]], source: str) -> 
 
 def fred_us_prices(today: date) -> dict:
     first = date(today.year - 2, 1, 1)
-    r = S._S.get(FRED_CSV, params={"id": ",".join(FRED_PRICES.values()), "cosd": first.isoformat(), "coed": today.isoformat()},
-                 headers={"User-Agent": FRED_UA}, timeout=20)
-    r.raise_for_status()
+    text = S.fred_csv(",".join(FRED_PRICES.values()), first.isoformat(), today.isoformat())
     series: dict[str, list[tuple[str, float]]] = {sid: [] for sid in FRED_PRICES}
-    for row in csv.DictReader(io.StringIO(r.text.lstrip("\ufeff"))):
+    for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))):
         try:
             day = date.fromisoformat(row.get("observation_date", ""))
         except (TypeError, ValueError):
@@ -280,15 +282,35 @@ def us_prices_kept(today: date) -> dict:
 
 def broad_dollar_from_csv(text: str) -> dict:
     """FRED CSV의 광의 달러지수를 날짜순으로 정리하고 최근 30거래일 값을 돌려준다."""
+    return _broad_pack(_dated_values(csv.DictReader(io.StringIO(text.lstrip("\ufeff"))), "observation_date", BROAD_DOLLAR),
+                       "미 연방준비제도(FRED)")
+
+
+def broad_dollar_from_h10(text: str) -> dict:
+    """연준 H.10 자료 내려받기 CSV(설명 줄 몇 개 뒤 'Time Period' 머리줄)에서 광의 달러지수. 휴일 값은 'ND'."""
+    lines = text.lstrip("\ufeff").splitlines()
+    head = next((i for i, line in enumerate(lines) if line.startswith('"Time Period"')), None)
+    if head is None:
+        raise ValueError("H.10 CSV 머리줄이 없습니다")
+    return _broad_pack(_dated_values(csv.DictReader(io.StringIO("\n".join(lines[head:]))), "Time Period", H10_BROAD),
+                       "미 연방준비제도(H.10)")
+
+
+def _dated_values(rows, day_col: str, value_col: str) -> list[tuple[str, float]]:
     series = []
-    for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))):
-        day, raw = row.get("observation_date", ""), row.get(BROAD_DOLLAR, "")
+    for row in rows:
+        day, raw = row.get(day_col, ""), row.get(value_col, "")
         try:
             date.fromisoformat(day)
             value = float(raw)
         except (TypeError, ValueError):
             continue
-        series.append((day, value))
+        if math.isfinite(value):
+            series.append((day, value))
+    return series
+
+
+def _broad_pack(series: list[tuple[str, float]], source: str) -> dict:
     series.sort()
     if len(series) < 2:
         raise ValueError("FRED 광의 달러지수 자료가 부족합니다")
@@ -299,15 +321,19 @@ def broad_dollar_from_csv(text: str) -> dict:
     return {"key": "usd_broad", "name": "미 연준 광의 달러지수", "value": round(value, 3),
             "change": round(value - prev, 3), "change_pct": round((value / prev - 1) * 100, 2),
             "as_of": day, "spark": [v for _, v in recent], "days": [d for d, _ in recent],
-            "url": f"https://fred.stlouisfed.org/series/{BROAD_DOLLAR}", "source": "미 연방준비제도(FRED)"}
+            "url": f"https://fred.stlouisfed.org/series/{BROAD_DOLLAR}", "source": source}
 
 
 def broad_dollar(today: date) -> dict:
+    """FRED(막히면 날짜 없이·한 번 더) → 그래도 안 되면 같은 지수의 원 발표처인 연준 H.10."""
     start = today - timedelta(days=60)
-    r = S._S.get(FRED_CSV, params={"id": BROAD_DOLLAR, "cosd": start.isoformat(), "coed": today.isoformat()},
-                 headers={"User-Agent": FRED_UA}, timeout=20)
+    try:
+        return broad_dollar_from_csv(S.fred_csv(BROAD_DOLLAR, start.isoformat(), today.isoformat()))
+    except (requests.RequestException, ValueError) as e:
+        log.warning("FRED 광의 달러지수 실패(%s): 연준 H.10에서 받습니다", type(e).__name__)
+    r = S._S.get(H10_DOLLAR, headers={"User-Agent": FRED_UA}, timeout=20)
     r.raise_for_status()
-    return broad_dollar_from_csv(r.text)
+    return broad_dollar_from_h10(r.text)
 
 
 def semiconductor_exports(today: date) -> dict | None:
@@ -366,10 +392,11 @@ def fx() -> list[dict]:
 
 # ---------------------------------------------------------------- 한 묶음
 
-def retry_after(ttl: float, fails: int = 1) -> float:
+def retry_after(ttl: float, fails: int = 1, keep_trying: bool = False) -> float:
     """못 받았을 때 다시 가기까지(초): 실패하면 10분(주기가 더 짧으면 주기) 뒤 한 번만 다시,
-    그것도 실패하면 원래 주기(BLS처럼 하루 한도가 있는 곳을 10분마다 두드리지 않게). 성공하면 원래 주기."""
-    return min(ttl, 600.0) if fails % 2 == 1 else ttl
+    그것도 실패하면 원래 주기(BLS처럼 하루 한도가 있는 곳을 10분마다 두드리지 않게). 성공하면 원래 주기.
+    keep_trying = 한도 없는 곳(FRED·연준): 될 때까지 10분마다 다시(6시간 내내 '못 읽은 출처'로 두지 않게)."""
+    return min(ttl, 600.0) if keep_trying or fails % 2 == 1 else ttl
 
 
 def stamps() -> dict[str, float]:
@@ -380,10 +407,10 @@ def stamps() -> dict[str, float]:
 def collect(today: date) -> dict:
     errors: list[str] = []
 
-    def safe(label: str, ttl: float, fn, fallback=None):
+    def safe(label: str, ttl: float, fn, fallback=None, keep_trying: bool = False):
         now = time.time()
         fail = _FAILED.get(label)
-        if fail and now - fail[0] < retry_after(ttl, fail[2]):
+        if fail and now - fail[0] < retry_after(ttl, fail[2], keep_trying):
             errors.append(f"{label}: {fail[1]}")
             return _CACHE.peek(label) or (fallback and fallback())
         try:
@@ -404,7 +431,7 @@ def collect(today: date) -> dict:
             "fed": safe("미국 기준금리", 3 * 3600, lambda: fed(today)),
             "us_mortgage": safe("미국 주담대", 6 * 3600, us_mortgage),
             "us2y": safe("미 국채 2년", 50, lambda: S.market_index("bond", "US2YT=RR", "us2y", "미 국채 2년", "%")),
-            "usd_broad": safe("미 연준 광의 달러지수", 6 * 3600, lambda: broad_dollar(today)),
+            "usd_broad": safe("미 연준 광의 달러지수", 6 * 3600, lambda: broad_dollar(today), keep_trying=True),
             "semiconductor_exports": safe("반도체 수출금액지수", 6 * 3600, lambda: semiconductor_exports(today)),
             "us_prices": safe("미국 물가", US_PRICES_TTL, lambda: us_prices_kept(today),
                               lambda: (_saved_us_prices() or (0, None))[1]),  # 다시 켠 뒤 실패해도 파일의 마지막 값
