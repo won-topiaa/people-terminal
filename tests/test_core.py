@@ -1161,8 +1161,8 @@ class UsLifeTest(unittest.TestCase):
         self.assertEqual(get.call_args.kwargs["headers"]["User-Agent"], L.FRED_UA)
         self.assertNotIn("Mozilla", L.FRED_UA)
 
-    def test_fred_retries_without_dates_then_once_more(self):
-        """FRED가 날짜 붙인 요청을 403으로 막으면(2026-12-19) 날짜 없이 → 잠깐 쉬고 한 번 더."""
+    def test_fred_retries_alfred_then_without_dates(self):
+        """FRED가 날짜 붙인 요청을 403으로 막으면(2026-12-19) ALFRED → FRED 날짜 없이 → 잠깐 쉬고 ALFRED 한 번 더."""
         import requests
         from unittest import mock
 
@@ -1170,17 +1170,22 @@ class UsLifeTest(unittest.TestCase):
             r = mock.Mock(status_code=code, text=text if code == 200 else "<HTML>Access Denied</HTML>")
             r.raise_for_status.side_effect = None if code == 200 else requests.HTTPError(f"{code}")
             return r
+        dated = {"id": "X", "cosd": "2026-11-01", "coed": "2026-12-19"}
         with mock.patch.object(L.S, "FRED_RETRY_WAIT", 0):
-            with mock.patch.object(L.S._S, "get", side_effect=[reply(403), reply(200)]) as get:
-                self.assertIn("2026-12-01", L.S.fred_csv("X", "2026-11-01", "2026-12-19"))
-            self.assertEqual([c.kwargs["params"] for c in get.call_args_list],
-                             [{"id": "X", "cosd": "2026-11-01", "coed": "2026-12-19"}, {"id": "X"}])
-            with mock.patch.object(L.S._S, "get", side_effect=[reply(403), reply(403), reply(200)]) as get:
-                L.S.fred_csv("X", "2026-11-01")
-            self.assertEqual(get.call_count, 3)
-            with mock.patch.object(L.S._S, "get", side_effect=[reply(200, "<HTML>blocked</HTML>")] * 3):
+            # ALFRED는 열 이름에 판 날짜가 붙는다 → FRED처럼 'X'로
+            with mock.patch.object(L.S._S, "get", side_effect=[reply(403), reply(200, "observation_date,X_20261218\n2026-12-01,1\n")]) as get:
+                self.assertEqual(L.S.fred_csv("X", "2026-11-01", "2026-12-19"), "observation_date,X\n2026-12-01,1\n")
+            self.assertEqual([(c.args[0], c.kwargs["params"]) for c in get.call_args_list],
+                             [(L.S.FRED_CSV, dated), (L.S.ALFRED_CSV, dated)])
+            with mock.patch.object(L.S._S, "get", side_effect=[reply(403), reply(403), reply(403), reply(200)]) as get:
+                L.S.fred_csv("X", "2026-11-01", "2026-12-19")
+            self.assertEqual([(c.args[0], c.kwargs["params"]) for c in get.call_args_list],
+                             [(L.S.FRED_CSV, dated), (L.S.ALFRED_CSV, dated), (L.S.FRED_CSV, {"id": "X"}), (L.S.ALFRED_CSV, dated)])
+            with mock.patch.object(L.S._S, "get", side_effect=[reply(200, "<HTML>blocked</HTML>")] * 4):
                 with self.assertRaises(ValueError):  # 200이어도 CSV가 아니면 실패
                     L.S.fred_csv("X", "2026-11-01")
+        self.assertEqual(L.S._plain_header("observation_date,CPIAUCNS_20261218,CPILFENS_20261218\n1,2,3"),
+                         "observation_date,CPIAUCNS,CPILFENS\n1,2,3")
 
     def test_broad_dollar_falls_back_to_fed_h10(self):
         from datetime import date

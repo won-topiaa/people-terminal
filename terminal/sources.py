@@ -288,24 +288,40 @@ FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv"
 FRED_UA = "workers-terminal/1.0 (+https://workersterminal.com)"  # GCE에서 FRED는 크롬 흉내 UA면 멈춘다(life.py)
 BACKUP = {"CLcv1": {"yahoo": "CL=F", "fred": "DCOILWTICO"}}
 FRED_RETRY_WAIT = 2.0  # 막힌 뒤 마지막으로 한 번 더 묻기 전 쉬는 초
+# FRED와 같은 곳(세인트루이스 연은)의 과거 판(빈티지) 보관소. 같은 계열·같은 최신 값을 주고, FRED가 막힌
+# 2026-12-19에도 날짜 범위를 붙인 요청까지 받았다(맥·서버 모두). 열 이름에 판 날짜가 붙는다(DEXKOUS_20261218).
+ALFRED_CSV = "https://alfred.stlouisfed.org/graph/alfredgraph.csv"
+_VINTAGE = re.compile(r"^([A-Z0-9]+)_\d{8}$")
+
+
+def _plain_header(text: str) -> str:
+    """ALFRED 머리줄의 'ID_판날짜'를 FRED처럼 'ID'로."""
+    head, nl, rest = text.lstrip("\ufeff").partition("\n")
+    return ",".join(_VINTAGE.sub(r"\1", col.strip()) for col in head.split(",")) + nl + rest
 
 
 def fred_csv(ids: str, start: str | None = None, end: str | None = None, timeout: float = 20) -> str:
-    """FRED 그래프 CSV 본문. 2026-12-19부터 FRED(앞단 Akamai)가 날짜 범위(cosd·coed)를 붙인 요청을 403으로 막고,
-    같은 계열을 날짜 없이(전체 기간) 물으면 주는 때가 있다. 그래서 날짜 붙여 한 번 → 날짜 없이 한 번 → 잠깐 쉬고 한 번 더.
+    """FRED 그래프 CSV 본문. 2026-12-19부터 FRED(앞단 Akamai)가 날짜 범위(cosd·coed)를 붙인 요청을 403으로 막는다
+    (날짜 없이 물으면 주는 계열도 있지만 계열마다 다르다). 그래서
+    FRED 그대로 → ALFRED 그대로 → FRED 날짜 없이 → 2초 쉬고 ALFRED 한 번 더.
     날짜 없이 받으면 전체 기간이 오니, 부르는 쪽이 늘 날짜를 다시 거른다."""
     dated = {"id": ids, **({"cosd": start} if start else {}), **({"coed": end} if end else {})}
-    tries = ([dated] if start or end else []) + [{"id": ids}, {"id": ids}]
+    tries = [(FRED_CSV, dated), (ALFRED_CSV, dated)]
+    if start or end:
+        tries.append((FRED_CSV, {"id": ids}))
+    tries.append((ALFRED_CSV, dated))
     last: Exception | None = None
-    for i, params in enumerate(tries):
+    for i, (url, params) in enumerate(tries):
         if i == len(tries) - 1:
             time.sleep(FRED_RETRY_WAIT)
         try:
-            r = _S.get(FRED_CSV, params=params, headers={"User-Agent": FRED_UA}, timeout=timeout)
+            r = _S.get(url, params=params, headers={"User-Agent": FRED_UA}, timeout=timeout)
             r.raise_for_status()
             if "observation_date" not in r.text[:200]:
                 raise ValueError("FRED CSV가 아닌 응답")
-            return r.text
+            if url == ALFRED_CSV:
+                log.info("FRED %s: ALFRED에서 받음", ids)
+            return _plain_header(r.text)
         except (requests.RequestException, ValueError) as e:
             last = e
     log.info("FRED %s 실패(%d번): %s", ids, len(tries), type(last).__name__)
