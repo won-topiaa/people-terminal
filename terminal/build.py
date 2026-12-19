@@ -254,6 +254,7 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
             {"name": "네이버 증권", "what": "지수·환율·금리·유가·수급·시총 상위", "url": "https://m.stock.naver.com"},
             {"name": "업비트", "what": "비트코인 원화 시세", "url": "https://upbit.com"},
             {"name": "코인베이스", "what": "비트코인 달러 시세(영어 화면)", "url": "https://www.coinbase.com"},
+            {"name": "크라켄", "what": "비트코인 달러 시세(코인베이스를 못 받을 때)", "url": "https://www.kraken.com"},
             {"name": "구글 뉴스", "what": "증시 헤드라인", "url": "https://news.google.com"},
             {"name": "Reuters·AP·CNBC·Yahoo Finance·BBC·Guardian·Investing.com", "what": "해외 기사 RSS(제목·요약만, 무료로 읽히는 곳)", "url": None},
             {"name": "한국은행 ECOS", "what": "금리·물가", "url": "https://ecos.bok.or.kr"},

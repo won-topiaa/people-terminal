@@ -44,10 +44,13 @@ _S.headers["User-Agent"] = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 )
-_S.mount(COINBASE + "/", HTTPAdapter(max_retries=Retry(
-    total=2, connect=2, read=2, status=0, other=0,
-    allowed_methods=frozenset({"GET"}), backoff_factor=0.3,
-)))
+KRAKEN = "https://api.kraken.com/0/public"
+# 코인 시세: 연결 오류뿐 아니라 잠깐 막힌 응답(429·5xx)도 0.5초·1초 쉬고 두 번 더. 1분 수집을 붙잡지 않게
+# 서버의 Retry-After(점검 중이면 길다)는 따르지 않고, 다 실패하면 마지막 응답 그대로(HTTPError로 이유가 남게)
+_COIN_RETRY = Retry(total=2, connect=2, read=2, status=2, other=0, status_forcelist=frozenset({429, 500, 502, 503, 504}),
+                    allowed_methods=frozenset({"GET"}), backoff_factor=0.5, respect_retry_after_header=False, raise_on_status=False)
+for _base in (COINBASE, KRAKEN):
+    _S.mount(_base + "/", HTTPAdapter(max_retries=_COIN_RETRY))
 
 RETRY = timedelta(minutes=10)
 
@@ -463,7 +466,62 @@ def bitcoin() -> dict:
                   note="업비트 원화 시세, 오전 9시 대비")
 
 
+COINBASE_PAUSE = 5 * 60  # 코인베이스가 못 주면(점검·503) 이만큼은 크라켄에서 받고 그 뒤 다시 코인베이스를 본다
+_COINBASE_DOWN = {"until": 0.0}
+
+
 def bitcoin_usd() -> dict:
+    """영어 화면용 BTC 달러 시세: 코인베이스 → 못 받으면 크라켄(같은 BTC/USD, 등락도 같은 0시 UTC 기준).
+    2026-12-20 코인베이스 거래소 API가 점검으로 503을 계속 줬다. 둘 다 안 되면 두 이유를 함께 올린다."""
+    errors = []
+    if time.time() >= _COINBASE_DOWN["until"]:
+        try:
+            out = bitcoin_usd_coinbase()
+            _COINBASE_DOWN["until"] = 0.0
+            return out
+        except Exception as e:  # 바로 크라켄으로. 잠깐 쉬었다 다시 본다
+            _COINBASE_DOWN["until"] = time.time() + COINBASE_PAUSE
+            errors.append(f"Coinbase {type(e).__name__}: {e}")
+            log.info("코인베이스 BTC-USD 실패(%s): 크라켄에서 받습니다", type(e).__name__)
+    try:
+        return bitcoin_usd_kraken()
+    except Exception as e:
+        errors.append(f"Kraken {type(e).__name__}: {e}")
+    raise RuntimeError(" · ".join(errors) if errors else "Coinbase 쉬는 중 · Kraken 실패")
+
+
+def _kraken(path: str):
+    d = _json(f"{KRAKEN}/{path}")
+    if not isinstance(d, dict) or d.get("error"):
+        raise ValueError(f"Kraken error {d.get('error') if isinstance(d, dict) else 'bad response'}")
+    r = d.get("result") or {}
+    key = next((k for k in r if k != "last"), None)
+    if key is None:
+        raise ValueError("Kraken empty result")
+    return r[key]
+
+
+def bitcoin_usd_kraken() -> dict:
+    """크라켄 XBT/USD. 등락은 오늘 0시(UTC) 시작가('o') 대비, 30일선은 일봉 종가 + 현재가. 시세 시각은 받은 시각."""
+    t = _kraken("Ticker?pair=XBTUSD")
+    v = num((t.get("c") or [None])[0])
+    if v is None:
+        raise ValueError("Kraken 값 없음")
+    base = num(t.get("o"))
+    rows = _HISTORY.get(f"{KRAKEN}/OHLC?pair=XBTUSD&interval=1440", HISTORY_TTL, lambda: _kraken("OHLC?pair=XBTUSD&interval=1440"))
+    now = datetime.now(timezone.utc)
+    start = int(datetime(now.year, now.month, now.day, tzinfo=timezone.utc).timestamp())
+    past = sorted((c for c in rows if isinstance(c, list) and len(c) >= 5 and isinstance(c[0], (int, float)) and c[0] < start),
+                  key=lambda c: c[0])
+    spark = [x for x in (num(c[4]) for c in past[-29:]) if x is not None] + [v]
+    change = v - base if base else None
+    return {"value": v, "change": round(change, 2) if change is not None else None,
+            "change_pct": round(change / base * 100, 2) if change is not None else None,
+            "as_of": now_kst().isoformat(timespec="seconds"), "spark": spark, "currency": "USD",
+            "url": "https://pro.kraken.com/app/trade/btc-usd", "note": "Kraken BTC/USD, change since 00:00 UTC"}
+
+
+def bitcoin_usd_coinbase() -> dict:
     """코인베이스 BTC-USD(영어 화면용 달러 시세). 등락은 오늘 0시(UTC) 일봉 시작가 대비."""
     t = _json(f"{COINBASE}/ticker")
     candles = _history(f"{COINBASE}/candles?granularity=86400")

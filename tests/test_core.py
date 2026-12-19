@@ -151,6 +151,13 @@ class CloseWordTest(unittest.TestCase):
 
 
 class BitcoinUsdTest(unittest.TestCase):
+    def setUp(self):
+        from terminal import sources as S
+        S._COINBASE_DOWN["until"] = 0.0
+        S._HISTORY.clear()
+        self.addCleanup(S._COINBASE_DOWN.update, {"until": 0.0})
+        self.addCleanup(S._HISTORY.clear)
+
     def test_recovers_from_connection_reset(self):
         from io import BytesIO
         from unittest import mock
@@ -177,9 +184,64 @@ class BitcoinUsdTest(unittest.TestCase):
                 mock.patch("urllib3.util.retry.time.sleep"):
             result = S._safe(S.bitcoin_usd, errors=errors, label="비트코인(달러)")
         self.assertIsNone(result)
-        self.assertEqual(request.call_count, 3)
+        self.assertEqual(request.call_count, 6)  # 코인베이스 3번 + 크라켄 3번
         self.assertEqual(len(errors), 1)
-        self.assertIn("ConnectionError", errors[0])
+        self.assertIn("Coinbase ConnectionError", errors[0])
+        self.assertIn("Kraken ConnectionError", errors[0])
+
+    def test_busy_or_maintenance_answers_are_retried(self):
+        """503(점검)·429 같은 응답도 잠깐 쉬고 다시. Retry-After는 따르지 않는다(1분 수집을 붙잡지 않게)."""
+        from io import BytesIO
+        from unittest import mock
+        from urllib3.connectionpool import HTTPSConnectionPool
+        from urllib3.response import HTTPResponse
+        from terminal import sources as S
+
+        busy = lambda: HTTPResponse(body=BytesIO(b'{"message":"maintenance"}'), status=503, headers={"Retry-After": "3600"}, preload_content=False)
+        ok = HTTPResponse(body=BytesIO(b'{"price": "90000"}'), status=200, preload_content=False)
+        with mock.patch.object(HTTPSConnectionPool, "_make_request", side_effect=[busy(), busy(), ok]) as request, \
+                mock.patch("urllib3.util.retry.time.sleep") as sleep:
+            self.assertEqual(S._json(f"{S.COINBASE}/ticker"), {"price": "90000"})
+        self.assertEqual(request.call_count, 3)
+        self.assertTrue(all(c.args[0] < 5 for c in sleep.call_args_list))
+        with mock.patch.object(HTTPSConnectionPool, "_make_request", side_effect=[busy(), busy(), busy()]), \
+                mock.patch("urllib3.util.retry.time.sleep"):
+            with self.assertRaises(S.requests.HTTPError):  # 다 실패하면 이유(503)가 남는 HTTPError
+                S._json(f"{S.COINBASE}/ticker")
+
+    def test_falls_back_to_kraken_and_checks_coinbase_again_later(self):
+        from unittest import mock
+        from terminal import sources as S
+        kraken = {"value": 47000.0, "note": "Kraken BTC/USD, change since 00:00 UTC"}
+        down = S.requests.HTTPError("503 Server Error")
+        with mock.patch.object(S, "bitcoin_usd_coinbase", side_effect=down) as cb, \
+                mock.patch.object(S, "bitcoin_usd_kraken", return_value=kraken) as kr, mock.patch.object(S.time, "time", return_value=1000.0):
+            self.assertEqual(S.bitcoin_usd(), kraken)
+            self.assertEqual(S.bitcoin_usd(), kraken)  # 5분 안엔 코인베이스를 다시 두드리지 않는다
+        self.assertEqual((cb.call_count, kr.call_count), (1, 2))
+        with mock.patch.object(S, "bitcoin_usd_coinbase", return_value={"value": 1.0}) as cb, \
+                mock.patch.object(S.time, "time", return_value=1000.0 + S.COINBASE_PAUSE):
+            self.assertEqual(S.bitcoin_usd(), {"value": 1.0})  # 쉬는 시간이 지나면 다시 코인베이스
+        self.assertEqual(S._COINBASE_DOWN["until"], 0.0)
+
+    def test_kraken_quote_compares_with_todays_utc_open(self):
+        from datetime import timezone
+        from unittest import mock
+        from terminal import sources as S
+        now = datetime.now(timezone.utc)
+        today = int(datetime(now.year, now.month, now.day, tzinfo=timezone.utc).timestamp())
+        ticker = {"error": [], "result": {"XXBTZUSD": {"c": ["47165.0", "0.1"], "o": "45700.0"}}}
+        ohlc = {"error": [], "result": {"XXBTZUSD": [[today - 2 * 86400, "1", "1", "1", "44000.0", "1", "1", 1],
+                                                   [today - 86400, "1", "1", "1", "45700.0", "1", "1", 1],
+                                                   [today, "45700.0", "1", "1", "47000.0", "1", "1", 1]], "last": today}}
+        with mock.patch.object(S, "_json", side_effect=lambda url: ohlc if "OHLC" in url else ticker):
+            q = S.bitcoin_usd_kraken()
+        self.assertEqual((q["value"], q["change"], q["change_pct"], q["currency"]), (47165.0, 1465.0, 3.21, "USD"))
+        self.assertEqual(q["spark"], [44000.0, 45700.0, 47165.0])  # 오늘 일봉 대신 현재가
+        self.assertIn("Kraken", q["note"])
+        with mock.patch.object(S, "_json", return_value={"error": ["EGeneral:Unavailable"], "result": {}}):
+            with self.assertRaisesRegex(ValueError, "Kraken error"):
+                S.bitcoin_usd_kraken()
 
     def test_coinbase_quote_compares_with_todays_utc_open(self):
         from datetime import timezone
