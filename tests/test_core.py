@@ -2995,6 +2995,21 @@ class SecondTierTest(unittest.TestCase):
         self.assertEqual(data["fields"], ["code", "name", "name_en", "market", "cap", "pbr", "div", "hold", "net5"])
         self.assertEqual(data["rows"], [["005930", "삼성전자", "Samsung Electronics", "KOSPI", 2500, 1.1, 2.0, 50.1, 120.0]])
         self.assertEqual((data["date"], data["directory"]), ("2026-11-24", True))
+        self.assertNotIn("fx", data)  # 원/달러가 없으면 지어내지 않는다(화면은 원화만)
+        usd = {"key": "usdkrw", "value": 1345.0, "as_of": "2026-12-19T06:48:38+09:00"}
+        with patch.dict(server._screener, at=0.0, body=""), patch.dict(server.state, market={"macro": [usd]}), \
+                patch.object(server.build, "_research_companies", return_value=companies):
+            self.assertEqual(client.get("/api/screener").json()["fx"], {"value": 1345.0, "as_of": "2026-12-19T06:48:38+09:00"})
+
+    def test_stock_page_carries_the_rate_and_its_time_with_dollar_values(self):
+        from unittest.mock import patch
+        from terminal import foreign as F
+        page = {"code": "005930", "price": 177800.0, "cap": 10394683.0}
+        with patch.object(F._PAGE, "get", return_value=page):
+            out = F.stock_page("005930", 1345.0, None, {}, "2026-12-19T06:48:38+09:00")
+            bare = F.stock_page("005930", None, None, {})
+        self.assertEqual((out["fx"], out["fx_as_of"], out["price_usd"], out["cap_usd_bn"]), (1345.0, "2026-12-19T06:48:38+09:00", 132.19, 772.8))
+        self.assertFalse({"fx", "fx_as_of", "price_usd", "cap_usd_bn"} & set(bare))
 
     def test_research_supplements_exist_without_market_cache(self):
         from unittest.mock import patch

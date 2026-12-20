@@ -499,6 +499,9 @@ def screener_directory() -> Response:
         data = build.screener_view()
         if not data:
             return JSONResponse({"error": "종목 목록을 모으는 중입니다."}, status_code=503, headers={"Cache-Control": "no-store"})
+        usd = next((q for q in (state["market"] or {}).get("macro", []) if q.get("key") == "usdkrw"), None)
+        if usd and usd.get("value"):  # 달러 환산용 원/달러(값 + 기준 시각). 없으면 화면은 원화만
+            data["fx"] = {"value": usd["value"], "as_of": usd.get("as_of")}
         _screener.update(at=time.monotonic(), body=json.dumps(data, ensure_ascii=False, separators=(",", ":")))
     return Response(_screener["body"], media_type="application/json", headers={"Cache-Control": "public, max-age=300"})
 
@@ -727,7 +730,8 @@ def stock_page(code: str = Query("", max_length=6)) -> JSONResponse:
              "earnings": next((e for e in EARN.upcoming(now.date(), days=90, min_stars=0) if e.get("country") == "KR" and e.get("name") == name), None),
              "overnight": next((a for a in ((state["overnight"] or {}).get("adrs") or []) if a.get("local") == code), None)}
     try:
-        return JSONResponse(F.stock_page(code, (usd or {}).get("value"), now.date(), extra), headers={"Cache-Control": "no-store"})
+        return JSONResponse(F.stock_page(code, (usd or {}).get("value"), now.date(), extra, (usd or {}).get("as_of")),
+                            headers={"Cache-Control": "no-store"})
     except LookupError:
         return JSONResponse({"error": "종목을 찾지 못했습니다."}, status_code=404)
     except Exception as e:

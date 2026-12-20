@@ -7,6 +7,37 @@
   const normalize = s => String(s || "").normalize("NFKC").toLowerCase().replace(/\s+/g, "");
   const threshold = id => $(id).value === "" ? null : $(id).valueAsNumber;
   const moreIds = ["#screenMarket", "#screenCap", "#screenPb", "#screenYield", "#screenHold", "#screenFlow"];
+  // 고른 조건은 주소에 남긴다(새로고침·공유해도 같은 결과). 주소 이름 → 칸
+  const PARAMS = { market: "#screenMarket", cap: "#screenCap", pb: "#screenPb", yield: "#screenYield", hold: "#screenHold", flow: "#screenFlow", sort: "#screenSort" };
+  {
+    const q = new URLSearchParams(location.search);
+    for (const [k, id] of Object.entries(PARAMS)) {
+      const v = q.get(k), el = $(id);
+      if (v == null) continue;
+      if (el.tagName === "SELECT") { if ([...el.options].some((o) => o.value === v)) el.value = v; }
+      else if (/^\d+(\.\d+)?$/.test(v)) el.value = v;
+    }
+    if (!q.has("sort") && $("#screenFlow").value) $("#screenSort").value = $("#screenFlow").value;
+    if (moreIds.some((id) => $(id).value !== "")) form.classList.add("more-open");
+  }
+  function saveParams() {
+    const u = new URL(location.href);
+    const query = $("#screenQuery").value.trim();
+    query ? u.searchParams.set("q", query) : u.searchParams.delete("q");
+    for (const [k, id] of Object.entries(PARAMS)) {
+      const v = $(id).value;
+      v && !(k === "sort" && v === "cap") ? u.searchParams.set(k, v) : u.searchParams.delete(k);
+    }
+    if (u.href !== location.href) history.replaceState(history.state, "", u);
+  }
+  // 걸러 낸 뒤 정렬: 시총 큰 순(기본) · 외국인 5일 순매수 큰 순 · 순매도 큰 순. 수급 값이 없는 종목은 수급 정렬에서 맨 뒤
+  const SORTS = {
+    cap: (a, b) => (b.cap ?? -Infinity) - (a.cap ?? -Infinity),
+    buy: (a, b) => (Number.isFinite(b.net5) ? b.net5 : -Infinity) - (Number.isFinite(a.net5) ? a.net5 : -Infinity),
+    sell: (a, b) => (Number.isFinite(a.net5) ? a.net5 : Infinity) - (Number.isFinite(b.net5) ? b.net5 : Infinity),
+  };
+  const ccy = ccyToggle();
+  $("#screenCcy").append(ccy);
   function paintMore() {
     const active = moreIds.filter(id => $(id).value !== "").length;
     $("#screenActive").textContent = active ? ` ${active}` : "";
@@ -17,6 +48,7 @@
     document.title = `${t("종목 스크리너", "Stock screener")} · worker's terminal`;
     $("#screenMarket").options[0].textContent = t("전체", "All");
     [...$("#screenFlow").options].forEach((o, i) => { o.textContent = [t("전체", "All"), t("순매수", "Net buying"), t("순매도", "Net selling")][i]; });
+    [...$("#screenSort").options].forEach((o, i) => { o.textContent = [t("시가총액"), t("외국인 순매수"), t("외국인 순매도")][i]; });
     $("#screenStatus").textContent = failed ? t("종목 목록을 불러오지 못했습니다.", "Could not load the stock directory.") :
       !directory ? t("불러오는 중") : [
         archived && t("저장된 자료", "Saved snapshot"),
@@ -38,16 +70,24 @@
       && (div === null || (Number.isFinite(r.div) && r.div >= div))
       && (hold === null || (Number.isFinite(r.hold) && r.hold >= hold))
       && (!flow || (Number.isFinite(r.net5) && (flow === "buy" ? r.net5 > 0 : r.net5 < 0))));
+    const sort = SORTS[$("#screenSort").value] ? $("#screenSort").value : "cap";
+    rows.sort(SORTS[sort]);
+    saveParams();
     const start = page * size, slice = rows.slice(start, start + size);
     $("#screenCount").textContent = !form.checkValidity() ? t("필터에는 0 이상의 숫자를 입력하세요.", "Enter a non-negative number for each threshold.") :
       !rows.length ? t("조건에 맞는 종목이 없습니다.", "No stocks match these filters.") :
-      t(`${fmt(rows.length, 0)}종목 · ${start + 1}–${start + slice.length}`, `${fmt(rows.length, 0)} matches · ${start + 1}–${start + slice.length}`);
-    $("#screenRows").replaceChildren(...(form.checkValidity() ? slice : []).map(r => h("tr", null,
+      t(`${fmt(rows.length, 0)}종목 · ${start + 1}–${start + slice.length} · ${{ cap: "시가총액 큰 순", buy: "외국인 5일 순매수 큰 순", sell: "외국인 5일 순매도 큰 순" }[sort]}`,
+        `${fmt(rows.length, 0)} matches · ${start + 1}–${start + slice.length} · ${{ cap: "largest market cap first", buy: "most 5-day foreign net buying first", sell: "most 5-day foreign net selling first" }[sort]}`);
+    const shown = form.checkValidity() ? slice : [];
+    $("#screenRows").replaceChildren(...shown.map(r => h("tr", null,
       h("td", null, link(archived ? r.url : stockUrl(r.code), null, nameOf(r)), h("small", {text: r.code})),
-      h("td", {text: r.market}), h("td", {text: r.cap == null ? "—" : fmt(r.cap / 10, 1)}),
+      h("td", {text: r.market}), h("td", null, r.cap == null ? "—" : moneyEl(r.cap, "eok")),
       h("td", {text: r.pbr == null ? "—" : `${fmt(r.pbr)}x`}), h("td", {text: r.div == null ? "—" : `${fmt(r.div)}%` }),
       h("td", {text: r.hold == null ? "—" : `${fmt(r.hold)}%`}),
-      h("td", {class: tone(r.net5), text: r.net5 == null ? "—" : t(fmt(r.net5, 1), fmt(r.net5 / 10, 1))}))));
+      h("td", {class: tone(r.net5)}, r.net5 == null ? "—" : moneyEl(r.net5, "eok", {sign: true})))),
+      ...(shown.length ? [] : [h("tr", {class: "screen-empty"}, h("td", {colspan: "7"},
+        form.checkValidity() ? t("조건에 맞는 종목이 없습니다. 필터를 줄여 보세요.", "No stocks match these filters. Try loosening them.") : t("필터 값을 확인해 주세요.", "Check the filter values."),
+        " ", h("button", {type: "reset", form: "screenForm", class: "text-btn", text: t("필터 초기화", "Clear filters")})))]));
     $("#screenPrev").disabled = !form.checkValidity() || page === 0;
     $("#screenNext").disabled = !form.checkValidity() || start + size >= rows.length;
     matches = form.checkValidity() ? rows : [];
@@ -82,6 +122,7 @@
   const unpack = d => ({...d, rows: d.rows.map(r => Object.fromEntries(d.fields.map((f, i) => [f, r[i]])))});
   function use(companies) {
     directory = companies;
+    setFx(companies.fx?.value, companies.fx?.as_of);  // 새 자료에 환율이 없으면 예전 환율로 바꾸지 않고 원화만
     pbCount = directory.rows.filter(row => Number.isFinite(row.pbr)).length;
     yieldCount = directory.rows.filter(row => Number.isFinite(row.div)).length;
     flowCount = directory.rows.filter(row => Number.isFinite(row.net5)).length;
@@ -113,8 +154,18 @@
     form.classList.toggle("more-open", open);
     $("#screenMoreBtn").setAttribute("aria-expanded", String(open));
   });
-  form.addEventListener("input", () => { page = 0; paint(); });
+  // 드롭다운은 브라우저에 따라 input 없이 change만 오기도 한다: 둘 다 받고 한 번만 다시 그린다
+  let queued = false;
+  const repaint = () => { page = 0; if (queued) return; queued = true; queueMicrotask(() => { queued = false; paint(); }); };
+  form.addEventListener("input", repaint);
+  form.addEventListener("change", (e) => {
+    if (e.target.tagName !== "SELECT") return;  // 글자 칸은 input으로 이미 그렸다(포커스가 빠질 때 오는 change로 쪽 번호를 되돌리지 않게)
+    if (e.target === $("#screenFlow")) $("#screenSort").value = $("#screenFlow").value || "cap";  // 수급 필터를 고르면 그 순서로
+    repaint();
+  });
+  $("#screenFlow").addEventListener("input", () => { $("#screenSort").value = $("#screenFlow").value || "cap"; });
   form.addEventListener("reset", () => { page = 0; queueMicrotask(paint); });
+  document.addEventListener("pt:ccy", paint);
   $("#screenPrev").addEventListener("click", () => { page--; paint(); });
   $("#screenNext").addEventListener("click", () => { page++; paint(); });
   $("#screenRetry").addEventListener("click", load);

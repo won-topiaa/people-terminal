@@ -5,40 +5,41 @@
 const CODE = (new URLSearchParams(location.search).get("code") || "").trim();
 let ST = null, LIVE = false;
 
-const won = (v) => (v == null ? "-" : language === "en" ? `₩${fmt(v, 0)}` : `${fmt(v, 0)}원`);
-// 억 원 → '1,128조 3,318억' / '₩1,128.3tn'
-function capText(eok, usdBn) {
-  if (eok == null) return "-";
-  if (language === "en") return `₩${fmt(eok / 10000, 1)}tn${usdBn != null ? ` ($${fmt(usdBn, 1)}bn)` : ""}`;
-  const jo = Math.floor(eok / 10000), rest = Math.round(eok % 10000);
-  return `${jo ? `${fmt(jo, 0)}조 ` : ""}${fmt(rest, 0)}억${usdBn != null ? ` ($${fmt(usdBn, 1)}bn)` : ""}`;
-}
+// 금액은 모두 common.js fxMoney()로: 고른 통화(KRW/USD)가 큰 글자, 다른 통화는 작게. 환율은 서버가 준 값(ST.fx)과 그 기준 시각뿐
+const won = (v) => fxMoney(v, "won").main;
+const alt = (v, unit = "won", opts = {}) => fxMoney(v, unit, opts).alt;
+// 두 금액의 보조 표기를 한 줄로('≈ $78.96 ~ $282.53'). 보조 표기가 없으면(한국어 원화 보기) null
+const altPair = (a, b, sep) => { const x = alt(a), y = alt(b); return x && y ? `${x}${sep}${y.replace(/^≈ /, "")}` : x || null; };
 const times = (v) => (v == null ? "-" : t(`${fmt(v, 2)}배`, `${fmt(v, 2)}x`));
 // 한 줄: 이름(아래 작은 설명) · 값. 휴대폰 폭에서도 이름이 잘리지 않게 설명은 이름 밑에
 const row = (label, value, sub) => h("div", { class: "tr" }, h("span", { class: "nm col" }, h("b", { text: label }), sub ? h("small", { text: sub }) : null),
-  cell("v", value));
+  value instanceof Node ? h("span", { class: "v" }, value) : cell("v", value));
+// 값 + 그 아래 작은 다른 통화(≈ $…)
+const moneyCell = (v, unit = "won", opts = {}) => (v == null ? "-" : moneyEl(v, unit, opts));
 const cell = (cls, text) => h("span", { class: cls, text });
 
 function render() {
   const s = ST;
+  setFx(s.fx, s.fx_as_of);
   document.title = `${language === "en" ? s.name_en || s.name : s.name} · worker's terminal`;
   $("#stName").textContent = language === "en" ? s.name_en || s.name : s.name;
   $("#stName").lang = language === "en" && !s.name_en ? "ko" : language;
   $("#stSub").textContent = [s.ticker, s.market].filter(Boolean).join(" · ");
   $("#stPrice").replaceChildren(
     h("b", { class: "num", text: won(s.price) }),
-    s.price_usd != null ? h("span", { class: "muted", text: `$${fmt(s.price_usd, 2)}` }) : null,
+    alt(s.price, "won", { always: true }) ? h("span", { class: "muted num", text: alt(s.price, "won", { always: true }).replace(/^≈ /, "") }) : null,
     h("span", { class: `c ${tone(s.change_pct)}`, text: pct(s.change_pct) }));
   const sp = spark(s.spark);
   sp.classList.add("wide");
   $("#stDate").replaceChildren(...[dataTime(s.as_of)].filter(Boolean), sp);
 
-  const range = s.low52 != null && s.high52 != null ? `${won(s.low52)} ~ ${won(s.high52)}` : "-";
+  const range = s.low52 != null && s.high52 != null ? h("span", { class: "money" }, h("span", { class: "money-main num", text: `${won(s.low52)} ~ ${won(s.high52)}` }),
+    altPair(s.low52, s.high52, " ~ ") ? h("small", { class: "money-alt num", text: altPair(s.low52, s.high52, " ~ ") }) : null) : "-";
   $("#stKey").replaceChildren(
-    row(t("시가총액", "Market cap"), capText(s.cap, s.cap_usd_bn)),
+    row(t("시가총액", "Market cap"), moneyCell(s.cap, "eok", { always: true })),
     row(t("PER", "P/E (trailing)"), times(s.per), s.cns_per != null ? t(`추정 ${fmt(s.cns_per, 2)}배`, `Forward P/E ${fmt(s.cns_per, 2)}x (consensus)`) : ""),
     row(t("PBR", "P/B"), times(s.pbr), s.pbr != null && s.pbr < 1 ? t("장부가치보다 싸게 거래", "trades below book value") : ""),
-    row(t("배당수익률", "Dividend yield"), s.div == null ? "-" : `${fmt(s.div, 2)}%`, s.dps != null ? t(`주당 ${fmt(s.dps, 0)}원`, `₩${fmt(s.dps, 0)} per share`) : ""),
+    row(t("배당수익률", "Dividend yield"), s.div == null ? "-" : `${fmt(s.div, 2)}%`, s.dps != null ? t(`주당 ${won(s.dps)}`, `${won(s.dps)} per share`) : ""),
     row(t("52주 범위", "52-week range"), range),
     ...(s.earnings ? [row(t("다음 실적 발표", "Next earnings"), when(s.earnings))] : []),
     ...(s.adr ? [row("ADR", `${s.adr.ticker}${s.overnight ? ` $${fmt(s.overnight.price, 2)} ${pct(s.overnight.change_pct)}` : ""}`,
@@ -49,12 +50,12 @@ function render() {
       s.hold_chg20 == null ? "" : t(`20거래일 ${pp2(s.hold_chg20)}`, `${pp2(s.hold_chg20)} over 20 sessions`)),
     ...(s.limit_rate != null ? [row(t("외국인 한도 소진", "Foreign cap used"), `${fmt(s.limit_rate, 1)}%`,
       t("한도가 차면 외국인은 더 살 수 없습니다", "Foreigners can't buy more once the cap is full"))] : []),
-    row(t("외국인 순매수(하루)", "Foreign net buy (1D)"), eok(s.net), s.flows?.length ? md(ymd8(s.flows[s.flows.length - 1].date)) : ""),
-    row(t("외국인 순매수(5거래일)", "Foreign net buy (5D)"), eok(s.net5)));
+    row(t("외국인 순매수(하루)", "Foreign net buy (1D)"), moneyCell(s.net, "eok", { sign: true, cls: tone(s.net) }), s.flows?.length ? md(ymd8(s.flows[s.flows.length - 1].date)) : ""),
+    row(t("외국인 순매수(5거래일)", "Foreign net buy (5D)"), moneyCell(s.net5, "eok", { sign: true, cls: tone(s.net5) })));
   const flows = s.flows || [], max = Math.max(1, ...flows.map((f) => Math.abs(f.net)));
   // 가운데 선 위로 순매수, 아래로 순매도(초록 매수, 빨강 매도)
   const bar = (f) => h("span", { class: `bar ${tone(f.net)}`, style: `height:${Math.max(3, (Math.abs(f.net) / max) * 100)}%` });
-  $("#stBars").replaceChildren(...flows.map((f) => h("span", { class: "bcol", title: `${md(ymd8(f.date))} ${eok(f.net)}` },
+  $("#stBars").replaceChildren(...flows.map((f) => h("span", { class: "bcol", title: `${md(ymd8(f.date))} ${fxMoney(f.net, "eok", { sign: true }).main}` },
     h("span", { class: "btop" }, f.net > 0 ? bar(f) : null), h("span", { class: "bbot" }, f.net < 0 ? bar(f) : null))));
   $("#stBarsCap").textContent = t("최근 20거래일 외국인 순매수(위: 순매수 · 아래: 순매도)", "Foreign net buying, last 20 sessions (up: buy · down: sell)");
   const holdings = flows.filter((f) => Number.isFinite(f.hold));
@@ -96,11 +97,12 @@ function recentFilings(s) {
 }
 function renderRecent(s) {
   const flows = s.flows || [], last = flows.at(-1);
-  const card = (label, value, sub, cls = "") => h("div", { class: "rc" }, h("span", { class: "rc-l", text: label }),
-    h("b", { class: `rc-v num ${cls}`, text: value }), sub ? h("small", { class: "muted", text: sub }) : null);
+  const card = (label, value, sub, cls = "", extra = null) => h("div", { class: "rc" }, h("span", { class: "rc-l", text: label }),
+    h("b", { class: `rc-v num ${cls}`, text: value }), extra ? h("small", { class: "money-alt num", text: extra }) : null, sub ? h("small", { class: "muted", text: sub }) : null);
+  const net = (v) => fxMoney(v, "eok", { sign: true });
   const cards = [
-    card(t("외국인 순매수(하루)", "Foreign net buy (1D)"), eok(s.net),
-      last ? t(`${ymd8(last.date)} 기준 · 5거래일 ${eok(s.net5)}`, `${ymd8(last.date)} · 5 sessions ${eok(s.net5)}`) : t("기준일 없음", "No reference date"), tone(s.net)),
+    card(t("외국인 순매수(하루)", "Foreign net buy (1D)"), net(s.net).main,
+      last ? t(`${ymd8(last.date)} 기준 · 5거래일 ${net(s.net5).main}`, `${ymd8(last.date)} · 5 sessions ${net(s.net5).main}`) : t("기준일 없음", "No reference date"), tone(s.net), net(s.net).alt),
     card(t("외국인 보유 비율", "Foreign ownership"), s.hold == null ? "-" : `${fmt(s.hold, 2)}%`,
       s.hold_chg20 == null ? t("20거래일 변화 자료 없음", "No 20-session change") : t(`20거래일 ${pp2(s.hold_chg20)}`, `${pp2(s.hold_chg20)} over 20 sessions`), tone(s.hold_chg20)),
     card(t("다음 실적 발표", "Next earnings"), s.earnings ? when(s.earnings) : t("확정 일정 없음", "Not scheduled"),
@@ -141,7 +143,7 @@ function renderTargets() {
   const pct1 = (v) => (v == null ? "-" : `${v > 0 ? "+" : ""}${fmt(v, 1)}%`);
   const name = (x) => (language === "en" ? x.broker_en || x.broker : x.broker);
   const opinion = (x) => (language === "en" ? x.opinion_en || x.opinion : x.opinion);
-  const stat = (label, value, cls = "") => h("div", null, h("dt", { text: label }), h("dd", { class: cls, text: value }));
+  const stat = (label, value, cls = "", sub = null) => h("div", null, h("dt", { text: label }), h("dd", { class: cls }, value, sub ? h("small", { class: "money-alt num", text: sub }) : null));
   // 막대: 최저~최고 목표가와 현재가를 모두 담는 범위
   const min = Math.min(lo, price || lo), max = Math.max(hi, price || hi), pad = (max - min) * 0.06 || max * 0.05;
   const pos = (v) => `${((v - (min - pad)) / (max - min + 2 * pad)) * 100}%`;
@@ -160,7 +162,8 @@ function renderTargets() {
       : link(x.url, { title: language === "en" ? "Korean-language report" : x.title }, t("리포트", "Report"));
     return h("li", null,
       h("span", { class: "tg-who" }, h("b", { text: name(x) }), opinion(x) ? h("span", { class: "ci-tag", text: opinion(x) }) : null),
-      h("span", { class: "tg-val" }, h("b", { class: "num", text: won(x.target) }), d == null ? null : h("span", { class: `num ${tone(d)}`, text: pct1(d) })),
+      h("span", { class: "tg-val" }, h("b", { class: "num", text: won(x.target) }), d == null ? null : h("span", { class: `num ${tone(d)}`, text: pct1(d) }),
+        alt(x.target) ? h("small", { class: "money-alt num", text: alt(x.target) }) : null),
       h("small", { class: "muted tg-meta" }, [x.date, sub].filter(Boolean).join(" · "), " · ", src));
   };
   const group = (region, list, title, empty) => h("div", { class: "tg-group" },
@@ -170,9 +173,9 @@ function renderTargets() {
       e.currentTarget.parentElement.classList.add("open"); e.currentTarget.remove(); } }, t(`모두 보기 (${list.length})`, `Show all ${list.length}`)) : null);
   $("#stTgt").replaceChildren(
     h("dl", { class: "tg-stats" },
-      stat(t("평균 목표가", "Average target"), won(Math.round(avg))),
+      stat(t("평균 목표가", "Average target"), won(Math.round(avg)), "", alt(Math.round(avg))),
       stat(t("현재가 대비", "vs. price"), pct1(up(avg)), tone(up(avg))),
-      stat(t("최고 · 최저", "High · low"), `${won(hi)} · ${won(lo)}`),
+      stat(t("최고 · 최저", "High · low"), `${won(hi)} · ${won(lo)}`, "", altPair(hi, lo, " · ")),
       stat(t("증권사", "Brokers"), t(`${all.length}곳`, `${all.length}`))),
     bar,
     h("p", { class: "tg-legend muted small" }, h("i", { class: "tg-dot tg-kr" }), t(" 한국 증권사 ", " Korean brokers "), h("i", { class: "tg-dot tg-us" }), t(" 미국 증권사", " US brokers")),
@@ -223,11 +226,8 @@ window.ptAskSamples = () => {
   return [t(`${name}(${CODE}) 외국인 수급과 최근 공시를 요약해 줘`, `Summarize foreign investor flows and recent filings for ${name} (${CODE})`),
     t(`${name}(${CODE}) 밸류에이션은 업종 대비 어떤가요?`, `How is ${name} (${CODE}) valued versus its sector peers?`)];
 };
-// 관심(왓치리스트)에 바로 담기: 대시보드와 같은 저장 칸(pt.watch.v1 · 이 브라우저 · 10개까지)
-const WATCH_KEY = "pt.watch.v1", WATCH_MAX = 10;
-function watchList() {
-  try { const v = JSON.parse(localStorage.getItem(WATCH_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch (_) { return []; }
-}
+// 관심(왓치리스트)에 바로 담기: 대시보드와 같은 저장 칸(common.js savedWatch · 이 브라우저 · 10개까지)
+const watchList = savedWatch;
 const watchBtn = h("button", { type: "button", class: "text-btn st-watch", disabled: true });
 const watchMsg = h("small", { class: "muted st-watch-msg", role: "status" });
 function paintWatch() {
@@ -239,22 +239,13 @@ function paintWatch() {
 }
 watchBtn.addEventListener("click", () => {
   if (!ST) return;
-  let list = watchList();
-  if (list.some((w) => w.code === CODE)) {
-    list = list.filter((w) => w.code !== CODE);
-    watchMsg.textContent = t("관심에서 뺐습니다", "Removed from watchlist");
-  } else if (list.length >= WATCH_MAX) {
-    watchMsg.textContent = t(`관심은 ${WATCH_MAX}개까지입니다`, `Watchlist limit: ${WATCH_MAX}`);
-    return;
-  } else {
-    list.push({ code: CODE, name: ST.name, ...(ST.name_en ? { name_en: ST.name_en } : {}), market: ST.market || "" });
-    watchMsg.replaceChildren(t("관심에 넣었습니다 · ", "Added · "), h("a", { href: "./?view=watchlist", text: t("왓치리스트 보기", "View watchlist") }));
-  }
-  try { localStorage.setItem(WATCH_KEY, JSON.stringify(list)); } catch (_) { /* 이번 화면만 */ }
+  const result = toggleSavedWatch({ code: CODE, name: ST.name, name_en: ST.name_en, market: ST.market || "" });
+  watchToast(result, language === "en" ? ST.name_en || ST.name : ST.name);
+  watchMsg.replaceChildren(...(result === "added" ? [h("a", { href: "./?view=watchlist", text: t("왓치리스트 보기", "View watchlist") })] : []));
   paintWatch();
 });
-addEventListener("storage", (e) => { if (e.key === WATCH_KEY) paintWatch(); });  // 다른 탭에서 바꾸면
-$(".page-head > div").append(h("div", { class: "st-actions" }, watchBtn,
+addEventListener("storage", (e) => { if (e.key === WATCH_STORE) paintWatch(); });  // 다른 탭에서 바꾸면
+$(".page-head > div").append(ccyToggle(), h("div", { class: "st-actions" }, watchBtn,
   shareButton(() => window.ptShareInfo(), { label: "이 종목 공유", labelEn: "Share this stock", cls: "icon-btn sm st-share" }), watchMsg));
 paintWatch();
 
@@ -282,5 +273,6 @@ async function load() {
 
 mountIcons();
 document.addEventListener("pt:language", () => { paintWatch(); watchMsg.textContent = ""; if (ST) { render(); renderTargets(); } else if (errorMsg) showError(errorMsg); });
+document.addEventListener("pt:ccy", () => { if (ST) { render(); renderTargets(); } });
 load();
 setInterval(() => { if (LIVE && document.visibilityState === "visible") load(); }, 60000);

@@ -24,7 +24,7 @@ DATA = {"now": NOW, "mode": "EVENING", "mode_label": "퇴근 브리핑", "briefi
     "indices": [{"key": "KOSPI", "name": "코스피", "value": 2500, "change_pct": 0.5}],
     "macro": [], "sources": [], "world": {"by": "ai", "articles": [STORY]}}
 STOCK = {"code": "017670", "name": "SK텔레콤", "name_en": "SK Telecom", "ticker": "017670.KS", "market": "KOSPI",
-         "price": 66900, "price_usd": 50.43, "change_pct": -0.74, "as_of": NOW, "spark": [1, 2, 3], "cap": 143695, "cap_usd_bn": 10.8,
+         "price": 66900, "price_usd": 50.43, "fx": 1326.6, "fx_as_of": "2026-11-24T06:48:00+09:00", "change_pct": -0.74, "as_of": NOW, "spark": [1, 2, 3], "cap": 143695, "cap_usd_bn": 10.8,
          "per": 10.9, "cns_per": 10.09, "pbr": 0.92, "div": None, "dps": None, "high52": 140300, "low52": 52200,
          "hold": 35.0, "hold_chg20": -0.31, "limit_rate": 71.4, "net": 151.0, "net5": -147.0,
          "flows": [{"date": "20261127", "net": -50.0, "hold": 34.8}, {"date": "20261130", "net": 151.0, "hold": 35.0}], "adr": {"ticker": "SKM", "code": "SKM"},
@@ -402,21 +402,34 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(self.page.locator("#liqChart polyline").count(), 1)
         self.assertIn("2024", self.page.locator("#liqLegend").inner_text())
 
-    def test_economic_alert_appears_on_other_pages_and_saves_watchlist(self):
+    def test_economic_alert_waits_behind_bell_on_other_pages_and_saves_watchlist(self):
+        """알림은 스스로 뜨지 않는다: 머리줄 종 아이콘에 새 알림 수, 누르면 화면을 막지 않는 서랍."""
         self.data = {**DATA, "schedule": [{"date": "2026-11-29", "title": "미 GDP 발표",
                      "title_en": "US GDP release", "kind": "macro"}]}
-        self.page.goto(SITE + "groups.html?lang=en")
-        dialog = self.page.locator("#economicAlert")
-        dialog.wait_for(state="visible")
-        self.assertIn("US GDP release", dialog.inner_text())
-        dialog.get_by_role("button", name="+ US 10-year yield").click()
-        self.assertTrue(self.page.evaluate('JSON.parse(localStorage.getItem("pt.watch.v1")).some(x => x.code === "ind:us10y")'))
-        dialog.get_by_role("button", name="Close", exact=True).click()
-        self.page.reload()
-        self.page.wait_for_timeout(300)
-        self.assertEqual(self.page.locator("#economicAlert").count(), 0)
+        page = self.page
+        page.goto(SITE + "groups.html?lang=en")
+        bell = page.locator("#alertBell")
+        bell.wait_for(state="visible")
+        self.assertEqual(page.locator(".alert-badge").inner_text(), "1")
+        self.assertEqual(page.locator("dialog[open]").count(), 0)
+        self.assertTrue(page.locator("#alertDrawer").is_hidden())
+        bell.click()
+        drawer = page.locator("#alertDrawer")
+        drawer.wait_for(state="visible")
+        self.assertEqual(drawer.get_attribute("aria-modal"), "false")
+        self.assertIn("US GDP release", drawer.inner_text())
+        self.assertTrue(page.locator(".alert-badge").is_hidden())  # 서랍을 열면 읽음
+        drawer.get_by_role("button", name="+ US 10-year yield").click()
+        self.assertTrue(page.evaluate('JSON.parse(localStorage.getItem("pt.watch.v1")).some(x => x.code === "ind:us10y")'))
+        drawer.get_by_role("button", name="Close", exact=True).click()
+        self.assertTrue(drawer.is_hidden())
+        page.reload()
+        bell.wait_for(state="visible")
+        page.wait_for_timeout(300)
+        self.assertTrue(page.locator(".alert-badge").is_hidden())
+        self.assertTrue(page.locator("#alertDrawer").is_hidden())
 
-    def test_earnings_and_economic_alerts_queue_and_remember_only_dismissed(self):
+    def test_earnings_and_economic_alerts_list_in_drawer_safely(self):
         self.data = {**DATA, "schedule": [{"date": "2026-11-29", "title": "미 GDP 발표",
                                          "title_en": "US GDP release", "kind": "macro"}]}
         material = {"title": "<script>unsafe</script>", "summary_en": "Revenue rose 20%.",
@@ -429,30 +442,26 @@ class WebLanguageTest(unittest.TestCase):
         self.releases = {"now": NOW, "items": [kr, us, {**kr, "id": "old", "date": "2026-11-23"}], "errors": []}
         page = self.page
         page.goto(SITE + "groups.html?lang=en")
-        dialog = page.locator("#economicAlert")
-        dialog.wait_for(state="visible")
         page.wait_for_function("performance.getEntriesByType('resource').some(e => e.name.includes('api/alerts'))")
-        first = dialog.locator("h2").inner_text()
-        self.assertEqual(page.locator("dialog[open]").count(), 1)
-        dialog.get_by_role("button", name="Close", exact=True).click()
-        self.assertEqual(len(page.evaluate('JSON.parse(localStorage.getItem("pt.economicAlerts.seen"))')), 1)
+        page.locator(".alert-badge").filter(has_text="3").wait_for()  # 어제 실적은 빠진다
+        self.assertEqual(page.locator("dialog[open]").count(), 0)
+        page.locator("#alertBell").click()
+        drawer = page.locator("#alertDrawer")
+        self.assertEqual(drawer.locator(".economic-alert-event").count(), 3)
+        text = drawer.inner_text()
+        for title in ("Samsung Electronics earnings release", "Nvidia earnings release", "US GDP release"):
+            self.assertIn(title, text)
+        self.assertEqual(drawer.locator("script").count(), 0)
+        self.assertEqual(drawer.locator('a[href^="javascript:"]').count(), 0)
+        self.assertEqual(len(page.evaluate('JSON.parse(localStorage.getItem("pt.economicAlerts.seen"))')), 3)
+        page.mouse.click(200, 600)  # 바깥을 누르면 닫힌다
+        self.assertTrue(drawer.is_hidden())
         page.reload()
-        dialog.wait_for(state="visible")
-        titles = []
-        for _ in range(2):
-            titles.append(dialog.locator("h2").inner_text())
-            self.assertNotEqual(titles[-1], first)
-            self.assertEqual(page.locator("dialog[open]").count(), 1)
-            self.assertEqual(dialog.locator("script").count(), 0)
-            self.assertEqual(dialog.locator('a[href^="javascript:"]').count(), 0)
-            dialog.get_by_role("button", name="Close", exact=True).click()
-        self.assertEqual(len(set([first, *titles])), 3)
-        self.assertEqual(dialog.count(), 0)
-        page.reload()
+        page.locator("#alertBell").wait_for(state="visible")
         page.wait_for_timeout(300)
-        self.assertEqual(dialog.count(), 0)
+        self.assertTrue(page.locator(".alert-badge").is_hidden())
 
-    def test_earnings_alert_survives_market_outage_and_escape_advances(self):
+    def test_earnings_alert_survives_market_outage_and_escape_closes(self):
         self.data = None
         material = {"title": "Results", "summary_en": "Revenue was $50 billion.",
                     "country": "US", "source": "Yahoo Finance RSS", "url": "https://example.org/results"}
@@ -462,16 +471,23 @@ class WebLanguageTest(unittest.TestCase):
         page = self.page
         page.set_viewport_size({"width": 390, "height": 844})
         page.goto(SITE + "groups.html?lang=en")
-        dialog = page.locator("#economicAlert")
-        dialog.wait_for(state="visible")
-        self.assertIn("Nvidia", dialog.inner_text())
-        self.assertIn("$50 billion", dialog.inner_text())
+        bell = page.locator("#alertBell")
+        bell.wait_for(state="visible")
+        self.assertEqual(page.locator("dialog[open]").count(), 0)
+        bell.click()
+        drawer = page.locator("#alertDrawer")
+        self.assertIn("Nvidia", drawer.inner_text())
+        self.assertIn("Micron", drawer.inner_text())
+        self.assertIn("$50 billion", drawer.inner_text())
+        box = drawer.bounding_box()
+        self.assertLessEqual(box["x"] + box["width"], 390)
         page.keyboard.press("Escape")
-        self.assertIn("Micron", dialog.inner_text())
+        self.assertTrue(drawer.is_hidden())
         page.locator("#languageBtn").evaluate("button => button.click()")
-        self.assertIn("Micron 실적 발표", dialog.inner_text())
-        dialog.get_by_role("button", name="닫기", exact=True).click()
-        self.assertEqual(dialog.count(), 0)
+        bell.click()
+        self.assertIn("Micron 실적 발표", drawer.inner_text())
+        drawer.get_by_role("button", name="닫기", exact=True).click()
+        self.assertTrue(drawer.is_hidden())
 
     def test_us_earnings_alert_stays_korean_in_korean_view(self):
         self.data = None
@@ -484,15 +500,15 @@ class WebLanguageTest(unittest.TestCase):
         self.releases = {"now": NOW, "items": items}
         page = self.page
         page.goto(SITE + "groups.html?lang=ko")
-        dialog = page.locator("#economicAlert")
-        dialog.wait_for(state="visible")
-        self.assertIn("마이크론, 사상 최대 실적", dialog.inner_text())
-        self.assertNotIn("Revenue", dialog.inner_text())
-        page.keyboard.press("Escape")
-        self.assertIn("엔비디아 실적 자료", dialog.inner_text())
-        self.assertIn("한국어 요약을 준비하고 있습니다", dialog.inner_text())
-        self.assertFalse(dialog.locator("details p").is_visible())  # 영어 원문은 접혀 있다
-        self.assertNotIn("Nvidia reports", dialog.inner_text())
+        page.locator("#alertBell").click()
+        drawer = page.locator("#alertDrawer")
+        drawer.wait_for(state="visible")
+        self.assertIn("마이크론, 사상 최대 실적", drawer.inner_text())
+        self.assertNotIn("Revenue", drawer.inner_text())
+        self.assertIn("엔비디아 실적 자료", drawer.inner_text())
+        self.assertIn("한국어 요약을 준비하고 있습니다", drawer.inner_text())
+        self.assertFalse(drawer.locator("details p").is_visible())  # 영어 원문은 접혀 있다
+        self.assertNotIn("Nvidia reports", drawer.inner_text())
 
     def test_indicator_popularity_requires_opt_in_and_removes_record(self):
         requests = []
@@ -824,7 +840,7 @@ class WebLanguageTest(unittest.TestCase):
         page.locator("#stKey .tr").first.wait_for()
         self.assertEqual(page.locator("#stName").inner_text(), "SK Telecom")
         self.assertIn("$50.43", page.locator("#stPrice").inner_text())
-        self.assertIn("₩14.4tn ($10.8bn)", page.locator("#stKey").inner_text())
+        self.assertIn("₩14.4tn\n≈ $10.8B", page.locator("#stKey").inner_text())
         self.assertIn("SKM $27.49 +1.59%", page.locator("#stKey").inner_text())
         self.assertIn("71.4%", page.locator("#stFor").inner_text())
         self.assertEqual(page.locator("#stBars .bar.up").count(), 1)
@@ -1960,7 +1976,8 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.locator("#screenRows tr").count(), 1)
         page.get_by_label("Min cap (₩bn)").fill("251")
         self.assertIn("No stocks match", page.locator("#screenCount").inner_text())
-        page.get_by_role("button", name="Clear filters").click()
+        self.assertIn("No stocks match", page.locator("#screenRows").inner_text())  # 표 안에도 빈 결과 안내 + 초기화 버튼
+        page.locator("#screenForm").get_by_role("button", name="Clear filters").click()
         page.get_by_role("combobox", name="Market", exact=True).select_option("KOSDAQ")
         self.assertIn("Other", page.locator("#screenRows").inner_text())
         page.get_by_label("Name or code").fill("삼성")
@@ -1996,6 +2013,147 @@ class WebLanguageTest(unittest.TestCase):
         page.route("**/api/screener", lambda route: None)  # 응답 없음(멈춘 서버)
         page.goto(SITE + "screener.html?lang=en")
         page.get_by_text("2 matches", exact=False).wait_for()
+
+    SCREENER_ROWS = {"date": "2026-11-24", "valuation_date": "2026-11-24", "directory": True, "fx": {"value": 1350.0, "as_of": "2026-11-24T06:48:00+09:00"},
+                     "fields": ["code", "name", "name_en", "market", "cap", "pbr", "div", "hold", "net5"],
+                     "rows": [["005930", "삼성전자", "Samsung Electronics", "KOSPI", 9000000, 1.9, 3.3, 45.6, -24000.0],
+                              ["000660", "SK하이닉스", "SK hynix", "KOSPI", 8000000, 2.8, 1.8, 49.0, 300.0],
+                              ["196170", "알테오젠", "Alteogen", "KOSDAQ", 128000, 23.7, 0.1, 17.0, 25.8],
+                              ["222800", "심텍", "Simmtech", "KOSDAQ", 43000, 6.4, 0.1, 10.1, 42.4],
+                              ["108490", "로보티즈", "Robotis", "KOSDAQ", 39000, 11.2, None, 6.5, -41.0],
+                              ["000001", "무자료", "No flow", "KOSDAQ", 200000, None, None, None, None]]}
+
+    def test_screener_flow_and_market_filters_refilter_and_sort_by_flow(self):
+        """Net buying + KOSDAQ: 순매도 종목은 절대 안 나오고 순매수 큰 순. 드롭다운은 change만 와도(일부 브라우저) 다시 거른다."""
+        self.screener = self.SCREENER_ROWS
+        page = self.page
+        page.goto(SITE + "screener.html?lang=en")
+        page.get_by_text("6 matches", exact=False).wait_for()
+        names = lambda: page.locator("#screenRows tr td:first-child a").all_inner_texts()
+        self.assertEqual(names()[0], "Samsung Electronics")  # 기본은 시가총액 큰 순
+        page.get_by_role("combobox", name="Foreign flow, 5 sessions").select_option("buy")
+        self.assertEqual(names(), ["SK hynix", "Simmtech", "Alteogen"])  # 순매수만, 순매수 큰 순
+        self.assertEqual(page.locator("#screenSort").input_value(), "buy")
+        self.assertIn("most 5-day foreign net buying first", page.locator("#screenCount").inner_text())
+        # input 없이 change만 오는 브라우저: 시장을 바꿔도 곧바로 다시 거른다
+        page.evaluate("""() => { const s = document.querySelector('#screenMarket'); s.value = 'KOSDAQ';
+          s.dispatchEvent(new Event('change', {bubbles: true})); }""")
+        page.wait_for_function("document.querySelector('#screenCount').innerText.startsWith('2 matches')")
+        self.assertEqual(names(), ["Simmtech", "Alteogen"])
+        flows = page.locator("#screenRows tr td:last-child .money-main").all_inner_texts()
+        self.assertTrue(all(f.startswith("+") for f in flows), flows)
+        self.assertIn("flow=buy", page.url)
+        self.assertIn("market=KOSDAQ", page.url)
+        page.get_by_role("combobox", name="Foreign flow, 5 sessions").select_option("sell")
+        self.assertEqual(names(), ["Robotis"])
+        page.get_by_role("combobox", name="Sort by").select_option("cap")  # 정렬은 따로 바꿀 수 있다
+        self.assertIn("largest market cap first", page.locator("#screenCount").inner_text())
+        page.reload()  # 주소에 남은 조건으로 같은 결과
+        page.get_by_text("1 matches", exact=False).wait_for()
+        self.assertEqual((page.locator("#screenFlow").input_value(), page.locator("#screenMarket").input_value()), ("sell", "KOSDAQ"))
+
+    def test_screener_and_stock_page_switch_krw_usd_with_rate_and_as_of(self):
+        self.screener = self.SCREENER_ROWS
+        page = self.page
+        page.goto(SITE + "screener.html?lang=en")
+        page.get_by_text("6 matches", exact=False).wait_for()
+        self.assertIn("USD/KRW 1,350.0", page.locator(".ccy-fx").inner_text())
+        self.assertIn("Nov 24", page.locator(".ccy-fx").inner_text())
+        first = page.locator("#screenRows tr").first
+        self.assertIn("₩900.0tn", first.inner_text())
+        self.assertIn("≈ $667B", first.inner_text())  # 9,000,000억 원 / 1,350 = 6,667억 달러
+        page.get_by_role("button", name="USD $").click()
+        self.assertEqual(first.locator(".money-main").first.inner_text(), "$667B")
+        self.assertEqual(page.evaluate("localStorage.getItem('pt.ccy')"), "usd")
+        # 종목 화면도 같은 선택(이 브라우저에 기억) · 같은 공통 표기
+        page.goto(SITE + "stock.html?code=017670&lang=en")
+        page.locator("#stKey .tr").first.wait_for()
+        self.assertTrue(page.locator("#stPrice").inner_text().startswith("$50.43"))
+        self.assertIn("USD/KRW 1,326.6", page.locator(".ccy-fx").inner_text())
+        rows = page.locator("#stKey").inner_text() + page.locator("#stFor").inner_text()
+        for text in ("$39.35 ~ $105.76", "₩52,200 ~ ₩140,300", "+$11.4M", "−$11.1M"):
+            self.assertIn(text, rows)
+        page.get_by_role("button", name="KRW ₩").click()
+        self.assertTrue(page.locator("#stPrice").inner_text().startswith("₩66,900"))
+        self.assertIn("≈ +$11.4M", page.locator("#stFor").inner_text())
+        # 환율이 없으면 지어내지 않는다: 원화만 + 미제공
+        self.stock = {k: v for k, v in STOCK.items() if k not in ("fx", "fx_as_of", "price_usd", "cap_usd_bn")}
+        page.reload()
+        page.locator("#stKey .tr").first.wait_for()
+        self.assertIn("USD/KRW unavailable", page.locator(".ccy-fx").inner_text())
+        self.assertNotIn("$", page.locator("#stFor").inner_text())
+        self.assertIn("USD n/a", page.locator("#stPrice").inner_text())
+
+    def test_screener_drops_a_saved_rate_when_fresh_list_has_none_and_stock_page_follows_other_tabs(self):
+        self.screener = self.SCREENER_ROWS
+        page = self.page
+        page.goto(SITE + "screener.html?lang=en")
+        page.get_by_text("6 matches", exact=False).wait_for()
+        self.assertIn("≈ $", page.locator("#screenRows").inner_text())
+        self.screener = {k: v for k, v in self.SCREENER_ROWS.items() if k != "fx"}  # 저장본엔 환율이 있고, 새 목록엔 없다
+        page.reload()
+        page.wait_for_function("document.querySelector('.ccy-fx').innerText.includes('unavailable')")
+        self.assertNotIn("$", page.locator("#screenRows").inner_text())
+        # 종목 화면: 다른 탭에서 관심을 바꾸면 버튼이 따라 바뀐다(storage 이벤트)
+        page.goto(SITE + "stock.html?code=017670&lang=en")
+        page.get_by_role("button", name="Add to watchlist").wait_for()
+        other = page.context.new_page()
+        other.goto(SITE + "stock.html?code=017670&lang=en")
+        other.get_by_role("button", name="Add to watchlist").click()
+        page.get_by_role("button", name="On watchlist").wait_for()
+        other.close()
+
+    def test_top_search_opens_stock_page_and_watch_button_is_separate(self):
+        self.page.route("**/api/search?*", lambda r: r.fulfill(json=[
+            {"code": "017670", "name": "SK텔레콤", "name_en": "SK Telecom", "market": "KOSPI", "nation": "KOR"}]))
+        page = self.page
+        page.goto(SITE + "?view=terminal&lang=en")
+        search = page.locator("#q")
+        search.fill("SK Tele")
+        row = page.locator("#qResults li.has-watch").filter(has_text="SK Telecom")
+        row.wait_for()
+        toggle = row.get_by_role("button", name="Add SK Telecom to watchlist")
+        self.assertEqual(toggle.inner_text(), "+ Watch")
+        toggle.click()
+        self.assertIn("SK Telecom added to your watchlist", page.locator("#ptToast").inner_text())
+        self.assertEqual(row.locator(".watch-toggle").inner_text(), "Watching")
+        self.assertIn("view=terminal", page.url)  # 관심 버튼은 페이지를 옮기지 않는다
+        self.assertTrue(page.evaluate("JSON.parse(localStorage.getItem('pt.watch.v1')).some(x => x.code === '017670')"))
+        row.locator(".watch-toggle").click()
+        self.assertIn("removed", page.locator("#ptToast").inner_text())
+        search.press("Enter")  # Enter = 첫 줄 고르기 → 종목 화면
+        page.wait_for_url("**/stock.html?code=017670")
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('pt.watch.v1') || '[]').length"), 0)
+
+    def test_essentials_shows_key_filings_under_foreign_and_hero_link_jumps_there(self):
+        filing = {"rcept_no": "1", "date": "20261124", "corp": "POSCO홀딩스", "corp_en": "POSCO Holdings", "code": "005490", "kind": "buyback",
+                  "kind_ko": "자사주", "kind_en": "Buyback", "title": "자기주식취득결정", "summary_ko": "자사주 매입", "summary_en": "Buys back ₩250bn",
+                  "by": "ai", "url": "https://dart.fss.or.kr/x"}
+        self.data = {**DATA, "filings": {"at": NOW, "items": [filing]},
+                     "foreign": {"date": "20261124", "rows": [{"code": "000660", "name": "SK하이닉스", "name_en": "SK hynix", "net": 100.0,
+                                                               "net5": 200.0, "hold": 49.5, "hold_chg20": 0.82, "limit_rate": None}]}}
+        page = self.page
+        page.add_init_script('localStorage.setItem("pt.dashView", "core"); sessionStorage.removeItem("pt.terminal")')
+        page.goto(SITE + "?lang=en")
+        link = page.locator("a.lp-filings")
+        link.wait_for()
+        self.assertEqual(page.locator("dialog[open]").count(), 0)
+        cta = page.locator("#lpOpen")
+        self.assertTrue(cta.evaluate("b => { const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return e === b || b.contains(e); }"))
+        link.click()
+        page.wait_for_function("!document.documentElement.classList.contains('landing-on')")
+        self.assertTrue(page.evaluate("document.documentElement.classList.contains('dash-core')"))
+        order = page.evaluate("[...document.querySelectorAll('#board .col-a > .panel')].filter(p => p.offsetHeight).map(p => p.id)")
+        self.assertEqual(order[order.index("foreign") + 1] if "foreign" in order else order[-1], "filings")
+        page.wait_for_function("document.querySelector('#filings').classList.contains('row-flash')")
+        self.assertIn("#filings", page.url)
+        page.wait_for_function("(() => { const r = document.querySelector('#filings').getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight - 80; })()")
+        # 휴대폰: 뉴스 탭의 '공시'로 바로
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(SITE + "?view=about&lang=en")
+        page.locator("a.lp-filings").click()
+        page.wait_for_function("document.querySelector('#m .m-fil.row-flash')")
+        self.assertTrue(page.locator("#m .m-fil").first.is_visible())
 
     def test_stock_page_watchlist_button_dedupes_filings_and_asks_about_the_stock(self):
         self.chat_status = {"enabled": True, "configured": True}

@@ -1255,7 +1255,7 @@ const sinceText = (iso) => t(`${md(iso)}부터`, `Since ${new Date(`${iso}T00:00
 function foreignRows(rows, key, n) {
   return rows.slice(0, n).map((r) => link(stockUrl(r.code) || r.url, { class: "tr", id: `row-foreign-${r.code}`, "data-row": `row-foreign-${r.code}` },
     h("span", { class: "nm" }, h("b", { text: nameOf(r) }), r.hold != null ? h("small", { text: t(`보유 ${r.hold.toFixed(1)}%`, `owns ${r.hold.toFixed(1)}%`) }) : null),
-    cell(`c ${tone(r[key])}`, eok(r[key])),
+    h("span", { class: `c ${tone(r[key])}` }, moneyEl(r[key], "eok", { sign: true })),
     cell(`c muted`, r.hold_chg20 == null ? "" : pp2(r.hold_chg20))));
 }
 function renderForeign(d) {
@@ -1263,6 +1263,10 @@ function renderForeign(d) {
   $("#foreign").hidden = !u && !f;
   if (!u && !f) return;
   $("#foreignDate").replaceChildren(...[f?.date ? asOfTag(ymd8(f.date), rowAsOf(d, "kr1", { label: "수급 기준" })) : null].filter(Boolean));
+  // 순매수 금액의 달러 환산: 이 칸이 쓰는 원/달러(값 + 기준 시각). 통화 고르기는 사이트 전체에 기억된다
+  const usdkrw = u?.fx?.value ? u.fx : macroOf(d).find((q) => q.key === "usdkrw");
+  setFx(usdkrw?.value, usdkrw?.as_of);
+  if (!$("#foreign .ccy-toggle")) $("#foreignDate").after(ccyToggle());
   const usd = [];
   if (u) {
     const fx = u.fx;
@@ -1858,6 +1862,23 @@ function focusPhoneRow(id) {
   scrollToRow(el);
   return true;
 }
+// 주요 공시 칸으로(소개 화면의 'N건 주요 공시' 링크 · #filings 주소): 칸을 열고(핵심만 보기여도 핵심 칸이라 그대로,
+// 좁은 폭이면 그 칸이 든 탭) 부드럽게 옮긴 뒤 잠깐 밝힌다. 휴대폰 간단 화면이면 뉴스 탭의 '공시' 칩으로
+function openFilings() {
+  if (!DATA) return false;
+  const phone = !TOSS && PHONE.matches && !document.documentElement.classList.contains("m-full");
+  if (phone && typeof mGo === "function" && $("#m")) {
+    mChip.news = "filings";
+    mGo("news");
+    const el = $("#m .m-fil") || $("#m .m-empty");
+    if (el) { history.replaceState(null, "", "#filings"); scrollToRow(el); return true; }
+  }
+  if (!pickPanel("filings", true)) return false;
+  flashRow($("#filings"));
+  return true;
+}
+document.addEventListener("pt:open-filings", openFilings);
+document.addEventListener("pt:ccy", () => { if (DATA) renderForeign(DATA); });
 function focusRow(id) {
   if (!/^row-[\w-]+$/.test(id || "") || !DATA) return false;
   const phone = !TOSS && PHONE.matches && !document.documentElement.classList.contains("m-full");
@@ -1985,8 +2006,8 @@ function mountPanelShare() {
   });
 }
 // 메뉴 하나가 여러 칸을 맡는다(메뉴 = 묶음의 첫 칸). 지수 칩·관심 검색으로 고른 칸도 그 묶음 메뉴가 켜진다
-const NAV_GROUP = { brief: ["brief", "korea", "koreaMore"], watch: ["watch"], market: ["market", "kospiTgt", "etf", "flows"], marketCredit: ["marketCredit", "shorts"], foreign: ["foreign", "overnight", "valueup"],
-  fg: ["fg", "semi", "apt"], rates: ["rates", "prices", "signals"], heat: ["heat", "themes"], news: ["news", "world", "filings", "krnews"], cal: ["cal"] };
+const NAV_GROUP = { brief: ["brief", "korea", "koreaMore"], watch: ["watch"], market: ["market", "kospiTgt", "etf", "flows"], marketCredit: ["marketCredit", "shorts"], foreign: ["foreign", "filings", "overnight", "valueup"],
+  fg: ["fg", "semi", "apt"], rates: ["rates", "prices", "signals"], heat: ["heat", "themes"], news: ["news", "world", "krnews", "filings"], cal: ["cal"] };
 const homeSectionLinks = document.querySelectorAll('.home-nav a[href^="#"]');
 function navOn(id) {
   homeSectionLinks.forEach((a) => {
@@ -2050,7 +2071,24 @@ document.addEventListener("pt:language", () => {
   if (DATA) render(DATA, true);
   else showLoadState(loadStamp, LOAD_MSG);
 });
-bindSearch($("#q"), $("#qResults"), (it) => { addWatch(it); pickPanel("watch"); }, searchInd);
+// 위쪽 검색: 고르면(누르기·Enter) 그 종목 화면으로. 관심 넣기는 줄 오른쪽 '+ 관심' 버튼이 따로 한다.
+// 지표는 대시보드의 그 줄로, 종목 화면이 없는 해외 종목·줄이 없는 지표는 예전처럼 관심에 넣고 관심 칸으로
+function openFromSearch(it) {
+  const url = stockUrl(it.code);
+  if (url) { location.href = url; return; }
+  const row = it.kind === "ind" && ROW_OF[it.code.slice(4)];
+  if (row && focusRow(row)) return;
+  if (!isWatched(it.code)) watchToast(watchFromSearch(it), nameOf(it));
+  pickPanel("watch");
+}
+// 검색 줄의 '+ 관심' 버튼: 넣거나 뺀다(결과 → 토스트)
+function watchFromSearch(it) {
+  if (isWatched(it.code)) { removeWatch(it.code); return "removed"; }
+  if (WATCH.length >= WMAX) return "full";
+  addWatch(it);
+  return isWatched(it.code) ? "added" : "failed";
+}
+bindSearch($("#q"), $("#qResults"), openFromSearch, searchInd, "", { watch: { has: (it) => isWatched(it.code), toggle: watchFromSearch } });
 bindSearch($("#watchInput"), $("#watchResults"), addWatch, searchInd);
 $("#watchAdd").addEventListener("click", () => toggleWatchSearch($("#watchSearch").hidden));
 $("#watchEdit").addEventListener("click", () => setWatchEditing(!watchEditing));

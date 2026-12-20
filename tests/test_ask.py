@@ -166,6 +166,18 @@ class AskTest(unittest.TestCase):
         self.assertEqual([f["net"] for f in ko["foreign_daily"]], ["-7,000만원", "10억원", "0원"])
         self.assertEqual((en["foreign_net"], en["foreign_net_5d"]), ("-7.57 billion won", "3.34 billion won"))
 
+    def test_stock_view_gives_dollar_amounts_at_the_site_rate(self):
+        """영어 화면 'Korean stocks in USD': 모델이 제 환율로 바꾸지 않게 사이트 환율·시각과 달러 금액을 미리 준다."""
+        data = {"code": "005930", "price": 177800.0, "price_usd": 132.19, "high52": 380000.0, "low52": 106200.0, "dps": 5913.0,
+                "net": -690.5, "net5": -24013.8, "fx": 1345.0, "fx_as_of": "2026-12-19T06:48:38+09:00"}
+        view = ask._stock_view(data, True)
+        self.assertEqual(view["usd_krw"]["rate"], 1345.0)
+        self.assertEqual(view["usd_krw"]["as_of"], "2026-12-19T06:48:38+09:00")
+        self.assertIn("Do not convert", view["usd_krw"]["note"])
+        self.assertEqual((view["high52_usd"], view["low52_usd"], view["dps_usd"]), ("$282.53", "$78.96", "$4.40"))
+        self.assertEqual((view["foreign_net_usd"], view["foreign_net_5d_usd"]), ("-$51.3 million", "-$1.79 billion"))
+        self.assertNotIn("usd_krw", ask._stock_view({k: v for k, v in data.items() if k != "fx"}, True))
+
     def test_answer_cache_matches_wording_language_and_data(self):
         market = {"mode": "CLOSE", "briefing": {"at": "2026-12-04T15:40"}}
         key = lambda text, language="ko", data=market: ask.AnswerCache.key([{"role": "user", "content": text}], data, language)

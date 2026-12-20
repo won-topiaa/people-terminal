@@ -161,6 +161,16 @@ def _text(item: dict, key: str, en: bool):
     return item.get(f"{key}_en" if en else f"{key}_ko") or item.get(key)
 
 
+def _usd(value: float) -> str:
+    """A dollar amount written out (from the terminal's own USD/KRW rate)."""
+    sign, size = "-" if value < 0 else "", abs(value)
+    if size >= 1e9:
+        return f"{sign}${size / 1e9:,.2f} billion"
+    if size >= 1e6:
+        return f"{sign}${size / 1e6:,.1f} million"
+    return f"{sign}${size:,.2f}"
+
+
 def _won(value: object, en: bool) -> object:
     """An amount in 억원 (100 million KRW) written out, so the model never converts the unit itself."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -358,6 +368,17 @@ def _stock_view(data: dict, en: bool) -> dict:
                               for f in (data.get("flows") or [])[-5:] if isinstance(f, dict)],
             "filings": [{"date": f.get("date"), "kind": _text(f, "kind", en), "summary": _text(f, "summary", en) or f.get("title")}
                         for f in data.get("filings") or [] if isinstance(f, dict)]}
+    fx = data.get("fx")
+    if isinstance(fx, (int, float)) and not isinstance(fx, bool) and fx > 0:
+        # 달러 금액은 사이트와 같은 환율로 미리 바꿔 둔다: 모델이 제 환율로 환산하지 않게(그리고 그 환율·시각을 밝히게)
+        view["usd_krw"] = {"rate": fx, "as_of": data.get("fx_as_of"),
+                           "note": "Every *_usd field and price_usd/cap_usd_bn already use this terminal rate; quote them and "
+                                   "cite this rate and time. Do not convert with any other rate."}
+        usd = lambda won: _usd(won / fx) if isinstance(won, (int, float)) and not isinstance(won, bool) else None
+        view.update({k: v for k, v in {
+            "high52_usd": usd(data.get("high52")), "low52_usd": usd(data.get("low52")), "dps_usd": usd(data.get("dps")),
+            "foreign_net_usd": usd((data.get("net") or 0) * 1e8) if data.get("net") is not None else None,
+            "foreign_net_5d_usd": usd((data.get("net5") or 0) * 1e8) if data.get("net5") is not None else None}.items() if v})
     if en:
         for key in ("per", "pbr", "eps", "bps", "dividend", "dividend_yield", "high52", "low52", "open", "high", "low"):
             if isinstance(view.get(key), str):

@@ -185,6 +185,120 @@ function eok(v) {
   const s = jo ? `${jo}조${rest ? ` ${rest.toLocaleString("ko-KR")}억` : ""}` : `${a.toLocaleString("ko-KR")}억`;
   return (v < 0 ? "-" : "+") + s;
 }
+// ---------- 원화·달러: 화면마다 따로 환산하지 않고 이 한 곳에서. 환율은 서버가 준 원/달러(값 + 기준 시각)만 쓴다.
+// 환율이 없으면 어림값을 지어내지 않고 원화만 + '환율 미제공'. 고른 통화는 이 브라우저에 기억(?ccy=usd 주소가 우선)
+const CCY_KEY = "pt.ccy";
+let CCY = (() => {
+  const q = new URLSearchParams(location.search).get("ccy");
+  if (q === "usd" || q === "krw") return q;
+  try { const v = localStorage.getItem(CCY_KEY); return v === "usd" || v === "krw" ? v : "krw"; } catch (_) { return "krw"; }
+})();
+const FX = { rate: null, as_of: null };  // 1달러 = rate원
+function setFx(rate, asOf) {
+  const ok = typeof rate === "number" && Number.isFinite(rate) && rate > 0;
+  FX.rate = ok ? rate : null;
+  FX.as_of = ok ? asOf || null : null;
+  document.querySelectorAll(".ccy-fx").forEach(paintFxNote);
+}
+function setCcy(ccy) {
+  if (ccy !== "usd" && ccy !== "krw") return;
+  CCY = ccy;
+  try { localStorage.setItem(CCY_KEY, ccy); } catch (_) { /* 이번 화면만 */ }
+  const u = new URL(location.href);
+  if (u.searchParams.has("ccy")) { u.searchParams.set("ccy", ccy); history.replaceState(history.state, "", u); }
+  document.querySelectorAll(".ccy-toggle button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.ccy === ccy)));
+  document.dispatchEvent(new Event("pt:ccy"));
+}
+// $ 금액: 10억 달러 이상 B, 100만 이상 M, 1만 이상 K, 그 아래는 그대로(가격처럼 1만 달러 아래는 센트까지)
+function usdText(v, sign = false) {
+  if (v == null || !Number.isFinite(v)) return "-";
+  const a = Math.abs(v), pre = sign ? (v < 0 ? "−" : "+") : v < 0 ? "−" : "";
+  const body = a >= 1e9 ? `${fmt(a / 1e9, a >= 1e11 ? 0 : 1)}B` : a >= 1e6 ? `${fmt(a / 1e6, 1)}M` : a >= 1e4 ? `${fmt(a / 1e3, 1)}K` : fmt(a, 2);
+  return `${pre}$${body}`;
+}
+// ₩ 금액(원 단위). 1조 이상 tn·10억 이상 bn(영어), 한국어는 원 그대로
+function wonText(v, sign = false) {
+  if (v == null || !Number.isFinite(v)) return "-";
+  const a = Math.abs(v), pre = sign ? (v < 0 ? "−" : "+") : v < 0 ? "−" : "";
+  if (language !== "en") return `${pre}${fmt(a, 0)}원`;
+  return `${pre}₩${a >= 1e12 ? `${fmt(a / 1e12, 1)}tn` : a >= 1e9 ? `${fmt(a / 1e9, 1)}bn` : fmt(a, 0)}`;
+}
+// fxMoney(값, 단위): 단위 "won"(원) · "eok"(억 원). 돌려주는 {main, alt}: main은 고른 통화, alt는 다른 통화(작게 쓰는 보조 표기).
+// 달러를 골랐는데 환율이 없으면 main은 원화, alt는 '환율 미제공'. 한국어 + 원화 보기에선 표가 붐비지 않게 ≈ $는
+// opts.always(종목 화면의 가격·시총처럼 원래 달러를 같이 보이던 곳)일 때만
+function fxMoney(v, unit = "won", opts = {}) {
+  if (v == null || !Number.isFinite(v)) return { main: "-", alt: null };
+  const sign = !!opts.sign, won = unit === "eok" ? v * 1e8 : v;
+  const krw = unit === "eok" && !opts.plainWon ? (sign ? eok(v) : capWon(v)) : wonText(won, sign);
+  if (!FX.rate) return { main: krw, alt: CCY === "usd" || opts.always ? t("환율 미제공", "USD n/a") : null };
+  const usd = usdText(won / FX.rate, sign);
+  if (CCY === "usd") return { main: usd, alt: krw };
+  return { main: krw, alt: language === "en" || opts.always ? `≈ ${usd}` : null };
+}
+// 억 원 → 영어 '₩1,039.5tn' · 한국어 '1,039조 4,683억'(부호 없이)
+function capWon(eokV) {
+  const a = Math.abs(eokV);
+  if (language === "en") return `₩${a >= 10000 ? `${fmt(a / 10000, 1)}tn` : `${fmt(a / 10, 1)}bn`}`;
+  const jo = Math.floor(a / 10000), rest = Math.round(a % 10000);
+  return jo ? `${fmt(jo, 0)}조${rest ? ` ${fmt(rest, 0)}억` : ""}` : `${fmt(rest, 0)}억`;
+}
+// 화면에 넣는 금액: 큰 글자(main) + 아래 작은 보조 표기(alt). cls는 감싸는 칸에 붙일 클래스(색 등)
+function moneyEl(v, unit = "won", opts = {}) {
+  const m = fxMoney(v, unit, opts);
+  return h("span", { class: `money ${opts.cls || ""}`.trim() }, h("span", { class: "money-main num", text: m.main }),
+    m.alt && !opts.noAlt ? h("small", { class: "money-alt num", text: m.alt }) : null);
+}
+function paintFxNote(el) {
+  const at = asOf(FX.as_of);
+  el.textContent = FX.rate ? `${t("원/달러", "USD/KRW")} ${fmt(FX.rate, 1)} · ${at ? at.text : t("기준 시각 없음", "no timestamp")}`
+    : t("환율 미제공 · 원화로만 표시", "USD/KRW unavailable · showing KRW only");
+  el.title = FX.rate ? t("달러 금액은 이 환율로 환산한 값입니다", "USD amounts are converted at this rate") : "";
+}
+// KRW / USD 고르기 + 쓰는 환율과 기준 시각
+function ccyToggle() {
+  const btn = (key, text) => h("button", { type: "button", "data-ccy": key, "aria-pressed": String(CCY === key), onclick: () => setCcy(key) }, text);
+  const note = h("small", { class: "ccy-fx muted" });
+  paintFxNote(note);
+  const box = h("div", { class: "ccy-toggle" }, h("div", { class: "seg", role: "group", "aria-label": t("통화", "Currency") }, btn("krw", "KRW ₩"), btn("usd", "USD $")), note);
+  document.addEventListener("pt:language", () => { paintFxNote(note); box.firstChild.setAttribute("aria-label", t("통화", "Currency")); });
+  return box;
+}
+
+// ---------- 짧은 알림(토스트): 화면 아래에 2초 남짓 보였다 사라진다. 읽기 프로그램에도 읽힌다
+let toastTimer = null;
+function toast(text) {
+  let box = document.getElementById("ptToast");
+  if (!box) document.body.append(box = h("div", { id: "ptToast", class: "share-toast", role: "status", "aria-live": "polite" }));
+  box.textContent = text;
+  box.classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => box.classList.remove("on"), 2200);
+}
+
+// ---------- 관심(왓치리스트) 저장 칸: 대시보드·종목 화면·검색 제안이 같이 쓴다(pt.watch.v1 · 이 브라우저 · 10개까지)
+const WATCH_STORE = "pt.watch.v1", WATCH_LIMIT = 10;
+function savedWatch() {
+  try { const v = JSON.parse(localStorage.getItem(WATCH_STORE) || "[]"); return Array.isArray(v) ? v.filter((x) => x && typeof x.code === "string") : []; }
+  catch (_) { return []; }
+}
+const watchItem = (it) => (it.kind === "ind" ? { kind: "ind", code: it.code, name: it.name, market: it.market }
+  : { code: it.code, name: it.name, ...(it.name_en ? { name_en: it.name_en } : {}), market: it.market || "" });
+// 넣거나 뺀다. 돌려주는 값: "added" · "removed" · "full" · "failed"
+function toggleSavedWatch(it) {
+  let list = savedWatch(), out;
+  if (list.some((w) => w.code === it.code)) { list = list.filter((w) => w.code !== it.code); out = "removed"; }
+  else if (list.length >= WATCH_LIMIT) return "full";
+  else { list.push(watchItem(it)); out = "added"; }
+  try { localStorage.setItem(WATCH_STORE, JSON.stringify(list)); } catch (_) { return "failed"; }
+  return out;
+}
+function watchToast(result, name) {
+  toast({ added: t(`${name} · 관심에 넣었습니다`, `${name} added to your watchlist`),
+    removed: t(`${name} · 관심에서 뺐습니다`, `${name} removed from your watchlist`),
+    full: t(`관심은 ${WATCH_LIMIT}개까지입니다`, `Watchlist limit: ${WATCH_LIMIT}`),
+    failed: t("브라우저에 저장하지 못했습니다", "Could not save in this browser") }[result] || "");
+}
+
 // 바깥 주소(http·https)는 새 창, 이 사이트 안의 쪽(etf.html#semi 같은)은 같은 창. 그 밖(javascript: 등)은 글자만.
 const isWeb = (u) => typeof u === "string" && /^https?:\/\//.test(u);
 const isPage = (u) => typeof u === "string" && /^[\w-]+\.html(\?[\w=&-]*)?(#[\w-]*)?$/.test(u);
@@ -264,6 +378,7 @@ const ICONS = {
   grip: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>',
   briefcase: '<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   landmark: '<path d="M3 22h18"/><path d="M6 18v-7"/><path d="M10 18v-7"/><path d="M14 18v-7"/><path d="M18 18v-7"/><path d="m12 2 8 5H4Z"/>',
 };
 function icon(name) {
@@ -299,7 +414,8 @@ initLanguage($("#languageBtn"));
 document.addEventListener("pt:language", initTheme($("#themeBtn")));
 
 // ---------- 검색 칸 하나를 살린다(위쪽 검색창, 관심 칸). local(q)가 주는 지표를 먼저, 그 아래 서버 종목 검색. 고르면 onPick(항목)
-function bindSearch(input, list, onPick, local, nation = "") {
+// opts.watch = { has(항목), toggle(항목) }: 제안 줄마다 오른쪽에 작은 '+ 관심 / 관심 중' 버튼(누르면 고르기와 따로 넣고 뺀다)
+function bindSearch(input, list, onPick, local, nation = "", opts = {}) {
   let timer = null, seq = 0, items = [];
   const clear = () => { ++seq; clearTimeout(timer); items = []; list.replaceChildren(); list.hidden = true; };
   const pick = (it) => { onPick(it); input.value = ""; clear(); };
@@ -307,10 +423,28 @@ function bindSearch(input, list, onPick, local, nation = "") {
     items = arr;
     list.hidden = false;
     list.replaceChildren(...(arr.length
-      ? arr.map((it) => h("li", null, h("button", { type: "button", onmousedown: (e) => e.preventDefault(), onclick: () => pick(it) },
-          h("b", { text: nameOf(it) }), h("small", { text: it.kind === "ind" ? indicatorGroup(it) : t(it.market || "") }))))
+      ? arr.map((it) => h("li", { class: opts.watch ? "has-watch" : null },
+          h("button", { type: "button", class: "pick", onmousedown: (e) => e.preventDefault(), onclick: () => pick(it) },
+            h("b", { text: nameOf(it) }), h("small", { text: it.kind === "ind" ? indicatorGroup(it) : t(it.market || "") })),
+          opts.watch ? watchToggle(it) : null))
       : [h("li", { class: "empty", text: empty })]));
   };
+  function watchToggle(it) {
+    const btn = h("button", { type: "button", class: "watch-toggle", onmousedown: (e) => e.preventDefault() });
+    const paint = () => {
+      const on = opts.watch.has(it);
+      btn.setAttribute("aria-pressed", String(on));
+      btn.textContent = on ? t("관심 중", "Watching") : t("+ 관심", "+ Watch");
+      btn.setAttribute("aria-label", on ? t(`${nameOf(it)} 관심에서 빼기`, `Remove ${nameOf(it)} from watchlist`) : t(`${nameOf(it)} 관심에 넣기`, `Add ${nameOf(it)} to watchlist`));
+    };
+    btn.addEventListener("click", (e) => {
+      e.preventDefault(); e.stopPropagation();  // 줄 고르기(페이지 이동)와 따로
+      watchToast(opts.watch.toggle(it), nameOf(it));
+      paint();
+    });
+    paint();
+    return btn;
+  }
   input.addEventListener("input", () => {
     clear();
     const q = input.value.trim();
