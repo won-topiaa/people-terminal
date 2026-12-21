@@ -1,10 +1,9 @@
 {
  "version": 2,
- "score": 35,
+ "score": 36,
  "band": "공포",
- "change": 4.1,
+ "change": 0.8,
  "spark": [
-  51.8,
   50.9,
   51.3,
   53.0,
@@ -63,9 +62,10 @@
   22.0,
   24.8,
   31.3,
-  35.4
+  35.3,
+  36.0
  ],
- "as_of": "20261218",
+ "as_of": "20261221",
  "markets": [
   {
    "key": "US",
@@ -230,28 +230,28 @@
    "key": "KR",
    "name": "국내 · KODEX 반도체",
    "url": "https://m.stock.naver.com/domestic/stock/091160/total",
-   "date": "20261218",
-   "score": 33,
+   "date": "20261221",
+   "score": 34,
    "band": "공포",
-   "change": -0.6,
+   "change": 1.5,
    "groups": [
     {
      "key": "trend",
      "name": "추세",
-     "score": 19,
+     "score": 20,
      "weight": 1.0,
      "items": [
       {
        "key": "mom",
        "name": "125일 평균 대비",
-       "value": "-23.6%",
-       "score": 5
+       "value": "-23.1%",
+       "score": 7
       },
       {
        "key": "dd",
        "name": "1년 고점 대비",
-       "value": "-51.3%",
-       "score": 2
+       "value": "-51.2%",
+       "score": 3
       },
       {
        "key": "rsi",
@@ -270,7 +270,7 @@
       {
        "key": "rv",
        "name": "20일 변동성(낮을수록 탐욕)",
-       "value": "73%",
+       "value": "72%",
        "score": 16
       }
      ]
@@ -278,14 +278,14 @@
     {
      "key": "breadth",
      "name": "종목 폭",
-     "score": 25,
+     "score": 31,
      "weight": 1.0,
      "items": [
       {
        "key": "breadth",
        "name": "50일선 위 종목 비율",
-       "value": "0%",
-       "score": 0
+       "value": "12%",
+       "score": 12
       },
       {
        "key": "strength",
@@ -298,25 +298,25 @@
     {
      "key": "flow",
      "name": "자금 흐름",
-     "score": 39,
+     "score": 38,
      "weight": 1.0,
      "items": [
       {
        "key": "rs",
        "name": "상대 강도(60일)",
-       "value": "-5.5%",
-       "score": 25
+       "value": "-6.7%",
+       "score": 22
       },
       {
        "key": "upratio",
        "name": "오른 날 거래대금 비중(20일)",
-       "value": "55%",
-       "score": 55
+       "value": "54%",
+       "score": 52
       },
       {
        "key": "foreign",
        "name": "외국인 보유율 20일 변화",
-       "value": "-0.28%p",
+       "value": "-0.26%p",
        "score": 38
       }
      ]
@@ -324,20 +324,19 @@
     {
      "key": "cycle",
      "name": "업황",
-     "score": 98,
+     "score": 99,
      "weight": 0.5,
      "items": [
       {
        "key": "export",
        "name": "반도체 수출 1년 전 대비",
-       "value": "+264.3%",
-       "score": 98
+       "value": "+270.5%",
+       "score": 99
       }
      ]
     }
    ],
    "spark": [
-    52.3,
     54.7,
     51.5,
     54.2,
@@ -396,9 +395,10 @@
     31.0,
     31.3,
     33.6,
-    33.0
+    32.8,
+    34.3
    ]
   }
  ],
- "generated_at": "2026-12-20T10:23:53+09:00"
+ "generated_at": "2026-12-21T10:31:28+09:00"
 }
