@@ -80,8 +80,9 @@ function renderLanding(d) {
     filings ? h("a", { href: "./?view=terminal#filings", class: "lp-filings", onclick: openFilingsFromLanding,
       text: t(`최근 7일 주요 공시 ${filings}${filings >= 30 ? "+" : ""}건, 원문 링크 포함 →`,
         `${filings}${filings >= 30 ? "+" : ""} key filings in the last 7 days, linked to the source →`) }) : null,
-    kospi ? h("span", { text: t(`${kospi.date} 코스피 외국인 ${eok(kospi.foreign)} · 상승 ${kospi.rise} · 하락 ${kospi.fall}종목`,
-      `${kospi.date} KOSPI foreign ${eok(kospi.foreign)} · ${kospi.rise} up · ${kospi.fall} down`) }) : null,
+    kospi ? h("span", { text: kospi.rise == null ? t(`${kospi.date} 코스피 외국인 ${eok(kospi.foreign)}`, `${kospi.date} KOSPI foreign ${eok(kospi.foreign)}`)
+      : t(`${kospi.date} 코스피 외국인 ${eok(kospi.foreign)} · 상승 ${kospi.rise} · 하락 ${kospi.fall}종목`,
+        `${kospi.date} KOSPI foreign ${eok(kospi.foreign)} · ${kospi.rise} up · ${kospi.fall} down`) }) : null,
     freeNote,
   ].filter(Boolean));
 }

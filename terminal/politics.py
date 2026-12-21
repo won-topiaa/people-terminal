@@ -155,6 +155,18 @@ def parse(feed: str, xml_bytes: bytes, limit: int, now: datetime) -> list[dict]:
 
 
 def _fetch(feed: tuple[str, str, int], now: datetime) -> list[dict]:
+    """언론사 정치면 RSS → 막히면 구글 뉴스의 그 언론사 정치 기사 검색(같은 언론사, 정치면 기사로 다룬다)."""
+    name, url, limit = feed
+    if name == "google":
+        return _fetch_direct(feed, now)
+    query = f"site:{W._site(url)} (정치 OR 국회 OR 대통령 OR 정부 OR 여당 OR 야당) when:1d"
+    return S.via(f"정치 RSS {name}", [
+        ("rss", lambda: _fetch_direct(feed, now)),
+        ("google-news", lambda: [{**x, "source": name, "feed": "press", "summary": None}
+                                 for x in _fetch_direct(("google", _GOOGLE + urllib.parse.quote(query), limit), now)])])
+
+
+def _fetch_direct(feed: tuple[str, str, int], now: datetime) -> list[dict]:
     name, url, limit = feed
     r = W._S.get(url, timeout=10, headers={"User-Agent": W.FEED_UA})
     r.raise_for_status()

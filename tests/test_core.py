@@ -522,13 +522,17 @@ class WorldTest(unittest.TestCase):
     def test_google_pause_does_not_disable_direct_feed_retry(self):
         import requests
         from unittest import mock
+        import terminal.sources as S_
         ok = mock.Mock(content=b"<rss><channel><item><title>Stocks rise</title></item></channel></rss>")
+        S_._PATH_DOWN.clear(); W._SITE_CACHE.clear()
+        self.addCleanup(S_._PATH_DOWN.clear); self.addCleanup(S_.VIA.clear)
+        # 직접 피드 실패 → 예비 경로(구글 site:)도 멈춤 → 3초 쉬고 다시: 직접 피드가 받힌다
         with mock.patch.object(W, "gnews_paused", return_value=True), \
                 mock.patch.object(W.time, "sleep") as sleep, \
-                mock.patch.object(W._S, "get", side_effect=[requests.ConnectionError("reset"), ok]) as get:
+                mock.patch.object(W._S, "get", side_effect=[requests.ConnectionError("reset"), W.GoogleNewsPaused("paused"), ok]) as get:
             items = W._safe_fetch(("BBC", "https://feeds.bbci.co.uk/rss"))
         self.assertEqual([item["title"] for item in items], ["Stocks rise"])
-        self.assertEqual(get.call_count, 2)
+        self.assertEqual(get.call_count, 3)
         sleep.assert_called_once_with(W.RETRY_AFTER)
 
     def test_google_429_is_not_immediately_retried(self):
@@ -2460,10 +2464,15 @@ class OilBackupTest(unittest.TestCase):
     def test_other_products_still_raise(self):
         from unittest import mock
         S = self.S
+        S._PATH_DOWN.clear(); self.addCleanup(S._PATH_DOWN.clear); self.addCleanup(S.VIA.clear)
+        # 네이버 이력이 막히고 예비 경로(야후·FRED)도 막히면 네이버 오류가 그대로 오른다
         with mock.patch.object(S, "_json", return_value=self.detail), \
-             mock.patch.object(S, "_history", side_effect=self._blocked):
-            with self.assertRaises(Exception):
+             mock.patch.object(S, "_history", side_effect=self._blocked), \
+             mock.patch.object(S, "_yahoo_daily", side_effect=RuntimeError("yahoo down")), \
+             mock.patch.object(S, "_fred_daily", side_effect=RuntimeError("fred down")):
+            with self.assertRaises(Exception) as caught:
                 S.market_index("exchange", "FX_USDKRW", "usdkrw", "환율", "원")
+        self.assertNotIn("down", str(caught.exception))
 
 
 if __name__ == "__main__":
@@ -3350,14 +3359,21 @@ class ThirdTierTest(unittest.TestCase):
         ok = mock.Mock(content=b"<rss><channel><item><title>Seoul stocks rise</title></item>"
                                b"<item><title>Seoul orchestra performs</title></item></channel></rss>")
         error = requests.ConnectionError("reset")
+        import terminal.sources as S_
+        reset = lambda: (S_._PATH_DOWN.clear(), S_.VIA.clear(), W._SITE_CACHE.clear())
+        reset(); self.addCleanup(reset)
+        # 직접 RSS가 끊기면 구글 뉴스의 그 사이트 검색으로 받는다(같은 거르기)
         with mock.patch.object(W.time, "sleep"), mock.patch.object(W, "gnews_paused", return_value=True), \
                 mock.patch.object(W._S, "get", side_effect=[error, ok]) as get:
             got = K._safe(feed)
         self.assertEqual([x["title"] for x in got], ["Seoul stocks rise"])
         self.assertEqual(get.call_count, 2)
+        self.assertIn("site%3Aen.yna.co.kr", get.call_args_list[1].args[0])
+        reset()
+        # 두 경로가 다 막히면 3초 뒤 한 번 더(두 경로 모두), 그래도 안 되면 직접 RSS의 오류를 그대로 보인다
         with mock.patch.object(W.time, "sleep"), mock.patch.object(W._S, "get", side_effect=error) as get:
             self.assertIs(K._safe(feed), error)
-        self.assertEqual(get.call_count, 2)
+        self.assertEqual(get.call_count, 4)
 
     def test_krnews_rechecks_connection_failure_early_and_restores_normal_interval(self):
         from datetime import timedelta

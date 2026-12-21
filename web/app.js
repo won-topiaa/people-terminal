@@ -1238,11 +1238,12 @@ function renderFlows(d) {
     return h("div", { class: "fl", id: `row-${m}-flow`, "data-row": `row-${m}-flow` },
       h("div", { class: "fl-h" }, t(f.market === "KOSPI" ? "코스피" : "코스닥"), asOfTag(f.date, rowAsOf(d, "kr", { required: true }))),
       row("외국인", f.foreign, "foreign"), row("기관", f.institution, "institution"), row("개인", f.individual, "individual"),
-      h("div", { class: "breadth", role: "img", "aria-label": t(`상승 ${f.rise}개, 보합 ${f.steady}개, 하락 ${f.fall}개`, `${f.rise} up, ${f.steady} flat, ${f.fall} down`) },
+      // 예비 경로(네이버 투자자 동향)로 받은 날엔 종목 수가 없다(null): 막대를 0개로 그리지 않고 뺀다
+      f.rise == null ? null : h("div", { class: "breadth", role: "img", "aria-label": t(`상승 ${f.rise}개, 보합 ${f.steady}개, 하락 ${f.fall}개`, `${f.rise} up, ${f.steady} flat, ${f.fall} down`) },
         h("span", { class: "b-up", style: `width:${(f.rise / tot) * 100}%` }),
         h("span", { class: "b-flat", style: `width:${(f.steady / tot) * 100}%` }),
         h("span", { class: "b-down", style: `width:${(f.fall / tot) * 100}%` })),
-      h("div", { class: "breadth-cap" }, h("span", { class: "up", text: `${t("상승", "Up")} ${f.rise}` }), h("span", { text: `${t("보합", "Flat")} ${f.steady}` }), h("span", { class: "down", text: `${t("하락", "Down")} ${f.fall}` })));
+      f.rise == null ? null : h("div", { class: "breadth-cap" }, h("span", { class: "up", text: `${t("상승", "Up")} ${f.rise}` }), h("span", { text: `${t("보합", "Flat")} ${f.steady}` }), h("span", { class: "down", text: `${t("하락", "Down")} ${f.fall}` })));
   }));
 }
 

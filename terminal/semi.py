@@ -20,9 +20,11 @@ from __future__ import annotations
 
 import math
 import os
+import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
+from urllib.parse import quote
 
 from . import sources as S
 
@@ -47,6 +49,8 @@ US_STOCKS = ["NVDA.O", "AVGO.O", "AMD.O", "ASML.O", "QCOM.O", "TXN.O", "MU.O", "
 KR_STOCKS = ["005930", "000660", "042700", "000990", "058470", "095340", "240810", "039030", "036930",
              "403870", "357780", "005290", "031980", "067310", "140860", "089030"]
 KR_FOREIGN = ["005930", "000660"]
+KOSDAQ = {"058470", "095340", "240810", "039030", "036930", "403870", "357780", "005290", "031980", "067310",
+          "140860", "089030"}  # KR_STOCKS 중 코스닥(야후 기호 .KQ). 나머지·ETF는 코스피(.KS)
 EXPORT = ("403Y001", "3091AA")  # 수출금액지수(반도체), 월
 
 _CACHE = S.TTLCache(500)
@@ -56,11 +60,47 @@ def _cached(key: str, ttl: float, fn):
     return _CACHE.get(key, ttl, fn)
 
 
+# 네이버 차트가 막히면 같은 종목·지수의 야후 일봉(START부터). 네이버 기호 → 야후 기호.
+# 국내 종목은 야후가 KRX 종가, 네이버가 넥스트레이드를 합친 통합 종가라 1% 안팎 다를 수 있다(둘 다 실제 종가)
+_YAHOO_INDEX = {".SOX": "^SOX", ".INX": "^GSPC", ".VIX": "^VIX"}
+
+
+def _yahoo_symbols(url: str) -> list[str]:
+    code = url.rstrip("/").split("/")[-2]
+    if "/foreign/index/" in url:
+        return [_YAHOO_INDEX[code]] if code in _YAHOO_INDEX else []
+    if "/foreign/item/" in url:
+        return [code.split(".")[0]]  # NVDA.O → NVDA
+    # 시장을 틀리면 야후가 옛 상장 기록 같은 엉뚱한 값을 준다(2026-12-21 확인) → 시장을 정해 둔다
+    return [f"{code}.KQ" if code in KOSDAQ else f"{code}.KS"]
+
+
+def _yahoo_chart(url: str, today: date) -> list[dict]:
+    last: Exception = LookupError("야후 기호 없음")
+    for sym in _yahoo_symbols(url):
+        try:
+            r = S._S.get(f"{S.YAHOO_CHART}/{quote(sym)}", params={"period1": int(datetime.strptime(START, "%Y%m%d").timestamp()),
+                         "period2": int(time.time()), "interval": "1d"}, headers={"User-Agent": S.FRED_UA}, timeout=20)
+            r.raise_for_status()
+            res = (r.json()["chart"]["result"] or [None])[0]
+            tz = timezone(timedelta(seconds=int((res.get("meta") or {}).get("gmtoffset") or 0)))
+            closes = res["indicators"]["quote"][0]["close"]
+            rows = [{"localDate": datetime.fromtimestamp(t, tz).strftime("%Y%m%d"), "closePrice": round(c, 4)}
+                    for t, c in zip(res.get("timestamp") or [], closes) if c is not None]
+            if len(rows) > 20:
+                return rows
+            last = ValueError(f"야후 {sym} 값 부족")
+        except Exception as e:
+            last = e
+    raise last
+
+
 def _chart(url: str, today: date, ttl: float = TTL_FAST) -> list[dict]:
-    def get():
+    """일봉 종가: 네이버 차트 → 야후 일봉(같은 종목·지수)."""
+    def naver():
         rows = S._json(f"{url}?startDateTime={START}&endDateTime={today.strftime('%Y%m%d')}")
         return [r for r in rows if r.get("closePrice")]
-    return _cached(url, ttl, get)
+    return _cached(url, ttl, lambda: S.via(f"반도체 차트 {url.split('/')[-2]}", [("naver", naver), ("yahoo", lambda: _yahoo_chart(url, today))]))
 
 
 # ---------------------------------------------------------------- 지표 (순수 함수)

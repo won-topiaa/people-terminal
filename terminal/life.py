@@ -168,6 +168,26 @@ def fed_from_rows(rows: list[dict]) -> dict:
 
 
 def fed(today: date) -> dict:
+    """미국 기준금리 목표 범위: 뉴욕 연준 EFFR 표 → FRED의 목표 범위 하단·상단(DFEDTARL·DFEDTARU, 같은 값)."""
+    return S.via("미국 기준금리", [("nyfed", lambda: _fed_nyfed(today)), ("fred", lambda: _fed_fred(today))])
+
+
+def _fed_fred(today: date) -> dict:
+    start = (today - timedelta(days=3 * 365)).isoformat()
+    rows = []
+    for row in csv.DictReader(io.StringIO(S.fred_csv("DFEDTARL,DFEDTARU", start, today.isoformat()).lstrip("\ufeff"))):
+        try:
+            day, low, high = row["observation_date"], float(row["DFEDTARL"]), float(row["DFEDTARU"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if day >= start:  # 날짜 없이 받으면 전체 기간이 온다
+            rows.append({"effectiveDate": day, "targetRateFrom": low, "targetRateTo": high})
+    if len(rows) < 2:
+        raise ValueError("FRED 목표 범위 자료가 부족합니다")
+    return fed_from_rows(rows)
+
+
+def _fed_nyfed(today: date) -> dict:
     r = S._S.get(NYFED, params={"startDate": (today - timedelta(days=3 * 365)).isoformat(), "endDate": today.isoformat()}, timeout=20)
     r.raise_for_status()
     return fed_from_rows(r.json()["refRates"])
@@ -192,9 +212,25 @@ def pmms_from_csv(text: str) -> dict:
 
 
 def us_mortgage() -> dict:
+    """미국 30년 주담대: 프레디맥 PMMS → FRED MORTGAGE30US(프레디맥이 FRED에 올리는 같은 계열)."""
+    return S.via("미국 주담대", [("freddiemac", _us_mortgage_pmms), ("fred", _us_mortgage_fred)])
+
+
+def _us_mortgage_pmms() -> dict:
     r = S._S.get(PMMS, timeout=20)
     r.raise_for_status()
     return pmms_from_csv(r.text)
+
+
+def _us_mortgage_fred() -> dict:
+    start = (date.today() - timedelta(days=120)).isoformat()
+    rows = sorted((d, float(v)) for d, v in _dated_values(
+        csv.DictReader(io.StringIO(S.fred_csv("MORTGAGE30US", start).lstrip("\ufeff"))), "observation_date", "MORTGAGE30US")
+        if d >= start)
+    if len(rows) < 2:
+        raise ValueError("FRED 주담대 자료가 부족합니다")
+    (d1, v1), (_, v0) = rows[-1], rows[-2]
+    return {"key": "us_mortgage", "name": "30년 주담대", "value": v1, "change": round(v1 - v0, 2), "as_of": d1}
 
 
 def bls_series(data: list[dict]) -> list[tuple[str, float]]:

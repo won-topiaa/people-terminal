@@ -53,8 +53,11 @@ class EarningsReleasesTest(unittest.TestCase):
         cached = {"id": "today", "date": "2026-12-13"}
         with patch.object(er, "_DATA", {"items": [cached, {"id": "old", "date": "2026-12-12"}]}), \
                 patch.object(er.E, "US", [("NVDA", "엔비디아")]), \
-                patch.object(er.W, "_fetch", side_effect=OSError("offline")):
+                patch.object(er.W, "_fetch_direct", side_effect=OSError("offline")) as fetch:
+            er.S._PATH_DOWN.clear()
             result = er.refresh(NOW)
+        er.S._PATH_DOWN.clear(); er.S.VIA.clear()
+        self.assertEqual(fetch.call_count, 2)  # 야후 RSS → 같은 RSS의 다른 서버까지 다 막혔을 때만 오류
         self.assertEqual(result["items"], [cached])
         self.assertEqual(result["errors"], ["NVDA: OSError"])
 

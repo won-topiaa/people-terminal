@@ -985,7 +985,9 @@ def health() -> dict:
             "politics": PO.status(), "targets": TG.status(), "research": RS.status(), "errors": m.get("errors", []), "x": x,
             # 생활 경제 항목마다 마지막으로 새로 받은 시각(주기대로 갱신되는지 보려고) + 못 받은 것
             "life": {k: datetime.fromtimestamp(t, S.KST).isoformat(timespec="seconds") for k, t in sorted(L.stamps().items(), key=lambda x: x[1])},
-            "life_errors": (state["life"] or {}).get("errors", [])}
+            "life_errors": (state["life"] or {}).get("errors", []),
+            # 주 경로가 막혀 예비 경로로 받는 데이터 → 그 경로(비어 있으면 모두 주 경로)
+            "via": dict(sorted(S.VIA.items()))}
 
 
 # ---------- X 자동 게시(@workersterminal): 피클의 check.sh가 2시간마다(하루 12번) 부르는 두 API.

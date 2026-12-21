@@ -109,7 +109,11 @@ def refresh(now):
     def fetch(company):
         ticker = company[0]
         try:
-            rows = W._fetch(("Yahoo Finance RSS", f"https://finance.yahoo.com/rss/headline?s={ticker}"))
+            # 야후 종목 RSS → 같은 RSS의 다른 서버(feeds.finance.yahoo.com, 요약까지 같다). 구글 뉴스는 요약이 없어 못 쓴다
+            rows = S.via(f"실적 RSS {ticker}", [
+                ("yahoo", lambda: W._fetch_direct(("Yahoo Finance RSS", f"https://finance.yahoo.com/rss/headline?s={ticker}"))),
+                ("yahoo-feeds", lambda: W._fetch_direct(("Yahoo Finance RSS",
+                                                         f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={ticker}&region=US&lang=en-US")))])
             return pick_us(ticker, rows, now), None
         except Exception as error:
             log.warning("Earnings feed %s unavailable: %s", ticker, type(error).__name__)

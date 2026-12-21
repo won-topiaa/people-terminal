@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import threading
+import xml.etree.ElementTree as ET
 import zipfile
 from datetime import date, datetime, timedelta
 from typing import List
@@ -131,6 +132,33 @@ def _list_day(day: date) -> list[dict]:
         page += 1
 
 
+# OpenDART가 막히면 DART 웹의 최근 공시 RSS(오늘 것, 시장 전체 최근 50건쯤). 종목 코드가 없어 회사 이름으로 맞춘다.
+# 빠진 공시는 OpenDART가 살아나면 채워진다(다음 갱신이 어제부터 다시 받는다)
+DART_RSS = "https://dart.fss.or.kr/api/todayRSS.xml"
+DART_NAME = {"현대자동차": "현대차", "한국전력공사": "한국전력", "삼성화재해상보험": "삼성화재", "케이티앤지": "KT&G"}  # DART 이름 → 화면 이름
+
+
+def _list_rss(day: date, codes: dict[str, str]) -> list[dict]:
+    if day != S.now_kst().date():
+        raise LookupError("DART RSS는 오늘 것만")
+    by_name = {re.sub(r"\s", "", n): c for c, n in codes.items()}
+    r = S._S.get(DART_RSS, timeout=20)
+    r.raise_for_status()
+    out = []
+    for it in ET.fromstring(r.content).findall("./channel/item"):
+        title = (it.findtext("title") or "").strip()
+        m = re.match(r"\((유가|코스닥|코넥스|기타)\)(.+?) - (.+)$", title)
+        rno = re.search(r"rcpNo=(\d{14})", it.findtext("link") or "")
+        if not m or not rno or m.group(1) != "유가":
+            continue
+        corp = m.group(2).strip()
+        code = by_name.get(re.sub(r"\s", "", DART_NAME.get(corp, corp)))
+        if code:
+            out.append({"stock_code": code, "corp_name": corp, "report_nm": m.group(3).strip(), "rcept_no": rno.group(1),
+                        "rcept_dt": rno.group(1)[:8], "corp_cls": "Y"})
+    return out
+
+
 _VIEWDOC = re.compile(r'viewDoc\("(\d+)",\s*"(\d+)",\s*"(\d*)",\s*"(\d*)",\s*"(\d*)",\s*"(\w*)"')
 
 
@@ -207,7 +235,8 @@ def refresh(now: datetime) -> dict:
     d = start
     while d <= today:
         try:
-            rows += _list_day(d)
+            rows += S.via("공시 목록", [("opendart", lambda: _list_day(d)), ("dart-rss", lambda: _list_rss(d, codes))]) \
+                if d == today else _list_day(d)
         except Exception as e:
             errs.append(f"{d:%m/%d} {type(e).__name__}")
         d += timedelta(days=1)
