@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -49,6 +50,9 @@ def history_rows(us: dict, kr: dict, total: list[tuple[str, float]]) -> list[dic
     return rows
 
 
+TRY_AGAIN = 75  # EX_TEMPFAIL: 바깥 출처를 잠깐 못 받음(워크플로가 10분 뒤 다시)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="반도체 공포탐욕지수 매일 기록")
     ap.add_argument("--out", default=str(ROOT / "data" / "semi"))
@@ -60,6 +64,9 @@ def main() -> int:
     latest = M.semis(now.date(), built)
     if not any(g["key"] == "cycle" for m in latest["markets"] for g in m["groups"]):
         if a.skip_without_cycle:
+            if os.environ.get("ECOS_KEY"):  # 키는 있는데 못 받음 = 잠깐 막힘: 75(다시 해 볼 만함)로 끝내 워크플로가 10분 뒤 다시
+                print("::warning::업황(반도체 수출)을 못 받았습니다. 10분 뒤 다시 받습니다.")
+                return TRY_AGAIN
             print("::warning::업황(반도체 수출)을 못 받아 기록하지 않았습니다. Secret ECOS_KEY를 확인하세요.")
             return 0
         print("! 업황(반도체 수출) 없이 계산함 — ECOS_KEY 확인", file=sys.stderr)

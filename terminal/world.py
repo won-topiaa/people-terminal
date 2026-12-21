@@ -27,7 +27,7 @@ import requests
 from pydantic import BaseModel, Field
 
 from . import ai
-from .sources import KST, _S, GoogleNewsPaused, gnews_paused
+from .sources import KST, _S, GoogleNewsPaused, get_tls, gnews_paused
 
 log = logging.getLogger("terminal.world")
 
@@ -186,7 +186,7 @@ RETRY_AFTER = 3
 
 def _fetch(feed: tuple[str, str]) -> list[dict]:
     source, url = feed
-    r = _S.get(url, timeout=10, headers={"User-Agent": FEED_UA})
+    r = get_tls(url, timeout=10, headers={"User-Agent": FEED_UA})  # 중간 인증서를 빼먹은 피드(KED Global)도
     r.raise_for_status()
     return parse_feed(source, r.content)
 

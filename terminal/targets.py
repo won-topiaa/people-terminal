@@ -33,7 +33,7 @@ PATH = S.CACHE / "targets.json"
 REPORTS_PATH = S.CACHE / "broker_reports.json"
 EVERY = timedelta(hours=6)
 RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
-_RETRY = S.RetryOnce()  # 실패하면 10분 뒤 한 번만 다시
+_RETRY = S.RetryOnFail()  # 실패하면 받을 때까지 10분마다 다시(받으면 원래 주기)
 STOCK_DAYS = 180      # 종목 목표가는 반년 안의 것만
 KOSPI_DAYS = 120      # 코스피 목표치는 넉 달 안의 것만
 POOL_DAYS = 180

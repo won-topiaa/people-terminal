@@ -88,8 +88,8 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 QUOTES_EVERY = 60
 NEWS_EVERY = 30 * 60
-# 시장 뉴스·해외 기사가 실패하면(AI 실패·못 읽은 출처 포함) 30분 대신 이만큼 뒤 한 번만 다시(S.RetryOnce).
-# 그 재시도도 실패하면 원래 30분 주기로 돌아가 외부 서버를 10분마다 두드리지 않는다.
+# 시장 뉴스·해외 기사가 실패하면(AI 실패·못 읽은 출처 포함) 30분 대신 이만큼 뒤 다시, 받을 때까지(S.RetryOnFail).
+# 받으면 원래 30분 주기로 돌아간다.
 # 같은 갱신 안에서 바로 다시 부르면 1분 시세 갱신이 3분까지 밀린다.
 WORLD_RETRY = int(S.RETRY.total_seconds())
 STORE = S.CACHE / "briefing.json"  # 서버를 다시 켜도 마지막 브리핑을 이어 쓴다
@@ -243,7 +243,7 @@ def tick(now: datetime) -> None:
     nkey = B.news_key(mode, market, now)  # 주말·미국장이 쉰 출근 시간엔 이틀 치 뉴스
     every = timedelta(seconds=NEWS_EVERY)
     stale = not state["news_at"] or now - datetime.fromisoformat(state["news_at"]) >= every
-    retry = state.setdefault("news_retry", S.RetryOnce())  # 실패하면 10분 뒤 한 번만 다시, 그것도 실패하면 30분 뒤
+    retry = state.setdefault("news_retry", S.RetryOnFail())  # 실패하면 받을 때까지 10분마다 다시(받으면 30분 주기)
     tried = state.get("news_tried")
     waiting = retry.fails and tried is not None and now - tried < retry.gap(every)
     if (stale or state["news_mode"] != nkey) and not waiting:
@@ -257,7 +257,7 @@ def tick(now: datetime) -> None:
             log.warning("뉴스 수집 실패, 직전 뉴스 유지(%d분 뒤 다시): %s", retry.gap(every).total_seconds() // 60, e)
 
     w = state["world"]
-    retry = state.setdefault("world_retry", S.RetryOnce())
+    retry = state.setdefault("world_retry", S.RetryOnFail())
     tried = state.get("world_tried")
     failed = bool(w and (w.get("ai_error") or w.get("errors")))
     due = not w or now - datetime.fromisoformat(w["at"]) >= retry.wait(every, failed)

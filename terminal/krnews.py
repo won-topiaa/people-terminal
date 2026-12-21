@@ -1,7 +1,7 @@
 """영어로 읽는 한국 경제·증시 뉴스 — 한국 언론의 영문판 RSS(번역·AI 없이 원문 그대로).
 
 - 연합뉴스 영문·코리아헤럴드는 전체 뉴스라 증시·경제 말이 든 제목만, 코리아타임스 경제·KED Global·BusinessKorea는 모두.
-- 최근 HOURS시간, 같은 제목은 하나만, 새것부터 LIMIT개. 30분마다(못 읽은 곳이 있으면 10분 뒤 한 번 더).
+- 최근 HOURS시간, 같은 제목은 하나만, 새것부터 LIMIT개. 30분마다(못 읽은 곳이 있으면 다 읽을 때까지 10분마다).
 - RSS 읽기는 terminal/world.py(parse_feed·FEED_UA)를 같이 쓴다.
 """
 from __future__ import annotations
@@ -33,7 +33,7 @@ HOURS = 36
 LIMIT = 15
 PER_SOURCE = 4  # 한 곳이 목록을 다 차지하지 않게(코리아타임스는 글마다 같은 시각을 달기도 한다)
 EVERY = timedelta(minutes=30)
-_RETRY = S.RetryOnce()  # 못 읽은 곳이 있으면 10분 뒤 한 번만 다시
+_RETRY = S.RetryOnFail()  # 못 읽은 곳이 있으면 다 읽을 때까지 10분마다 다시
 HANGUL = re.compile(r"[가-힣]")
 
 _DATA: dict = {"at": None, "items": [], "errors": []}

@@ -279,22 +279,24 @@ class SurgeTest(unittest.TestCase):
         self.assertEqual(set(B.surge_marks(m, "2026-11-18")), {"2026-11-18:KOSPI:down:0", "2026-11-18:foreign:sell:1"})
 
 
-class RetryOnceTest(unittest.TestCase):
-    def test_failure_retries_once_after_ten_minutes_then_regular_cycle(self):
+class RetryOnFailTest(unittest.TestCase):
+    def test_failure_retries_every_ten_minutes_until_success_then_regular_cycle(self):
         from datetime import timedelta
         from terminal import life, sources as S
 
         every = timedelta(hours=6)
-        retry = S.RetryOnce()
-        self.assertEqual(retry.wait(every, failed=True), timedelta(minutes=10))  # 다시 켠 뒤 남은 오류도 한 번은 10분 뒤
+        retry = S.RetryOnFail()
+        self.assertEqual(retry.wait(every, failed=True), timedelta(minutes=10))  # 다시 켠 뒤 남은 오류도 10분 뒤
         steps = []
-        for failed in (True, True, True, False):
+        for failed in (True, True, True, False, False):
             retry.record(failed)
             steps.append((retry.gap(every), retry.wait(every, failed)))
         ten = timedelta(minutes=10)
-        self.assertEqual(steps, [(ten, ten), (every, every), (ten, ten), (ten, every)])
+        # 실패하면 받을 때까지 10분마다(두 번째·세 번째 실패 뒤에도 6시간을 기다리지 않는다), 받으면 원래 주기
+        self.assertEqual(steps, [(ten, ten), (ten, ten), (ten, ten), (ten, every), (ten, every)])
+        self.assertEqual(retry.fails, 0)
         self.assertEqual(retry.wait(timedelta(minutes=5), failed=True), timedelta(minutes=5))  # 주기가 더 짧으면 주기
-        self.assertEqual([life.retry_after(86400, n) for n in (1, 2, 3)], [600, 86400, 600])  # BLS 하루 한도 보호
+        self.assertEqual([life.retry_after(t) for t in (86400, 6 * 3600, 50)], [600, 600, 50])
 
 
 class GoogleNewsPauseTest(unittest.TestCase):
@@ -1345,9 +1347,6 @@ class UsLifeTest(unittest.TestCase):
 
     def test_retry_after(self):
         self.assertEqual([L.retry_after(t) for t in (50, 600, 3 * 3600, 6 * 3600)], [50, 600, 600, 600])
-        # 한도 없는 곳은 될 때까지 10분마다(두 번째 실패 뒤에도 6시간을 기다리지 않는다)
-        self.assertEqual([L.retry_after(6 * 3600, n, keep_trying=True) for n in (1, 2, 3)], [600, 600, 600])
-        self.assertEqual(L.retry_after(6 * 3600, 2), 6 * 3600)
 
     def test_us_rates_panel(self):
         from terminal import build
@@ -2852,7 +2851,7 @@ class ResearchRefreshTest(unittest.TestCase):
             RS.refresh_soon(now + timedelta(hours=2))
             self.assertEqual(thread.call_args.kwargs["args"], ("trade",))
 
-    def test_failure_retries_once_after_ten_minutes_then_waits_for_regular_cycle(self):
+    def test_failure_retries_every_ten_minutes_until_success_then_regular_cycle(self):
         from datetime import timedelta
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -2870,11 +2869,12 @@ class ResearchRefreshTest(unittest.TestCase):
                     RS._refresh("freight", now)
                 waits.append(RS.status()["freight"]["next_check_at"])
             retry, regular = (now + timedelta(minutes=10)).isoformat(), (now + RS.EVERY["freight"]).isoformat()
-            self.assertEqual(waits, [retry, regular, retry])  # 실패 → 10분 뒤 한 번, 그것도 실패 → 원래 주기
+            self.assertEqual(waits, [retry, retry, retry])  # 실패하면 받을 때까지 10분마다
             self.assertTrue(RS.status()["freight"]["error"])  # 재시도까지 실패하면 알림
             fetch.side_effect, fetch.return_value = None, good
             RS._refresh("freight", now)
             self.assertFalse(RS.status()["freight"]["error"])
+            self.assertEqual(RS.status()["freight"]["next_check_at"], regular)  # 받으면 원래 주기
             self.assertEqual(RS.snapshot("logistics")["freight"], good)
 
     def test_older_release_and_failed_commit_keep_last_good_freight(self):

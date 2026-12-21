@@ -19,8 +19,8 @@ log = logging.getLogger(__name__)
 PATH = S.CACHE / "research"
 EVERY = {"trade": timedelta(days=7), "ports": timedelta(days=1), "freight": timedelta(days=1),
          "industry": timedelta(days=1), "companies": timedelta(days=1)}
-RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
-MAX_RETRIES = 1  # 실패하면 10분 뒤 한 번만 다시
+RETRY = timedelta(minutes=10)  # 실패하면 받을 때까지 10분마다 다시(받으면 원래 주기)
+ERROR_AFTER = 1  # 이만큼 넘게 연달아 실패하면 화면에 오류로(한 번 실패는 10분 뒤 다시 받기로 대개 풀린다)
 _records: dict[str, dict] = {}
 _running: set[str] = set()
 _lock = threading.Lock()
@@ -148,10 +148,9 @@ def _retry_after(value: str | None, now: datetime) -> timedelta:
 
 
 def _backoff(name: str, failures: int) -> timedelta:
-    # A failure gets one retry after RETRY; if that also fails, wait for the regular cycle.
+    # Every failure retries after RETRY until a refresh succeeds; success returns to the regular cycle.
     # Retry-After from the source still wins when it is longer.
-    attempt = (failures - 1) % (MAX_RETRIES + 1)
-    return RETRY if attempt < MAX_RETRIES else EVERY[name]
+    return min(RETRY, EVERY[name])
 
 
 def _refresh(name: str, now: datetime) -> None:
@@ -232,5 +231,5 @@ def status() -> dict:
         out[name] = {"period": _period(name, data) if data else None,
                      "checked_at": record.get("checked_at"), "updated_at": record.get("updated_at"),
                      "next_check_at": record.get("next_check_at"),
-                     "error": record.get("failures", 0) > MAX_RETRIES}
+                     "error": record.get("failures", 0) > ERROR_AFTER}
     return out

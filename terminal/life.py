@@ -396,11 +396,10 @@ def fx() -> list[dict]:
 
 # ---------------------------------------------------------------- 한 묶음
 
-def retry_after(ttl: float, fails: int = 1, keep_trying: bool = False) -> float:
-    """못 받았을 때 다시 가기까지(초): 실패하면 10분(주기가 더 짧으면 주기) 뒤 한 번만 다시,
-    그것도 실패하면 원래 주기(BLS처럼 하루 한도가 있는 곳을 10분마다 두드리지 않게). 성공하면 원래 주기.
-    keep_trying = 한도 없는 곳(FRED·연준): 될 때까지 10분마다 다시(6시간 내내 '못 읽은 출처'로 두지 않게)."""
-    return min(ttl, 600.0) if keep_trying or fails % 2 == 1 else ttl
+def retry_after(ttl: float) -> float:
+    """못 받았을 때 다시 가기까지(초): 받을 때까지 10분마다(주기가 더 짧으면 주기). 받으면 원래 주기(ttl).
+    BLS(키 없는 v1, 하루 25번)도 같다: 한도가 찬 동안은 다시 받기도 실패하고, 풀린 뒤 첫 성공에서 6시간 주기로 돌아간다."""
+    return min(ttl, 600.0)
 
 
 def stamps() -> dict[str, float]:
@@ -411,10 +410,10 @@ def stamps() -> dict[str, float]:
 def collect(today: date) -> dict:
     errors: list[str] = []
 
-    def safe(label: str, ttl: float, fn, fallback=None, keep_trying: bool = False):
+    def safe(label: str, ttl: float, fn, fallback=None):
         now = time.time()
         fail = _FAILED.get(label)
-        if fail and now - fail[0] < retry_after(ttl, fail[2], keep_trying):
+        if fail and now - fail[0] < retry_after(ttl):
             errors.append(f"{label}: {fail[1]}")
             return _CACHE.peek(label) or (fallback and fallback())
         try:
@@ -435,7 +434,7 @@ def collect(today: date) -> dict:
             "fed": safe("미국 기준금리", 3 * 3600, lambda: fed(today)),
             "us_mortgage": safe("미국 주담대", 6 * 3600, us_mortgage),
             "us2y": safe("미 국채 2년", 50, lambda: S.market_index("bond", "US2YT=RR", "us2y", "미 국채 2년", "%")),
-            "usd_broad": safe("미 연준 광의 달러지수", 6 * 3600, lambda: broad_dollar(today), keep_trying=True),
+            "usd_broad": safe("미 연준 광의 달러지수", 6 * 3600, lambda: broad_dollar(today)),
             "semiconductor_exports": safe("반도체 수출금액지수", 6 * 3600, lambda: semiconductor_exports(today)),
             "us_prices": safe("미국 물가", US_PRICES_TTL, lambda: us_prices_kept(today),
                               lambda: (_saved_us_prices() or (0, None))[1]),  # 다시 켠 뒤 실패해도 파일의 마지막 값

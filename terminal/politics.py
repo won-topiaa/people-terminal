@@ -38,7 +38,7 @@ log = logging.getLogger("terminal.politics")
 PATH = S.CACHE / "politics.json"
 EVERY = timedelta(hours=1)
 RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
-_RETRY = S.RetryOnce()  # 실패하면 10분 뒤 한 번만 다시
+_RETRY = S.RetryOnFail()  # 실패하면 받을 때까지 10분마다 다시(받으면 원래 주기)
 HOURS = 24
 POOL = 300          # 모아 두는 제목 수
 ASK = 100           # AI에 보내는 제목 수(언론사 정치면 + 구글 검색)

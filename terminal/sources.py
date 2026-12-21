@@ -54,16 +54,105 @@ for _base in (COINBASE, KRAKEN):
 
 RETRY = timedelta(minutes=10)
 
+# ---------------------------------------------------------------- 중간 인증서가 빠진 사이트(AIA)
+# 어떤 사이트(2026-12 KED Global)는 인증서를 보낼 때 중간 인증서를 빼먹는다. 브라우저·맥 curl은 시스템에 둔 것이나
+# 인증서에 적힌 주소(AIA caIssuers)에서 받아 채우지만, requests(certifi)는 'unable to get local issuer certificate'로 끊는다.
+# 그럴 때만 그 주소에서 중간 인증서를 받아, certifi의 최상위 인증서가 직접 서명한 것인지 확인하고, 맞으면 certifi에 더한
+# 묶음으로 다시 연결한다. 검증은 끄지 않는다(받은 중간 인증서가 가짜면 서명 확인에서 떨어지고 원래 오류가 그대로 난다)
+_AIA: dict[str, str | None] = {}  # 호스트 → 묶음 파일(못 만들었으면 None: 다음 갱신에 다시)
+_AIA_LOCK = threading.Lock()
 
-class RetryOnce:
-    """수집이 실패하면 RETRY(10분) 뒤 한 번만 다시 받는다. 그 재시도도 실패하면 원래 주기를 기다리고
-    (외부 서버를 10분마다 두드리지 않게), 성공하면 원래 주기로 돌아간다. 원래 주기의 시도가 또 실패하면
-    다시 10분 뒤 한 번 — 주기마다 재시도는 많아야 한 번.
+
+def _missing_issuer(e: Exception) -> bool:
+    return isinstance(e, requests.exceptions.SSLError) and "unable to get local issuer certificate" in str(e)
+
+
+def _aia_bundle(host: str, port: int = 443) -> str | None:
+    import ssl
+    import tempfile
+    import warnings
+
+    import certifi
+    from cryptography import x509
+    from cryptography.x509.oid import AuthorityInformationAccessOID
+
+    leaf = x509.load_pem_x509_certificate(ssl.get_server_certificate((host, port), timeout=10).encode())  # 아직 믿지 않는 사본
+    try:
+        aia = leaf.extensions.get_extension_for_class(x509.AuthorityInformationAccess).value
+    except x509.ExtensionNotFound:
+        return None
+    with warnings.catch_warnings():  # certifi의 오래된 최상위 몇 개가 내는 일련번호 경고(검증과 무관)
+        warnings.simplefilter("ignore")
+        roots = x509.load_pem_x509_certificates(Path(certifi.where()).read_bytes())
+    for d in aia:
+        if d.access_method != AuthorityInformationAccessOID.CA_ISSUERS:
+            continue
+        url = d.access_location.value
+        if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+            continue
+        r = requests.get(url, timeout=10)
+        r.raise_for_status()
+        body = r.content
+        try:
+            mid = x509.load_der_x509_certificate(body)
+        except ValueError:
+            mid = x509.load_pem_x509_certificate(body)
+        try:
+            ca = mid.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
+        except x509.ExtensionNotFound:
+            ca = False
+        if not ca or mid.subject != leaf.issuer:
+            continue
+        leaf.verify_directly_issued_by(mid)  # 사이트 인증서를 정말 이 중간 인증서가 서명했는지
+        for root in roots:
+            if root.subject != mid.issuer:
+                continue
+            try:
+                mid.verify_directly_issued_by(root)  # 중간 인증서는 certifi가 믿는 최상위가 서명한 것이어야
+            except Exception:
+                continue
+            from cryptography.hazmat.primitives.serialization import Encoding
+            fd, path = tempfile.mkstemp(prefix=f"pt-aia-{host}-", suffix=".pem")
+            with os.fdopen(fd, "wb") as f:
+                f.write(Path(certifi.where()).read_bytes() + b"\n" + mid.public_bytes(Encoding.PEM))
+            log.info("%s: 중간 인증서를 AIA에서 받아 채움(%s)", host, mid.subject.rfc4514_string())
+            return path
+    return None
+
+
+def get_tls(url: str, **kw) -> requests.Response:
+    """_S.get과 같고, 사이트가 중간 인증서를 빼먹어 검증이 끊기면 AIA로 채워 한 번 더(검증은 그대로)."""
+    host = urllib.parse.urlsplit(url).hostname or ""
+    with _AIA_LOCK:
+        bundle = _AIA.get(host)
+    if bundle:
+        return _S.get(url, verify=bundle, **kw)
+    try:
+        return _S.get(url, **kw)
+    except requests.exceptions.SSLError as e:
+        if not _missing_issuer(e):
+            raise
+        try:
+            bundle = _aia_bundle(host, urllib.parse.urlsplit(url).port or 443)
+        except Exception as aia_err:
+            log.warning("%s: AIA 중간 인증서 받기 실패: %s", host, type(aia_err).__name__)
+            bundle = None
+        if not bundle:
+            raise
+        with _AIA_LOCK:
+            _AIA[host] = bundle
+        return _S.get(url, verify=bundle, **kw)
+
+
+
+class RetryOnFail:
+    """수집이 실패하면 RETRY(10분, 원래 주기가 더 짧으면 그 주기) 뒤 다시 받고, 또 실패하면 또 10분 뒤 — 받을 때까지.
+    받으면 원래 주기(30분·6시간·하루·일주일 …)로 돌아간다.
 
     - record(failed): 시도가 끝날 때마다 부른다(오류가 하나라도 남았거나 예외가 났으면 True).
-    - gap(every): 마지막 시도 뒤 다음 시도까지 최소 간격(재시도 차례면 RETRY, 재시도까지 실패했으면 every).
+    - gap(every): 마지막 시도 뒤 다음 시도까지 최소 간격(늘 min(RETRY, every): 같은 곳을 그보다 자주 두드리지 않게).
     - wait(every, failed): 저장된 자료 시각 기준 다음 갱신까지. failed는 저장된 자료에 오류가 있는지
-      (서버를 다시 켜 실패 횟수를 잊었을 때도 오류가 남아 있으면 한 번은 10분 뒤 다시 본다).
+      (서버를 다시 켜 실패 횟수를 잊었어도 오류가 남아 있으면 10분 뒤 다시 본다).
     """
 
     def __init__(self):
@@ -72,14 +161,11 @@ class RetryOnce:
     def record(self, failed: bool) -> None:
         self.fails = self.fails + 1 if failed else 0
 
-    def _retry_next(self) -> bool:
-        return self.fails == 0 or self.fails % 2 == 1  # 짝수 번째 연속 실패 = 방금 그 재시도가 실패
-
     def gap(self, every):
-        return min(RETRY, every) if self._retry_next() else every
+        return min(RETRY, every)
 
     def wait(self, every, failed: bool):
-        return min(RETRY, every) if failed and self._retry_next() else every
+        return min(RETRY, every) if failed else every
 
 
 GNEWS_PAUSE = 15 * 60
