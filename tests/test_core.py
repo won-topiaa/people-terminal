@@ -1376,6 +1376,16 @@ class UsLifeTest(unittest.TestCase):
         self.assertIsNone(partial["gap"])
         self.assertEqual([x["key"] for x in build._us_rates(m, {}, None, cps)["items"]], ["us10y"])
         self.assertIsNone(build._us_rates(m, life, None, [])["gap"])
+        # 다음 FOMC가 일정 칸(30일) 밖이면 연준 공식 일정에서 직접 찾는다(12월 회의 뒤 1월 말까지 빈칸이던 것)
+        from datetime import date
+        from unittest import mock
+        far = [{"date": "2027-01-27", "d_day": 35, "title": "FOMC 회의 마지막 날 (미국 현지일)"}]
+        with mock.patch.object(build.FC, "events", return_value=far) as fc:
+            self.assertEqual(build._us_rates(m, life, None, [], date(2026, 12, 23))["next_fomc"], {"date": "2027-01-27", "d_day": 35})
+            fc.assert_called_once_with(date(2026, 12, 23), build.NEXT_FOMC_DAYS)
+            self.assertEqual(build._us_rates(m, life, None, cps, date(2026, 12, 23))["next_fomc"]["date"], "2026-12-10")
+        with mock.patch.object(build.FC, "events", return_value=[]):
+            self.assertIsNone(build._us_rates(m, life, None, [], date(2026, 12, 23))["next_fomc"])
 
 
     def test_kr_rates_add_ten_year_and_spread_against_us_ten_year(self):
@@ -2997,8 +3007,10 @@ class SecondTierTest(unittest.TestCase):
                 patch.object(server.build, "_research_companies", return_value=companies) as source:
             first = client.get("/api/screener")
             second = client.get("/api/screener")
+            self.assertEqual(server._screener["ttl"], server.SCREENER_NO_FX_TTL)
         self.assertEqual(source.call_count, 1)
-        self.assertEqual(first.headers["cache-control"], "public, max-age=300")
+        # 원/달러 없이 만든 목록은 브라우저에 저장시키지 않고 30초 뒤 다시 만든다(다시 켠 직후 달러 환산이 5분 빠지지 않게)
+        self.assertEqual((first.headers["cache-control"], second.headers["cache-control"]), ("no-store", "no-store"))
         self.assertEqual(first.json(), second.json())
         data = first.json()
         self.assertEqual(data["fields"], ["code", "name", "name_en", "market", "cap", "pbr", "div", "hold", "net5"])
@@ -3008,7 +3020,9 @@ class SecondTierTest(unittest.TestCase):
         usd = {"key": "usdkrw", "value": 1345.0, "as_of": "2026-12-19T06:48:38+09:00"}
         with patch.dict(server._screener, at=0.0, body=""), patch.dict(server.state, market={"macro": [usd]}), \
                 patch.object(server.build, "_research_companies", return_value=companies):
-            self.assertEqual(client.get("/api/screener").json()["fx"], {"value": 1345.0, "as_of": "2026-12-19T06:48:38+09:00"})
+            with_fx = client.get("/api/screener")
+            self.assertEqual(with_fx.json()["fx"], {"value": 1345.0, "as_of": "2026-12-19T06:48:38+09:00"})
+            self.assertEqual(with_fx.headers["cache-control"], "public, max-age=300")
 
     def test_stock_page_carries_the_rate_and_its_time_with_dollar_values(self):
         from unittest.mock import patch

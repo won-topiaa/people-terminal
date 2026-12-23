@@ -31,6 +31,7 @@ from . import shorts as SH
 from . import targets as TG
 from . import world as W
 from . import bea_calendar as BC
+from . import fomc_calendar as FC
 from . import economic_calendar as ECON
 from . import macro_note as MN
 
@@ -102,7 +103,10 @@ def research_view(today: date, life: dict | None) -> dict:
             "refresh": RS.status()}
 
 
-def _life(market: dict, life: dict | None, checkpoints: list[dict]) -> dict:
+NEXT_FOMC_DAYS = 120  # 회의 사이가 가장 길 때(12월 → 1월 말, 7주)도 넉넉히 담는다
+
+
+def _life(market: dict, life: dict | None, checkpoints: list[dict], today: date | None = None) -> dict:
     """생활 경제 칸: 달러는 매크로 값을 같이 쓰고, 금리 칸엔 다음 금통위를 붙인다."""
     life = life or {}
     usd = B.find(market["macro"], "usdkrw")
@@ -115,7 +119,7 @@ def _life(market: dict, life: dict | None, checkpoints: list[dict]) -> dict:
     return {"rates": rates, "fx": [{k: q.get(k) for k in ("key", "name", "value", "change", "change_pct", "spark", "url", "status", "as_of")} for q in fx],
             "usd_broad": life.get("usd_broad"), "semiconductor_exports": life.get("semiconductor_exports"),
             "house": life.get("house"), "prices": life.get("prices"), "fear_greed": life.get("fg"),
-            "semi": life.get("semi"), **_us_rates_keys(_us_rates(market, life, rates, checkpoints)), "us_prices": life.get("us_prices"),
+            "semi": life.get("semi"), **_us_rates_keys(_us_rates(market, life, rates, checkpoints, today)), "us_prices": life.get("us_prices"),
             "us_fomc_market": life.get("fomc_market"), "us_cpi_market": life.get("cpi_market")}
 
 
@@ -138,10 +142,12 @@ def _us_rates_keys(u: dict | None) -> dict:
     return {"us_rates": u}
 
 
-def _us_rates(market: dict, life: dict, rates: dict | None, checkpoints: list[dict]) -> dict | None:
+def _us_rates(market: dict, life: dict, rates: dict | None, checkpoints: list[dict], today: date | None = None) -> dict | None:
     """금리 칸 '미국': 연준 목표 범위 + 다음 FOMC, 미 국채 2년·10년(10년은 매크로 값), 30년 주담대, 한미 금리차."""
     fed = life.get("fed")
     fomc = next((e for e in checkpoints if "FOMC" in e["title"]), None)
+    if not fomc and today:  # 일정 칸은 30일 안만 담는다. 회의는 6~7주 간격이라 그 밖이면 연준 공식 일정에서 직접 찾는다
+        fomc = next(iter(FC.events(today, NEXT_FOMC_DAYS)), None)
     items = []
     for q in (life.get("us2y"), B.find(market["macro"], "us10y")):
         if q and q.get("value") is not None:
@@ -226,7 +232,7 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
                     for m, rows in market["leaders"].items()},
         "heatmap_default": "US" if mode == "MORNING" else "KR",
         "world": {"by": world["by"], "articles": world["articles"]},
-        "life": _life(market, life, checkpoints),
+        "life": _life(market, life, checkpoints, now.date()),
         "etf": _etf_en(etf) or {"up": [], "down": []},
         "checkpoints": checkpoints[:4],  # 예전 화면(검토 중인 토스 묶음)용. 새 화면은 schedule을 쓴다
         "schedule": schedule(now.date(), checkpoints),
@@ -255,6 +261,8 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
             {"name": "업비트", "what": "비트코인 원화 시세", "url": "https://upbit.com"},
             {"name": "코인베이스", "what": "비트코인 달러 시세(영어 화면)", "url": "https://www.coinbase.com"},
             {"name": "크라켄", "what": "비트코인 달러 시세(코인베이스를 못 받을 때)", "url": "https://www.kraken.com"},
+            {"name": "빗썸", "what": "비트코인 원화 시세(업비트를 못 받을 때)", "url": "https://www.bithumb.com"},
+            {"name": "Yahoo Finance · FRED", "what": "지수·환율·금리·유가(네이버 증권을 못 받을 때)", "url": "https://finance.yahoo.com"},
             {"name": "구글 뉴스", "what": "증시 헤드라인", "url": "https://news.google.com"},
             {"name": "Reuters·AP·CNBC·Yahoo Finance·BBC·Guardian·Investing.com", "what": "해외 기사 RSS(제목·요약만, 무료로 읽히는 곳)", "url": None},
             {"name": "한국은행 ECOS", "what": "금리·물가", "url": "https://ecos.bok.or.kr"},

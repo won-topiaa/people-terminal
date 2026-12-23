@@ -489,21 +489,26 @@ def korea_research() -> JSONResponse:
 
 
 SCREENER_TTL = 300  # 종목 목록은 하루 한 번, 수급은 1시간마다 바뀐다: 5분이면 충분히 새롭다
-_screener = {"at": 0.0, "body": None}
+SCREENER_NO_FX_TTL = 30  # 원/달러 없이 만든 목록(다시 켠 직후)은 이만큼만 쓰고 다시 만든다
+_screener = {"at": 0.0, "body": None, "ttl": SCREENER_TTL}
 
 
 @app.get("/api/screener")
 def screener_directory() -> Response:
-    """스크리너 첫 화면용 가벼운 종목 목록(build.screener_view). 만든 JSON을 5분 동안 그대로 주고 브라우저도 5분 캐시."""
-    if not _screener["body"] or time.monotonic() - _screener["at"] >= SCREENER_TTL:
+    """스크리너 첫 화면용 가벼운 종목 목록(build.screener_view). 만든 JSON을 5분 동안 그대로 주고 브라우저도 5분 캐시.
+    원/달러가 아직 없을 때 만든 것은 30초만 쓰고 브라우저에도 저장시키지 않는다(달러 환산이 5분 동안 빠지지 않게)."""
+    if not _screener["body"] or time.monotonic() - _screener["at"] >= _screener.get("ttl", SCREENER_TTL):
         data = build.screener_view()
         if not data:
             return JSONResponse({"error": "종목 목록을 모으는 중입니다."}, status_code=503, headers={"Cache-Control": "no-store"})
         usd = next((q for q in (state["market"] or {}).get("macro", []) if q.get("key") == "usdkrw"), None)
         if usd and usd.get("value"):  # 달러 환산용 원/달러(값 + 기준 시각). 없으면 화면은 원화만
             data["fx"] = {"value": usd["value"], "as_of": usd.get("as_of")}
-        _screener.update(at=time.monotonic(), body=json.dumps(data, ensure_ascii=False, separators=(",", ":")))
-    return Response(_screener["body"], media_type="application/json", headers={"Cache-Control": "public, max-age=300"})
+        _screener.update(at=time.monotonic(), body=json.dumps(data, ensure_ascii=False, separators=(",", ":")),
+                         ttl=SCREENER_TTL if "fx" in data else SCREENER_NO_FX_TTL)
+    full = _screener.get("ttl", SCREENER_TTL) == SCREENER_TTL
+    return Response(_screener["body"], media_type="application/json",
+                    headers={"Cache-Control": "public, max-age=300" if full else "no-store"})
 
 
 @app.get("/api/onchain")
@@ -1283,7 +1288,7 @@ def stock_meta(html: str, code: str | None, lang: str | None) -> str:
     ko, en = found
     label = f"{en or ko} ({code}) · Korean stock" if lang != "ko" else f"{ko}({code})"
     title = escape(f"{label} · worker's terminal", quote=True)
-    html = re.sub(r"<title>.*?</title>", f"<title>{title}</title>", html, count=1)
+    html = re.sub(r"<title>.*?</title>", lambda _: f"<title>{title}</title>", html, count=1)
     html = re.sub(r'(<meta property="og:title" content=")[^"]*(")', lambda m: f"{m[1]}{title}{m[2]}", html)
     if lang != "ko":  # 해외 검색어("Samsung Electronics stock price in USD")에 맞는 종목별 설명
         name = en or ko

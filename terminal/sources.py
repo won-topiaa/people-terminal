@@ -312,8 +312,8 @@ def now_kst() -> datetime:
     return datetime.now(KST)
 
 
-def _json(url: str):
-    r = _S.get(url, timeout=10)
+def _json(url: str, headers: dict | None = None):
+    r = _S.get(url, timeout=10, headers=headers)
     r.raise_for_status()
     return r.json()
 
@@ -757,7 +757,8 @@ def bitcoin_usd_kraken() -> dict:
 
 def bitcoin_usd_coinbase() -> dict:
     """코인베이스 BTC-USD(영어 화면용 달러 시세). 등락은 오늘 0시(UTC) 일봉 시작가 대비."""
-    t = _json(f"{COINBASE}/ticker")
+    # 1분마다 묻는데 쉬던 연결을 다시 쓰면 코인베이스가 끊어, 매번 '연결 끊김 → 다시'가 기록됐다(10일에 1,400줄). 연결을 새로 연다
+    t = _json(f"{COINBASE}/ticker", headers={"Connection": "close"})
     candles = _history(f"{COINBASE}/candles?granularity=86400")
     rows = sorted((c for c in candles if isinstance(c, list) and len(c) >= 5), key=lambda c: c[0])
     v = num(t.get("price"))
