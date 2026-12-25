@@ -1,8 +1,8 @@
 {
  "version": 2,
- "score": 36,
+ "score": 35,
  "band": "공포",
- "change": 0.5,
+ "change": -0.6,
  "spark": [
   54.7,
   56.9,
@@ -63,7 +63,7 @@
   37.5,
   31.7,
   35.9,
-  36.4
+  35.3
  ],
  "as_of": "20261224",
  "markets": [
@@ -72,93 +72,93 @@
    "name": "미국 · 필라델피아 반도체",
    "url": "https://m.stock.naver.com/worldstock/index/.SOX",
    "date": "20261224",
-   "score": 40,
+   "score": 38,
    "band": "공포",
-   "change": 2.3,
+   "change": 0.1,
    "groups": [
     {
      "key": "trend",
      "name": "추세",
-     "score": 21,
+     "score": 20,
      "weight": 1.0,
      "items": [
       {
        "key": "mom",
        "name": "125일 평균 대비",
-       "value": "-12.4%",
-       "score": 8
+       "value": "-13.5%",
+       "score": 6
       },
       {
        "key": "dd",
        "name": "1년 고점 대비",
-       "value": "-32.6%",
+       "value": "-33.4%",
        "score": 4
       },
       {
        "key": "rsi",
        "name": "RSI(14일)",
-       "value": "52",
-       "score": 52
+       "value": "51",
+       "score": 51
       }
      ]
     },
     {
      "key": "vol",
      "name": "변동성",
-     "score": 54,
+     "score": 55,
      "weight": 1.0,
      "items": [
       {
        "key": "rv",
        "name": "20일 변동성(낮을수록 탐욕)",
-       "value": "64%",
+       "value": "65%",
        "score": 11
       },
       {
        "key": "vix",
        "name": "VIX(50일 평균 대비, 낮을수록 탐욕)",
-       "value": "-28%",
-       "score": 98
+       "value": "-30%",
+       "score": 99
       }
      ]
     },
     {
      "key": "breadth",
      "name": "종목 폭",
-     "score": 47,
+     "score": 40,
      "weight": 1.0,
      "items": [
       {
        "key": "breadth",
        "name": "50일선 위 종목 비율",
-       "value": "44%",
-       "score": 44
+       "value": "33%",
+       "score": 33
       },
       {
        "key": "strength",
        "name": "52주 신고가 근처 − 신저가 근처",
-       "value": "50점",
-       "score": 50
+       "value": "47점",
+       "score": 47
       }
      ]
     },
     {
      "key": "flow",
      "name": "자금 흐름",
-     "score": 37,
+     "score": 35,
      "weight": 1.0,
      "items": [
       {
        "key": "rs",
        "name": "상대 강도(60일)",
-       "value": "-19.5%",
+       "value": "-20.6%",
        "score": 1
       },
       {
        "key": "upratio",
        "name": "오른 날 거래대금 비중(20일)",
-       "value": "59%",
-       "score": 72
+       "value": "58%",
+       "score": 70
       }
      ]
     }
@@ -223,7 +223,7 @@
     38.9,
     32.4,
     37.6,
-    39.9
+    37.7
    ]
   },
   {
@@ -400,5 +400,5 @@
    ]
   }
  ],
- "generated_at": "2026-12-25T00:07:44+09:00"
+ "generated_at": "2026-12-25T11:45:14+09:00"
 }
