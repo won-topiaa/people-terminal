@@ -18,6 +18,27 @@ async function getJSON(url, opts = {}, ms = 8000) {
     clearTimeout(t);
   }
 }
+// 아래 메뉴로 페이지를 오갈 때 빈 '불러오는 중' 대신 바로 전에 받은 자료부터 보여 준다(이 탭 안, 기본 10분까지).
+// 페이지는 받아 둔 것을 먼저 그리고, 늘 하던 대로 새로 받아 다시 그린다. 저장 칸이 차면 예전 것을 비우고 한 번 더 해 본다
+const KEEP_PREFIX = "pt.keep:";
+function keptJSON(key, maxAge = 600000) {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(KEEP_PREFIX + key) || "null");
+    if (s && typeof s.at === "number" && Date.now() - s.at >= 0 && Date.now() - s.at < maxAge) return s.data;
+  } catch (_) { /* 저장본 없음 */ }
+  return null;
+}
+function keepJSON(key, data) {
+  if (data == null) return;
+  const text = JSON.stringify({ at: Date.now(), data });
+  try { sessionStorage.setItem(KEEP_PREFIX + key, text); }
+  catch (_) {
+    try {
+      for (const k of Object.keys(sessionStorage)) if (k.startsWith(KEEP_PREFIX)) sessionStorage.removeItem(k);
+      sessionStorage.setItem(KEEP_PREFIX + key, text);
+    } catch (_) { /* 저장 불가(사생활 보호 모드 등): 이번만 */ }
+  }
+}
 // 첫 화면 다시 시도 간격: 3초·5초·8초·12초 뒤부터 15초(토스 검수 '첫 접속 20초 안'에 들게 처음엔 짧게)
 const retryIn = (n) => [3000, 5000, 8000, 12000][n] || 15000;
 
@@ -82,13 +103,68 @@ function krHoursText(ymd) {
   if (!AWAY) return base;
   return `${base} = ${localClock(kstDate(ymd, "09:00"), false, false)}–${localClock(kstDate(ymd, "15:30"), false)}`;
 }
-function dataTime(raw, label = "기준") {
-  const stamp = stampText(raw);
-  if (!stamp) return null;
-  const full = t(`${stamp} ${label}`, `${t(label)} ${stamp}`);
-  const el = h("time", { class: "data-time", datetime: raw.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3"), title: full, text: full });
-  if (label === "수집" && stamp.endsWith(" KST")) {
+// ---------- 기준일(as-of) 공통 규칙. 표·카드·노트가 모두 이것으로 숫자 옆에 '이 숫자가 언제 값인지'를 단다.
+// raw는 API가 준 실제 기준 필드(as_of·date·period·month·at) 그대로 — 없으면 '—'이지 지어내지 않는다.
+// 짧은 글: 날짜 12/18 · 시각 12/18 20:15 · 월 2026년 11월 · 분기 2026년 3분기 (올해가 아니면 연도까지)
+//          en: Dec 18 · Dec 18, 20:15 KST · Nov 2026 · Q3 2026 / FY2026 Q3
+// opts.label  = 붙일 말(기준·수집·작성·수급 기준…). opts.close = 장 마감 값('12/18 종가', 그 시장 현지 날짜)
+// opts.behind = 이 날짜(YYYY-MM-DD)보다 이르면 '지연'(같은 표의 최신 거래일보다 한 칸 밀린 행)
+// opts.maxDays = 기준일이 지금(서버 시각 opts.now)보다 이만큼(일) 넘게 오래면 '지연'
+const AS_OF_LABEL_EN = { "기준": "As of", "수집": "Fetched", "작성": "Written", "마감": "Close", "정리": "Compiled",
+  "수급 기준": "Flows as of", "기준금리 기준": "Policy rate as of", "일정표 기준": "Calendar as of", "마지막 표본": "Last sample",
+  "발표": "Announced", "주간": "Week of" };
+const kstYmd = (iso) => { const ms = Date.parse(iso); return Number.isFinite(ms) ? new Date(ms + 9 * 3600e3).toISOString().slice(0, 10) : ""; };
+const dayGap = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400e3);
+function shortDay(ymd, year) {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const en = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  return y === year ? t(`${m}/${d}`, en) : t(ymd, `${en}, ${y}`);
+}
+function asOf(raw, opts = {}) {
+  if (!raw || typeof raw !== "string") return null;
+  const now = opts.now || new Date().toISOString(), today = kstYmd(now) || new Date().toISOString().slice(0, 10);
+  const year = Number(today.slice(0, 4));
+  let text = "", day = "", full = stampText(raw), m;
+  const v = raw.trim().replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+  if ((m = /^(FY)?(\d{4})[- ]?Q([1-4])$/i.exec(v))) {
+    text = t(`${m[2]}년 ${m[3]}분기`, m[1] ? `FY${m[2]} Q${m[3]}` : `Q${m[3]} ${m[2]}`);
+    day = `${m[2]}-${String(m[3] * 3).padStart(2, "0")}-01`;
+    full = text;
+  } else if (/^\d{4}-(0[1-9]|1[0-2])$/.test(v)) {
+    text = full; day = `${v}-01`;
+  } else if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    day = v; text = shortDay(v, year);
+  } else if (/(Z|[+-]\d\d:\d\d)$/.test(v) && Number.isFinite(Date.parse(v))) {
+    if (opts.close) { day = v.slice(0, 10); text = shortDay(day, year); }  // 마감 값은 그 시장 현지 날짜(미국장 = 뉴욕 날짜)
+    else {
+      day = kstYmd(v);
+      const clock = new Date(Date.parse(v) + 9 * 3600e3).toISOString().slice(11, 16);
+      text = t(`${shortDay(day, year)} ${clock}`, `${shortDay(day, year)}, ${clock} KST`);
+    }
+  } else return null;
+  const label = opts.close ? "" : (opts.label ?? "기준");
+  text = opts.close ? t(`${text} 종가`, `${text} close`)
+    : label ? t(`${text} ${label}`, `${AS_OF_LABEL_EN[label] || t(label)} ${text}`) : text;
+  let why = "";
+  if (opts.behind && day && day < opts.behind) why = t(`최신 거래일(${shortDay(opts.behind, year)})보다 늦은 자료`, `Behind the latest session (${shortDay(opts.behind, year)})`);
+  else if (opts.maxDays && day && dayGap(day, today) > opts.maxDays) {
+    const n = dayGap(day, today);
+    why = t(`${n}일 전 자료 · 갱신이 늦어지고 있습니다`, `${n} days old · update delayed`);
+  }
+  return { text: why ? t(`${text} · 지연`, `${text} · delayed`) : text, full: [full && t(`${full} ${opts.close ? "종가" : label || "기준"}`, `${opts.close ? "Close" : AS_OF_LABEL_EN[label] || "As of"} ${full}`), why].filter(Boolean).join(" · "),
+    iso: v.length === 7 ? v : v.slice(0, Math.max(10, v.length)), day, stale: !!why };
+}
+// 숫자 옆에 다는 기준일 한 줄(<time>). raw가 없으면 null, opts.required면 '—'(기준일 없음)
+function asOfTag(raw, opts = {}) {
+  const a = asOf(raw, opts);
+  if (!a) return opts.required ? h("span", { class: `data-time asof-none ${opts.cls || ""}`.trim(), title: t("기준일 없음", "No as-of date"), text: "—" }) : null;
+  return h("time", { class: `data-time${a.stale ? " is-stale" : ""} ${opts.cls || ""}`.trim(), datetime: a.iso, title: a.full, text: a.text });
+}
+function dataTime(raw, label = "기준", opts = {}) {
+  const el = asOfTag(raw, { ...opts, label });
+  if (el && label === "수집" && /(Z|[+-]\d\d:\d\d)$/.test(raw)) {
     el.dataset.collected = raw;
+    el.dataset.short = el.textContent;
     showAge(el);
   }
   return el;
@@ -96,7 +172,7 @@ function dataTime(raw, label = "기준") {
 function showAge(el) {
   const mins = Math.floor((Date.now() - Date.parse(el.dataset.collected)) / 60000);
   el.textContent = mins >= 0 && mins < 60
-    ? (mins ? t(`${mins}분 전 수집`, `Fetched ${mins} min ago`) : t("방금 수집", "Just fetched")) : el.title;
+    ? (mins ? t(`${mins}분 전 수집`, `Fetched ${mins} min ago`) : t("방금 수집", "Just fetched")) : el.dataset.short || el.title;
 }
 const refreshAges = () => { if (!document.hidden) document.querySelectorAll("time[data-collected]").forEach(showAge); };
 setInterval(refreshAges, 60000);
@@ -109,6 +185,120 @@ function eok(v) {
   const s = jo ? `${jo}조${rest ? ` ${rest.toLocaleString("ko-KR")}억` : ""}` : `${a.toLocaleString("ko-KR")}억`;
   return (v < 0 ? "-" : "+") + s;
 }
+// ---------- 원화·달러: 화면마다 따로 환산하지 않고 이 한 곳에서. 환율은 서버가 준 원/달러(값 + 기준 시각)만 쓴다.
+// 환율이 없으면 어림값을 지어내지 않고 원화만 + '환율 미제공'. 고른 통화는 이 브라우저에 기억(?ccy=usd 주소가 우선)
+const CCY_KEY = "pt.ccy";
+let CCY = (() => {
+  const q = new URLSearchParams(location.search).get("ccy");
+  if (q === "usd" || q === "krw") return q;
+  try { const v = localStorage.getItem(CCY_KEY); return v === "usd" || v === "krw" ? v : "krw"; } catch (_) { return "krw"; }
+})();
+const FX = { rate: null, as_of: null };  // 1달러 = rate원
+function setFx(rate, asOf) {
+  const ok = typeof rate === "number" && Number.isFinite(rate) && rate > 0;
+  FX.rate = ok ? rate : null;
+  FX.as_of = ok ? asOf || null : null;
+  document.querySelectorAll(".ccy-fx").forEach(paintFxNote);
+}
+function setCcy(ccy) {
+  if (ccy !== "usd" && ccy !== "krw") return;
+  CCY = ccy;
+  try { localStorage.setItem(CCY_KEY, ccy); } catch (_) { /* 이번 화면만 */ }
+  const u = new URL(location.href);
+  if (u.searchParams.has("ccy")) { u.searchParams.set("ccy", ccy); history.replaceState(history.state, "", u); }
+  document.querySelectorAll(".ccy-toggle button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.ccy === ccy)));
+  document.dispatchEvent(new Event("pt:ccy"));
+}
+// $ 금액: 10억 달러 이상 B, 100만 이상 M, 1만 이상 K, 그 아래는 그대로(가격처럼 1만 달러 아래는 센트까지)
+function usdText(v, sign = false) {
+  if (v == null || !Number.isFinite(v)) return "-";
+  const a = Math.abs(v), pre = sign ? (v < 0 ? "−" : "+") : v < 0 ? "−" : "";
+  const body = a >= 1e9 ? `${fmt(a / 1e9, a >= 1e11 ? 0 : 1)}B` : a >= 1e6 ? `${fmt(a / 1e6, 1)}M` : a >= 1e4 ? `${fmt(a / 1e3, 1)}K` : fmt(a, 2);
+  return `${pre}$${body}`;
+}
+// ₩ 금액(원 단위). 1조 이상 tn·10억 이상 bn(영어), 한국어는 원 그대로
+function wonText(v, sign = false) {
+  if (v == null || !Number.isFinite(v)) return "-";
+  const a = Math.abs(v), pre = sign ? (v < 0 ? "−" : "+") : v < 0 ? "−" : "";
+  if (language !== "en") return `${pre}${fmt(a, 0)}원`;
+  return `${pre}₩${a >= 1e12 ? `${fmt(a / 1e12, 1)}tn` : a >= 1e9 ? `${fmt(a / 1e9, 1)}bn` : fmt(a, 0)}`;
+}
+// fxMoney(값, 단위): 단위 "won"(원) · "eok"(억 원). 돌려주는 {main, alt}: main은 고른 통화, alt는 다른 통화(작게 쓰는 보조 표기).
+// 달러를 골랐는데 환율이 없으면 main은 원화, alt는 '환율 미제공'. 한국어 + 원화 보기에선 표가 붐비지 않게 ≈ $는
+// opts.always(종목 화면의 가격·시총처럼 원래 달러를 같이 보이던 곳)일 때만
+function fxMoney(v, unit = "won", opts = {}) {
+  if (v == null || !Number.isFinite(v)) return { main: "-", alt: null };
+  const sign = !!opts.sign, won = unit === "eok" ? v * 1e8 : v;
+  const krw = unit === "eok" && !opts.plainWon ? (sign ? eok(v) : capWon(v)) : wonText(won, sign);
+  if (!FX.rate) return { main: krw, alt: CCY === "usd" || opts.always ? t("환율 미제공", "USD n/a") : null };
+  const usd = usdText(won / FX.rate, sign);
+  if (CCY === "usd") return { main: usd, alt: krw };
+  return { main: krw, alt: language === "en" || opts.always ? `≈ ${usd}` : null };
+}
+// 억 원 → 영어 '₩1,039.5tn' · 한국어 '1,039조 4,683억'(부호 없이)
+function capWon(eokV) {
+  const a = Math.abs(eokV);
+  if (language === "en") return `₩${a >= 10000 ? `${fmt(a / 10000, 1)}tn` : `${fmt(a / 10, 1)}bn`}`;
+  const jo = Math.floor(a / 10000), rest = Math.round(a % 10000);
+  return jo ? `${fmt(jo, 0)}조${rest ? ` ${fmt(rest, 0)}억` : ""}` : `${fmt(rest, 0)}억`;
+}
+// 화면에 넣는 금액: 큰 글자(main) + 아래 작은 보조 표기(alt). cls는 감싸는 칸에 붙일 클래스(색 등)
+function moneyEl(v, unit = "won", opts = {}) {
+  const m = fxMoney(v, unit, opts);
+  return h("span", { class: `money ${opts.cls || ""}`.trim() }, h("span", { class: "money-main num", text: m.main }),
+    m.alt && !opts.noAlt ? h("small", { class: "money-alt num", text: m.alt }) : null);
+}
+function paintFxNote(el) {
+  const at = asOf(FX.as_of);
+  el.textContent = FX.rate ? `${t("원/달러", "USD/KRW")} ${fmt(FX.rate, 1)} · ${at ? at.text : t("기준 시각 없음", "no timestamp")}`
+    : t("환율 미제공 · 원화로만 표시", "USD/KRW unavailable · showing KRW only");
+  el.title = FX.rate ? t("달러 금액은 이 환율로 환산한 값입니다", "USD amounts are converted at this rate") : "";
+}
+// KRW / USD 고르기 + 쓰는 환율과 기준 시각
+function ccyToggle() {
+  const btn = (key, text) => h("button", { type: "button", "data-ccy": key, "aria-pressed": String(CCY === key), onclick: () => setCcy(key) }, text);
+  const note = h("small", { class: "ccy-fx muted" });
+  paintFxNote(note);
+  const box = h("div", { class: "ccy-toggle" }, h("div", { class: "seg", role: "group", "aria-label": t("통화", "Currency") }, btn("krw", "KRW ₩"), btn("usd", "USD $")), note);
+  document.addEventListener("pt:language", () => { paintFxNote(note); box.firstChild.setAttribute("aria-label", t("통화", "Currency")); });
+  return box;
+}
+
+// ---------- 짧은 알림(토스트): 화면 아래에 2초 남짓 보였다 사라진다. 읽기 프로그램에도 읽힌다
+let toastTimer = null;
+function toast(text) {
+  let box = document.getElementById("ptToast");
+  if (!box) document.body.append(box = h("div", { id: "ptToast", class: "share-toast", role: "status", "aria-live": "polite" }));
+  box.textContent = text;
+  box.classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => box.classList.remove("on"), 2200);
+}
+
+// ---------- 관심(왓치리스트) 저장 칸: 대시보드·종목 화면·검색 제안이 같이 쓴다(pt.watch.v1 · 이 브라우저 · 10개까지)
+const WATCH_STORE = "pt.watch.v1", WATCH_LIMIT = 10;
+function savedWatch() {
+  try { const v = JSON.parse(localStorage.getItem(WATCH_STORE) || "[]"); return Array.isArray(v) ? v.filter((x) => x && typeof x.code === "string") : []; }
+  catch (_) { return []; }
+}
+const watchItem = (it) => (it.kind === "ind" ? { kind: "ind", code: it.code, name: it.name, market: it.market }
+  : { code: it.code, name: it.name, ...(it.name_en ? { name_en: it.name_en } : {}), market: it.market || "" });
+// 넣거나 뺀다. 돌려주는 값: "added" · "removed" · "full" · "failed"
+function toggleSavedWatch(it) {
+  let list = savedWatch(), out;
+  if (list.some((w) => w.code === it.code)) { list = list.filter((w) => w.code !== it.code); out = "removed"; }
+  else if (list.length >= WATCH_LIMIT) return "full";
+  else { list.push(watchItem(it)); out = "added"; }
+  try { localStorage.setItem(WATCH_STORE, JSON.stringify(list)); } catch (_) { return "failed"; }
+  return out;
+}
+function watchToast(result, name) {
+  toast({ added: t(`${name} · 관심에 넣었습니다`, `${name} added to your watchlist`),
+    removed: t(`${name} · 관심에서 뺐습니다`, `${name} removed from your watchlist`),
+    full: t(`관심은 ${WATCH_LIMIT}개까지입니다`, `Watchlist limit: ${WATCH_LIMIT}`),
+    failed: t("브라우저에 저장하지 못했습니다", "Could not save in this browser") }[result] || "");
+}
+
 // 바깥 주소(http·https)는 새 창, 이 사이트 안의 쪽(etf.html#semi 같은)은 같은 창. 그 밖(javascript: 등)은 글자만.
 const isWeb = (u) => typeof u === "string" && /^https?:\/\//.test(u);
 const isPage = (u) => typeof u === "string" && /^[\w-]+\.html(\?[\w=&-]*)?(#[\w-]*)?$/.test(u);
@@ -188,6 +378,7 @@ const ICONS = {
   grip: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>',
   briefcase: '<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   landmark: '<path d="M3 22h18"/><path d="M6 18v-7"/><path d="M10 18v-7"/><path d="M14 18v-7"/><path d="M18 18v-7"/><path d="m12 2 8 5H4Z"/>',
 };
 function icon(name) {
@@ -223,7 +414,8 @@ initLanguage($("#languageBtn"));
 document.addEventListener("pt:language", initTheme($("#themeBtn")));
 
 // ---------- 검색 칸 하나를 살린다(위쪽 검색창, 관심 칸). local(q)가 주는 지표를 먼저, 그 아래 서버 종목 검색. 고르면 onPick(항목)
-function bindSearch(input, list, onPick, local, nation = "") {
+// opts.watch = { has(항목), toggle(항목) }: 제안 줄마다 오른쪽에 작은 '+ 관심 / 관심 중' 버튼(누르면 고르기와 따로 넣고 뺀다)
+function bindSearch(input, list, onPick, local, nation = "", opts = {}) {
   let timer = null, seq = 0, items = [];
   const clear = () => { ++seq; clearTimeout(timer); items = []; list.replaceChildren(); list.hidden = true; };
   const pick = (it) => { onPick(it); input.value = ""; clear(); };
@@ -231,10 +423,28 @@ function bindSearch(input, list, onPick, local, nation = "") {
     items = arr;
     list.hidden = false;
     list.replaceChildren(...(arr.length
-      ? arr.map((it) => h("li", null, h("button", { type: "button", onmousedown: (e) => e.preventDefault(), onclick: () => pick(it) },
-          h("b", { text: nameOf(it) }), h("small", { text: it.kind === "ind" ? indicatorGroup(it) : t(it.market || "") }))))
+      ? arr.map((it) => h("li", { class: opts.watch ? "has-watch" : null },
+          h("button", { type: "button", class: "pick", onmousedown: (e) => e.preventDefault(), onclick: () => pick(it) },
+            h("b", { text: nameOf(it) }), h("small", { text: it.kind === "ind" ? indicatorGroup(it) : t(it.market || "") })),
+          opts.watch ? watchToggle(it) : null))
       : [h("li", { class: "empty", text: empty })]));
   };
+  function watchToggle(it) {
+    const btn = h("button", { type: "button", class: "watch-toggle", onmousedown: (e) => e.preventDefault() });
+    const paint = () => {
+      const on = opts.watch.has(it);
+      btn.setAttribute("aria-pressed", String(on));
+      btn.textContent = on ? t("관심 중", "Watching") : t("+ 관심", "+ Watch");
+      btn.setAttribute("aria-label", on ? t(`${nameOf(it)} 관심에서 빼기`, `Remove ${nameOf(it)} from watchlist`) : t(`${nameOf(it)} 관심에 넣기`, `Add ${nameOf(it)} to watchlist`));
+    };
+    btn.addEventListener("click", (e) => {
+      e.preventDefault(); e.stopPropagation();  // 줄 고르기(페이지 이동)와 따로
+      watchToast(opts.watch.toggle(it), nameOf(it));
+      paint();
+    });
+    paint();
+    return btn;
+  }
   input.addEventListener("input", () => {
     clear();
     const q = input.value.trim();

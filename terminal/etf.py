@@ -65,7 +65,33 @@ def classify(name: str) -> tuple[str, str] | None:
     return None
 
 
+ETF_PAGES = "https://m.stock.naver.com/api/stocks/etf?page={}&pageSize=100"  # 예비 경로(시가총액 순 목록, 시총 값은 없다)
+
+
 def fetch_list() -> list[dict]:
+    """ETF 전체 목록: 네이버 금융 목록 → 네이버 모바일 ETF 목록(같은 시세·등락·3개월 수익률, 시총은 없어 None)."""
+    return S.via("ETF 목록", [("naver-finance", _fetch_list_finance), ("naver-mobile", _fetch_list_mobile)])
+
+
+def _fetch_list_mobile() -> list[dict]:
+    out, page = [], 1
+    while page <= 20:
+        d = S._json(ETF_PAGES.format(page))
+        rows = d.get("stocks") or []
+        for x in rows:
+            out.append({"code": x["itemCode"], "name": x["stockName"], "price": S.num(x.get("closePriceRaw") or x.get("closePrice")),
+                        "today": S.num(x.get("fluctuationsRatio")), "m3": S.num(x.get("threeMonthEarningRate")),
+                        "cap": None, "amount": round(S.num(x.get("accumulatedTradingValueRaw")) / 1e8)
+                        if S.num(x.get("accumulatedTradingValueRaw")) is not None else None})
+        if len(out) >= int(d.get("totalCount") or 0) or len(rows) < 100:
+            break
+        page += 1
+    if len(out) < 100:
+        raise ValueError("ETF 목록이 너무 짧음")
+    return out
+
+
+def _fetch_list_finance() -> list[dict]:
     r = S._S.get(LIST_URL, timeout=10)
     r.raise_for_status()
     out = []

@@ -34,7 +34,7 @@ PATH = S.CACHE / "earnings.json"
 IR_PATH = S.CACHE / "dart_ir.json"  # 공시 번호 → 본문에서 읽은 일시·목적(같은 공시를 다시 받지 않게)
 EVERY = timedelta(hours=6)
 RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
-_RETRY = S.RetryOnce()  # 실패하면 10분 뒤 한 번만 다시
+_RETRY = S.RetryOnFail()  # 실패하면 받을 때까지 10분마다 다시(받으면 원래 주기)
 DAYS = 30            # 화면에 싣는 기간(오늘부터)
 NASDAQ = "https://api.nasdaq.com/api/calendar/earnings"
 DART = "https://opendart.fss.or.kr/api"

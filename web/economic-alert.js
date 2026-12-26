@@ -8,8 +8,10 @@
     base: ["기준금리", "Korea policy rate", "금리"], ".IXIC": ["나스닥", "Nasdaq", "지수"],
     ".INX": ["S&P 500", "S&P 500", "지수"], KOSPI: ["코스피", "KOSPI", "지수"], usd: ["달러 환율", "USD/KRW", "환율"]
   };
-  let seen = {}, message = "", current = null, latest = 0;
-  const queue = new Map();
+  // 알림은 스스로 뜨지 않는다(첫 방문자에게 창이 연달아 뜨면 '대시보드 열기'를 가리고 스팸처럼 보였다).
+  // 머리줄의 종 아이콘에 새 알림 수만 표시하고, 누르면 옆에 서랍이 열린다(화면을 막지 않음). 서랍을 열면 지금 알림은 읽음.
+  let seen = {}, message = "", latest = 0;
+  const items = new Map();  // key → 일정·실적(읽었든 안 읽었든 아직 유효한 것)
   try { seen = JSON.parse(localStorage.getItem(SEEN) || "{}"); } catch (_) { seen = {}; }
   if (!seen || typeof seen !== "object" || Array.isArray(seen)) seen = {};
   function impact(event) {
@@ -70,14 +72,11 @@
   const safeUrl = url => {
     try { return new URL(url).protocol === "https:" ? url : null; } catch (_) { return null; }
   };
-  function enqueue(key, event) {
-    if (!seen[key]) queue.set(key, event);
-  }
   function advance(now) {
     latest = Math.max(latest, now.getTime());
     const today = dayOf(new Date(latest));
-    for (const [key, event] of queue) if (key !== current &&
-        (event.date < today || (event.release_at && Date.parse(event.release_at) <= latest))) queue.delete(key);
+    for (const [key, event] of items) if (event.date < today || (event.release_at && Date.parse(event.release_at) <= latest)
+      || (event.type === "earnings" && event.date !== today)) items.delete(key);
   }
   function show(d) {
     if (!d || d.stale) return;
@@ -88,14 +87,13 @@
     const cal = d.economic_calendar;
     const events = cal && (cal.state === "ok" || cal.state === "stale") ? (cal.upcoming || [])
       : (d.schedule || d.checkpoints || []).filter((e) => !e.kind || e.kind === "macro");
-    const rows = events.filter((event) => {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(event.date || "") || !event.title) return false;
+    for (const event of events) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(event.date || "") || !event.title) continue;
       const days = (Date.parse(`${event.date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000;
-      return days >= 0 && days <= 7 && !seen[`${event.date}:${event.title}`]
-        && (!event.release_at || Date.parse(event.release_at) > now.getTime());
-    });
-    for (const event of rows) enqueue(`${event.date}:${event.title}`, {type: "macro", today, ...event});
-    drain();
+      if (days >= 0 && days <= 7 && (!event.release_at || Date.parse(event.release_at) > now.getTime()))
+        items.set(`${event.date}:${event.title}`, { type: "macro", today, ...event });
+    }
+    render(false);
   }
   function releases(d) {
     if (!d || !Array.isArray(d.items)) return;
@@ -104,89 +102,121 @@
     advance(now);
     const today = dayOf(now);
     for (const event of d.items) if (event.date === today && event.id && event.materials?.length)
-      enqueue(`earnings:${event.id}`, {...event, type: "earnings", today, partial: !!d.errors?.length});
-    drain();
+      items.set(`earnings:${event.id}`, { ...event, type: "earnings", today, partial: !!d.errors?.length });
+    render(false);
   }
-  function drain() {
-    if (current || document.querySelector("dialog[open]")) return;
-    const first = queue.entries().next().value;
-    if (!first) return;
-    const [key, event] = first;
-    current = key;
-    const earnings = event.type === "earnings";
-    const dialog = h("dialog", { id: "economicAlert", class: "economic-alert", "aria-labelledby": "economicAlertTitle" });
-    const body = h("div"), status = h("p", { class: "muted small", role: "status" });
-    function paint() {
-      $("#economicAlertTitle").textContent = earnings ? t(`${event.corp} 실적 발표`, `${event.corp_en || event.corp} earnings release`)
-        : t("다가오는 경제지표", "Upcoming economic releases");
-      dialog.querySelector(".text-btn").textContent = t("닫기", "Close");
-      if (earnings) {
-        // 한국어 화면엔 한국어만: 미국 자료는 서버가 옮긴 title_ko·summary_ko, 아직 없으면 한국어 안내 + 접힌 영어 원문
-        body.replaceChildren(...event.materials.map(material => {
+  const unread = () => [...items.keys()].filter((key) => !seen[key]);
+  function markRead() {
+    for (const [key, event] of items) seen[key] = event.type === "earnings" ? event.today : event.date;
+    const today = dayOf(new Date(latest || Date.now()));
+    seen = Object.fromEntries(Object.entries(seen).filter(([, day]) => day >= today).slice(-200));
+    try { localStorage.setItem(SEEN, JSON.stringify(seen)); } catch (_) { /* Remains in memory. */ }
+  }
+
+  // ---- 종 아이콘 + 서랍
+  const badge = h("span", { class: "alert-badge", "aria-hidden": "true" });
+  const bell = h("button", { type: "button", id: "alertBell", class: "icon-btn alert-bell", "aria-haspopup": "dialog",
+    "aria-expanded": "false", "aria-controls": "alertDrawer", hidden: true }, icon("bell"), badge);
+  const title = h("h2", { id: "alertDrawerTitle" });
+  const closeBtn = h("button", { type: "button", class: "text-btn", onclick: () => setOpen(false) });
+  const intro = h("p", { class: "muted small" }), body = h("div", { class: "alert-list" }), status = h("p", { class: "muted small", role: "status" });
+  const drawer = h("section", { id: "alertDrawer", class: "alert-drawer", role: "dialog", "aria-modal": "false",
+    "aria-labelledby": "alertDrawerTitle", hidden: true }, h("div", { class: "economic-alert-head" }, title, closeBtn), intro, body, status);
+  function mount() {
+    const bar = document.querySelector(".ws-utils") || document.querySelector(".topbar .tb-right") || document.querySelector(".topbar");
+    if (!bar) return false;
+    const lang = bar.querySelector("#languageBtn");
+    lang && lang.parentElement === bar ? bar.insertBefore(bell, lang) : bar.append(bell);
+    document.body.append(drawer);
+    return true;
+  }
+  function setOpen(open) {
+    drawer.hidden = !open;
+    bell.setAttribute("aria-expanded", String(open));
+    if (open) { markRead(); status.textContent = ""; render(); closeBtn.focus({ preventScroll: true }); }
+    else if (drawer.contains(document.activeElement)) bell.focus({ preventScroll: true });
+    paintBadge();
+  }
+  function paintBadge() {
+    const n = unread().length;
+    bell.hidden = !items.size;
+    badge.textContent = n ? String(Math.min(n, 9)) + (n > 9 ? "+" : "") : "";
+    badge.hidden = !n;
+    const label = n ? t(`알림 ${n}개 새로 있음`, `Notifications: ${n} new`) : t("알림", "Notifications");
+    bell.setAttribute("aria-label", label);
+    bell.title = label;
+  }
+  function eventCard(event) {
+    if (event.type === "earnings") {
+      // 한국어 화면엔 한국어만: 미국 자료는 서버가 옮긴 title_ko·summary_ko, 아직 없으면 한국어 안내 + 접힌 영어 원문
+      return h("article", { class: "economic-alert-event" },
+        h("h3", { text: t(`${event.corp} 실적 발표`, `${event.corp_en || event.corp} earnings release`) }),
+        h("p", { class: "muted small", text: t(`${event.date} 공개 자료 · 공시·보도 자료의 요약이며 투자 권유가 아닙니다.`,
+          `${event.date} published materials · Filing and news summaries, not investment advice.`) }),
+        event.partial ? h("p", { class: "warn", text: t("일부 자료 수집이 지연되어 확인된 자료만 표시합니다.",
+          "Some sources are unavailable; only verified materials are shown.") }) : null,
+        ...event.materials.map(material => {
           const us = material.country === "US";
-          const title = language === "ko" ? (us ? material.title_ko || `${event.corp} 실적 자료` : material.title)
+          const head = language === "ko" ? (us ? material.title_ko || `${event.corp} 실적 자료` : material.title)
             : us ? material.title : material.kind_en || "Earnings";
           const summary = language === "ko" ? material.summary_ko : material.summary_en;
           const original = language === "ko" && !summary && us && material.summary_en;
-          return h("article", {class: "economic-alert-event"},
-            h("h3", {lang: language === "en" && !us ? "en" : language, text: title}),
-            h("p", {lang: language, text: summary || (original
+          return h("div", { class: "alert-material" },
+            h("h4", { lang: language === "en" && !us ? "en" : language, text: head }),
+            h("p", { lang: language, text: summary || (original
               ? "한국어 요약을 준비하고 있습니다. 원문(영어)에서 확인하세요."
-              : t("요약 자료가 없습니다. 원문을 확인하세요.", "A summary is unavailable. Read the original release."))}),
-            original ? h("details", {class: "muted small"}, h("summary", {text: "영어 원문 요약 보기"}),
-              h("p", {lang: "en", text: material.summary_en})) : null,
-            material.corrected ? h("p", {text: t("정정 공시", "Corrected filing")}) : null,
-            safeUrl(material.url) ? h("a", {href: material.url, target: "_blank", rel: "noopener noreferrer",
-              text: t(`원문 확인 · ${material.source}${us ? " (영어)" : ""}`, `Read source · ${material.source}`)}) : null);
+              : t("요약 자료가 없습니다. 원문을 확인하세요.", "A summary is unavailable. Read the original release.")) }),
+            original ? h("details", { class: "muted small" }, h("summary", { text: "영어 원문 요약 보기" }),
+              h("p", { lang: "en", text: material.summary_en })) : null,
+            material.corrected ? h("p", { text: t("정정 공시", "Corrected filing") }) : null,
+            safeUrl(material.url) ? h("a", { href: material.url, target: "_blank", rel: "noopener noreferrer",
+              text: t(`원문 확인 · ${material.source}${us ? " (영어)" : ""}`, `Read source · ${material.source}`) }) : null);
         }));
-        return;
-      }
-      const item = impact(event);
-      const title = language === "en" ? event.title_en || event.title : event.title_ko || koTitle(event);
-      body.replaceChildren(h("article", { class: "economic-alert-event" },
-          h("h3", { text: `${event.date} · ${title}` }),
-          event.time_kst ? h("p", { class: "muted small", text: `${event.time_kst} KST` }) : null,
-          h("p", { text: t(item.ko, item.en) }),
-          h("p", { class: "muted small", text: t("영향은 상황에 따라 달라지며 방향이 보장되지 않습니다.", "The direction and impact depend on conditions and are not guaranteed.") }),
-          h("div", null, ...item.ids.map((id) => h("button", { class: "ind-chip", type: "button",
-            text: `${has(id) ? "✓" : "+"} ${t(IND[id][0], IND[id][1])}`,
-            onclick: async () => { await add(id); status.textContent = message; paint(); } })))));
     }
-    const close = () => {
-      seen[key] = event.type === "earnings" ? event.today : event.date;
-      seen = Object.fromEntries(Object.entries(seen).filter(([, day]) => day >= event.today).slice(-200));
-      try { localStorage.setItem(SEEN, JSON.stringify(seen)); } catch (_) { /* Remains in memory. */ }
-      queue.delete(key);
-      dialog.close(); dialog.remove(); current = null;
-      document.removeEventListener("pt:language", paint);
-      drain();
-    };
-    dialog.append(h("div", { class: "economic-alert-head" }, h("h2", { id: "economicAlertTitle",
-      text: earnings ? t(`${event.corp} 실적 발표`, `${event.corp_en || event.corp} earnings release`) : t("다가오는 경제지표", "Upcoming economic releases") }),
-      h("button", { class: "text-btn", type: "button", onclick: close, text: t("닫기", "Close") })),
-      h("p", { class: "muted small", text: earnings
-        ? t(`${event.date} 공개 자료 · 한국 시간 기준 · 공시·보도 자료의 요약이며 투자 권유가 아닙니다.`,
-          `${event.date} published materials · Korea time · Filing and news summaries, not investment advice.`)
-        : t("발표 7일 전부터 표시합니다. 일정은 바뀔 수 있으니 발표처에서 확인하세요.", "Shown within seven days. Dates may change; verify with the source.") }),
-      body, status);
-    if (event.partial) body.before(h("p", {class: "warn", text: t("일부 자료 수집이 지연되어 확인된 자료만 표시합니다.",
-      "Some sources are unavailable; only verified materials are shown.")}));
-    status.textContent = t("닫으면 다음 알림이 표시됩니다.", "Close to see the next notification.");
-    dialog.addEventListener("cancel", (event) => { event.preventDefault(); close(); });
-    document.addEventListener("pt:language", paint);
-    document.body.append(dialog); paint(); dialog.showModal();
+    const item = impact(event);
+    const name = language === "en" ? event.title_en || event.title : event.title_ko || koTitle(event);
+    return h("article", { class: "economic-alert-event" },
+      h("h3", { text: `${event.date} · ${name}` }),
+      event.time_kst ? h("p", { class: "muted small", text: `${event.time_kst} KST` }) : null,
+      h("p", { text: t(item.ko, item.en) }),
+      h("div", null, ...item.ids.map((id) => h("button", { class: "ind-chip", type: "button",
+        text: `${has(id) ? "✓" : "+"} ${t(IND[id][0], IND[id][1])}`,
+        onclick: async () => { await add(id); status.textContent = message; render(); } }))));
   }
+  // force가 아니면(1분마다 오는 시세) 알림 목록이 바뀌었을 때만 서랍을 다시 그린다(읽던 펼침·안내 문구가 날아가지 않게)
+  let drawn = "";
+  function render(force = true) {
+    paintBadge();
+    const keys = [...items.keys()].join("|");
+    if (drawer.hidden || (!force && keys === drawn)) return;
+    drawn = keys;
+    title.textContent = t("알림", "Notifications");
+    closeBtn.textContent = t("닫기", "Close");
+    intro.textContent = t("경제지표는 발표 7일 전부터, 실적 자료는 공개된 날 보여 줍니다. 영향은 상황에 따라 다르며 방향이 보장되지 않습니다.",
+      "Economic releases appear within seven days; earnings materials on the day they are published. Impact depends on conditions and is not guaranteed.");
+    const list = [...items.values()].sort((a, b) => (a.type === "earnings" ? 0 : 1) - (b.type === "earnings" ? 0 : 1) || a.date.localeCompare(b.date));
+    body.replaceChildren(...(list.length ? list.map(eventCard) : [h("p", { class: "muted small", text: t("새 알림이 없습니다.", "No notifications.") })]));
+  }
+  if (!mount()) return;
+  bell.addEventListener("click", () => setOpen(drawer.hidden));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !drawer.hidden) setOpen(false); });
+  // 바깥을 누르면 닫는다. 서랍 안 버튼이 누르는 사이 다시 그려져 문서에서 빠져도 바깥으로 치지 않게, 누른 순간의 경로로 본다
+  document.addEventListener("click", (e) => {
+    const path = e.composedPath();
+    if (!drawer.hidden && !path.includes(drawer) && !path.includes(bell)) setOpen(false);
+  });
+  document.addEventListener("pt:language", () => render());
+  // 일정·실적 알림에 필요한 것만 한 번에 받는다(예전엔 페이지마다 시세 전체 50KB + 실적을 따로 받았다).
+  // 대시보드는 app.js가 받은 시세도 pt:economic-data로 넘겨준다(같은 일정은 한 번만)
   async function load() {
-    await Promise.all([["terminal", show], ["earnings-releases", releases]].map(async ([path, accept]) => {
-      try {
-        const r = await getJSON(`${API}api/${path}`, { cache: "no-store" });
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        accept(r.data);
-      } catch (e) { console.warn(`${path} alerts unavailable`, e); }
-    }));
+    try {
+      const r = await getJSON(`${API}api/alerts`, { cache: "no-store" });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      show(r.data?.calendar);
+      releases(r.data?.releases);
+    } catch (e) { console.warn("alerts unavailable", e); }
   }
   document.addEventListener("pt:economic-data", (event) => show(event.detail));
-  document.addEventListener("close", () => queueMicrotask(drain), true);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
   load();
   setInterval(load, 15 * 60 * 1000);

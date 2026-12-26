@@ -28,7 +28,7 @@ PATH = S.CACHE / "foreign.json"
 TOP = 50                       # 수급을 보는 코스피 시가총액 상위 종목 수
 EVERY = timedelta(hours=1)     # 종목별 수급(하루 한 번 바뀜)
 RETRY = timedelta(minutes=10)  # 못 받았을 때(성공하면 원래 주기)
-_RETRY = S.RetryOnce()  # 실패하면 10분 뒤 한 번만 다시
+_RETRY = S.RetryOnFail()  # 실패하면 받을 때까지 10분마다 다시(받으면 원래 주기)
 INFO_EVERY = timedelta(hours=6)  # 종목 요약(외국인 한도 소진율·PER·PBR·배당 — 천천히 바뀜)
 OVERNIGHT_TTL = 300            # EWY·ADR 시세(미국 장중엔 5분마다)
 
@@ -295,7 +295,7 @@ def _eok_of(text) -> float | None:
     return n(m.group(1)) * 10000 + n(m.group(2))
 
 
-def stock_page(code: str, fx: float | None, today, extra: dict | None = None) -> dict:
+def stock_page(code: str, fx: float | None, today, extra: dict | None = None, fx_as_of: str | None = None) -> dict:
     """국내 종목 하나를 외국인 눈으로: 원화·달러 가격과 시총, PER·PBR·배당, 외국인 보유·한도·20거래일 수급,
     (extra로 받는) 최근 공시·실적일. 바깥 호출은 종목마다 캐시해 사용자가 많이 열어도 네이버에 덜 묻는다."""
     def get():
@@ -319,8 +319,9 @@ def stock_page(code: str, fx: float | None, today, extra: dict | None = None) ->
                 "net": row.get("net"), "net5": row.get("net5"), "flows": flows,
                 "adr": {"ticker": adr[1], "code": adr[0]} if adr else None}
     page = dict(_PAGE.get(f"page:{code}", PAGE_TTL, get))
-    if fx:  # 달러로: 가격·시총(억 원 → 달러)
+    if fx:  # 달러로: 가격·시총(억 원 → 달러). 화면·Ask AI가 같은 환율과 그 기준 시각을 쓰게 함께 준다
         page["fx"] = fx
+        page["fx_as_of"] = fx_as_of
         page["price_usd"] = round(page["price"] / fx, 2)
         page["cap_usd_bn"] = round(page["cap"] * 1e8 / fx / 1e9, 1) if page.get("cap") else None
     return {**page, **(extra or {})}

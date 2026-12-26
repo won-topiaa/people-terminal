@@ -147,17 +147,25 @@
   async function load(append = false) {
     if (fetching) return;
     if (!validTopic) { loadError = "missing"; board(); return; }
+    const path = topic !== null ? `topics/${topic}` : "topics", keepKey = `community:${path}`;
+    const use = (data) => {
+      const page = topic !== null ? data.replies : data;
+      if (topic !== null) post = data.topic;
+      items = append ? [...items, ...page.items] : page.items; next = page.next;
+    };
+    // 첫 쪽은 아래 메뉴로 갔다 돌아왔을 때 이 탭에서 막 받아 둔 것부터 보여 준다(새로 받으면 다시 그림)
+    const kept = !append && !items.length && keptJSON(keepKey);
+    if (kept && Array.isArray((topic !== null ? kept.replies : kept)?.items)) use(kept);
     fetching = true; loadError = ""; board();
     try {
       const cursor = append && next !== null ? `?before=${next}` : "";
-      const r = await send((topic !== null ? `topics/${topic}` : "topics") + cursor, "GET");
+      const r = await send(path + cursor, "GET");
       if (!r.ok) {
         loadError = topic !== null && [404, 422].includes(r.status) ? "missing" : "load";
         if (loadError === "missing") { post = null; items = []; next = null; }
       } else {
-        const page = topic !== null ? r.data.replies : r.data;
-        if (topic !== null) post = r.data.topic;
-        items = append ? [...items, ...page.items] : page.items; next = page.next;
+        use(r.data);
+        if (!append) keepJSON(keepKey, r.data);
       }
     } catch (e) { console.warn("Community board:", e.message); loadError = "load"; }
     finally { fetching = false; board(); }

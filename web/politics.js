@@ -141,6 +141,10 @@
   async function load() {
     clearTimeout(timer);
     failed = false;
+    if (!data) {  // 아래 메뉴로 갔다 돌아왔으면 이 탭에서 막 받아 둔 것부터(새로 받으면 다시 그림)
+      const kept = keptJSON("politics");
+      if (Array.isArray(kept?.issues)) data = kept;
+    }
     paint();
     try {
       const r = await getJSON(`${API}api/politics`);
@@ -151,6 +155,7 @@
         throw new Error(`Politics ${r.status}`);
       } else {
         data = r.data; waiting = false; tries = 0;
+        keepJSON("politics", r.data);
       }
     } catch (e) {
       console.warn("Politics:", e.message);

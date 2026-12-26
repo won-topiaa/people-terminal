@@ -151,6 +151,13 @@ class CloseWordTest(unittest.TestCase):
 
 
 class BitcoinUsdTest(unittest.TestCase):
+    def setUp(self):
+        from terminal import sources as S
+        S._COINBASE_DOWN["until"] = 0.0
+        S._HISTORY.clear()
+        self.addCleanup(S._COINBASE_DOWN.update, {"until": 0.0})
+        self.addCleanup(S._HISTORY.clear)
+
     def test_recovers_from_connection_reset(self):
         from io import BytesIO
         from unittest import mock
@@ -177,9 +184,64 @@ class BitcoinUsdTest(unittest.TestCase):
                 mock.patch("urllib3.util.retry.time.sleep"):
             result = S._safe(S.bitcoin_usd, errors=errors, label="비트코인(달러)")
         self.assertIsNone(result)
-        self.assertEqual(request.call_count, 3)
+        self.assertEqual(request.call_count, 6)  # 코인베이스 3번 + 크라켄 3번
         self.assertEqual(len(errors), 1)
-        self.assertIn("ConnectionError", errors[0])
+        self.assertIn("Coinbase ConnectionError", errors[0])
+        self.assertIn("Kraken ConnectionError", errors[0])
+
+    def test_busy_or_maintenance_answers_are_retried(self):
+        """503(점검)·429 같은 응답도 잠깐 쉬고 다시. Retry-After는 따르지 않는다(1분 수집을 붙잡지 않게)."""
+        from io import BytesIO
+        from unittest import mock
+        from urllib3.connectionpool import HTTPSConnectionPool
+        from urllib3.response import HTTPResponse
+        from terminal import sources as S
+
+        busy = lambda: HTTPResponse(body=BytesIO(b'{"message":"maintenance"}'), status=503, headers={"Retry-After": "3600"}, preload_content=False)
+        ok = HTTPResponse(body=BytesIO(b'{"price": "90000"}'), status=200, preload_content=False)
+        with mock.patch.object(HTTPSConnectionPool, "_make_request", side_effect=[busy(), busy(), ok]) as request, \
+                mock.patch("urllib3.util.retry.time.sleep") as sleep:
+            self.assertEqual(S._json(f"{S.COINBASE}/ticker"), {"price": "90000"})
+        self.assertEqual(request.call_count, 3)
+        self.assertTrue(all(c.args[0] < 5 for c in sleep.call_args_list))
+        with mock.patch.object(HTTPSConnectionPool, "_make_request", side_effect=[busy(), busy(), busy()]), \
+                mock.patch("urllib3.util.retry.time.sleep"):
+            with self.assertRaises(S.requests.HTTPError):  # 다 실패하면 이유(503)가 남는 HTTPError
+                S._json(f"{S.COINBASE}/ticker")
+
+    def test_falls_back_to_kraken_and_checks_coinbase_again_later(self):
+        from unittest import mock
+        from terminal import sources as S
+        kraken = {"value": 47000.0, "note": "Kraken BTC/USD, change since 00:00 UTC"}
+        down = S.requests.HTTPError("503 Server Error")
+        with mock.patch.object(S, "bitcoin_usd_coinbase", side_effect=down) as cb, \
+                mock.patch.object(S, "bitcoin_usd_kraken", return_value=kraken) as kr, mock.patch.object(S.time, "time", return_value=1000.0):
+            self.assertEqual(S.bitcoin_usd(), kraken)
+            self.assertEqual(S.bitcoin_usd(), kraken)  # 5분 안엔 코인베이스를 다시 두드리지 않는다
+        self.assertEqual((cb.call_count, kr.call_count), (1, 2))
+        with mock.patch.object(S, "bitcoin_usd_coinbase", return_value={"value": 1.0}) as cb, \
+                mock.patch.object(S.time, "time", return_value=1000.0 + S.COINBASE_PAUSE):
+            self.assertEqual(S.bitcoin_usd(), {"value": 1.0})  # 쉬는 시간이 지나면 다시 코인베이스
+        self.assertEqual(S._COINBASE_DOWN["until"], 0.0)
+
+    def test_kraken_quote_compares_with_todays_utc_open(self):
+        from datetime import timezone
+        from unittest import mock
+        from terminal import sources as S
+        now = datetime.now(timezone.utc)
+        today = int(datetime(now.year, now.month, now.day, tzinfo=timezone.utc).timestamp())
+        ticker = {"error": [], "result": {"XXBTZUSD": {"c": ["47165.0", "0.1"], "o": "45700.0"}}}
+        ohlc = {"error": [], "result": {"XXBTZUSD": [[today - 2 * 86400, "1", "1", "1", "44000.0", "1", "1", 1],
+                                                   [today - 86400, "1", "1", "1", "45700.0", "1", "1", 1],
+                                                   [today, "45700.0", "1", "1", "47000.0", "1", "1", 1]], "last": today}}
+        with mock.patch.object(S, "_json", side_effect=lambda url: ohlc if "OHLC" in url else ticker):
+            q = S.bitcoin_usd_kraken()
+        self.assertEqual((q["value"], q["change"], q["change_pct"], q["currency"]), (47165.0, 1465.0, 3.21, "USD"))
+        self.assertEqual(q["spark"], [44000.0, 45700.0, 47165.0])  # 오늘 일봉 대신 현재가
+        self.assertIn("Kraken", q["note"])
+        with mock.patch.object(S, "_json", return_value={"error": ["EGeneral:Unavailable"], "result": {}}):
+            with self.assertRaisesRegex(ValueError, "Kraken error"):
+                S.bitcoin_usd_kraken()
 
     def test_coinbase_quote_compares_with_todays_utc_open(self):
         from datetime import timezone
@@ -217,22 +279,24 @@ class SurgeTest(unittest.TestCase):
         self.assertEqual(set(B.surge_marks(m, "2026-11-18")), {"2026-11-18:KOSPI:down:0", "2026-11-18:foreign:sell:1"})
 
 
-class RetryOnceTest(unittest.TestCase):
-    def test_failure_retries_once_after_ten_minutes_then_regular_cycle(self):
+class RetryOnFailTest(unittest.TestCase):
+    def test_failure_retries_every_ten_minutes_until_success_then_regular_cycle(self):
         from datetime import timedelta
         from terminal import life, sources as S
 
         every = timedelta(hours=6)
-        retry = S.RetryOnce()
-        self.assertEqual(retry.wait(every, failed=True), timedelta(minutes=10))  # 다시 켠 뒤 남은 오류도 한 번은 10분 뒤
+        retry = S.RetryOnFail()
+        self.assertEqual(retry.wait(every, failed=True), timedelta(minutes=10))  # 다시 켠 뒤 남은 오류도 10분 뒤
         steps = []
-        for failed in (True, True, True, False):
+        for failed in (True, True, True, False, False):
             retry.record(failed)
             steps.append((retry.gap(every), retry.wait(every, failed)))
         ten = timedelta(minutes=10)
-        self.assertEqual(steps, [(ten, ten), (every, every), (ten, ten), (ten, every)])
+        # 실패하면 받을 때까지 10분마다(두 번째·세 번째 실패 뒤에도 6시간을 기다리지 않는다), 받으면 원래 주기
+        self.assertEqual(steps, [(ten, ten), (ten, ten), (ten, ten), (ten, every), (ten, every)])
+        self.assertEqual(retry.fails, 0)
         self.assertEqual(retry.wait(timedelta(minutes=5), failed=True), timedelta(minutes=5))  # 주기가 더 짧으면 주기
-        self.assertEqual([life.retry_after(86400, n) for n in (1, 2, 3)], [600, 86400, 600])  # BLS 하루 한도 보호
+        self.assertEqual([life.retry_after(t) for t in (86400, 6 * 3600, 50)], [600, 600, 50])
 
 
 class GoogleNewsPauseTest(unittest.TestCase):
@@ -458,13 +522,17 @@ class WorldTest(unittest.TestCase):
     def test_google_pause_does_not_disable_direct_feed_retry(self):
         import requests
         from unittest import mock
+        import terminal.sources as S_
         ok = mock.Mock(content=b"<rss><channel><item><title>Stocks rise</title></item></channel></rss>")
+        S_._PATH_DOWN.clear(); W._SITE_CACHE.clear()
+        self.addCleanup(S_._PATH_DOWN.clear); self.addCleanup(S_.VIA.clear)
+        # 직접 피드 실패 → 예비 경로(구글 site:)도 멈춤 → 3초 쉬고 다시: 직접 피드가 받힌다
         with mock.patch.object(W, "gnews_paused", return_value=True), \
                 mock.patch.object(W.time, "sleep") as sleep, \
-                mock.patch.object(W._S, "get", side_effect=[requests.ConnectionError("reset"), ok]) as get:
+                mock.patch.object(W._S, "get", side_effect=[requests.ConnectionError("reset"), W.GoogleNewsPaused("paused"), ok]) as get:
             items = W._safe_fetch(("BBC", "https://feeds.bbci.co.uk/rss"))
         self.assertEqual([item["title"] for item in items], ["Stocks rise"])
-        self.assertEqual(get.call_count, 2)
+        self.assertEqual(get.call_count, 3)
         sleep.assert_called_once_with(W.RETRY_AFTER)
 
     def test_google_429_is_not_immediately_retried(self):
@@ -1132,12 +1200,12 @@ class UsLifeTest(unittest.TestCase):
             path = Path(tmp) / "us_prices.json"
             saved = json.dumps({"fetched": 1, "data": {"cpi": {"value": 3.0}}})
             path.write_text(saved)
-            for text in ("<html>Service unavailable</html>",
-                         "observation_date,CPIAUCNS,CPILFENS\n2026-11-01,105,208\n"):
-                with self.subTest(text=text), patch.object(L, "US_PRICES_PATH", path), \
+            for text, why in (("<html>Service unavailable</html>", "FRED CSV가 아닌 응답"),
+                              ("observation_date,CPIAUCNS,CPILFENS\n2026-11-01,105,208\n", "observations are insufficient")):
+                with self.subTest(text=text), patch.object(L, "US_PRICES_PATH", path), patch.object(L.S, "FRED_RETRY_WAIT", 0), \
                         patch.object(L.S._S, "post", side_effect=L.requests.ReadTimeout), \
                         patch.object(L.S._S, "get", return_value=Mock(text=text)), self.assertLogs(L.log, "WARNING"):
-                    with self.assertRaisesRegex(ValueError, "observations are insufficient"):
+                    with self.assertRaisesRegex(ValueError, why):
                         L.us_prices_kept(date(2026, 12, 12))
                 self.assertEqual(path.read_text(), saved)
 
@@ -1160,6 +1228,50 @@ class UsLifeTest(unittest.TestCase):
             L.broad_dollar(date(2026, 11, 26))
         self.assertEqual(get.call_args.kwargs["headers"]["User-Agent"], L.FRED_UA)
         self.assertNotIn("Mozilla", L.FRED_UA)
+
+    def test_fred_retries_alfred_then_without_dates(self):
+        """FRED가 날짜 붙인 요청을 403으로 막으면(2026-12-19) ALFRED → FRED 날짜 없이 → 잠깐 쉬고 ALFRED 한 번 더."""
+        import requests
+        from unittest import mock
+
+        def reply(code, text="observation_date,X\n2026-12-01,1\n"):
+            r = mock.Mock(status_code=code, text=text if code == 200 else "<HTML>Access Denied</HTML>")
+            r.raise_for_status.side_effect = None if code == 200 else requests.HTTPError(f"{code}")
+            return r
+        dated = {"id": "X", "cosd": "2026-11-01", "coed": "2026-12-19"}
+        with mock.patch.object(L.S, "FRED_RETRY_WAIT", 0):
+            # ALFRED는 열 이름에 판 날짜가 붙는다 → FRED처럼 'X'로
+            with mock.patch.object(L.S._S, "get", side_effect=[reply(403), reply(200, "observation_date,X_20261218\n2026-12-01,1\n")]) as get:
+                self.assertEqual(L.S.fred_csv("X", "2026-11-01", "2026-12-19"), "observation_date,X\n2026-12-01,1\n")
+            self.assertEqual([(c.args[0], c.kwargs["params"]) for c in get.call_args_list],
+                             [(L.S.FRED_CSV, dated), (L.S.ALFRED_CSV, dated)])
+            with mock.patch.object(L.S._S, "get", side_effect=[reply(403), reply(403), reply(403), reply(200)]) as get:
+                L.S.fred_csv("X", "2026-11-01", "2026-12-19")
+            self.assertEqual([(c.args[0], c.kwargs["params"]) for c in get.call_args_list],
+                             [(L.S.FRED_CSV, dated), (L.S.ALFRED_CSV, dated), (L.S.FRED_CSV, {"id": "X"}), (L.S.ALFRED_CSV, dated)])
+            with mock.patch.object(L.S._S, "get", side_effect=[reply(200, "<HTML>blocked</HTML>")] * 4):
+                with self.assertRaises(ValueError):  # 200이어도 CSV가 아니면 실패
+                    L.S.fred_csv("X", "2026-11-01")
+        self.assertEqual(L.S._plain_header("observation_date,CPIAUCNS_20261218,CPILFENS_20261218\n1,2,3"),
+                         "observation_date,CPIAUCNS,CPILFENS\n1,2,3")
+
+    def test_broad_dollar_falls_back_to_fed_h10(self):
+        from datetime import date
+        from unittest import mock
+        import requests
+        h10 = ('"Series Description","Broad Dollar Index -- Nominal, Daily","Major Dollar Index -- Nominal, Daily"\n'
+               '"Unit:","Number","Number"\n"Unique Identifier: ","H10/H10/JRXWTFB_N.B","H10/H10/JRXWTFN_N.B"\n'
+               '"Time Period","JRXWTFB_N.B","JRXWTFN_N.B"\n2026-12-09,124.5577,117.5\n2026-12-10,ND,ND\n'
+               '2026-12-11,125.1602,118.3\n')
+        resp = mock.Mock(text=h10)
+        with mock.patch.object(L.S, "fred_csv", side_effect=requests.HTTPError("403")), \
+                mock.patch.object(L.S._S, "get", return_value=resp) as get:
+            got = L.broad_dollar(date(2026, 12, 19))
+        self.assertIn("federalreserve.gov", get.call_args.args[0])
+        self.assertEqual((got["value"], got["as_of"], got["days"]), (125.16, "2026-12-11", ["2026-12-09", "2026-12-11"]))
+        self.assertEqual(got["source"], "미 연방준비제도(H.10)")
+        with self.assertRaisesRegex(ValueError, "머리줄"):
+            L.broad_dollar_from_h10("<html>error</html>")
 
     def test_pmms_skips_odd_lines(self):
         csv = "date,pmms30\n11/12/2026,7.11\n주: 설명 줄\n11/19/2026,7.28\n,\n"
@@ -1264,6 +1376,16 @@ class UsLifeTest(unittest.TestCase):
         self.assertIsNone(partial["gap"])
         self.assertEqual([x["key"] for x in build._us_rates(m, {}, None, cps)["items"]], ["us10y"])
         self.assertIsNone(build._us_rates(m, life, None, [])["gap"])
+        # 다음 FOMC가 일정 칸(30일) 밖이면 연준 공식 일정에서 직접 찾는다(12월 회의 뒤 1월 말까지 빈칸이던 것)
+        from datetime import date
+        from unittest import mock
+        far = [{"date": "2027-01-27", "d_day": 35, "title": "FOMC 회의 마지막 날 (미국 현지일)"}]
+        with mock.patch.object(build.FC, "events", return_value=far) as fc:
+            self.assertEqual(build._us_rates(m, life, None, [], date(2026, 12, 23))["next_fomc"], {"date": "2027-01-27", "d_day": 35})
+            fc.assert_called_once_with(date(2026, 12, 23), build.NEXT_FOMC_DAYS)
+            self.assertEqual(build._us_rates(m, life, None, cps, date(2026, 12, 23))["next_fomc"]["date"], "2026-12-10")
+        with mock.patch.object(build.FC, "events", return_value=[]):
+            self.assertIsNone(build._us_rates(m, life, None, [], date(2026, 12, 23))["next_fomc"])
 
 
     def test_kr_rates_add_ten_year_and_spread_against_us_ten_year(self):
@@ -1298,6 +1420,23 @@ class WatchTest(unittest.TestCase):
 
 
 class PortfolioTest(unittest.TestCase):
+    def test_won_dollar_falls_back_to_fed_h10_table(self):
+        from datetime import date
+        from unittest import mock
+        import requests
+        from terminal import portfolio as P
+        page = ("<tr>\n<th id=\"r1\" headers=\"a1\"> 9-DEC-26 </th>\n<td headers=\"a2 a1 r1\">   1330.7100   </td>\n</tr>"
+                "<tr>\n<th id=\"r1\" headers=\"a1\">10-DEC-26 </th>\n<td headers=\"a2 a1 r1\">  ND  </td>\n</tr>"
+                "<tr>\n<th id=\"r1\" headers=\"a1\">11-DEC-26 </th>\n<td headers=\"a2 a1 r1\">   1325.2800   </td>\n</tr>"
+                "<tr>\n<th id=\"r1\" headers=\"a1\"> 3-JAN-00 </th>\n<td headers=\"a2 a1 r1\">   1128.0000   </td>\n</tr>")
+        P._FX.clear()
+        with mock.patch.object(P.S, "fred_csv", side_effect=requests.HTTPError("403")), \
+                mock.patch.object(P.S._S, "get", return_value=mock.Mock(text=page)) as get:
+            got = P._exchange_rates(date(2026, 12, 1), date(2026, 12, 19))
+        P._FX.clear()
+        self.assertIn("federalreserve.gov", get.call_args.args[0])
+        self.assertEqual(got, {date(2026, 12, 9): 1330.71, date(2026, 12, 11): 1325.28})  # 휴일(ND)·범위 밖은 뺀다
+
     def test_common_sessions_historical_fx_and_initial_not_rebalanced_weights(self):
         from terminal import portfolio as P
         a, b, c, d, e = [date(2025, 1, i) for i in range(1, 6)]
@@ -2335,10 +2474,15 @@ class OilBackupTest(unittest.TestCase):
     def test_other_products_still_raise(self):
         from unittest import mock
         S = self.S
+        S._PATH_DOWN.clear(); self.addCleanup(S._PATH_DOWN.clear); self.addCleanup(S.VIA.clear)
+        # 네이버 이력이 막히고 예비 경로(야후·FRED)도 막히면 네이버 오류가 그대로 오른다
         with mock.patch.object(S, "_json", return_value=self.detail), \
-             mock.patch.object(S, "_history", side_effect=self._blocked):
-            with self.assertRaises(Exception):
+             mock.patch.object(S, "_history", side_effect=self._blocked), \
+             mock.patch.object(S, "_yahoo_daily", side_effect=RuntimeError("yahoo down")), \
+             mock.patch.object(S, "_fred_daily", side_effect=RuntimeError("fred down")):
+            with self.assertRaises(Exception) as caught:
                 S.market_index("exchange", "FX_USDKRW", "usdkrw", "환율", "원")
+        self.assertNotIn("down", str(caught.exception))
 
 
 if __name__ == "__main__":
@@ -2726,7 +2870,7 @@ class ResearchRefreshTest(unittest.TestCase):
             RS.refresh_soon(now + timedelta(hours=2))
             self.assertEqual(thread.call_args.kwargs["args"], ("trade",))
 
-    def test_failure_retries_once_after_ten_minutes_then_waits_for_regular_cycle(self):
+    def test_failure_retries_every_ten_minutes_until_success_then_regular_cycle(self):
         from datetime import timedelta
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -2744,11 +2888,12 @@ class ResearchRefreshTest(unittest.TestCase):
                     RS._refresh("freight", now)
                 waits.append(RS.status()["freight"]["next_check_at"])
             retry, regular = (now + timedelta(minutes=10)).isoformat(), (now + RS.EVERY["freight"]).isoformat()
-            self.assertEqual(waits, [retry, regular, retry])  # 실패 → 10분 뒤 한 번, 그것도 실패 → 원래 주기
+            self.assertEqual(waits, [retry, retry, retry])  # 실패하면 받을 때까지 10분마다
             self.assertTrue(RS.status()["freight"]["error"])  # 재시도까지 실패하면 알림
             fetch.side_effect, fetch.return_value = None, good
             RS._refresh("freight", now)
             self.assertFalse(RS.status()["freight"]["error"])
+            self.assertEqual(RS.status()["freight"]["next_check_at"], regular)  # 받으면 원래 주기
             self.assertEqual(RS.snapshot("logistics")["freight"], good)
 
     def test_older_release_and_failed_commit_keep_last_good_freight(self):
@@ -2862,13 +3007,32 @@ class SecondTierTest(unittest.TestCase):
                 patch.object(server.build, "_research_companies", return_value=companies) as source:
             first = client.get("/api/screener")
             second = client.get("/api/screener")
+            self.assertEqual(server._screener["ttl"], server.SCREENER_NO_FX_TTL)
         self.assertEqual(source.call_count, 1)
-        self.assertEqual(first.headers["cache-control"], "public, max-age=300")
+        # 원/달러 없이 만든 목록은 브라우저에 저장시키지 않고 30초 뒤 다시 만든다(다시 켠 직후 달러 환산이 5분 빠지지 않게)
+        self.assertEqual((first.headers["cache-control"], second.headers["cache-control"]), ("no-store", "no-store"))
         self.assertEqual(first.json(), second.json())
         data = first.json()
         self.assertEqual(data["fields"], ["code", "name", "name_en", "market", "cap", "pbr", "div", "hold", "net5"])
         self.assertEqual(data["rows"], [["005930", "삼성전자", "Samsung Electronics", "KOSPI", 2500, 1.1, 2.0, 50.1, 120.0]])
         self.assertEqual((data["date"], data["directory"]), ("2026-11-24", True))
+        self.assertNotIn("fx", data)  # 원/달러가 없으면 지어내지 않는다(화면은 원화만)
+        usd = {"key": "usdkrw", "value": 1345.0, "as_of": "2026-12-19T06:48:38+09:00"}
+        with patch.dict(server._screener, at=0.0, body=""), patch.dict(server.state, market={"macro": [usd]}), \
+                patch.object(server.build, "_research_companies", return_value=companies):
+            with_fx = client.get("/api/screener")
+            self.assertEqual(with_fx.json()["fx"], {"value": 1345.0, "as_of": "2026-12-19T06:48:38+09:00"})
+            self.assertEqual(with_fx.headers["cache-control"], "public, max-age=300")
+
+    def test_stock_page_carries_the_rate_and_its_time_with_dollar_values(self):
+        from unittest.mock import patch
+        from terminal import foreign as F
+        page = {"code": "005930", "price": 177800.0, "cap": 10394683.0}
+        with patch.object(F._PAGE, "get", return_value=page):
+            out = F.stock_page("005930", 1345.0, None, {}, "2026-12-19T06:48:38+09:00")
+            bare = F.stock_page("005930", None, None, {})
+        self.assertEqual((out["fx"], out["fx_as_of"], out["price_usd"], out["cap_usd_bn"]), (1345.0, "2026-12-19T06:48:38+09:00", 132.19, 772.8))
+        self.assertFalse({"fx", "fx_as_of", "price_usd", "cap_usd_bn"} & set(bare))
 
     def test_research_supplements_exist_without_market_cache(self):
         from unittest.mock import patch
@@ -3209,14 +3373,21 @@ class ThirdTierTest(unittest.TestCase):
         ok = mock.Mock(content=b"<rss><channel><item><title>Seoul stocks rise</title></item>"
                                b"<item><title>Seoul orchestra performs</title></item></channel></rss>")
         error = requests.ConnectionError("reset")
+        import terminal.sources as S_
+        reset = lambda: (S_._PATH_DOWN.clear(), S_.VIA.clear(), W._SITE_CACHE.clear())
+        reset(); self.addCleanup(reset)
+        # 직접 RSS가 끊기면 구글 뉴스의 그 사이트 검색으로 받는다(같은 거르기)
         with mock.patch.object(W.time, "sleep"), mock.patch.object(W, "gnews_paused", return_value=True), \
                 mock.patch.object(W._S, "get", side_effect=[error, ok]) as get:
             got = K._safe(feed)
         self.assertEqual([x["title"] for x in got], ["Seoul stocks rise"])
         self.assertEqual(get.call_count, 2)
+        self.assertIn("site%3Aen.yna.co.kr", get.call_args_list[1].args[0])
+        reset()
+        # 두 경로가 다 막히면 3초 뒤 한 번 더(두 경로 모두), 그래도 안 되면 직접 RSS의 오류를 그대로 보인다
         with mock.patch.object(W.time, "sleep"), mock.patch.object(W._S, "get", side_effect=error) as get:
             self.assertIs(K._safe(feed), error)
-        self.assertEqual(get.call_count, 2)
+        self.assertEqual(get.call_count, 4)
 
     def test_krnews_rechecks_connection_failure_early_and_restores_normal_interval(self):
         from datetime import timedelta

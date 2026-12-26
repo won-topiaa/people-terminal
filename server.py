@@ -88,8 +88,8 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 QUOTES_EVERY = 60
 NEWS_EVERY = 30 * 60
-# 시장 뉴스·해외 기사가 실패하면(AI 실패·못 읽은 출처 포함) 30분 대신 이만큼 뒤 한 번만 다시(S.RetryOnce).
-# 그 재시도도 실패하면 원래 30분 주기로 돌아가 외부 서버를 10분마다 두드리지 않는다.
+# 시장 뉴스·해외 기사가 실패하면(AI 실패·못 읽은 출처 포함) 30분 대신 이만큼 뒤 다시, 받을 때까지(S.RetryOnFail).
+# 받으면 원래 30분 주기로 돌아간다.
 # 같은 갱신 안에서 바로 다시 부르면 1분 시세 갱신이 3분까지 밀린다.
 WORLD_RETRY = int(S.RETRY.total_seconds())
 STORE = S.CACHE / "briefing.json"  # 서버를 다시 켜도 마지막 브리핑을 이어 쓴다
@@ -243,7 +243,7 @@ def tick(now: datetime) -> None:
     nkey = B.news_key(mode, market, now)  # 주말·미국장이 쉰 출근 시간엔 이틀 치 뉴스
     every = timedelta(seconds=NEWS_EVERY)
     stale = not state["news_at"] or now - datetime.fromisoformat(state["news_at"]) >= every
-    retry = state.setdefault("news_retry", S.RetryOnce())  # 실패하면 10분 뒤 한 번만 다시, 그것도 실패하면 30분 뒤
+    retry = state.setdefault("news_retry", S.RetryOnFail())  # 실패하면 받을 때까지 10분마다 다시(받으면 30분 주기)
     tried = state.get("news_tried")
     waiting = retry.fails and tried is not None and now - tried < retry.gap(every)
     if (stale or state["news_mode"] != nkey) and not waiting:
@@ -257,7 +257,7 @@ def tick(now: datetime) -> None:
             log.warning("뉴스 수집 실패, 직전 뉴스 유지(%d분 뒤 다시): %s", retry.gap(every).total_seconds() // 60, e)
 
     w = state["world"]
-    retry = state.setdefault("world_retry", S.RetryOnce())
+    retry = state.setdefault("world_retry", S.RetryOnFail())
     tried = state.get("world_tried")
     failed = bool(w and (w.get("ai_error") or w.get("errors")))
     due = not w or now - datetime.fromisoformat(w["at"]) >= retry.wait(every, failed)
@@ -433,6 +433,25 @@ def terminal() -> JSONResponse:
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
 
+@app.get("/api/alerts")
+def alerts() -> JSONResponse:
+    """경제 일정·실적 발표 알림(economic-alert.js)에 쓰는 것만 한 번에.
+    알림은 모든 페이지에서 돌아서, 시세 전체(/api/terminal, 50KB)를 페이지마다 받던 것을 몇 KB로 줄인다."""
+    now = S.now_kst()
+    ER.refresh_soon(now)
+    src, stale = state["payload"], False
+    if not src and _fresh(state["snap"], "now"):
+        src, stale = state["snap"], True
+    calendar = None
+    if src:
+        calendar = {k: src[k] for k in ("now", "economic_calendar", "schedule") if k in src}
+        if not calendar.get("schedule") and src.get("checkpoints"):
+            calendar["checkpoints"] = src["checkpoints"]
+        if stale:
+            calendar["stale"] = True
+    return JSONResponse({"calendar": calendar, "releases": ER.view(now)}, headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/etf")
 def etf_detail() -> JSONResponse:
     if state["etf_detail"]:
@@ -470,18 +489,26 @@ def korea_research() -> JSONResponse:
 
 
 SCREENER_TTL = 300  # 종목 목록은 하루 한 번, 수급은 1시간마다 바뀐다: 5분이면 충분히 새롭다
-_screener = {"at": 0.0, "body": None}
+SCREENER_NO_FX_TTL = 30  # 원/달러 없이 만든 목록(다시 켠 직후)은 이만큼만 쓰고 다시 만든다
+_screener = {"at": 0.0, "body": None, "ttl": SCREENER_TTL}
 
 
 @app.get("/api/screener")
 def screener_directory() -> Response:
-    """스크리너 첫 화면용 가벼운 종목 목록(build.screener_view). 만든 JSON을 5분 동안 그대로 주고 브라우저도 5분 캐시."""
-    if not _screener["body"] or time.monotonic() - _screener["at"] >= SCREENER_TTL:
+    """스크리너 첫 화면용 가벼운 종목 목록(build.screener_view). 만든 JSON을 5분 동안 그대로 주고 브라우저도 5분 캐시.
+    원/달러가 아직 없을 때 만든 것은 30초만 쓰고 브라우저에도 저장시키지 않는다(달러 환산이 5분 동안 빠지지 않게)."""
+    if not _screener["body"] or time.monotonic() - _screener["at"] >= _screener.get("ttl", SCREENER_TTL):
         data = build.screener_view()
         if not data:
             return JSONResponse({"error": "종목 목록을 모으는 중입니다."}, status_code=503, headers={"Cache-Control": "no-store"})
-        _screener.update(at=time.monotonic(), body=json.dumps(data, ensure_ascii=False, separators=(",", ":")))
-    return Response(_screener["body"], media_type="application/json", headers={"Cache-Control": "public, max-age=300"})
+        usd = next((q for q in (state["market"] or {}).get("macro", []) if q.get("key") == "usdkrw"), None)
+        if usd and usd.get("value"):  # 달러 환산용 원/달러(값 + 기준 시각). 없으면 화면은 원화만
+            data["fx"] = {"value": usd["value"], "as_of": usd.get("as_of")}
+        _screener.update(at=time.monotonic(), body=json.dumps(data, ensure_ascii=False, separators=(",", ":")),
+                         ttl=SCREENER_TTL if "fx" in data else SCREENER_NO_FX_TTL)
+    full = _screener.get("ttl", SCREENER_TTL) == SCREENER_TTL
+    return Response(_screener["body"], media_type="application/json",
+                    headers={"Cache-Control": "public, max-age=300" if full else "no-store"})
 
 
 @app.get("/api/onchain")
@@ -708,7 +735,8 @@ def stock_page(code: str = Query("", max_length=6)) -> JSONResponse:
              "earnings": next((e for e in EARN.upcoming(now.date(), days=90, min_stars=0) if e.get("country") == "KR" and e.get("name") == name), None),
              "overnight": next((a for a in ((state["overnight"] or {}).get("adrs") or []) if a.get("local") == code), None)}
     try:
-        return JSONResponse(F.stock_page(code, (usd or {}).get("value"), now.date(), extra), headers={"Cache-Control": "no-store"})
+        return JSONResponse(F.stock_page(code, (usd or {}).get("value"), now.date(), extra, (usd or {}).get("as_of")),
+                            headers={"Cache-Control": "no-store"})
     except LookupError:
         return JSONResponse({"error": "종목을 찾지 못했습니다."}, status_code=404)
     except Exception as e:
@@ -962,7 +990,9 @@ def health() -> dict:
             "politics": PO.status(), "targets": TG.status(), "research": RS.status(), "errors": m.get("errors", []), "x": x,
             # 생활 경제 항목마다 마지막으로 새로 받은 시각(주기대로 갱신되는지 보려고) + 못 받은 것
             "life": {k: datetime.fromtimestamp(t, S.KST).isoformat(timespec="seconds") for k, t in sorted(L.stamps().items(), key=lambda x: x[1])},
-            "life_errors": (state["life"] or {}).get("errors", [])}
+            "life_errors": (state["life"] or {}).get("errors", []),
+            # 주 경로가 막혀 예비 경로로 받는 데이터 → 그 경로(비어 있으면 모두 주 경로)
+            "via": dict(sorted(S.VIA.items()))}
 
 
 # ---------- X 자동 게시(@workersterminal): 피클의 check.sh가 2시간마다(하루 12번) 부르는 두 API.
@@ -1258,7 +1288,7 @@ def stock_meta(html: str, code: str | None, lang: str | None) -> str:
     ko, en = found
     label = f"{en or ko} ({code}) · Korean stock" if lang != "ko" else f"{ko}({code})"
     title = escape(f"{label} · worker's terminal", quote=True)
-    html = re.sub(r"<title>.*?</title>", f"<title>{title}</title>", html, count=1)
+    html = re.sub(r"<title>.*?</title>", lambda _: f"<title>{title}</title>", html, count=1)
     html = re.sub(r'(<meta property="og:title" content=")[^"]*(")', lambda m: f"{m[1]}{title}{m[2]}", html)
     if lang != "ko":  # 해외 검색어("Samsung Electronics stock price in USD")에 맞는 종목별 설명
         name = en or ko

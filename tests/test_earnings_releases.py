@@ -53,8 +53,11 @@ class EarningsReleasesTest(unittest.TestCase):
         cached = {"id": "today", "date": "2026-12-13"}
         with patch.object(er, "_DATA", {"items": [cached, {"id": "old", "date": "2026-12-12"}]}), \
                 patch.object(er.E, "US", [("NVDA", "엔비디아")]), \
-                patch.object(er.W, "_fetch", side_effect=OSError("offline")):
+                patch.object(er.W, "_fetch_direct", side_effect=OSError("offline")) as fetch:
+            er.S._PATH_DOWN.clear()
             result = er.refresh(NOW)
+        er.S._PATH_DOWN.clear(); er.S.VIA.clear()
+        self.assertEqual(fetch.call_count, 2)  # 야후 RSS → 같은 RSS의 다른 서버까지 다 막혔을 때만 오류
         self.assertEqual(result["items"], [cached])
         self.assertEqual(result["errors"], ["NVDA: OSError"])
 
@@ -84,3 +87,27 @@ class EarningsReleasesTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), payload)
         self.assertEqual(response.headers["cache-control"], "no-store")
+
+    def test_alerts_sends_only_calendar_fields_and_releases(self):
+        import server
+        releases = {"now": NOW.isoformat(), "items": [], "errors": []}
+        payload = {"now": NOW.isoformat(), "economic_calendar": {"state": "ok", "upcoming": []},
+                   "schedule": [{"date": "2026-12-14", "title": "CPI"}], "checkpoints": [{"x": 1}],
+                   "briefing": {"lines": ["big"]}, "foreign": {"rows": [1, 2, 3]}}
+        with patch.object(server.ER, "refresh_soon"), patch.object(server.ER, "view", return_value=releases), \
+                patch.dict(server.state, {"payload": payload}):
+            body = TestClient(server.app).get("/api/alerts")
+        self.assertEqual(body.status_code, 200)
+        self.assertEqual(body.headers["cache-control"], "no-store")
+        self.assertEqual(body.json(), {"calendar": {k: payload[k] for k in ("now", "economic_calendar", "schedule")},
+                                       "releases": releases})
+
+    def test_alerts_without_market_data_still_sends_releases(self):
+        import server
+        releases = {"now": NOW.isoformat(), "items": [], "errors": []}
+        with patch.object(server.ER, "refresh_soon"), patch.object(server.ER, "view", return_value=releases), \
+                patch.dict(server.state, {"payload": None, "snap": None}):
+            body = TestClient(server.app).get("/api/alerts").json()
+        self.assertIsNone(body["calendar"])
+        self.assertEqual(body["releases"], releases)
+

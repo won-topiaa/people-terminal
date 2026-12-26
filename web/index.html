@@ -54,14 +54,15 @@
     <a class="desk-about" href="./?view=about"><span data-l="ko">사이트 소개</span><span data-l="en">About this terminal</span> →</a>
   </header>
   <div class="desk-shortcuts">
-    <a class="desk-shortcut desk-demo" id="deskDemo" href="portfolio.html"><span class="desk-symbol" data-icon="briefcase"></span><span><b><span data-l="ko">데모 포트폴리오</span><span data-l="en">Demo portfolio</span></b>
-      <small><span data-l="ko">한국·미국 종목으로 과거 수익률 비교</span><span data-l="en">Backtest a basket of Korean and US stocks</span></small></span><i aria-hidden="true">→</i></a>
+    <!-- 데모 계좌 카드: 자료가 오기 전에도 같은 모양·크기의 빈 카드(demo-skel)로 자리를 잡아 둔다(화면 밀림 방지). 못 받으면 app.js가 원래 바로가기로 되돌린다 -->
+    <a class="desk-shortcut desk-demo demo-on demo-skel" id="deskDemo" href="portfolio.html" aria-busy="true"><span class="desk-symbol" data-icon="briefcase"></span><span><b><span data-l="ko">데모 포트폴리오</span><span data-l="en">Demo portfolio</span></b>
+      <small><span data-l="ko">한국·미국 종목으로 과거 수익률 비교</span><span data-l="en">Backtest a basket of Korean and US stocks</span></small></span><i aria-hidden="true">→</i><span class="demo-head"><span class="demo-logos" aria-hidden="true"><span class="demo-logo skel"></span><span class="demo-logo skel"></span></span><b class="demo-title"><span data-l="ko">데모 포트폴리오</span><span data-l="en">Demo portfolio</span></b></span><span class="demo-value" aria-hidden="true"><strong class="skel-t">US$000,000</strong><span class="skel-t">↗ 00.0%</span></span><span class="demo-moves" aria-hidden="true"><span class="demo-move"><b class="skel-t">1D</b><span class="skel-t">↗ US$0,000 (0.0%)</span></span><span class="demo-move"><b class="skel-t">3M</b><span class="skel-t">↘ US$00,000 (00.0%)</span></span></span><span class="spark skel" aria-hidden="true"><i></i></span><small class="demo-note skel-t" aria-hidden="true">&nbsp;</small></a>
     <a class="desk-shortcut" href="./?view=watchlist"><span class="desk-symbol" data-icon="star"></span><span><b><span data-l="ko">내 왓치리스트</span><span data-l="en">My watchlist</span></b>
       <small id="deskWatch"></small></span><i aria-hidden="true">→</i></a>
   </div>
   <div class="desk-section-head"><h2><span data-l="ko">시장 한눈에 보기</span><span data-l="en">Market snapshot</span></h2><span id="deskStamp"></span></div>
   <div id="deskQuotes"></div>
-  <p id="deskStatus" class="muted small" role="status">불러오는 중</p>
+  <p id="deskStatus" class="muted small" role="status" data-pending>불러오는 중</p>
 </section>
 <div class="app">
   <div class="main home-main">
@@ -78,7 +79,7 @@
       </nav>
       <div class="search" id="topSearch" hidden>
         <span class="lead" data-icon="search"></span>
-        <input id="q" type="search" placeholder="종목·지표 검색 → 관심에 추가" autocomplete="off" aria-label="종목 검색">
+        <input id="q" type="search" placeholder="종목·지표 검색 → 종목 화면" autocomplete="off" aria-label="종목 검색">
         <kbd aria-hidden="true">/</kbd>
         <ul class="results" id="qResults" hidden></ul>
       </div>
@@ -121,7 +122,7 @@
     <!-- 보드 머리줄: 지금 브리핑 이름 · 주요 지수 칩 · 하루 노선과 시각 -->
     <div class="board-head">
       <p class="bh-title" id="boardTitle">브리핑</p>
-      <div class="bh-chips" id="tickers" aria-label="주요 지수"><span class="skel tk-skel"></span><span class="skel tk-skel"></span><span class="skel tk-skel"></span><span class="skel tk-skel"></span></div>
+      <div class="bh-chips" id="tickers" aria-label="주요 지수"><span class="tk tk-skel" aria-hidden="true"><b class="skel-t">KOSPI</b><strong class="tk-value skel-t">0,000.00</strong><span class="c skel-t">+0.00%</span><span class="spark skel"><i></i></span><small class="data-time tk-asof skel-t">00/00 00:00</small></span><span class="tk tk-skel" aria-hidden="true"><b class="skel-t">KOSPI</b><strong class="tk-value skel-t">0,000.00</strong><span class="c skel-t">+0.00%</span><span class="spark skel"><i></i></span><small class="data-time tk-asof skel-t">00/00 00:00</small></span><span class="tk tk-skel" aria-hidden="true"><b class="skel-t">KOSPI</b><strong class="tk-value skel-t">0,000.00</strong><span class="c skel-t">+0.00%</span><span class="spark skel"><i></i></span><small class="data-time tk-asof skel-t">00/00 00:00</small></span><span class="tk tk-skel" aria-hidden="true"><b class="skel-t">KOSPI</b><strong class="tk-value skel-t">0,000.00</strong><span class="c skel-t">+0.00%</span><span class="spark skel"><i></i></span><small class="data-time tk-asof skel-t">00/00 00:00</small></span></div>
       <div class="bh-right">
         <ol class="line" id="line" aria-label="하루 브리핑 노선">
           <li data-mode="MORNING"><span class="stop"></span><b>출근</b><small>06:30</small></li>
@@ -235,6 +236,14 @@
           <div class="tbl fl2" id="foreignTbl"></div>
           <p class="pfoot" id="foreignFoot">코스피 시가총액 상위 50종목 · 네이버 증권</p>
         </section>
+
+        <!-- 주요 공시(DART 영문 요약): 해외 투자자가 가장 많이 찾는 칸이라 핵심 보기에서 외국인 투자자 바로 아래 -->
+        <section class="panel o15 core" id="filings" aria-labelledby="filingsT" hidden>
+          <div class="ph"><h2 id="filingsT" data-icon="file">주요 공시</h2><div class="act"><span class="chip" id="filingsAi" hidden>AI 요약</span></div></div>
+          <div class="card-date" id="filingsDate"></div>
+          <ol class="fil" id="filingsList"></ol>
+          <p class="pfoot">코스피 시가총액 상위 50종목 · 최근 7일 · DART</p>
+        </section>
       </div>
 
       <!-- 가운데 열: 브리핑 · 공포탐욕지수 · 반도체 · 관심 · 해외 핵심 기사 · 핵심 이슈 -->
@@ -264,6 +273,7 @@
             <p class="source-language muted small" id="briefLanguage" lang="en">Briefing in Korean</p>
             <ol class="lines" id="lines" lang="ko"></ol>
             <div id="briefBasis"></div>
+            <div id="macroNote"></div>
             <div class="us" id="usBox" hidden>
               <div class="us-h"><b>미국장</b><span class="chip" id="usWhen"></span></div>
               <div class="us-idx" id="usIdx"></div>
@@ -346,12 +356,6 @@
         </section>
 
         <!-- 주요 공시: 시가총액 상위 회사의 큰 공시(DART)를 AI가 한 줄로 -->
-        <section class="panel o17" id="filings" aria-labelledby="filingsT" hidden>
-          <div class="ph"><h2 id="filingsT" data-icon="file">주요 공시</h2><div class="act"><span class="chip" id="filingsAi" hidden>AI 요약</span></div></div>
-          <div class="card-date" id="filingsDate"></div>
-          <ol class="fil" id="filingsList"></ol>
-          <p class="pfoot">코스피 시가총액 상위 50종목 · 최근 7일 · DART</p>
-        </section>
 
         <!-- 밸류업·코리아 디스카운트: 상위 50 PER·PBR·배당 + 최근 주주환원 공시(자사주·배당·밸류업) -->
         <section class="panel o18" id="valueup" aria-labelledby="valueupT" hidden>
@@ -466,7 +470,7 @@
 <nav class="tabbar" aria-label="탭">
   <a href="#brief" data-icon="thermo" data-for="brief korea koreaMore fg semi">브리핑</a>
   <a href="#watch" data-icon="star" data-for="watch">관심</a>
-  <a href="#market" data-icon="chart" data-for="market heat flows marketCredit shorts etf foreign overnight valueup themes">시장</a>
+  <a href="#market" data-icon="chart" data-for="market heat flows marketCredit shorts etf foreign filings overnight valueup themes">시장</a>
   <a href="#rates" data-icon="percent" data-for="rates prices apt signals">생활</a>
   <a href="#world" data-icon="news" data-for="world news cal filings krnews">뉴스</a>
 </nav>

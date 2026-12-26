@@ -311,9 +311,11 @@
     if (!data || newsLoading || (news && !force)) return;
     newsLoading = true;
     const lang = language;
+    const url = `${API}api/portfolio/news?codes=${encodeURIComponent(data.holdings.map((x) => x.code).join(","))}&lang=${lang}`;
     try {
-      const r = await getJSON(`${API}api/portfolio/news?codes=${encodeURIComponent(data.holdings.map((x) => x.code).join(","))}&lang=${lang}`, { cache: "no-store" }, 15000);
+      const r = await getJSON(url, { cache: "no-store" }, 15000);
       news = r.ok ? { ...r.data, lang } : { items: [], error: true, lang };
+      if (r.ok) keepJSON(url, news);
     } catch (_) { news = { items: [], error: true, lang }; }
     newsLoading = false;
     if (news.lang !== language) { news = null; loadNews(); return; }  // 받는 사이 언어를 바꿨으면 그 언어로 다시
@@ -346,14 +348,30 @@
   }
 
   // ---------- 불러오기
+  // 아래 메뉴로 다른 페이지에 갔다 돌아오면 이 탭에서 막 계산한 결과·소식부터 보여 주고(keptJSON), 새로 받아 다시 그린다
   async function load() {
     failed = "";
+    const body = isMine ? JSON.stringify({ lots: mine.lots.map(({ code, shares: s, price, date }) => ({ code, shares: s, price, date })) }) : null;
+    const key = isMine ? `pf-track:${body}` : "pf-demo-full";
+    if (!data) {
+      const kept = keptJSON(key);
+      if (kept?.history?.dates?.length) {
+        data = kept;
+        const keptNews = keptJSON(`${API}api/portfolio/news?codes=${encodeURIComponent(data.holdings.map((x) => x.code).join(","))}&lang=${language}`);
+        if (keptNews) news = keptNews;
+        paint();
+      }
+    }
     try {
       const r = isMine
-        ? await getJSON(`${API}api/portfolio/track`, { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
-          body: JSON.stringify({ lots: mine.lots.map(({ code, shares: s, price, date }) => ({ code, shares: s, price, date })) }) }, 30000)
+        ? await getJSON(`${API}api/portfolio/track`, { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", body }, 30000)
         : await getJSON(`${API}api/portfolio/demo?full=1`, { cache: "no-store" }, 30000);
-      if (r.ok && r.data?.history?.dates?.length) { data = r.data; news = null; }
+      if (r.ok && r.data?.history?.dates?.length) {
+        // 종목이 같으면 보이던 소식은 그대로 두고 뒤에서 새로 받는다(깜빡이지 않게)
+        const codes = (d) => d.holdings.map((x) => x.code).join(",");
+        if (!data || !news || codes(data) !== codes(r.data)) news = null;
+        data = r.data; keepJSON(key, r.data);
+      }
       else failed = r.status === 422 ? "missing" : r.status === 429 ? "busy" : "failed";
     } catch (_) { failed = "failed"; }
     paint();

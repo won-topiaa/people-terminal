@@ -29,7 +29,7 @@ log = logging.getLogger("terminal.groups")
 PATH = S.CACHE / "groups.json"
 EVERY = timedelta(days=7)
 RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
-_RETRY = S.RetryOnce()  # 실패하면 10분 뒤 한 번만 다시
+_RETRY = S.RetryOnFail()  # 실패하면 받을 때까지 10분마다 다시(받으면 원래 주기)
 
 GROUPS = [  # (id, 한국어, 영어, 계열사 종목 코드 — 지배 구조 위쪽부터)
     ("samsung", "삼성", "Samsung", ["028260", "032830", "005930", "006400", "207940", "009150", "000810", "010140", "018260"]),

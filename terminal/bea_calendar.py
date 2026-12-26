@@ -20,7 +20,7 @@ _loaded = False
 _running = False
 _tried: datetime | None = None
 _failed = False
-_RETRY = S.RetryOnce()  # 실패하면 10분 뒤 한 번만 다시(그것도 실패하면 하루 뒤)
+_RETRY = S.RetryOnFail()  # 실패하면 받을 때까지 10분마다 다시(받으면 하루 주기)
 
 
 def parse(text: str) -> list[dict]:

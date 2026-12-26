@@ -45,6 +45,10 @@ BLS_CPI, BLS_CORE = "CUUR0000SA0", "CUUR0000SA0L1E"  # 도시 소비자물가(�
 FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv"
 FRED_PRICES = {BLS_CPI: "CPIAUCNS", BLS_CORE: "CPILFENS"}
 BROAD_DOLLAR = "DTWEXBGS"  # 연준 무역가중 광의 달러지수(재화·서비스)
+# FRED가 막히면 같은 지수를 연준 H.10 자료 내려받기에서(광의·주요국·OITP 달러지수 묶음, 최근 30일, 열 JRXWTFB_N.B)
+H10_DOLLAR = ("https://www.federalreserve.gov/datadownload/Output.aspx?rel=H10&series=122e3bcb627e8e53f1bf72a1a09cfb81"
+              "&lastobs=30&from=&to=&filetype=csv&label=include&layout=seriescolumn")
+H10_BROAD = "JRXWTFB_N.B"
 # GCE 서버에서 FRED CSV는 크롬 흉내 UA면 응답이 멈추고 우리 이름 UA면 바로 온다
 FRED_UA = "workers-terminal/1.0 (+https://workersterminal.com)"
 
@@ -164,29 +168,69 @@ def fed_from_rows(rows: list[dict]) -> dict:
 
 
 def fed(today: date) -> dict:
+    """미국 기준금리 목표 범위: 뉴욕 연준 EFFR 표 → FRED의 목표 범위 하단·상단(DFEDTARL·DFEDTARU, 같은 값)."""
+    return S.via("미국 기준금리", [("nyfed", lambda: _fed_nyfed(today)), ("fred", lambda: _fed_fred(today))])
+
+
+def _fed_fred(today: date) -> dict:
+    start = (today - timedelta(days=3 * 365)).isoformat()
+    rows = []
+    for row in csv.DictReader(io.StringIO(S.fred_csv("DFEDTARL,DFEDTARU", start, today.isoformat()).lstrip("\ufeff"))):
+        try:
+            day, low, high = row["observation_date"], float(row["DFEDTARL"]), float(row["DFEDTARU"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if day >= start:  # 날짜 없이 받으면 전체 기간이 온다
+            rows.append({"effectiveDate": day, "targetRateFrom": low, "targetRateTo": high})
+    if len(rows) < 2:
+        raise ValueError("FRED 목표 범위 자료가 부족합니다")
+    return fed_from_rows(rows)
+
+
+def _fed_nyfed(today: date) -> dict:
     r = S._S.get(NYFED, params={"startDate": (today - timedelta(days=3 * 365)).isoformat(), "endDate": today.isoformat()}, timeout=20)
     r.raise_for_status()
     return fed_from_rows(r.json()["refRates"])
 
 
 def pmms_from_csv(text: str) -> dict:
-    """프레디맥 PMMS 표(date=월/일/연, pmms30=30년 고정) → 마지막 주 값과 한 주 전보다."""
+    """프레디맥 PMMS 표(date=월/일/연, pmms30=30년 고정) → 마지막 주 값과 한 주 전보다.
+    2022-11 뒤 행부터 칸이 따옴표로 싸여 온다("12/17/2026","7.15"). 예전엔 줄을 쉼표로만 갈라 따옴표 행을 다 버려서
+    2022-11-10 값이 계속 '최신'으로 나갔다 → csv로 읽고, 날짜순으로 정렬한다."""
     rows = []
-    for line in text.strip().splitlines()[1:]:
-        c = line.split(",")
+    for c in list(csv.reader(io.StringIO(text.lstrip("\ufeff").strip())))[1:]:
         try:  # 빈 칸·설명 줄 같은 이상한 줄 하나로 전체를 못 읽지 않게
-            m, d, y = (int(x) for x in c[0].split("/"))
-            rows.append((f"{y:04d}-{m:02d}-{d:02d}", float(c[1])))
+            m, d, y = (int(x) for x in c[0].strip().split("/"))
+            rows.append((date(y, m, d).isoformat(), float(c[1])))
         except (ValueError, IndexError):
             continue
+    rows.sort()
+    if len(rows) < 2:
+        raise ValueError("PMMS 자료가 부족합니다")
     (d1, v1), (_, v0) = rows[-1], rows[-2]
     return {"key": "us_mortgage", "name": "30년 주담대", "value": v1, "change": round(v1 - v0, 2), "as_of": d1}
 
 
 def us_mortgage() -> dict:
+    """미국 30년 주담대: 프레디맥 PMMS → FRED MORTGAGE30US(프레디맥이 FRED에 올리는 같은 계열)."""
+    return S.via("미국 주담대", [("freddiemac", _us_mortgage_pmms), ("fred", _us_mortgage_fred)])
+
+
+def _us_mortgage_pmms() -> dict:
     r = S._S.get(PMMS, timeout=20)
     r.raise_for_status()
     return pmms_from_csv(r.text)
+
+
+def _us_mortgage_fred() -> dict:
+    start = (date.today() - timedelta(days=120)).isoformat()
+    rows = sorted((d, float(v)) for d, v in _dated_values(
+        csv.DictReader(io.StringIO(S.fred_csv("MORTGAGE30US", start).lstrip("\ufeff"))), "observation_date", "MORTGAGE30US")
+        if d >= start)
+    if len(rows) < 2:
+        raise ValueError("FRED 주담대 자료가 부족합니다")
+    (d1, v1), (_, v0) = rows[-1], rows[-2]
+    return {"key": "us_mortgage", "name": "30년 주담대", "value": v1, "change": round(v1 - v0, 2), "as_of": d1}
 
 
 def bls_series(data: list[dict]) -> list[tuple[str, float]]:
@@ -220,11 +264,9 @@ def _us_prices_pack(series: dict[str, list[tuple[str, float]]], source: str) -> 
 
 def fred_us_prices(today: date) -> dict:
     first = date(today.year - 2, 1, 1)
-    r = S._S.get(FRED_CSV, params={"id": ",".join(FRED_PRICES.values()), "cosd": first.isoformat(), "coed": today.isoformat()},
-                 headers={"User-Agent": FRED_UA}, timeout=20)
-    r.raise_for_status()
+    text = S.fred_csv(",".join(FRED_PRICES.values()), first.isoformat(), today.isoformat())
     series: dict[str, list[tuple[str, float]]] = {sid: [] for sid in FRED_PRICES}
-    for row in csv.DictReader(io.StringIO(r.text.lstrip("\ufeff"))):
+    for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))):
         try:
             day = date.fromisoformat(row.get("observation_date", ""))
         except (TypeError, ValueError):
@@ -280,15 +322,35 @@ def us_prices_kept(today: date) -> dict:
 
 def broad_dollar_from_csv(text: str) -> dict:
     """FRED CSV의 광의 달러지수를 날짜순으로 정리하고 최근 30거래일 값을 돌려준다."""
+    return _broad_pack(_dated_values(csv.DictReader(io.StringIO(text.lstrip("\ufeff"))), "observation_date", BROAD_DOLLAR),
+                       "미 연방준비제도(FRED)")
+
+
+def broad_dollar_from_h10(text: str) -> dict:
+    """연준 H.10 자료 내려받기 CSV(설명 줄 몇 개 뒤 'Time Period' 머리줄)에서 광의 달러지수. 휴일 값은 'ND'."""
+    lines = text.lstrip("\ufeff").splitlines()
+    head = next((i for i, line in enumerate(lines) if line.startswith('"Time Period"')), None)
+    if head is None:
+        raise ValueError("H.10 CSV 머리줄이 없습니다")
+    return _broad_pack(_dated_values(csv.DictReader(io.StringIO("\n".join(lines[head:]))), "Time Period", H10_BROAD),
+                       "미 연방준비제도(H.10)")
+
+
+def _dated_values(rows, day_col: str, value_col: str) -> list[tuple[str, float]]:
     series = []
-    for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))):
-        day, raw = row.get("observation_date", ""), row.get(BROAD_DOLLAR, "")
+    for row in rows:
+        day, raw = row.get(day_col, ""), row.get(value_col, "")
         try:
             date.fromisoformat(day)
             value = float(raw)
         except (TypeError, ValueError):
             continue
-        series.append((day, value))
+        if math.isfinite(value):
+            series.append((day, value))
+    return series
+
+
+def _broad_pack(series: list[tuple[str, float]], source: str) -> dict:
     series.sort()
     if len(series) < 2:
         raise ValueError("FRED 광의 달러지수 자료가 부족합니다")
@@ -299,15 +361,19 @@ def broad_dollar_from_csv(text: str) -> dict:
     return {"key": "usd_broad", "name": "미 연준 광의 달러지수", "value": round(value, 3),
             "change": round(value - prev, 3), "change_pct": round((value / prev - 1) * 100, 2),
             "as_of": day, "spark": [v for _, v in recent], "days": [d for d, _ in recent],
-            "url": f"https://fred.stlouisfed.org/series/{BROAD_DOLLAR}", "source": "미 연방준비제도(FRED)"}
+            "url": f"https://fred.stlouisfed.org/series/{BROAD_DOLLAR}", "source": source}
 
 
 def broad_dollar(today: date) -> dict:
+    """FRED(막히면 날짜 없이·한 번 더) → 그래도 안 되면 같은 지수의 원 발표처인 연준 H.10."""
     start = today - timedelta(days=60)
-    r = S._S.get(FRED_CSV, params={"id": BROAD_DOLLAR, "cosd": start.isoformat(), "coed": today.isoformat()},
-                 headers={"User-Agent": FRED_UA}, timeout=20)
+    try:
+        return broad_dollar_from_csv(S.fred_csv(BROAD_DOLLAR, start.isoformat(), today.isoformat()))
+    except (requests.RequestException, ValueError) as e:
+        log.warning("FRED 광의 달러지수 실패(%s): 연준 H.10에서 받습니다", type(e).__name__)
+    r = S._S.get(H10_DOLLAR, headers={"User-Agent": FRED_UA}, timeout=20)
     r.raise_for_status()
-    return broad_dollar_from_csv(r.text)
+    return broad_dollar_from_h10(r.text)
 
 
 def semiconductor_exports(today: date) -> dict | None:
@@ -366,10 +432,10 @@ def fx() -> list[dict]:
 
 # ---------------------------------------------------------------- 한 묶음
 
-def retry_after(ttl: float, fails: int = 1) -> float:
-    """못 받았을 때 다시 가기까지(초): 실패하면 10분(주기가 더 짧으면 주기) 뒤 한 번만 다시,
-    그것도 실패하면 원래 주기(BLS처럼 하루 한도가 있는 곳을 10분마다 두드리지 않게). 성공하면 원래 주기."""
-    return min(ttl, 600.0) if fails % 2 == 1 else ttl
+def retry_after(ttl: float) -> float:
+    """못 받았을 때 다시 가기까지(초): 받을 때까지 10분마다(주기가 더 짧으면 주기). 받으면 원래 주기(ttl).
+    BLS(키 없는 v1, 하루 25번)도 같다: 한도가 찬 동안은 다시 받기도 실패하고, 풀린 뒤 첫 성공에서 6시간 주기로 돌아간다."""
+    return min(ttl, 600.0)
 
 
 def stamps() -> dict[str, float]:
@@ -383,7 +449,7 @@ def collect(today: date) -> dict:
     def safe(label: str, ttl: float, fn, fallback=None):
         now = time.time()
         fail = _FAILED.get(label)
-        if fail and now - fail[0] < retry_after(ttl, fail[2]):
+        if fail and now - fail[0] < retry_after(ttl):
             errors.append(f"{label}: {fail[1]}")
             return _CACHE.peek(label) or (fallback and fallback())
         try:

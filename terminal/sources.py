@@ -44,23 +44,115 @@ _S.headers["User-Agent"] = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 )
-_S.mount(COINBASE + "/", HTTPAdapter(max_retries=Retry(
-    total=2, connect=2, read=2, status=0, other=0,
-    allowed_methods=frozenset({"GET"}), backoff_factor=0.3,
-)))
+KRAKEN = "https://api.kraken.com/0/public"
+# 코인 시세: 연결 오류뿐 아니라 잠깐 막힌 응답(429·5xx)도 0.5초·1초 쉬고 두 번 더. 1분 수집을 붙잡지 않게
+# 서버의 Retry-After(점검 중이면 길다)는 따르지 않고, 다 실패하면 마지막 응답 그대로(HTTPError로 이유가 남게)
+_COIN_RETRY = Retry(total=2, connect=2, read=2, status=2, other=0, status_forcelist=frozenset({429, 500, 502, 503, 504}),
+                    allowed_methods=frozenset({"GET"}), backoff_factor=0.5, respect_retry_after_header=False, raise_on_status=False)
+for _base in (COINBASE, KRAKEN):
+    _S.mount(_base + "/", HTTPAdapter(max_retries=_COIN_RETRY))
 
 RETRY = timedelta(minutes=10)
 
+# ---------------------------------------------------------------- 중간 인증서가 빠진 사이트(AIA)
+# 어떤 사이트(2026-12 KED Global)는 인증서를 보낼 때 중간 인증서를 빼먹는다. 브라우저·맥 curl은 시스템에 둔 것이나
+# 인증서에 적힌 주소(AIA caIssuers)에서 받아 채우지만, requests(certifi)는 'unable to get local issuer certificate'로 끊는다.
+# 그럴 때만 그 주소에서 중간 인증서를 받아, certifi의 최상위 인증서가 직접 서명한 것인지 확인하고, 맞으면 certifi에 더한
+# 묶음으로 다시 연결한다. 검증은 끄지 않는다(받은 중간 인증서가 가짜면 서명 확인에서 떨어지고 원래 오류가 그대로 난다)
+_AIA: dict[str, str | None] = {}  # 호스트 → 묶음 파일(못 만들었으면 None: 다음 갱신에 다시)
+_AIA_LOCK = threading.Lock()
 
-class RetryOnce:
-    """수집이 실패하면 RETRY(10분) 뒤 한 번만 다시 받는다. 그 재시도도 실패하면 원래 주기를 기다리고
-    (외부 서버를 10분마다 두드리지 않게), 성공하면 원래 주기로 돌아간다. 원래 주기의 시도가 또 실패하면
-    다시 10분 뒤 한 번 — 주기마다 재시도는 많아야 한 번.
+
+def _missing_issuer(e: Exception) -> bool:
+    return isinstance(e, requests.exceptions.SSLError) and "unable to get local issuer certificate" in str(e)
+
+
+def _aia_bundle(host: str, port: int = 443) -> str | None:
+    import ssl
+    import tempfile
+    import warnings
+
+    import certifi
+    from cryptography import x509
+    from cryptography.x509.oid import AuthorityInformationAccessOID
+
+    leaf = x509.load_pem_x509_certificate(ssl.get_server_certificate((host, port), timeout=10).encode())  # 아직 믿지 않는 사본
+    try:
+        aia = leaf.extensions.get_extension_for_class(x509.AuthorityInformationAccess).value
+    except x509.ExtensionNotFound:
+        return None
+    with warnings.catch_warnings():  # certifi의 오래된 최상위 몇 개가 내는 일련번호 경고(검증과 무관)
+        warnings.simplefilter("ignore")
+        roots = x509.load_pem_x509_certificates(Path(certifi.where()).read_bytes())
+    for d in aia:
+        if d.access_method != AuthorityInformationAccessOID.CA_ISSUERS:
+            continue
+        url = d.access_location.value
+        if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+            continue
+        r = requests.get(url, timeout=10)
+        r.raise_for_status()
+        body = r.content
+        try:
+            mid = x509.load_der_x509_certificate(body)
+        except ValueError:
+            mid = x509.load_pem_x509_certificate(body)
+        try:
+            ca = mid.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
+        except x509.ExtensionNotFound:
+            ca = False
+        if not ca or mid.subject != leaf.issuer:
+            continue
+        leaf.verify_directly_issued_by(mid)  # 사이트 인증서를 정말 이 중간 인증서가 서명했는지
+        for root in roots:
+            if root.subject != mid.issuer:
+                continue
+            try:
+                mid.verify_directly_issued_by(root)  # 중간 인증서는 certifi가 믿는 최상위가 서명한 것이어야
+            except Exception:
+                continue
+            from cryptography.hazmat.primitives.serialization import Encoding
+            fd, path = tempfile.mkstemp(prefix=f"pt-aia-{host}-", suffix=".pem")
+            with os.fdopen(fd, "wb") as f:
+                f.write(Path(certifi.where()).read_bytes() + b"\n" + mid.public_bytes(Encoding.PEM))
+            log.info("%s: 중간 인증서를 AIA에서 받아 채움(%s)", host, mid.subject.rfc4514_string())
+            return path
+    return None
+
+
+def get_tls(url: str, **kw) -> requests.Response:
+    """_S.get과 같고, 사이트가 중간 인증서를 빼먹어 검증이 끊기면 AIA로 채워 한 번 더(검증은 그대로)."""
+    host = urllib.parse.urlsplit(url).hostname or ""
+    with _AIA_LOCK:
+        bundle = _AIA.get(host)
+    if bundle:
+        return _S.get(url, verify=bundle, **kw)
+    try:
+        return _S.get(url, **kw)
+    except requests.exceptions.SSLError as e:
+        if not _missing_issuer(e):
+            raise
+        try:
+            bundle = _aia_bundle(host, urllib.parse.urlsplit(url).port or 443)
+        except Exception as aia_err:
+            log.warning("%s: AIA 중간 인증서 받기 실패: %s", host, type(aia_err).__name__)
+            bundle = None
+        if not bundle:
+            raise
+        with _AIA_LOCK:
+            _AIA[host] = bundle
+        return _S.get(url, verify=bundle, **kw)
+
+
+
+class RetryOnFail:
+    """수집이 실패하면 RETRY(10분, 원래 주기가 더 짧으면 그 주기) 뒤 다시 받고, 또 실패하면 또 10분 뒤 — 받을 때까지.
+    받으면 원래 주기(30분·6시간·하루·일주일 …)로 돌아간다.
 
     - record(failed): 시도가 끝날 때마다 부른다(오류가 하나라도 남았거나 예외가 났으면 True).
-    - gap(every): 마지막 시도 뒤 다음 시도까지 최소 간격(재시도 차례면 RETRY, 재시도까지 실패했으면 every).
+    - gap(every): 마지막 시도 뒤 다음 시도까지 최소 간격(늘 min(RETRY, every): 같은 곳을 그보다 자주 두드리지 않게).
     - wait(every, failed): 저장된 자료 시각 기준 다음 갱신까지. failed는 저장된 자료에 오류가 있는지
-      (서버를 다시 켜 실패 횟수를 잊었을 때도 오류가 남아 있으면 한 번은 10분 뒤 다시 본다).
+      (서버를 다시 켜 실패 횟수를 잊었어도 오류가 남아 있으면 10분 뒤 다시 본다).
     """
 
     def __init__(self):
@@ -69,14 +161,46 @@ class RetryOnce:
     def record(self, failed: bool) -> None:
         self.fails = self.fails + 1 if failed else 0
 
-    def _retry_next(self) -> bool:
-        return self.fails == 0 or self.fails % 2 == 1  # 짝수 번째 연속 실패 = 방금 그 재시도가 실패
-
     def gap(self, every):
-        return min(RETRY, every) if self._retry_next() else every
+        return min(RETRY, every)
 
     def wait(self, every, failed: bool):
-        return min(RETRY, every) if failed and self._retry_next() else every
+        return min(RETRY, every) if failed else every
+
+
+# ---------------------------------------------------------------- 여러 경로(주 경로 → 예비 경로)
+# 한 곳에만 기대면 그곳이 막힐 때 데이터가 끊긴다. 같은 데이터를 주는 경로를 여럿 두고 앞에서부터 받는다.
+# 실패한 경로는 PATH_REST(5분) 쉬어 1분 갱신이 매번 그 타임아웃을 기다리지 않게 하고, 쉬는 동안엔 다음 경로로.
+# 5분이 지나면 다시 주 경로부터(주 경로가 살아나면 바로 돌아온다). 쉬는 경로만 남으면 그래도 다 시도한다.
+PATH_REST = 5 * 60
+_PATH_DOWN: dict[str, float] = {}
+VIA: dict[str, str] = {}  # 데이터 → 지금 예비 경로로 받는 중이면 그 경로 이름(주 경로면 없음). /api/health
+
+
+def via(label: str, paths: list):
+    """paths = [(경로 이름, 인자 없는 함수), …], 맨 앞이 주 경로. 처음 성공한 값을 돌려준다.
+    모두 실패하면 주 경로의 오류(시도했으면)를 그대로 올린다(화면의 '못 읽은 출처' 이름이 바뀌지 않게)."""
+    now = time.time()
+    ready = [p for p in paths if now >= _PATH_DOWN.get(f"{label}|{p[0]}", 0)] or list(paths)
+    first: Exception | None = None
+    for name, fn in ready:
+        try:
+            value = fn()
+        except Exception as e:
+            _PATH_DOWN[f"{label}|{name}"] = time.time() + PATH_REST
+            if first is None or name == paths[0][0]:
+                first = e
+            log.info("%s: %s 경로 실패(%s)", label, name, type(e).__name__)
+            continue
+        _PATH_DOWN.pop(f"{label}|{name}", None)
+        if name == paths[0][0]:
+            if VIA.pop(label, None):
+                log.info("%s: 주 경로(%s)로 돌아옴", label, name)
+        elif VIA.get(label) != name:
+            VIA[label] = name
+            log.warning("%s: 주 경로(%s) 대신 %s에서 받음", label, paths[0][0], name)
+        return value
+    raise first if first is not None else RuntimeError(f"{label}: 경로 없음")
 
 
 GNEWS_PAUSE = 15 * 60
@@ -188,8 +312,8 @@ def now_kst() -> datetime:
     return datetime.now(KST)
 
 
-def _json(url: str):
-    r = _S.get(url, timeout=10)
+def _json(url: str, headers: dict | None = None):
+    r = _S.get(url, timeout=10, headers=headers)
     r.raise_for_status()
     return r.json()
 
@@ -256,8 +380,94 @@ def _quote(key, name, value, change, pct, as_of, status, spark, *, unit="", url=
 
 # ---------------------------------------------------------------- 지수
 
+POLL_INDEX = "https://polling.finance.naver.com/api/realtime/domestic/index/"
+# 같은 상품의 야후 기호(예비 경로). 값은 같은 지수·같은 상품, 시각은 야후가 준 거래 시각 그대로
+YAHOO = {"KOSPI": "^KS11", "KOSDAQ": "^KQ11", ".INX": "^GSPC", ".IXIC": "^IXIC", ".DJI": "^DJI", ".VIX": "^VIX",
+         "FX_USDKRW": "KRW=X", "US10YT=RR": "^TNX", "CLcv1": "CL=F",
+         "FX_JPYKRW": "JPYKRW=X", "FX_EURKRW": "EURKRW=X"}  # 위안(CNYKRW=X)은 야후에 값이 없다
+YAHOO_SCALE = {"FX_JPYKRW": 100}  # 네이버 엔화는 100엔당 원, 야후는 1엔당
+# 야후에 원화 직접 시세가 없는 통화: 두 달러 시세로 교차 환율(원/달러 ÷ 위안/달러 = 원/위안)
+YAHOO_CROSS = {"FX_CNYKRW": ("KRW=X", "CNY=X")}
+# FRED 일별 계열(마지막 예비 경로, 하루 이틀 늦다)
+FRED_IDS = {"FX_USDKRW": "DEXKOUS", "US10YT=RR": "DGS10", "CLcv1": "DCOILWTICO", "US2YT=RR": "DGS2"}
+
+
 def kr_index(code: str, name: str) -> dict:
-    """코스피·코스닥."""
+    """코스피·코스닥: 네이버 → 네이버 실시간(polling, 다른 서버) → 야후."""
+    return via(f"지수 {code}", [("naver", lambda: _kr_index_naver(code, name)),
+                                ("naver-polling", lambda: _kr_index_polling(code, name)),
+                                ("yahoo", lambda: _yahoo_quote(code, code, name))])
+
+
+def _kr_index_polling(code: str, name: str) -> dict:
+    b = (_json(POLL_INDEX + code).get("datas") or [None])[0]
+    if not b:
+        raise ValueError("polling 빈 응답")
+    v = num(b.get("closePriceRaw") or b.get("closePrice"))
+    if v is None:
+        raise ValueError("polling 값 없음")
+    as_of = b.get("localTradedAt", "")
+    try:
+        h = _yahoo_daily(YAHOO[code])["history"]  # 30일선만 야후에서(없어도 값은 보인다)
+    except Exception:
+        h = []
+    spark, days = _spark_days(h, v, as_of[:10])
+    d = b.get("compareToPreviousPrice")
+    return _quote(code, name, v, _signed(num(b.get("compareToPreviousClosePriceRaw") or b.get("compareToPreviousClosePrice")), d),
+                  _signed(num(b.get("fluctuationsRatioRaw") or b.get("fluctuationsRatio")), d), as_of, b.get("marketStatus"),
+                  spark, url=f"https://m.stock.naver.com/domestic/index/{code}/total", days=days)
+
+
+def _yahoo_quote(code: str, key: str, name: str, unit: str = "", note: str = "") -> dict:
+    """야후 한 묶음으로 만든 시세(현재가·전일 대비·30일선·장 상태)."""
+    sym = YAHOO[code]
+    y = _yahoo_daily(sym, ttl=55)
+    k = YAHOO_SCALE.get(code, 1)
+    if k != 1:
+        y = {**y, "value": round(y["value"] * k, 4), "prev": round(y["prev"] * k, 4) if y["prev"] else None,
+             "history": [{**h, "closePrice": round(float(h["closePrice"]) * k, 4)} for h in y["history"]]}
+    v, prev = y["value"], y["prev"]
+    change = round(v - prev, 4) if prev else None
+    pct = round(change / prev * 100, 2) if change is not None else None
+    spark, days = _spark_days(y["history"], v, y["day"])
+    q = _quote(key, name, v, change, pct, y["as_of"], y["status"], spark, unit=unit,
+               url=f"https://finance.yahoo.com/quote/{urllib.parse.quote(sym)}", note=note, days=days)
+    q["source"] = "Yahoo Finance"
+    return q
+
+
+def _yahoo_cross(code: str, key: str, name: str, unit: str = "") -> dict:
+    num_sym, den_sym = YAHOO_CROSS[code]
+    a, b = _yahoo_daily(num_sym, ttl=55), _yahoo_daily(den_sym, ttl=55)
+    bh = {h["localTradedAt"]: float(h["closePrice"]) for h in b["history"]}
+    hist = [{"localTradedAt": h["localTradedAt"], "closePrice": round(float(h["closePrice"]) / bh[h["localTradedAt"]], 4)}
+            for h in a["history"] if bh.get(h["localTradedAt"])]
+    v = round(a["value"] / b["value"], 4)
+    prev = round(a["prev"] / b["prev"], 4) if a["prev"] and b["prev"] else None
+    change = round(v - prev, 4) if prev else None
+    spark, days = _spark_days(hist, v, a["day"])
+    q = _quote(key, name, v, change, round(change / prev * 100, 2) if change is not None else None, a["as_of"], a["status"],
+               spark, unit=unit, url="https://finance.yahoo.com/quote/CNYKRW%3DX", note="", days=days)
+    q["source"] = "Yahoo Finance(교차 환율)"
+    return q
+
+
+def _fred_quote(code: str, key: str, name: str, unit: str = "") -> dict:
+    """FRED 일별 마지막 두 값(하루 이틀 늦다). 날짜만 있어 장 상태는 CLOSE."""
+    series = FRED_IDS[code]
+    h = _fred_daily(series)  # 최근 → 과거
+    v, prev = num(h[0]["closePrice"]), num(h[1]["closePrice"])
+    if v is None or prev is None:
+        raise ValueError("FRED 값 없음")
+    change = round(v - prev, 4)
+    spark, days = _spark_days(h, v, h[0]["localTradedAt"])
+    q = _quote(key, name, v, change, round(change / prev * 100, 2) if prev else None, h[0]["localTradedAt"], "CLOSE",
+               spark, unit=unit, url=f"https://fred.stlouisfed.org/series/{series}", delay="FRED", days=days)
+    q["source"] = "FRED"
+    return q
+
+
+def _kr_index_naver(code: str, name: str) -> dict:
     b = _json(f"{NAVER_M}/api/index/{code}/basic")
     h = _history(f"{NAVER_M}/api/index/{code}/price?pageSize=30&page=1")
     d = b.get("compareToPreviousPrice")
@@ -270,7 +480,12 @@ def kr_index(code: str, name: str) -> dict:
 
 
 def world_index(code: str, name: str, note: str = "") -> dict:
-    """S&P 500(.INX) · 나스닥(.IXIC) · VIX(.VIX)."""
+    """S&P 500(.INX) · 나스닥(.IXIC) · 다우(.DJI) · VIX(.VIX): 네이버 → 야후."""
+    return via(f"지수 {code}", [("naver", lambda: _world_index_naver(code, name, note)),
+                                ("yahoo", lambda: _yahoo_quote(code, code, name, note=note))])
+
+
+def _world_index_naver(code: str, name: str, note: str = "") -> dict:
     b = _json(f"{NAVER_API}/index/{code}/basic")
     h = _history(f"{NAVER_API}/index/{code}/price?page=1&pageSize=30")
     v = num(b.get("closePriceRaw") or b.get("closePrice"))
@@ -287,11 +502,50 @@ YAHOO_CHART = "https://query1.finance.yahoo.com/v8/finance/chart"
 FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv"
 FRED_UA = "workers-terminal/1.0 (+https://workersterminal.com)"  # GCE에서 FRED는 크롬 흉내 UA면 멈춘다(life.py)
 BACKUP = {"CLcv1": {"yahoo": "CL=F", "fred": "DCOILWTICO"}}
+FRED_RETRY_WAIT = 2.0  # 막힌 뒤 마지막으로 한 번 더 묻기 전 쉬는 초
+# FRED와 같은 곳(세인트루이스 연은)의 과거 판(빈티지) 보관소. 같은 계열·같은 최신 값을 주고, FRED가 막힌
+# 2026-12-19에도 날짜 범위를 붙인 요청까지 받았다(맥·서버 모두). 열 이름에 판 날짜가 붙는다(DEXKOUS_20261218).
+ALFRED_CSV = "https://alfred.stlouisfed.org/graph/alfredgraph.csv"
+_VINTAGE = re.compile(r"^([A-Z0-9]+)_\d{8}$")
+
+
+def _plain_header(text: str) -> str:
+    """ALFRED 머리줄의 'ID_판날짜'를 FRED처럼 'ID'로."""
+    head, nl, rest = text.lstrip("\ufeff").partition("\n")
+    return ",".join(_VINTAGE.sub(r"\1", col.strip()) for col in head.split(",")) + nl + rest
+
+
+def fred_csv(ids: str, start: str | None = None, end: str | None = None, timeout: float = 20) -> str:
+    """FRED 그래프 CSV 본문. 2026-12-19부터 FRED(앞단 Akamai)가 날짜 범위(cosd·coed)를 붙인 요청을 403으로 막는다
+    (날짜 없이 물으면 주는 계열도 있지만 계열마다 다르다). 그래서
+    FRED 그대로 → ALFRED 그대로 → FRED 날짜 없이 → 2초 쉬고 ALFRED 한 번 더.
+    날짜 없이 받으면 전체 기간이 오니, 부르는 쪽이 늘 날짜를 다시 거른다."""
+    dated = {"id": ids, **({"cosd": start} if start else {}), **({"coed": end} if end else {})}
+    tries = [(FRED_CSV, dated), (ALFRED_CSV, dated)]
+    if start or end:
+        tries.append((FRED_CSV, {"id": ids}))
+    tries.append((ALFRED_CSV, dated))
+    last: Exception | None = None
+    for i, (url, params) in enumerate(tries):
+        if i == len(tries) - 1:
+            time.sleep(FRED_RETRY_WAIT)
+        try:
+            r = _S.get(url, params=params, headers={"User-Agent": FRED_UA}, timeout=timeout)
+            r.raise_for_status()
+            if "observation_date" not in r.text[:200]:
+                raise ValueError("FRED CSV가 아닌 응답")
+            if url == ALFRED_CSV:
+                log.info("FRED %s: ALFRED에서 받음", ids)
+            return _plain_header(r.text)
+        except (requests.RequestException, ValueError) as e:
+            last = e
+    log.info("FRED %s 실패(%d번): %s", ids, len(tries), type(last).__name__)
+    raise last
 _NAVER_BLOCKED: dict[str, float] = {}  # 이력이 막힌 상품 → 막힌 시각. 6시간은 네이버를 다시 두드리지 않는다
 NAVER_RETRY_AFTER = 6 * 3600
 
 
-def _yahoo_daily(symbol: str) -> dict:
+def _yahoo_daily(symbol: str, ttl: float = 5 * 60) -> dict:
     """야후 일봉 한 묶음 → 현재가·전일 대비·최근 30거래일(날짜는 거래소 시각 기준)."""
     def get():
         # 야후는 크롬 흉내 UA를 429로 막고 우리 이름 UA는 받는다(2026-12-18 확인). query1이 막히면 query2
@@ -321,21 +575,21 @@ def _yahoo_daily(symbol: str) -> dict:
         day = at.date().isoformat()
         past = [c for d, c in rows if d < day]
         prev = past[-1] if past else None
-        return {"value": v, "as_of": at.isoformat(), "day": day, "prev": prev,
+        reg = (m.get("currentTradingPeriod") or {}).get("regular") or {}
+        status = "OPEN" if reg.get("start") and reg.get("end") and reg["start"] <= time.time() < reg["end"] else "CLOSE"
+        return {"value": v, "as_of": at.isoformat(), "day": day, "prev": prev, "status": status,
                 "history": [{"localTradedAt": d, "closePrice": c} for d, c in reversed(rows)]}
-    return _HISTORY.get(f"yahoo:{symbol}", 5 * 60, get)
+    return _HISTORY.get(f"yahoo:{symbol}", ttl, get)
 
 
 def _fred_daily(series: str) -> list:
     """FRED 일별 값(최근 → 과거). 30일선만 그린다(하루 이틀 늦게 올라온다)."""
     def get():
         start = (date.today() - timedelta(days=60)).isoformat()
-        r = _S.get(FRED_CSV, params={"id": series, "cosd": start}, headers={"User-Agent": FRED_UA}, timeout=15)
-        r.raise_for_status()
         rows = []
-        for line in r.text.splitlines()[1:]:
+        for line in fred_csv(series, start, timeout=15).splitlines()[1:]:
             d, _, v = line.partition(",")
-            if num(v) is not None:
+            if d >= start and num(v) is not None:  # 날짜 없이 받으면 전체 기간이 온다
                 rows.append({"localTradedAt": d, "closePrice": v})
         if len(rows) < 2:
             raise ValueError("FRED 값 없음")
@@ -389,7 +643,18 @@ def _market_backup(code: str, b: dict, key: str, name: str, unit: str, naver_err
 
 
 def market_index(category: str, code: str, key: str, name: str, unit: str) -> dict:
-    """환율(exchange) · 유가(energy) · 국채(bond)."""
+    """환율(exchange) · 유가(energy) · 국채(bond): 네이버 → 야후 → FRED(하루 이틀 늦음)."""
+    paths = [("naver", lambda: _market_index_naver(category, code, key, name, unit))]
+    if code in YAHOO:
+        paths.append(("yahoo", lambda: _yahoo_quote(code, key, name, unit)))
+    if code in YAHOO_CROSS:
+        paths.append(("yahoo-cross", lambda: _yahoo_cross(code, key, name, unit)))
+    if code in FRED_IDS:
+        paths.append(("fred", lambda: _fred_quote(code, key, name, unit)))
+    return via(f"시세 {code}", paths)
+
+
+def _market_index_naver(category: str, code: str, key: str, name: str, unit: str) -> dict:
     b = _json(f"{NAVER_M}/front-api/marketIndex/productDetail?category={category}&reutersCode={code}")["result"]
     blocked = _NAVER_BLOCKED.get(code)
     if blocked and time.time() - blocked < NAVER_RETRY_AFTER:
@@ -409,10 +674,20 @@ def market_index(category: str, code: str, key: str, name: str, unit: str) -> di
                   url=b.get("endUrl", "") or b.get("newPcUrl", ""), delay=b.get("delayTimeName", ""), days=days)
 
 
+BITHUMB = "https://api.bithumb.com/v1"  # 업비트와 같은 모양의 공개 API(티커·일봉)
+
+
 def bitcoin() -> dict:
-    """업비트 KRW-BTC. 등락은 업비트 기준(매일 오전 9시 KST 시작가 대비)."""
-    t = _json(f"{UPBIT}/ticker?markets=KRW-BTC")[0]
-    h = _history(f"{UPBIT}/candles/days?market=KRW-BTC&count=30")
+    """비트코인 원화: 업비트 → 빗썸(같은 KRW-BTC. 등락 기준 시각만 다르다: 업비트 오전 9시, 빗썸 자정)."""
+    return via("비트코인", [("upbit", lambda: _btc_krw(UPBIT, "https://upbit.com/exchange?code=CRIX.UPBIT.KRW-BTC",
+                                                       "업비트 원화 시세, 오전 9시 대비")),
+                           ("bithumb", lambda: _btc_krw(BITHUMB, "https://www.bithumb.com/react/trade/order/BTC-KRW",
+                                                        "빗썸 원화 시세, 자정 대비"))])
+
+
+def _btc_krw(base: str, url: str, note: str) -> dict:
+    t = _json(f"{base}/ticker?markets=KRW-BTC")[0]
+    h = _history(f"{base}/candles/days?market=KRW-BTC&count=30")
     v = num(t.get("trade_price"))
     spark = [num(c.get("trade_price")) for c in reversed(h) if num(c.get("trade_price")) is not None]
     if spark and v is not None:
@@ -422,13 +697,68 @@ def bitcoin() -> dict:
     pct = t.get("signed_change_rate")
     return _quote("btc", "비트코인", v, num(t.get("signed_change_price")),
                   round(pct * 100, 2) if pct is not None else None, as_of, "OPEN", spark[-30:],
-                  unit="원", url="https://upbit.com/exchange?code=CRIX.UPBIT.KRW-BTC",
-                  note="업비트 원화 시세, 오전 9시 대비")
+                  unit="원", url=url, note=note)
+
+
+COINBASE_PAUSE = 5 * 60  # 코인베이스가 못 주면(점검·503) 이만큼은 크라켄에서 받고 그 뒤 다시 코인베이스를 본다
+_COINBASE_DOWN = {"until": 0.0}
 
 
 def bitcoin_usd() -> dict:
+    """영어 화면용 BTC 달러 시세: 코인베이스 → 못 받으면 크라켄(같은 BTC/USD, 등락도 같은 0시 UTC 기준).
+    2026-12-20 코인베이스 거래소 API가 점검으로 503을 계속 줬다. 둘 다 안 되면 두 이유를 함께 올린다."""
+    errors = []
+    if time.time() >= _COINBASE_DOWN["until"]:
+        try:
+            out = bitcoin_usd_coinbase()
+            _COINBASE_DOWN["until"] = 0.0
+            return out
+        except Exception as e:  # 바로 크라켄으로. 잠깐 쉬었다 다시 본다
+            _COINBASE_DOWN["until"] = time.time() + COINBASE_PAUSE
+            errors.append(f"Coinbase {type(e).__name__}: {e}")
+            log.info("코인베이스 BTC-USD 실패(%s): 크라켄에서 받습니다", type(e).__name__)
+    try:
+        return bitcoin_usd_kraken()
+    except Exception as e:
+        errors.append(f"Kraken {type(e).__name__}: {e}")
+    raise RuntimeError(" · ".join(errors) if errors else "Coinbase 쉬는 중 · Kraken 실패")
+
+
+def _kraken(path: str):
+    d = _json(f"{KRAKEN}/{path}")
+    if not isinstance(d, dict) or d.get("error"):
+        raise ValueError(f"Kraken error {d.get('error') if isinstance(d, dict) else 'bad response'}")
+    r = d.get("result") or {}
+    key = next((k for k in r if k != "last"), None)
+    if key is None:
+        raise ValueError("Kraken empty result")
+    return r[key]
+
+
+def bitcoin_usd_kraken() -> dict:
+    """크라켄 XBT/USD. 등락은 오늘 0시(UTC) 시작가('o') 대비, 30일선은 일봉 종가 + 현재가. 시세 시각은 받은 시각."""
+    t = _kraken("Ticker?pair=XBTUSD")
+    v = num((t.get("c") or [None])[0])
+    if v is None:
+        raise ValueError("Kraken 값 없음")
+    base = num(t.get("o"))
+    rows = _HISTORY.get(f"{KRAKEN}/OHLC?pair=XBTUSD&interval=1440", HISTORY_TTL, lambda: _kraken("OHLC?pair=XBTUSD&interval=1440"))
+    now = datetime.now(timezone.utc)
+    start = int(datetime(now.year, now.month, now.day, tzinfo=timezone.utc).timestamp())
+    past = sorted((c for c in rows if isinstance(c, list) and len(c) >= 5 and isinstance(c[0], (int, float)) and c[0] < start),
+                  key=lambda c: c[0])
+    spark = [x for x in (num(c[4]) for c in past[-29:]) if x is not None] + [v]
+    change = v - base if base else None
+    return {"value": v, "change": round(change, 2) if change is not None else None,
+            "change_pct": round(change / base * 100, 2) if change is not None else None,
+            "as_of": now_kst().isoformat(timespec="seconds"), "spark": spark, "currency": "USD",
+            "url": "https://pro.kraken.com/app/trade/btc-usd", "note": "Kraken BTC/USD, change since 00:00 UTC"}
+
+
+def bitcoin_usd_coinbase() -> dict:
     """코인베이스 BTC-USD(영어 화면용 달러 시세). 등락은 오늘 0시(UTC) 일봉 시작가 대비."""
-    t = _json(f"{COINBASE}/ticker")
+    # 1분마다 묻는데 쉬던 연결을 다시 쓰면 코인베이스가 끊어, 매번 '연결 끊김 → 다시'가 기록됐다(10일에 1,400줄). 연결을 새로 연다
+    t = _json(f"{COINBASE}/ticker", headers={"Connection": "close"})
     candles = _history(f"{COINBASE}/candles?granularity=86400")
     rows = sorted((c for c in candles if isinstance(c, list) and len(c) >= 5), key=lambda c: c[0])
     v = num(t.get("price"))
@@ -452,7 +782,23 @@ def bitcoin_usd() -> dict:
 # ---------------------------------------------------------------- 수급·대장주
 
 def kr_flows(code: str) -> dict:
-    """투자자별 순매수(억 원)와 오른·내린 종목 수. 장중에는 잠정치다."""
+    """투자자별 순매수(억 원)와 오른·내린 종목 수. 장중에는 잠정치다.
+    네이버 종합 → 네이버 투자자 동향(같은 순매수, 종목 수는 없어 None: 화면은 그 막대만 숨긴다)."""
+    return via(f"수급 {code}", [("naver", lambda: _kr_flows_naver(code)), ("naver-trend", lambda: _kr_flows_trend(code))])
+
+
+def _kr_flows_trend(code: str) -> dict:
+    d = _json(f"{NAVER_M}/api/index/{code}/trend?pageSize=1")
+    d = d[0] if isinstance(d, list) else d
+    biz = str(d.get("bizdate", ""))
+    if len(biz) != 8 or num(d.get("foreignValue")) is None:
+        raise ValueError("투자자 동향 값 없음")
+    return {"market": code, "date": f"{biz[:4]}-{biz[4:6]}-{biz[6:]}", "foreign": num(d.get("foreignValue")),
+            "institution": num(d.get("institutionalValue")), "individual": num(d.get("personalValue")),
+            "rise": None, "fall": None, "steady": None, "unit": "억 원"}
+
+
+def _kr_flows_naver(code: str) -> dict:
     d = _json(f"{NAVER_M}/api/index/{code}/integration")
     deal = d.get("dealTrendInfo") or {}
     ud = d.get("upDownStockInfo") or {}
@@ -473,8 +819,71 @@ def kr_flows(code: str) -> dict:
 _PREFERRED = re.compile(r"\d?우[A-C]?$")  # 삼성전자우, 현대차2우B 같은 우선주
 
 
+POLL_STOCK = "https://polling.finance.naver.com/api/realtime/domestic/stock/"
+LEADERS_PATH = CACHE / "leaders.json"
+_LEADERS: dict[str, list[dict]] = {}  # "KR"·"US" → 마지막으로 받은 대장주 목록(예비 경로가 종목·주식 수를 여기서)
+
+
+def _leaders_keep(market: str, rows: list[dict]) -> list[dict]:
+    if rows:
+        changed = [r["code"] for r in rows] != [r["code"] for r in _LEADERS.get(market) or []]
+        _LEADERS[market] = [dict(r) for r in rows]
+        if changed:  # 종목이 바뀔 때만 파일로(다시 켠 직후에도 예비 경로가 쓸 수 있게)
+            try:
+                CACHE.mkdir(parents=True, exist_ok=True)
+                tmp = LEADERS_PATH.with_suffix(".tmp")
+                tmp.write_text(json.dumps(_LEADERS, ensure_ascii=False), encoding="utf-8")
+                tmp.replace(LEADERS_PATH)
+            except OSError:
+                log.warning("대장주 목록 저장 실패")
+    return rows
+
+
+def _leaders_last(market: str) -> list[dict]:
+    if not _LEADERS.get(market):
+        try:
+            _LEADERS.update(json.loads(LEADERS_PATH.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            pass
+    last = _LEADERS.get(market)
+    if not last:
+        raise LookupError("직전 대장주 목록 없음")
+    return [dict(r) for r in last]
+
+
+def _reprice(rows: list[dict], quotes: dict) -> list[dict]:
+    """직전 목록에 새 가격·등락. 시총은 주식 수가 같다고 보고 가격 비율만큼(순서도 그 시총으로)."""
+    out = []
+    for r in rows:
+        q = quotes.get(r["code"])
+        if not q or q.get("price") is None:
+            continue
+        if r.get("cap") and r.get("price"):
+            r["cap"] = r["cap"] * q["price"] / r["price"]
+        r["price"], r["change_pct"] = q["price"], q.get("change_pct")
+        out.append(r)
+    if len(out) < len(rows) // 2:
+        raise ValueError("예비 시세를 절반도 못 받음")
+    return sorted(out, key=lambda r: r.get("cap") or 0, reverse=True)
+
+
 def kr_leaders(n: int = 20) -> list[dict]:
-    """코스피 시총 상위 n개(우선주 제외)."""
+    """코스피 시총 상위 n개(우선주 제외): 네이버 목록 → 직전 목록 + 네이버 실시간(polling) 가격."""
+    return via("코스피 대장주", [("naver", lambda: _leaders_keep("KR", _kr_leaders_naver(n))),
+                                ("naver-polling", lambda: _kr_leaders_polling())])
+
+
+def _kr_leaders_polling() -> list[dict]:
+    rows = _leaders_last("KR")
+    d = _json(POLL_STOCK + ",".join(r["code"] for r in rows))
+    quotes = {x.get("itemCode"): {"price": num(x.get("closePriceRaw") or x.get("closePrice")),
+                                  "change_pct": _signed(num(x.get("fluctuationsRatioRaw") or x.get("fluctuationsRatio")),
+                                                        x.get("compareToPreviousPrice"))}
+              for x in d.get("datas") or []}
+    return _reprice(rows, quotes)
+
+
+def _kr_leaders_naver(n: int = 20) -> list[dict]:
     d = _json(f"{NAVER_M}/api/stocks/marketValue/KOSPI?page=1&pageSize={n + 10}")
     out = []
     for s in d.get("stocks", []):
@@ -492,7 +901,28 @@ def kr_leaders(n: int = 20) -> list[dict]:
 
 
 def us_leaders(n: int = 20) -> list[dict]:
-    """나스닥 + 뉴욕거래소 시총 상위를 합쳐 n개."""
+    """나스닥 + 뉴욕거래소 시총 상위를 합쳐 n개: 네이버 목록 → 직전 목록 + 야후 가격."""
+    return via("미국 대장주", [("naver", lambda: _leaders_keep("US", _us_leaders_naver(n))),
+                              ("yahoo", lambda: _us_leaders_yahoo())])
+
+
+def _us_leaders_yahoo() -> list[dict]:
+    from concurrent.futures import ThreadPoolExecutor
+    rows = _leaders_last("US")
+
+    def one(code):
+        try:
+            y = _yahoo_daily(code.replace(".", "-"))  # BRK.B → BRK-B
+        except Exception:
+            return code, None
+        prev = y["prev"]
+        return code, {"price": y["value"], "change_pct": round((y["value"] / prev - 1) * 100, 2) if prev else None}
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        quotes = dict(ex.map(one, [r["code"] for r in rows if r.get("code")]))
+    return _reprice(rows, quotes)
+
+
+def _us_leaders_naver(n: int = 20) -> list[dict]:
     from . import names  # names가 이 모듈(CACHE)을 불러 쓰므로 여기서
     rows, seen = [], set()
     for ex, size in (("NASDAQ", n), ("NYSE", n // 2)):
@@ -551,7 +981,65 @@ NEWS_QUERIES = {
 }
 
 
+# 구글 뉴스가 막히면(429·장애) 언론사 증시 RSS를 직접 받아 같은 말로 거른다(언론사 RSS는 우리 이름 UA로 받힌다)
+NEWS_RSS = [("연합뉴스", "https://www.yna.co.kr/rss/market.xml"), ("매일경제", "https://www.mk.co.kr/rss/50200011/"),
+            ("한국경제", "https://www.hankyung.com/feed/finance"),
+            ("조선비즈", "https://biz.chosun.com/arc/outboundfeeds/rss/category/stock/?outputType=xml"),
+            ("머니투데이", "https://rss.mt.co.kr/mt_news.xml"), ("이데일리", "http://rss.edaily.co.kr/stock_news.xml"),
+            ("파이낸셜뉴스", "https://www.fnnews.com/rss/r20/fn_realnews_stock.xml")]
+NEWS_WORDS = {"MORNING": r"뉴욕\s?증시|나스닥|미국\s?증시|다우|S&P|월가",
+              "LIVE": r"코스피|코스닥|증시", "EVENING": r"코스피|코스닥|증시",
+              "WEEKEND": r"증시|코스피|코스닥|나스닥|뉴욕\s?증시"}
+FEED_UA = "workers-terminal/1.0 (+https://workersterminal.com)"
+
+
 def news(mode: str, limit: int = 40) -> list[dict]:
+    """시장 뉴스: 구글 뉴스 검색 → 언론사 증시 RSS 7곳(같은 말로 거름)."""
+    return via("시장 뉴스", [("google-news", lambda: _news_google(mode, limit)), ("rss", lambda: _news_rss(mode, limit))])
+
+
+def _news_rss(mode: str, limit: int) -> list[dict]:
+    from concurrent.futures import ThreadPoolExecutor
+    words = re.compile(NEWS_WORDS.get(mode, NEWS_WORDS["EVENING"]))
+    since = now_kst() - timedelta(days=2 if mode == "WEEKEND" else 1)
+
+    def one(feed):
+        name, url = feed
+        try:
+            r = _S.get(url, timeout=10, headers={"User-Agent": FEED_UA})
+            r.raise_for_status()
+            return name, ET.fromstring(r.content).findall("./channel/item")
+        except Exception as e:
+            log.info("증시 RSS %s 실패: %s", name, type(e).__name__)
+            return name, []
+    rows = []
+    with ThreadPoolExecutor(max_workers=len(NEWS_RSS)) as ex:
+        for name, items in ex.map(one, NEWS_RSS):
+            for it in items:
+                title = re.sub(r"\s+", " ", it.findtext("title") or "").strip()
+                try:
+                    when = parsedate_to_datetime(re.sub(r"^(\w{3}),(?=\S)", r"\1, ", (it.findtext("pubDate") or "").strip())).astimezone(KST)
+                except (TypeError, ValueError):
+                    continue
+                if title and words.search(title) and when >= since:
+                    rows.append((when, title, name, (it.findtext("link") or "").strip()))
+    rows.sort(reverse=True)
+    items, seen = [], set()
+    for when, title, name, link in rows:
+        key = re.sub(r"\W", "", title)
+        if key in seen:
+            continue
+        seen.add(key)
+        items.append({"id": len(items), "title": title, "source": name, "link": link,
+                      "published": when.isoformat(timespec="minutes")})
+        if len(items) >= limit:
+            break
+    if not items:
+        raise ValueError("증시 RSS에서 기사를 못 받음")
+    return items
+
+
+def _news_google(mode: str, limit: int = 40) -> list[dict]:
     q = NEWS_QUERIES.get(mode, NEWS_QUERIES["EVENING"])
     url = "https://news.google.com/rss/search?q=" + urllib.parse.quote(q) + "&hl=ko&gl=KR&ceid=KR:ko"
     r = _S.get(url, timeout=10)

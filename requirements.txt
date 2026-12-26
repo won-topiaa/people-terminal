@@ -1,4 +1,5 @@
 requests>=2.32
+cryptography>=42  # 중간 인증서를 빼먹은 사이트의 AIA 확인(google-auth도 이미 씀)
 pydantic>=2.9
 google-genai>=1.51  # thinking_level(Gemini 3)이 1.51부터
 google-auth[requests]>=2.29

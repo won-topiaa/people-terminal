@@ -152,23 +152,33 @@
     for (const idea of ideas) idea.profile = idea.available ? collectionProfile(ranks, idea.rows) : null;
     paint();
   }
+  function valid(name, data) {
+    if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+    const sets = name === "terminal" ? [data.themes, data.valuation?.rows, data.foreign?.rows] : [data.companies?.rows, data.filings?.returns];
+    return sets.some(Array.isArray) && !sets.some(a => a != null && !Array.isArray(a)) &&
+      !data.themes?.some(g => !g || typeof g.id !== "string" || !Array.isArray(g.stocks));
+  }
   async function load() {
     if (busy) return;
     const focused = document.activeElement;
     const focusHref = focused?.tagName === "A" && (grid.contains(focused) || heading.contains(focused)) ? focused.href : null;
     busy = true;
-    if (!ideas.length) paint();
+    // 대시보드·리서치에서 막 받아 둔 시세·리서치가 있으면 그것으로 먼저 그린다(새로 받으면 다시 그림)
+    if (!ideas.length) {
+      for (const [name, feed] of Object.entries(feeds)) {
+        const kept = !feed.data && keptJSON(name);
+        if (kept && valid(name, kept)) { feed.data = kept; feed.saved = true; }
+      }
+      if (feeds.terminal.data || feeds.research.data) rebuild(); else paint();
+    }
     await Promise.all(Object.entries(feeds).map(async ([name, feed]) => {
       try {
         let r = await getJSON(`${API}api/${name}`, {cache: "no-store"});
         const archived = !API && r.status === 404;
         if (archived) r = await getJSON(`data/${name}.json`);
         if (!r.ok || !r.data || typeof r.data !== "object" || Array.isArray(r.data)) throw new Error(`Invalid ${name} response (${r.status})`);
-        const sets = name === "terminal" ? [r.data.themes, r.data.valuation?.rows, r.data.foreign?.rows] : [r.data.companies?.rows, r.data.filings?.returns];
-        if (!sets.some(Array.isArray) || sets.some(a => a != null && !Array.isArray(a)) ||
-            r.data.themes?.some(g => !g || typeof g.id !== "string" || !Array.isArray(g.stocks))) {
-          throw new Error(`Invalid ${name} collection data`);
-        }
+        if (!valid(name, r.data)) throw new Error(`Invalid ${name} collection data`);
+        if (!archived) keepJSON(name, r.data);
         feed.data = r.data; feed.archived = archived; feed.saved = archived || !!r.data.stale; feed.failed = false;
       } catch (e) { console.warn("Discover:", e.message); feed.failed = true; feed.saved = !!feed.data; }
     }));

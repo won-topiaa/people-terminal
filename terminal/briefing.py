@@ -279,7 +279,7 @@ def temperature(market: dict) -> dict:
         if m:
             comps.append({"name": name, "score": m[0], "value": f"{m[1]:+.1f}%", "note": ""})
     fl = find(market["flows"], "KOSPI")
-    if fl and (fl["rise"] + fl["fall"]):
+    if fl and fl.get("rise") is not None and (fl["rise"] + fl["fall"]):  # 예비 경로로 받은 날엔 종목 수가 없다
         comps.append({"name": "코스피 상승 종목 비율", "score": fl["rise"] / (fl["rise"] + fl["fall"]) * 100,
                       "value": f"{fl['rise']} / {fl['fall']}", "note": "상승 ÷ (상승 + 하락)"})
     if fl and fl.get("foreign") is not None:
@@ -651,7 +651,7 @@ def _facts(mode: str, market: dict, temp: dict, items: list[dict], week: dict | 
         L.append(f"- {q['key']} {q['name']}: {value_text(q)} ({change_text(q)})")
     for fl in market["flows"]:
         L.append(f"[{fl['market']} 수급 {fl['date']}] 외국인 {eok(fl['foreign'])}, 기관 {eok(fl['institution'])}, "
-                 f"개인 {eok(fl['individual'])} / 오른 종목 {fl['rise']}, 내린 종목 {fl['fall']}")
+                 f"개인 {eok(fl['individual'])}" + (f" / 오른 종목 {fl['rise']}, 내린 종목 {fl['fall']}" if fl.get("rise") is not None else ""))
     for mkt, rows in market["leaders"].items():
         if rows:
             L.append(f"[{mkt} 시총 상위 등락] " + ", ".join(f"{r['name']} {pct(r['change_pct'])}" for r in rows))

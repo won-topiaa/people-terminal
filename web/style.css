@@ -341,7 +341,9 @@ html.disguise-on .ask-widget { display: none; }
 .home-nav { display: none; }
 @media (min-width: 820px) {
   .home-main { display: grid; grid-template-columns: 148px minmax(0, 1fr);
-    grid-template-areas: "top top" "nav heading" "nav summary" "nav board"; }
+    grid-template-areas: "top top" "nav heading" "nav summary" "nav board";
+    /* 왼쪽 메뉴가 판보다 길 때(자료 전) 남는 높이는 판 줄로만: 머리줄·소개 줄이 늘었다 줄며 판이 밀리지 않게 */
+    grid-template-rows: auto auto auto 1fr; }
   .home-main > .topbar { grid-area: top; }
   .home-main > .board-head { grid-area: heading; }
   .home-main > .value-prop { grid-area: summary; }
@@ -1320,8 +1322,22 @@ html.landing-on.workspace .landing { bottom: var(--ws-bottom, 0px); }
 #screenQuery { scroll-margin-top: calc(var(--top-h) + 32px); }
 #deskQuotes .tk-value { font: 650 clamp(15px, 1.3vw, 19px)/1.45 var(--font); letter-spacing: -.02em; }
 #deskQuotes .spark { width: 100%; height: 22px; margin: 4px 0 0; }
-#deskQuotes .spark:empty { display: none; }
+#deskQuotes .spark:empty { visibility: hidden; }  /* 작은 그래프가 없어도 자리는 둔다(빈 카드와 높이가 같아 밀리지 않게) */
 #deskStatus:empty { display: none; }
+/* 첫 자료 전 PC 칸: 대개 다 찬 칸 높이쯤으로 잡아 둔다. 자료가 와서 칸이 자라도 화면 안의 다른 칸이 밀려 내려가지 않게
+   (첫 화면엔 맨 윗줄 칸의 윗부분만 보이고 그 아래 칸은 처음부터 화면 밖). app.js renderPc가 board-ready를 붙인다 */
+#board:not(.board-ready) .panel:not([hidden]) { min-height: 320px; }
+/* 자료가 와야 켜지는 핵심 칸(금리·공포탐욕·관심·외국인 등)도 그 자리를 미리 잡는다(나중에 끼어들며 옆 칸을 밀지 않게) */
+#board:not(.board-ready) .panel.core[hidden] { display: block !important; min-height: 320px; }
+/* 칸 제목 밑 날짜 줄(…KST 작성)도 자료 전부터 한 줄 자리(.data-time과 같은 높이) */
+#board:not(.board-ready) .card-date:empty { padding: 0 14px 4px; }
+#board:not(.board-ready) .card-date:empty::before { content: "\00a0"; display: block; font: 400 11px/1.45 var(--font); }
+/* 화면 밀림 방지: 처음 '불러오는 중'은 읽어 주기만 하고 자리를 차지하지 않는다(시세 자리는 빈 카드가 잡는다). 오류 문구는 app.js가 data-pending을 지워 보인다 */
+#deskStatus[data-pending] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* 자료 전 빈 카드: 진짜 카드와 같은 줄·글자 크기로 만들고 글자만 투명하게(높이가 같아 자료가 와도 안 밀린다) */
+.skel-t { color: transparent !important; background: var(--hover); border-radius: 6px; }
+#deskQuotes .tk-skel { width: auto; height: auto; }
+.desk-demo.demo-skel > :is(.desk-symbol, span:not([class]), i) { display: none; }
 .workspace:not(.watch-only) .home-main { max-width: 1480px; margin: auto; }
 .workspace .board-head { flex-wrap: wrap; }
 .workspace .board-head .bh-right { flex-wrap: wrap; }
@@ -1783,11 +1799,99 @@ html.watch-only:not(.disguise-on) body .app { display: block !important; }
 .vs-key-row input { flex: 1; }
 .indicator-popularity { margin-top: 16px; }
 .indicator-popularity h3 { margin-bottom: 6px; font-size: 15px; }
-.indicator-popularity .ind-chip, .economic-alert .ind-chip { margin: 3px; }
+.indicator-popularity .ind-chip, .alert-drawer .ind-chip { margin: 3px; }
 #mIndicatorPopularity h3 { margin-top: 0; }
 #mIndicatorPopularity p:last-child { margin-bottom: 0; }
-.economic-alert { color: inherit; background: var(--bg, #fff); border: 1px solid var(--border, #d6dae0); border-radius: 14px; max-width: 640px; max-height: 80vh; overflow: auto; padding: 22px; }
-.economic-alert::backdrop { background: rgba(0,0,0,.5); }
 .economic-alert-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .economic-alert-event { border-top: 1px solid var(--border, #d6dae0); padding: 14px 0; }
 .economic-alert-event h3 { font-size: 15px; margin: 0 0 8px; }
+
+/* ---------- 기준일(as-of, common.js asOf): 숫자 옆 한 줄. 늦은 값은 '지연'을 붙여 주황, 기준일이 없으면 '—' */
+.data-time.is-stale { color: var(--warn); font-weight: 600; }
+.data-time.is-stale::before { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 5px 1px 0; border-radius: 50%; background: currentColor; vertical-align: middle; }
+.data-time.asof-none { color: var(--muted); }
+.tk .tk-asof { display: none; }  /* 알약 모양 칩(토스 등)엔 자리가 없다: 툴팁에 있다 */
+#deskQuotes .tk .tk-asof { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+#deskQuotes .tk .tk-asof.skel-t { width: 5.5em; }
+
+/* ---------- 표 행으로 바로 가기(#row-… · 노트 링크): 1.8초 은은하게 밝혔다가 사라진다 */
+[data-row] { scroll-margin: calc(var(--top-h, 56px) + 16px) 0 96px; }
+.row-flash { animation: row-flash 1.8s ease-out; border-radius: 6px; }
+@keyframes row-flash {
+  0%, 30% { background-color: color-mix(in srgb, var(--warn) 16%, transparent); box-shadow: inset 3px 0 0 var(--warn); }
+  100% { background-color: transparent; box-shadow: inset 3px 0 0 transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .row-flash { animation: none; background-color: color-mix(in srgb, var(--warn) 14%, transparent); box-shadow: inset 3px 0 0 var(--warn); }
+}
+
+/* ---------- Macro → Korea 노트(브리핑 칸 아래 · 휴대폰 오늘 탭 카드) */
+.macro-note { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+.macro-note summary { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding-right: 18px; cursor: pointer; list-style: none; }
+.macro-note summary::-webkit-details-marker { display: none; }
+.macro-note summary::after { content: "▾"; position: absolute; top: 1px; right: 0; color: var(--muted); font-size: 11px; }
+.macro-note:not([open]) summary::after { content: "▸"; }
+.macro-note .mn-kicker { color: var(--muted); font: 700 10.5px/1.6 var(--font); letter-spacing: .04em; text-transform: uppercase; }
+.macro-note summary b { color: var(--ink); font-weight: 700; }
+.macro-note .mn-when { display: inline; }
+.macro-note .mn-head { flex-basis: 100%; color: var(--ink-2); font-size: 12.5px; }
+.macro-note .mn-facts { margin: 10px 0 6px; padding: 0; list-style: none; display: grid; gap: 5px; }
+.macro-note .mn-facts li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 10px; }
+.macro-note .mn-facts .mn-v { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.macro-note .mn-facts .mn-asof { grid-column: 1 / -1; margin-top: -2px; }
+.macro-note .mn-cite { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.macro-note .mn-cite:hover, .macro-note .mn-cite:focus-visible { text-decoration-color: currentColor; }
+.macro-note .mn-since, .macro-note .mn-korea { margin: 8px 0 0; line-height: 1.6; }
+.macro-note .mn-since small { color: var(--muted); }
+.macro-note .mn-foot { margin: 8px 0 0; color: var(--muted); font-size: 11.5px; }
+.macro-note .mn-foot a { color: inherit; text-decoration: underline; }
+
+/* ---------- 원화·달러 공통 표기(common.js money · ccyToggle) */
+.money { display: inline-flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
+.money-alt { display: block; font-size: 11px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+.money.up .money-main, td.up .money-main { color: var(--up); }
+.money.down .money-main, td.down .money-main { color: var(--down); }
+.ccy-toggle { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; }
+.ccy-toggle .seg { padding: 2px; border: 1px solid var(--line); border-radius: 16px; }
+.ccy-toggle .seg button[aria-pressed="true"] { background: var(--press); color: var(--ink); font-weight: 600; }
+.ccy-fx { font-size: 11.5px; }
+.st-price .money-alt { text-align: right; }
+.rc .money-alt, .tg-stats .money-alt { margin-top: 2px; }
+.tg-val .money-alt { flex-basis: 100%; text-align: right; }
+.screen-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.screen-head .ccy-toggle { margin-top: 0; }
+#screenRows td .money { align-items: flex-end; }
+.screen-empty td { padding: 18px 10px; color: var(--muted); text-align: center; }
+
+/* ---------- 위쪽 검색 제안: 줄 고르기(종목 화면) + 오른쪽 작은 관심 버튼 */
+.results li.has-watch { display: flex; align-items: center; gap: 4px; }
+.results li.has-watch > .pick { flex: 1; min-width: 0; }
+.results .watch-toggle { flex: none; width: auto; height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 13px;
+  background: var(--surface); color: var(--ink); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.results .watch-toggle[aria-pressed="true"] { border-color: transparent; background: var(--press); color: var(--muted); }
+.results .watch-toggle:hover { border-color: var(--ink); }
+
+/* ---------- 알림: 스스로 뜨지 않고 머리줄 종 아이콘(새 알림 수) → 누르면 옆 서랍(화면을 막지 않음) */
+.alert-bell { position: relative; }
+.alert-bell[hidden] { display: none; }
+.alert-badge { position: absolute; top: 4px; right: 2px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px;
+  background: var(--down, #e5484d); color: #fff; font: 600 10px/15px var(--sans, inherit); text-align: center; pointer-events: none; }
+.alert-badge[hidden] { display: none; }
+.alert-drawer { position: fixed; z-index: 900; top: calc(var(--top-h, 56px) + 8px); right: 12px; width: min(420px, calc(100vw - 24px));
+  max-height: min(70vh, calc(100dvh - var(--top-h, 56px) - 24px)); overflow: auto; padding: 16px 18px; color: inherit;
+  background: var(--bg, #fff); border: 1px solid var(--border, #d6dae0); border-radius: 14px; box-shadow: var(--shadow, 0 12px 32px rgba(0,0,0,.18)); }
+.alert-drawer[hidden] { display: none; }
+.alert-drawer h2 { margin: 0; font-size: 16px; }
+.alert-material h4 { margin: 10px 0 4px; font-size: 14px; }
+@media (max-width: 640px) {
+  .alert-drawer { left: 8px; right: 8px; width: auto; top: calc(var(--top-h, 56px) + 4px); max-height: 75dvh; }
+}
+
+/* 소개 화면: 주요 공시 건수 → 대시보드의 그 칸으로 */
+.lp-foot a.lp-filings { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.lp-foot a.lp-filings:hover { color: var(--ink); }
+#m .m-fil, #filings { scroll-margin-top: calc(var(--top-h, 56px) + 12px); }
+#foreign .ccy-toggle { margin: 2px 16px 6px; }
+#foreignTbl .c .money { align-items: flex-end; }
+/* 위쪽 검색 제안은 이름이 두 줄로 꺾이지 않게 넓게(오른쪽 끝 맞춤) */
+#topSearch #qResults { left: auto; right: 0; width: max(100%, 400px); max-width: calc(100vw - 24px); }

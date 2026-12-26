@@ -21,6 +21,12 @@ function openTerminal(e) {
   current?.focus({ preventScroll: true });
 }
 
+function openFilingsFromLanding(e) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;  // 새 탭으로 열기는 주소(#filings)대로
+  openTerminal(e);
+  requestAnimationFrame(() => document.dispatchEvent(new Event("pt:open-filings")));
+}
+
 function paintLanding() {
   if (!document.documentElement.classList.contains("disguise-on")) {
     document.title = t("worker's terminal — 달러로 보는 한국 주식, 외국인 수급·DART 공시",
@@ -70,10 +76,13 @@ function renderLanding(d) {
   const filings = (d.filings?.items || []).length;
   const freeNote = $("#lpFoot .lp-free-note");  // 무료·무가입 안내는 시세가 바뀌어도 늘 남긴다
   $("#lpFoot").replaceChildren(...[
-    filings ? h("span", { text: t(`최근 7일 주요 공시 ${filings}${filings >= 30 ? "+" : ""}건, 원문 링크 포함`,
-      `${filings}${filings >= 30 ? "+" : ""} key filings in the last 7 days, linked to the source`) }) : null,
-    kospi ? h("span", { text: t(`${kospi.date} 코스피 외국인 ${eok(kospi.foreign)} · 상승 ${kospi.rise} · 하락 ${kospi.fall}종목`,
-      `${kospi.date} KOSPI foreign ${eok(kospi.foreign)} · ${kospi.rise} up · ${kospi.fall} down`) }) : null,
+    // 건수는 대시보드의 주요 공시 칸으로 바로 가는 링크(대시보드를 열고 그 칸으로 옮겨 잠깐 밝힌다)
+    filings ? h("a", { href: "./?view=terminal#filings", class: "lp-filings", onclick: openFilingsFromLanding,
+      text: t(`최근 7일 주요 공시 ${filings}${filings >= 30 ? "+" : ""}건, 원문 링크 포함 →`,
+        `${filings}${filings >= 30 ? "+" : ""} key filings in the last 7 days, linked to the source →`) }) : null,
+    kospi ? h("span", { text: kospi.rise == null ? t(`${kospi.date} 코스피 외국인 ${eok(kospi.foreign)}`, `${kospi.date} KOSPI foreign ${eok(kospi.foreign)}`)
+      : t(`${kospi.date} 코스피 외국인 ${eok(kospi.foreign)} · 상승 ${kospi.rise} · 하락 ${kospi.fall}종목`,
+        `${kospi.date} KOSPI foreign ${eok(kospi.foreign)} · ${kospi.rise} up · ${kospi.fall} down`) }) : null,
     freeNote,
   ].filter(Boolean));
 }

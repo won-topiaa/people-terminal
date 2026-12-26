@@ -15,6 +15,23 @@ const md = (iso) => (iso ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10)
 const TEMP_TONE = { "극단적 공포": "sentiment-down", "공포": "sentiment-down", "중립": "flat", "탐욕": "sentiment-up", "극단적 탐욕": "sentiment-up" };
 const APT_TONE = { extreme_fear: "sentiment-down", fear: "sentiment-down", neutral: "flat", greed: "sentiment-up", extreme_greed: "sentiment-up" };
 
+// ---------- 기준일 규칙(common.js asOf). 같은 표의 최신 거래일보다 밀린 행·너무 오래된 값은 '지연'으로 단다.
+// kr/us = 자료가 말하는 최신 거래일(코스피 기준 시각의 날짜 · 미국장 날짜), now = 서버 시각(기기 시계가 아니라)
+function freshRef(d) {
+  const k = (d.indices || []).find((q) => q.key === "KOSPI");
+  const kr = k?.as_of ? k.as_of.slice(0, 10) : "";
+  // kr1 = 그 전 한국 거래일(코스피 일별 날짜에서). 전 거래일 값이 정상인 자료(국고채 ECOS·외국인 보유 KRX)는 이것과 비교
+  const kr1 = [...(k?.days || [])].reverse().find((x) => x < kr) || "";
+  return { now: d.now, kr, kr1, us: d.us?.date || "" };
+}
+// 행 종류마다 '지연'으로 볼 나이(일). 장이 길게 쉬는 때(설·추석)도 일간 값이 지연으로 나오지 않을 만큼
+const STALE_DAYS = { daily: 10, weekly: 16, monthly: 130 };
+function rowAsOf(d, kind, extra = {}) {
+  const r = freshRef(d);
+  const behind = kind === "kr" ? r.kr : kind === "kr1" ? r.kr1 : kind === "us" ? r.us : "";
+  return { now: r.now, behind, maxDays: STALE_DAYS[kind] || STALE_DAYS.daily, ...extra };
+}
+
 // ---------- 표 조각 (div 격자. 열 너비는 .tbl.q / .w / .kv / .s 가 정한다)
 const cell = (cls, text) => h("span", { class: cls, text });
 const band = (label, ...rest) => h("div", { class: "tr band" }, h("span", { text: t(label) }), ...rest.map((s) => h("span", { text: t(s) })));
@@ -111,6 +128,10 @@ function briefBasis(b) {
       h("summary", { text: t("브리핑 근거·시점", "Briefing inputs & timing"),
         onclick: (event) => { briefBasisOpen = !event.currentTarget.parentElement.open; } }), ...contents));
 }
+function renderMacroNote(d) {
+  const box = $("#macroNote");
+  if (box) box.replaceChildren(...[macroNote(d)].filter(Boolean));
+}
 function renderBrief(d) {
   const b = d.briefing, temp = b.temperature || {};
   $("#boardTitle").textContent = t(d.mode_label);
@@ -194,15 +215,21 @@ function renderKorea(d) {
 }
 
 // 홈 '한국 교역 지도': 대표 품목(집적회로)의 수출·수입 핵심만. 누르면 리서치 산업 탭으로 간다
-const TRADE_HOME = { flow: "X", data: null };
+const TRADE_HOME = { flow: "X", data: null, asked: false };
 const TRADE_HOME_HS = "8542";
 
+function useTradeHome(data) {
+  const trade = data?.trade;
+  if (trade?.products?.[TRADE_HOME_HS]?.flows?.X && trade.products[TRADE_HOME_HS].flows.M) TRADE_HOME.data = trade;
+}
 async function loadTradeHome() {
+  TRADE_HOME.asked = true;
+  const kept = keptJSON("research");  // 리서치·발견에서 막 받아 둔 것이 있으면 먼저
+  if (kept) { useTradeHome(kept); renderTradeHome(); }
   try {
     let r = await getJSON(`${API}api/research`, { cache: "no-store" });
     if (!API && r.status === 404) r = await getJSON("data/research.json", { cache: "no-store" });
-    const trade = r.ok ? r.data?.trade : null;
-    if (trade?.products?.[TRADE_HOME_HS]?.flows?.X && trade.products[TRADE_HOME_HS].flows.M) TRADE_HOME.data = trade;
+    if (r.ok) { keepJSON("research", r.data); useTradeHome(r.data); }
   } catch (error) {
     console.warn("Could not load trade map:", error.message);
   }
@@ -329,25 +356,34 @@ function quoteValue(q) {
 }
 function qrow(r) {
   const name = nameCell(r.name, r.sub, r.open);
-  const time = dataTime(r.at);
-  if (time) name.append(time);
-  return link(r.url, { class: "tr" }, name, cell("v", r.value),
+  name.append(asOfTag(r.at, { label: "", required: true, ...(r.asOf || {}) }));
+  const row = link(r.url, { class: "tr" }, name, cell("v", r.value),
     cell(`c ${r.tone}`, r.chg), spark(r.spark));
+  if (r.id) { row.id = r.id; row.dataset.row = r.id; }
+  return row;
 }
+// 표 행 id(노트·주소 #row-…로 바로 가는 곳). 서버 macro_note.AUTO의 row와 같아야 한다
+const ROW_OF = { KOSPI: "row-kospi", KOSDAQ: "row-kosdaq", ".INX": "row-sp500", ".IXIC": "row-nasdaq", ".DJI": "row-dow", ".VIX": "row-vix",
+  usdkrw: "row-usdkrw", usd: "row-usdkrw", jpy: "row-jpykrw", eur: "row-eurkrw", cny: "row-cnykrw", usd_broad: "row-usd-broad",
+  us10y: "row-us10y", wti: "row-wti", btc: "row-btc", base: "row-rate-base", fed: "row-rate-us-policy", us10y2y: "row-rate-us-us10y2y",
+  deposit: "row-rate-deposit", mortgage: "row-rate-mortgage" };
 function renderMarket(d) {
   panelTime("#marketDate", d.updated?.quotes, "수집");
-  const idx = d.indices.map((q) => ({ name: q.name, sub: GLOSS[q.key], open: q.status === "OPEN", url: q.url, at: q.as_of,
+  // 지수는 장이 닫혔으면 '12/18 종가', 한국은 코스피 날짜·미국은 미국장 날짜보다 밀리면 지연
+  const idx = d.indices.map((q) => ({ name: q.name, sub: GLOSS[q.key], open: q.status === "OPEN", url: q.url, at: q.as_of, id: ROW_OF[q.key],
+    asOf: rowAsOf(d, q.key.startsWith(".") ? "us" : "kr", { close: q.status !== "OPEN" }),
     value: fmt(q.value), chg: pct(q.change_pct), tone: tone(q.change_pct), spark: q.spark }));
-  const fx = ((d.life || {}).fx || []).map((q) => ({ name: q.name, url: q.url, at: q.as_of, value: fmt(q.value, q.value < 300 ? 2 : 1),
-    chg: pct(q.change_pct), tone: tone(q.change_pct), spark: q.spark }));
+  const fx = ((d.life || {}).fx || []).map((q) => ({ name: q.name, url: q.url, at: q.as_of, id: ROW_OF[q.key], asOf: rowAsOf(d, "daily"),
+    value: fmt(q.value, q.value < 300 ? 2 : 1), chg: pct(q.change_pct), tone: tone(q.change_pct), spark: q.spark }));
   const other = macroOf(d).filter((q) => q.key !== "usdkrw").map((q) => {
     const bond = q.key === "us10y";
-    return { name: q.name, url: q.url, at: q.as_of, value: quoteValue(q), chg: bond ? q.change_text : pct(q.change_pct),
-      tone: bond ? tone(q.change) : tone(q.change_pct), spark: q.spark };
+    return { name: q.name, url: q.url, at: q.as_of, id: ROW_OF[q.key], asOf: rowAsOf(d, "daily"), value: quoteValue(q),
+      chg: bond ? q.change_text : pct(q.change_pct), tone: bond ? tone(q.change) : tone(q.change_pct), spark: q.spark };
   });
   const broad = (d.life || {}).usd_broad;
-  if (broad) fx.push({ name: broad.name, url: broad.url, at: broad.as_of, value: fmt(broad.value, 1),
-    chg: pct(broad.change_pct), tone: tone(broad.change_pct), spark: broad.spark });
+  // 광의 달러지수는 연준이 주 1회(월요일) 지난주 값을 낸다: 1~2주 늦은 게 정상
+  if (broad) fx.push({ name: broad.name, url: broad.url, at: broad.as_of, id: ROW_OF.usd_broad, asOf: rowAsOf(d, "weekly"),
+    value: fmt(broad.value, 1), chg: pct(broad.change_pct), tone: tone(broad.change_pct), spark: broad.spark });
   $("#marketTbl").replaceChildren(
     h("div", { class: "tr head" }, h("span"), h("span", { text: t("현재가") }), h("span", { text: t("등락") }), h("span", { text: t("30일") })),
     band("지수"), ...idx.map(qrow),
@@ -423,7 +459,8 @@ function renderTickers(d) {
       h("b", null, key === "usdkrw" ? t("원/달러", "USD/KRW") : t(label || q.name),
         from === "indices" && q.status === "OPEN" ? h("span", {class: "open-dot", role: "img", "aria-label": t("거래 중")}) : null),
       h("strong", {class: "tk-value", text: v}), h("span", {class: `c ${tone(q.change_pct)}`, text: pct(q.change_pct)}),
-      spark(q.spark));
+      spark(q.spark), asOfTag(q.as_of, { label: "", required: true, cls: "tk-asof",
+        ...rowAsOf(d, from === "indices" ? (key.startsWith(".") ? "us" : "kr") : "daily", { close: from === "indices" && q.status !== "OPEN" }) }));
   }).filter(Boolean);
   $("#tickers").replaceChildren(...chips);
   if (!TOSS) {
@@ -445,6 +482,8 @@ const demoMove = (label, m) => h("span", { class: "demo-move" }, h("b", { text: 
 function renderDemo() {
   const card = $("#deskDemo");
   if (!DEMO || !card) return;
+  card.classList.remove("demo-skel");
+  card.removeAttribute("aria-busy");
   const top = DEMO.holdings.slice(0, 2), more = DEMO.holdings.length - top.length;
   const start = new Date(`${DEMO.start}T00:00:00`).toLocaleDateString(t("ko-KR", "en-US"), { year: "numeric", month: "short", day: "numeric" });
   card.classList.add("demo-on");
@@ -465,8 +504,17 @@ function renderDemo() {
 async function loadDemo() {
   try {
     const r = await getJSON(`${API}api/portfolio/demo`, { cache: "no-store" }, 20000);
-    if (r.ok && r.data?.holdings?.length) { DEMO = r.data; renderDemo(); }
-  } catch (_) { /* 원래 바로가기 문구 그대로 */ }
+    if (r.ok && r.data?.holdings?.length) { DEMO = r.data; keepJSON("demo", r.data); renderDemo(); }
+  } catch (_) { /* 아래에서 바로가기로 */ }
+  if (!DEMO) demoShortcut();
+}
+// 데모 계좌를 못 받았으면(정적 호스팅·서버 오류) 자리 잡던 빈 카드를 걷고 원래 바로가기 문구로
+function demoShortcut() {
+  const card = $("#deskDemo");
+  if (!card?.classList.contains("demo-skel")) return;
+  card.classList.remove("demo-on", "demo-skel");
+  card.removeAttribute("aria-busy");
+  card.querySelectorAll(":scope > :is(.demo-head, .demo-value, .demo-moves, .spark, .demo-note)").forEach((e) => e.remove());
 }
 
 // ---------- 관심: 종목과 지표를 함께. 목록은 이 브라우저에만(localStorage). 종목 검색·시세는 서버가 있을 때만.
@@ -1029,9 +1077,12 @@ function toggleWatchSearch(open, focus = true) {
 function big(value, label, chg, cls) {
   return [h("span", { class: "num", text: value }), h("small", { text: t(label) }), chg ? h("span", { class: `c ${cls || ""}`, text: chg }) : null].filter(Boolean);
 }
-function kv(name, when, value, chg, cls) {
-  return h("div", { class: "tr" }, h("span", { class: "nm" }, h("b", { text: t(name) }), when ? h("small", { text: t(when) }) : null),
+function kv(name, when, value, chg, cls, id) {
+  const row = h("div", { class: "tr" }, h("span", { class: "nm" }, h("b", { text: t(name) }),
+    when instanceof Node ? when : when ? h("small", { text: t(when) }) : null),
     cell("v", value), cell(`c ${cls || ""}`, t(chg || "")));
+  if (id) { row.id = id; row.dataset.row = id; }
+  return row;
 }
 // 금리·물가 칸의 [국내·미국]. 둘 다 있을 때만 버튼을 보이고, 한쪽만 있으면 그쪽을 보인다
 const lifeC = { rates: "KR", prices: "KR" };
@@ -1057,13 +1108,15 @@ function renderUsRates(u, market) {
   if (p) {
     const since = rateChange(p);
     $("#ratesBig").replaceChildren(...big(fedRange(p), "미국 기준금리"), ...(since ? [h("span", { class: "c muted", text: since })] : []));
+    $("#ratesBig").dataset.row = "row-rate-us-policy";
   } else $("#ratesBig").replaceChildren();
   $("#mpcChip").hidden = !u.next_fomc;
   if (u.next_fomc) $("#mpcChip").textContent = `FOMC ${md(u.next_fomc.date)} · D-${u.next_fomc.d_day}`;
   $("#ratesTbl").replaceChildren(...u.items.map((x) => {
     const dd = bondDd(x.key);
     const value = `${x.value.toFixed(dd)}${x.key === "us10y2y" ? "%p" : "%"}`;
-    return kv(x.name, x.key === "us_mortgage" ? `${md(x.as_of)} ${t("주간", "weekly")}` : md(x.as_of), value, pp(x.change, dd), tone(x.change));
+    return kv(x.name, asOfTag(x.as_of, rowAsOf(DATA, x.key === "us_mortgage" ? "weekly" : "us", { label: x.key === "us_mortgage" ? "주간" : "", required: true })),
+      value, pp(x.change, dd), tone(x.change), `row-rate-us-${x.key}`);
   }), ...(u.gap != null ? [kv("한미 금리차", "한국 − 미국(상단)", `${u.gap > 0 ? "+" : ""}${u.gap.toFixed(2)}%p`, "", "")] : []),
   ...fomcMarket(market));
 }
@@ -1101,23 +1154,26 @@ function renderLife(d) {
     const b = r.base;
     const since = rateChange(b);
     $("#ratesBig").replaceChildren(...big(`${b.value.toFixed(2)}%`, "기준금리"), ...(since ? [h("span", { class: "c muted", text: since })] : []));
+    $("#ratesBig").dataset.row = "row-rate-base";
     $("#mpcChip").hidden = !r.next_mpc;
     if (r.next_mpc) $("#mpcChip").textContent = `${t("금통위", "BOK")} ${md(r.next_mpc.date)} · D-${r.next_mpc.d_day}`;
     $("#ratesTbl").replaceChildren(...r.items.map((x) => {
       const dd = bondDd(x.key);
-      return kv(x.name, DAILY_RATE.has(x.key) ? md(x.as_of) : mon(x.as_of), rateText(x, dd), pp(x.change, dd), tone(x.change));
+      return kv(x.name, asOfTag(x.as_of, rowAsOf(d, DAILY_RATE.has(x.key) ? "kr1" : "monthly", { label: "", required: true })),
+        rateText(x, dd), pp(x.change, dd), tone(x.change), `row-rate-${x.key}`);
     }));
   }
   $("#prices").hidden = !L.prices && !L.us_prices;
   const pus = lifeSeg("prices", L.prices, L.us_prices) === "US";
   const pr = pus ? L.us_prices : L.prices;
-  panelTime("#pricesDate", pr?.cpi.as_of);
+  $("#pricesDate").replaceChildren(...[asOfTag(pr?.cpi.as_of, rowAsOf(d, "monthly"))].filter(Boolean));
   if (pr) {
     const c = pr.cpi;
     $("#pricesBig").replaceChildren(...big(`${c.value.toFixed(1)}%`, t(pus ? "미국 소비자물가" : "소비자물가"), pp(c.change, 1), tone(c.change)));
     const s = spark(c.spark);
     s.classList.add("wide");
-    $("#pricesTbl").replaceChildren(s, ...pr.items.map((x) => kv(x.name, mon(x.as_of), `${x.value.toFixed(1)}%`, pp(x.change, 1), tone(x.change))),
+    $("#pricesTbl").replaceChildren(s, ...pr.items.map((x) => kv(x.name, asOfTag(x.as_of, rowAsOf(d, "monthly", { label: "", required: true })),
+      `${x.value.toFixed(1)}%`, pp(x.change, 1), tone(x.change))),
       ...(pr.source ? [h("small", { class: "muted", text: t(pr.source) })] : []),
       ...(pus ? cpiMarket(L.us_cpi_market) : []));
   }
@@ -1171,21 +1227,23 @@ function renderFlows(d) {
   const all = d.flows || [];
   const max = Math.max(1, ...all.flatMap((f) => [f.foreign, f.institution, f.individual].map((v) => Math.abs(v || 0))));
   $("#flowsBody").replaceChildren(...all.map((f) => {
-    const row = (label, v) => {
+    const m = f.market === "KOSPI" ? "kospi" : "kosdaq";
+    const row = (label, v, who) => {
       const w = (Math.abs(v || 0) / max) * 50;
       const side = v >= 0 ? `left:50%;width:${w}%` : `left:${50 - w}%;width:${w}%`;
-      return h("div", { class: "fl-row" }, h("span", { text: t(label) }),
-        h("span", { class: "fl-bar" }, h("span", { class: tone(v), style: side })), cell(`fl-val ${tone(v)}`, eok(v)));
+      return h("div", { class: "fl-row", id: `row-${m}-${who}-flow`, "data-row": `row-${m}-${who}-flow` }, h("span", { text: t(label) }),
+        h("span", { class: "fl-bar" }, h("span", { class: tone(v), style: side })), cell(`fl-val ${tone(v)}`, v == null ? "—" : eok(v)));
     };
     const tot = (f.rise + f.fall + f.steady) || 1;
-    return h("div", { class: "fl" },
-      h("div", { class: "fl-h" }, t(f.market === "KOSPI" ? "코스피" : "코스닥"), dataTime(f.date)),
-      row("외국인", f.foreign), row("기관", f.institution), row("개인", f.individual),
-      h("div", { class: "breadth", role: "img", "aria-label": t(`상승 ${f.rise}개, 보합 ${f.steady}개, 하락 ${f.fall}개`, `${f.rise} up, ${f.steady} flat, ${f.fall} down`) },
+    return h("div", { class: "fl", id: `row-${m}-flow`, "data-row": `row-${m}-flow` },
+      h("div", { class: "fl-h" }, t(f.market === "KOSPI" ? "코스피" : "코스닥"), asOfTag(f.date, rowAsOf(d, "kr", { required: true }))),
+      row("외국인", f.foreign, "foreign"), row("기관", f.institution, "institution"), row("개인", f.individual, "individual"),
+      // 예비 경로(네이버 투자자 동향)로 받은 날엔 종목 수가 없다(null): 막대를 0개로 그리지 않고 뺀다
+      f.rise == null ? null : h("div", { class: "breadth", role: "img", "aria-label": t(`상승 ${f.rise}개, 보합 ${f.steady}개, 하락 ${f.fall}개`, `${f.rise} up, ${f.steady} flat, ${f.fall} down`) },
         h("span", { class: "b-up", style: `width:${(f.rise / tot) * 100}%` }),
         h("span", { class: "b-flat", style: `width:${(f.steady / tot) * 100}%` }),
         h("span", { class: "b-down", style: `width:${(f.fall / tot) * 100}%` })),
-      h("div", { class: "breadth-cap" }, h("span", { class: "up", text: `${t("상승", "Up")} ${f.rise}` }), h("span", { text: `${t("보합", "Flat")} ${f.steady}` }), h("span", { class: "down", text: `${t("하락", "Down")} ${f.fall}` })));
+      f.rise == null ? null : h("div", { class: "breadth-cap" }, h("span", { class: "up", text: `${t("상승", "Up")} ${f.rise}` }), h("span", { text: `${t("보합", "Flat")} ${f.steady}` }), h("span", { class: "down", text: `${t("하락", "Down")} ${f.fall}` })));
   }));
 }
 
@@ -1196,16 +1254,20 @@ const pp2 = (v) => (v == null ? "-" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%p`);
 const sinceText = (iso) => t(`${md(iso)}부터`, `Since ${new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`);
 // 종목 행: 이름 · (보유 비율) · 순매수 금액 · 비고
 function foreignRows(rows, key, n) {
-  return rows.slice(0, n).map((r) => link(stockUrl(r.code) || r.url, { class: "tr" },
+  return rows.slice(0, n).map((r) => link(stockUrl(r.code) || r.url, { class: "tr", id: `row-foreign-${r.code}`, "data-row": `row-foreign-${r.code}` },
     h("span", { class: "nm" }, h("b", { text: nameOf(r) }), r.hold != null ? h("small", { text: t(`보유 ${r.hold.toFixed(1)}%`, `owns ${r.hold.toFixed(1)}%`) }) : null),
-    cell(`c ${tone(r[key])}`, eok(r[key])),
+    h("span", { class: `c ${tone(r[key])}` }, moneyEl(r[key], "eok", { sign: true })),
     cell(`c muted`, r.hold_chg20 == null ? "" : pp2(r.hold_chg20))));
 }
 function renderForeign(d) {
   const u = d.usd_view, f = d.foreign;
   $("#foreign").hidden = !u && !f;
   if (!u && !f) return;
-  panelTime("#foreignDate", f?.date ? ymd8(f.date) : null, "수급 기준");
+  $("#foreignDate").replaceChildren(...[f?.date ? asOfTag(ymd8(f.date), rowAsOf(d, "kr1", { label: "수급 기준" })) : null].filter(Boolean));
+  // 순매수 금액의 달러 환산: 이 칸이 쓰는 원/달러(값 + 기준 시각). 통화 고르기는 사이트 전체에 기억된다
+  const usdkrw = u?.fx?.value ? u.fx : macroOf(d).find((q) => q.key === "usdkrw");
+  setFx(usdkrw?.value, usdkrw?.as_of);
+  if (!$("#foreign .ccy-toggle")) $("#foreignDate").after(ccyToggle());
   const usd = [];
   if (u) {
     const fx = u.fx;
@@ -1645,7 +1707,6 @@ function renderFoot(d) {
   if (!errorCount) $("#sourceStatus").open = false;
   $("#sourceStatusLabel").textContent = t(`데이터 수집 상태 (${errorCount})`, `Data collection status (${errorCount})`);
   $("#errors").textContent = (d.errors || []).length ? `${t("못 읽은 출처", "Unavailable sources")}: ${d.errors.map(errText).join(" / ")}` : "";
-  if (d.visits) { VISITS = d.visits; showVisits(); }
   const live = t("1분마다 갱신", "Updates every minute");
   // 해외에서 보면 한국 시각 옆에 내 시각도(머리줄이 길어져 날짜는 짧게)
   const day = AWAY ? new Date(d.now).toLocaleDateString(t("ko-KR", "en-US"), { month: "short", day: "numeric", timeZone: "Asia/Seoul" }) : localDay(d.now);
@@ -1653,30 +1714,55 @@ function renderFoot(d) {
     LIVE && !d.stale ? h("span", { class: "live", title: live, "aria-label": live }) : "");
 }
 
-function render(d, languageChange = false) {
+// 휴대폰(폭 640px 이하)의 간단 화면에선 PC 터미널(.app)이 숨어 있다(토스는 늘). 그때는 25개쯤 되는 PC 칸을 그리지 않고
+// 미뤄 두었다가(pcStale) '전체 터미널 보기'·칸 주소(#)·화면이 넓어질 때 showPc()로 한 번에 그린다. 교역 지도 자료(약 150KB)도 그때 받는다
+const PHONE = matchMedia("(max-width: 640px)");
+let pcStale = false;
+const pcShown = () => !TOSS && !(PHONE.matches && !document.documentElement.classList.contains("m-full"));
+function renderPc(d) {
+  pcStale = false;
+  renderBrief(d); renderMacroNote(d); renderKorea(d); renderTickers(d); renderFG(d); renderSemi(d); renderMarket(d); renderKospiTargets(d);
+  renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
+  renderForeign(d); renderOvernight(d); renderFilings(d); renderValueup(d); renderSignals(d); renderMarketCredit(d); renderThemes(d); renderKrNews(d);
+  renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
+  if (!TOSS) $("#valueProp").append(dashViewControl());  // 칸 수는 모든 칸을 그린 뒤에 센다
+  tabEmpty();
+  $("#board").classList.add("board-ready");  // 자리 잡던 칸 높이(style.css)를 푼다
+  if (!watchOnly && !TRADE_HOME.asked) loadTradeHome();
+}
+function showPc() {
+  if (pcStale && DATA) renderPc(DATA);
+}
+PHONE.addEventListener("change", () => { if (pcShown()) showPc(); });
+// saved = 다른 페이지에서 막 받아 둔 시세(keptJSON)로 먼저 그리는 것: 관심 시세는 새로 묻지 않는다(곧 load()가 다시 그린다)
+function render(d, languageChange = false, saved = false) {
   // 연준 금리를 못 읽은 때 서버는 국채만 us_rates_partial로 보낸다(예전 화면 호환). 새 화면은 같은 칸으로 쓴다
   if (d.life && !d.life.us_rates && d.life.us_rates_partial) d = { ...d, life: { ...d.life, us_rates: d.life.us_rates_partial } };
   DATA = d;
   if (watchOnly) {
     $("#watchLoad").textContent = d.stale || !LIVE ? t("저장된 시세입니다.", "Showing a saved market snapshot.") : "";
-    if (languageChange) renderWatch(); else refreshWatch(true);
+    if (languageChange || saved) renderWatch(); else refreshWatch(true);
     return;
   }
   if (!heatMarket) heatMarket = d.heatmap_default || "KR";
-  renderBrief(d); renderKorea(d); renderTickers(d); renderFG(d); renderSemi(d); renderMarket(d); renderKospiTargets(d);
-  if (languageChange) renderWatch(); else refreshWatch(true);
-  renderLife(d); renderEtf(d); renderHeat(); renderFlows(d);
-  renderForeign(d); renderOvernight(d); renderFilings(d); renderValueup(d); renderSignals(d); renderMarketCredit(d); renderThemes(d); renderKrNews(d);
-  renderWorld(d); renderNews(d); renderCal(d); renderFoot(d);
+  // 휴대폰 간단 화면에선 PC 칸이 숨어 있으니 그리지 않는다(대시보드 묶음의 시세 칸만). 주소에 칸 이름(#)이 있으면 그 칸을 열어야 해서 그린다
+  if (pcShown() || (!render.done && !TOSS && location.hash.length > 1)) renderPc(d);
+  else { renderTickers(d); pcStale = true; }
+  if (languageChange || saved) renderWatch(); else refreshWatch(true);
+  // 누적 방문자: PC 바닥글과 휴대폰·토스 화면이 같이 쓴다(PC 칸을 미룬 때도 1분마다 갱신)
+  if (d.visits) { VISITS = d.visits; showVisits(); }
   document.dispatchEvent(new CustomEvent("pt:economic-data", { detail: d }));
-  if (!TOSS) $("#valueProp").append(dashViewControl());  // 칸 수는 모든 칸을 그린 뒤에 센다
   if (typeof renderDisguise === "function") renderDisguise(d);  // 회사용 위장 화면(disguise.js)
   if (typeof renderMobile === "function") renderMobile(d, !languageChange);
   if (typeof renderLanding === "function") renderLanding(d);  // 첫 화면 시세 띠·대장주 칸(landing.js)
-  tabEmpty();
   if (!render.done) {  // 첫 화면: 주소의 #칸 이름이 있으면 그 칸, 없으면 브리핑을 고른 상태로
     render.done = true;
-    if (!pickPanel(location.hash.slice(1), true)) navOn("brief");
+    if (!wantedRow() && !pickPanel(location.hash.slice(1), true)) navOn("brief");
+  }
+  // 주소의 행(#row-… · ?focus=…)은 저장본이 아니라 새로 받은 자료로 그린 뒤 한 번(곧 다시 그려져 하이라이트가 사라지지 않게)
+  if (!saved && !render.focused && wantedRow()) {
+    render.focused = true;
+    requestAnimationFrame(() => { if (!focusRow(wantedRow())) navOn("brief"); });
   }
 }
 
@@ -1686,7 +1772,7 @@ function showLoadState(stamp, message) {
   loadStamp = stamp;
   LOAD_MSG = message;
   $("#stamp").textContent = t(stamp);
-  if (!TOSS) $("#deskStatus").textContent = t(message);
+  if (!TOSS) { $("#deskStatus").textContent = t(message); $("#deskStatus").removeAttribute("data-pending"); }
   if (watchOnly) { $("#watchLoad").textContent = t(message); return; }
   if (typeof renderMobile === "function") renderMobile(null);
 }
@@ -1696,6 +1782,7 @@ async function load() {
     const r = await getJSON(`${API}api/terminal`, { cache: "no-store" });
     if (r.ok) {
       LIVE = true; loadFails = 0;
+      keepJSON("terminal", r.data);
       render(r.data);
       if (r.data.stale) retryTimer = setTimeout(load, 10000);  // 서버가 막 켜져 저장본을 줬다: 곧 새 자료로
       return;
@@ -1724,7 +1811,8 @@ async function load() {
 // ---------- 메뉴: 누른 칸으로 가고 그 칸 테두리와 왼쪽 메뉴의 해당 묶음을 강조한다.
 // (3열 화면에선 칸 대부분이 첫 화면 안이라, 스크롤 위치로 메뉴를 켜면 누른 것과 다른 메뉴가 켜졌다)
 function pickPanel(id, scroll = true) {
-  const panel = document.getElementById(id);
+  const panel = id ? document.getElementById(id) : null;
+  if (panel?.classList.contains("panel")) showPc();  // 휴대폰에서 칸 주소로 오면 미뤄 둔 PC 칸부터
   if (!panel || panel.hidden || !panel.classList.contains("panel")) return false;
   if (!dashAll && !panel.classList.contains("core")) setDashView(true, false);  // 핵심 밖 칸으로 가면 이번만 모든 칸
   if (!TOSS && !watchOnly && matchMedia("(max-width: 640px)").matches) document.documentElement.classList.add("m-full");
@@ -1741,6 +1829,150 @@ function pickPanel(id, scroll = true) {
   history.replaceState(null, "", `#${id}`);
   return true;
 }
+// ---------- 표 행으로 바로 가기: 주소 #row-kospi · ?focus=row-kospi(또는 ?focus=kospi), 노트의 인용 링크.
+// 그 행이 든 칸을 먼저 열고(휴대폰 간단 화면이면 그 탭, 없으면 전체 터미널) 부드럽게 가운데로 옮긴 뒤 1.8초 은은하게 밝힌다
+const ROW_FLASH_MS = 1800;
+function rowPanel(id) {
+  if (/-flow$/.test(id)) return "flows";
+  if (id.startsWith("row-rate-")) return "rates";
+  if (id.startsWith("row-foreign-")) return "foreign";
+  return "market";
+}
+function flashRow(el) {
+  el.classList.remove("row-flash");
+  void el.offsetWidth;  // 같은 행을 다시 눌러도 처음부터
+  el.classList.add("row-flash");
+  clearTimeout(el._flash);
+  el._flash = setTimeout(() => el.classList.remove("row-flash"), ROW_FLASH_MS);
+}
+function scrollToRow(el) {
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  el.scrollIntoView({ block: "center", behavior: still ? "instant" : "smooth" });
+  flashRow(el);
+}
+// 휴대폰 간단 화면(#m): 시장 탭(전체)에 같은 행이 있으면 거기로. 없으면(수급·외국인 종목) 전체 터미널로
+function focusPhoneRow(id) {
+  if (typeof mGo !== "function" || !$("#m")) return false;
+  let el = $(`#m [data-row="${id}"]`);
+  if (!el) {
+    mChip.market = "all";
+    mGo("market");
+    el = $(`#m [data-row="${id}"]`);
+  }
+  if (!el) return false;
+  scrollToRow(el);
+  return true;
+}
+// 주요 공시 칸으로(소개 화면의 'N건 주요 공시' 링크 · #filings 주소): 칸을 열고(핵심만 보기여도 핵심 칸이라 그대로,
+// 좁은 폭이면 그 칸이 든 탭) 부드럽게 옮긴 뒤 잠깐 밝힌다. 휴대폰 간단 화면이면 뉴스 탭의 '공시' 칩으로
+function openFilings() {
+  if (!DATA) return false;
+  const phone = !TOSS && PHONE.matches && !document.documentElement.classList.contains("m-full");
+  if (phone && typeof mGo === "function" && $("#m")) {
+    mChip.news = "filings";
+    mGo("news");
+    const el = $("#m .m-fil") || $("#m .m-empty");
+    if (el) { history.replaceState(null, "", "#filings"); scrollToRow(el); return true; }
+  }
+  if (!pickPanel("filings", true)) return false;
+  flashRow($("#filings"));
+  return true;
+}
+document.addEventListener("pt:open-filings", openFilings);
+document.addEventListener("pt:ccy", () => { if (DATA) renderForeign(DATA); });
+function focusRow(id) {
+  if (!/^row-[\w-]+$/.test(id || "") || !DATA) return false;
+  const phone = !TOSS && PHONE.matches && !document.documentElement.classList.contains("m-full");
+  if (phone && focusPhoneRow(id)) return true;
+  const find = () => document.getElementById(id) || $(`#board [data-row="${id}"]`);
+  // 금리 칸은 국내·미국을 버튼으로 바꿔 본다: 지금 안 보이는 쪽 행이면 그쪽으로
+  if (id.startsWith("row-rate-")) {
+    const side = id.startsWith("row-rate-us-") ? "US" : "KR";
+    if (lifeC.rates !== side) { lifeC.rates = side; renderLife(DATA); }
+  }
+  if (!pickPanel(rowPanel(id), false)) return false;  // 칸 열기(휴대폰이면 전체 터미널·그 탭, 핵심만 보기면 모든 칸)
+  const el = find();
+  if (!el) return false;
+  history.replaceState(null, "", `#${id}`);
+  requestAnimationFrame(() => scrollToRow(el));
+  return true;
+}
+function wantedRow() {
+  if (location.hash.startsWith("#row-")) return location.hash.slice(1);
+  const f = new URLSearchParams(location.search).get("focus") || "";
+  return f ? (f.startsWith("row-") ? f : `row-${f}`) : "";
+}
+// 노트의 인용 링크(a[data-focus]): 주소만 바꾸고(새로 고쳐도 같은 행) 그 행으로
+document.addEventListener("click", (e) => {
+  const a = e.target.closest?.("a[data-focus]");
+  if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  e.preventDefault();
+  focusRow(a.dataset.focus);
+});
+
+// ---------- Macro → Korea 노트(서버 macro_note.view): 이벤트·기준일 / 핵심 숫자 / 발표 뒤 한국 / 인용 행 링크
+const cite = (row, ...kids) => (row ? h("a", { class: "mn-cite", href: `#${row}`, "data-focus": row }, ...kids) : h("span", null, ...kids));
+function noteValue(f) {
+  const v = f.value;
+  if (v == null) return "—";
+  if (f.unit === "range") return fedRange(v);
+  if (f.unit === "krw") return t(`${fmt(v, 1)}원`, `₩${fmt(v, 1)}`);
+  if (f.unit === "pct") return `${fmt(v, f.key === "us10y" ? 3 : 2)}%`;
+  if (f.unit === "eok") return eok(v);
+  return fmt(v);
+}
+function noteChange(f) {
+  const c = f.change;
+  if (c == null) return "";
+  if (f.change_unit === "pct") return pct(c);
+  if (f.change_unit === "pctp") return c === 0 ? t("동결", "unchanged") : pp(c, Math.abs(c) < 0.1 ? 3 : 2);
+  return "";
+}
+function noteSince(sn) {
+  if (!sn) return null;
+  const parts = [cite(sn.kospi.row, t("코스피", "KOSPI"), " ", h("b", { class: tone(sn.kospi.change_pct), text: pct(sn.kospi.change_pct) }))];
+  if (sn.usdkrw) parts.push(cite(sn.usdkrw.row, t("원/달러", "USD/KRW"), " ",
+    h("b", { text: t(`${sn.usdkrw.change > 0 ? "+" : ""}${fmt(sn.usdkrw.change, 1)}원`, `${sn.usdkrw.change > 0 ? "+" : ""}${fmt(sn.usdkrw.change, 1)} won`) })));
+  if (sn.foreign) parts.push(cite(sn.foreign.row, t("외국인 누적", "Foreign net, total"), " ", h("b", { class: tone(sn.foreign.sum), text: eok(sn.foreign.sum) })));
+  const year = Number((DATA?.now || "").slice(0, 4));
+  const span = t(`${shortDay(sn.from, year)} 종가 → ${shortDay(sn.to, year)} 종가 · ${sn.sessions}거래일`,
+    `${shortDay(sn.from, year)} close → ${shortDay(sn.to, year)} close · ${sn.sessions} sessions`);
+  return h("p", { class: "mn-since" }, h("b", { text: t("발표 뒤 한국", "Korea since") }), " ", h("small", { text: `(${span})` }), " ",
+    ...parts.flatMap((x, i) => (i ? [" · ", x] : [x])));
+}
+let mNoteOpen = false;  // 휴대폰 노트를 이 페이지에서 펼쳤는지
+function macroNote(d, cls = "") {
+  const n = d.macro_note;
+  if (!n) return null;
+  const sn = n.since;
+  const headline = sn ? `${t("코스피", "KOSPI")} ${pct(sn.kospi.change_pct)}${sn.usdkrw ? ` · ${t("원/달러", "USD/KRW")} ${sn.usdkrw.change > 0 ? "+" : ""}${fmt(sn.usdkrw.change, 1)}` : ""}` : "";
+  const box = h("details", { class: `macro-note ${cls}`.trim(), "data-note": n.id },
+    h("summary", null, h("span", { class: "mn-kicker", text: "Macro → Korea" }), h("b", { text: t(n.title, n.title_en) }),
+      asOfTag(n.event_at, { label: "발표", cls: "mn-when" }), headline ? h("span", { class: "mn-head", text: headline }) : null),
+    h("ul", { class: "mn-facts" }, n.facts.map((f) => h("li", null,
+      cite(f.row, t(f.label, f.label_en)),
+      f.by === "manual" ? null : h("span", { class: "mn-v" }, h("b", { text: noteValue(f) }),
+        noteChange(f) ? h("span", { class: `c ${tone(f.change)}`, text: ` ${noteChange(f)}` }) : null),
+      f.by === "manual"
+        ? asOfTag(f.as_of, { label: "", required: true, cls: "mn-asof" })
+        : asOfTag(f.as_of, { ...rowAsOf(d, f.key === "kospi" || f.key === "kospi_foreign_flow" ? "kr" : f.key === "usd_broad" ? "weekly" : "daily",
+          { label: "", close: f.close }), required: true, cls: "mn-asof" })))),
+    noteSince(sn),
+    t(n.korea, n.korea_en) ? h("p", { class: "mn-korea", text: t(n.korea, n.korea_en) }) : null,
+    h("p", { class: "mn-foot" }, t("숫자·기준일은 터미널 자료로 자동 · 이름을 누르면 그 행으로 · ", "Figures and dates come from the terminal's own data. Tap a name to jump to its row. "),
+      link(n.source, null, t("발표 일정 출처", "Event source"))));
+  // PC: 펴 둔 채로 시작(접으면 기억). 휴대폰 카드: 늘 접힌 채로 시작하고 제목 줄을 눌러야 펼친다.
+  // 휴대폰 화면은 1분마다 다시 그리므로, 이번에 펼친 것은 이 페이지 안에서만 기억한다(새로 열면 다시 접힘)
+  const phone = cls.includes("m-card");
+  if (phone) box.open = mNoteOpen;
+  else try { box.open = localStorage.getItem("pt.macroNote") !== "closed"; } catch (_) { box.open = true; }
+  box.addEventListener("toggle", () => {
+    if (phone) { mNoteOpen = box.open; return; }
+    try { localStorage.setItem("pt.macroNote", box.open ? "open" : "closed"); } catch (_) { /* 저장 못 해도 지금은 바뀐다 */ }
+  });
+  return box;
+}
+
 // ---------- 칸 공유: 각 칸 머리의 공유 버튼 = 그 칸으로 바로 열리는 주소(#id) + 칸 이름·기준 시각·핵심 숫자 몇 개
 const PANEL_SUMMARY = {
   market: (d) => (d.indices || []).filter((q) => ["KOSPI", "KOSDAQ", ".INX", ".IXIC"].includes(q.key))
@@ -1775,8 +2007,8 @@ function mountPanelShare() {
   });
 }
 // 메뉴 하나가 여러 칸을 맡는다(메뉴 = 묶음의 첫 칸). 지수 칩·관심 검색으로 고른 칸도 그 묶음 메뉴가 켜진다
-const NAV_GROUP = { brief: ["brief", "korea", "koreaMore"], watch: ["watch"], market: ["market", "kospiTgt", "etf", "flows"], marketCredit: ["marketCredit", "shorts"], foreign: ["foreign", "overnight", "valueup"],
-  fg: ["fg", "semi", "apt"], rates: ["rates", "prices", "signals"], heat: ["heat", "themes"], news: ["news", "world", "filings", "krnews"], cal: ["cal"] };
+const NAV_GROUP = { brief: ["brief", "korea", "koreaMore"], watch: ["watch"], market: ["market", "kospiTgt", "etf", "flows"], marketCredit: ["marketCredit", "shorts"], foreign: ["foreign", "filings", "overnight", "valueup"],
+  fg: ["fg", "semi", "apt"], rates: ["rates", "prices", "signals"], heat: ["heat", "themes"], news: ["news", "world", "krnews", "filings"], cal: ["cal"] };
 const homeSectionLinks = document.querySelectorAll('.home-nav a[href^="#"]');
 function navOn(id) {
   homeSectionLinks.forEach((a) => {
@@ -1823,6 +2055,7 @@ function syncTabs() {
 }
 NARROW.addEventListener("change", syncTabs);
 if (!TOSS && !watchOnly) window.addEventListener("hashchange", () => {
+  if (location.hash.startsWith("#row-")) { focusRow(location.hash.slice(1)); return; }
   if (location.hash) { pickPanel(location.hash.slice(1)); return; }
   document.documentElement.classList.remove("m-full");
   document.querySelector(".panel.picked")?.classList.remove("picked");
@@ -1839,7 +2072,24 @@ document.addEventListener("pt:language", () => {
   if (DATA) render(DATA, true);
   else showLoadState(loadStamp, LOAD_MSG);
 });
-bindSearch($("#q"), $("#qResults"), (it) => { addWatch(it); pickPanel("watch"); }, searchInd);
+// 위쪽 검색: 고르면(누르기·Enter) 그 종목 화면으로. 관심 넣기는 줄 오른쪽 '+ 관심' 버튼이 따로 한다.
+// 지표는 대시보드의 그 줄로, 종목 화면이 없는 해외 종목·줄이 없는 지표는 예전처럼 관심에 넣고 관심 칸으로
+function openFromSearch(it) {
+  const url = stockUrl(it.code);
+  if (url) { location.href = url; return; }
+  const row = it.kind === "ind" && ROW_OF[it.code.slice(4)];
+  if (row && focusRow(row)) return;
+  if (!isWatched(it.code)) watchToast(watchFromSearch(it), nameOf(it));
+  pickPanel("watch");
+}
+// 검색 줄의 '+ 관심' 버튼: 넣거나 뺀다(결과 → 토스트)
+function watchFromSearch(it) {
+  if (isWatched(it.code)) { removeWatch(it.code); return "removed"; }
+  if (WATCH.length >= WMAX) return "full";
+  addWatch(it);
+  return isWatched(it.code) ? "added" : "failed";
+}
+bindSearch($("#q"), $("#qResults"), openFromSearch, searchInd, "", { watch: { has: (it) => isWatched(it.code), toggle: watchFromSearch } });
 bindSearch($("#watchInput"), $("#watchResults"), addWatch, searchInd);
 $("#watchAdd").addEventListener("click", () => toggleWatchSearch($("#watchSearch").hidden));
 $("#watchEdit").addEventListener("click", () => setWatchEditing(!watchEditing));
@@ -1864,8 +2114,18 @@ syncTabs();
 $("#footContact").replaceWith(contactBox());
 if (watchOnly) refreshWatch();
 else if (!TOSS) renderWatch();
+// 아래 메뉴로 다른 페이지에 갔다 돌아왔으면, 그때 받아 둔 시세·데모 계좌부터 바로 그린다('저장된 자료'로 표시,
+// 실시간 점은 안 켠다). 새 자료는 늘 하던 대로 load()가 받아 다시 그린다. 이 뒤에 불리는 mobile.js·landing.js도 DATA로 그린다
+// 소개 줄(한국 시장을 3분 안에 · 무료 · 핵심만/모든 칸)은 자료와 상관없어 먼저 채운다(자료가 오며 줄이 생겨 판이 밀리지 않게)
+if (!TOSS && !watchOnly) $("#valueProp").replaceChildren(...valueHighlights(), dashViewControl());
+{
+  const kept = keptJSON("terminal");
+  if (kept && !DATA) render({ ...kept, stale: true }, false, true);
+  const keptDemo = !TOSS && !watchOnly && keptJSON("demo");
+  if (keptDemo?.holdings?.length) { DEMO = keptDemo; renderDemo(); }
+}
 load();
-if (!watchOnly) loadTradeHome();
+if (!watchOnly && !TRADE_HOME.asked && pcShown()) loadTradeHome();  // 휴대폰 간단 화면이면 renderPc가 부를 때 받는다
 if (!TOSS && !watchOnly) {
   loadDemo();
   setInterval(() => { if (document.visibilityState === "visible") loadDemo(); }, 300000);

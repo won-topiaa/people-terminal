@@ -27,7 +27,7 @@ import requests
 from pydantic import BaseModel, Field
 
 from . import ai
-from .sources import KST, _S, GoogleNewsPaused, gnews_paused
+from .sources import KST, _S, GoogleNewsPaused, TTLCache, get_tls, gnews_paused, via
 
 log = logging.getLogger("terminal.world")
 
@@ -184,9 +184,32 @@ FEED_UA = "workers-terminal/1.0 (+https://workersterminal.com)"
 RETRY_AFTER = 3
 
 
+# 언론사 RSS가 막히면(빈 응답·502·인증서) 구글 뉴스의 그 사이트 검색으로 같은 언론사 기사를 받는다.
+# 주소의 호스트가 기사 사이트와 다른 피드만 따로 적는다
+SITE_OF = {"feeds.content.dowjones.io": "marketwatch.com", "search.cnbc.com": "cnbc.com", "feeds.bbci.co.uk": "bbc.com",
+           "feed.koreatimes.co.kr": "koreatimes.co.kr"}
+_SITE_CACHE = TTLCache(100)  # 같은 사이트의 피드가 여럿 막혀도(CNBC 7개) 구글엔 10분에 한 번
+
+
+def _site(url: str) -> str:
+    host = urllib.parse.urlsplit(url).hostname or ""
+    return SITE_OF.get(host) or re.sub(r"^(www|feeds?|rss)\.", "", host)
+
+
 def _fetch(feed: tuple[str, str]) -> list[dict]:
+    """언론사 RSS → 구글 뉴스 site: 검색(구글 뉴스 피드는 그대로)."""
     source, url = feed
-    r = _S.get(url, timeout=10, headers={"User-Agent": FEED_UA})
+    if urllib.parse.urlsplit(url).hostname == "news.google.com":
+        return _fetch_direct(feed)
+    site = _site(url)
+    return via(f"RSS {source} {url}", [
+        ("rss", lambda: _fetch_direct(feed)),
+        ("google-news", lambda: _SITE_CACHE.get(site, 600, lambda: _fetch_direct((source, _gn(f"site:{site} when:2d")))))])
+
+
+def _fetch_direct(feed: tuple[str, str]) -> list[dict]:
+    source, url = feed
+    r = get_tls(url, timeout=10, headers={"User-Agent": FEED_UA})  # 중간 인증서를 빼먹은 피드(KED Global)도
     r.raise_for_status()
     return parse_feed(source, r.content)
 
