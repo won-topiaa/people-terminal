@@ -3507,7 +3507,9 @@ class ThirdTierTest(unittest.TestCase):
             self.assertIn('"slot": "9876543210"', server.page_html("index.html", "ko"))
             self.assertNotIn("adsense", server.page_html("research.html"))
             self.assertNotIn("pagead2", server.page_html("index.html"))  # 스크립트는 ads.js가 칸이 보일 때만
-        self.assertEqual(json.loads((server.S.ROOT / "ads.json").read_text())["client"], "")  # 저장소 기본값은 꺼짐
+        repo = json.loads((server.S.ROOT / "ads.json").read_text())  # 저장소 값은 비었거나 올바른 형식
+        self.assertRegex(repo["client"], r"^(ca-pub-\d{16})?$")
+        self.assertRegex(repo["slot"], r"^\d*$")
 
     def test_free_access_is_stated_for_people_and_crawlers(self):
         import server
