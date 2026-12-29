@@ -1,8 +1,8 @@
 {
  "version": 2,
- "score": 35,
+ "score": 33,
  "band": "공포",
- "change": -0.3,
+ "change": -1.9,
  "spark": [
   58.7,
   60.5,
@@ -63,7 +63,7 @@
   35.9,
   35.3,
   35.3,
-  35.0
+  33.3
  ],
  "as_of": "20261229",
  "markets": [
@@ -71,34 +71,34 @@
    "key": "US",
    "name": "미국 · 필라델피아 반도체",
    "url": "https://m.stock.naver.com/worldstock/index/.SOX",
-   "date": "20261228",
-   "score": 39,
+   "date": "20261229",
+   "score": 35,
    "band": "공포",
-   "change": 1.3,
+   "change": -3.6,
    "groups": [
     {
      "key": "trend",
      "name": "추세",
-     "score": 21,
+     "score": 20,
      "weight": 1.0,
      "items": [
       {
        "key": "mom",
        "name": "125일 평균 대비",
-       "value": "-12.5%",
-       "score": 8
+       "value": "-13.3%",
+       "score": 7
       },
       {
        "key": "dd",
        "name": "1년 고점 대비",
-       "value": "-32.9%",
+       "value": "-33.7%",
        "score": 4
       },
       {
        "key": "rsi",
        "name": "RSI(14일)",
-       "value": "52",
-       "score": 52
+       "value": "50",
+       "score": 50
       }
      ]
     },
@@ -117,22 +117,22 @@
       {
        "key": "vix",
        "name": "VIX(50일 평균 대비, 낮을수록 탐욕)",
-       "value": "-27%",
-       "score": 98
+       "value": "-26%",
+       "score": 97
       }
      ]
     },
     {
      "key": "breadth",
      "name": "종목 폭",
-     "score": 47,
+     "score": 39,
      "weight": 1.0,
      "items": [
       {
        "key": "breadth",
        "name": "50일선 위 종목 비율",
-       "value": "44%",
-       "score": 44
+       "value": "28%",
+       "score": 28
       },
       {
        "key": "strength",
@@ -145,26 +145,25 @@
     {
      "key": "flow",
      "name": "자금 흐름",
-     "score": 33,
+     "score": 28,
      "weight": 1.0,
      "items": [
       {
        "key": "rs",
        "name": "상대 강도(60일)",
-       "value": "-20.9%",
+       "value": "-22.8%",
        "score": 0
       },
       {
        "key": "upratio",
        "name": "오른 날 거래대금 비중(20일)",
-       "value": "57%",
-       "score": 66
+       "value": "54%",
+       "score": 56
       }
      ]
     }
    ],
    "spark": [
-    58.5,
     58.0,
     60.6,
     58.3,
@@ -223,7 +222,8 @@
     32.4,
     37.6,
     37.7,
-    39.0
+    39.0,
+    35.5
    ]
   },
   {
@@ -233,31 +233,31 @@
    "date": "20261229",
    "score": 31,
    "band": "공포",
-   "change": -0.6,
+   "change": -0.3,
    "groups": [
     {
      "key": "trend",
      "name": "추세",
-     "score": 17,
+     "score": 18,
      "weight": 1.0,
      "items": [
       {
        "key": "mom",
        "name": "125일 평균 대비",
-       "value": "-24.3%",
-       "score": 5
+       "value": "-23.6%",
+       "score": 6
       },
       {
        "key": "dd",
        "name": "1년 고점 대비",
-       "value": "-53.4%",
+       "value": "-53.0%",
        "score": 2
       },
       {
        "key": "rsi",
        "name": "RSI(14일)",
-       "value": "45",
-       "score": 45
+       "value": "46",
+       "score": 46
       }
      ]
     },
@@ -311,7 +311,7 @@
        "key": "upratio",
        "name": "오른 날 거래대금 비중(20일)",
        "value": "47%",
-       "score": 26
+       "score": 28
       },
       {
        "key": "foreign",
@@ -396,9 +396,9 @@
     34.2,
     32.8,
     31.5,
-    30.9
+    31.1
    ]
   }
  ],
- "generated_at": "2026-12-29T13:23:52+09:00"
+ "generated_at": "2026-12-30T00:58:03+09:00"
 }
