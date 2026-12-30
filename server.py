@@ -1252,9 +1252,11 @@ LANG_GUARD = ('<style>html.lang-swap body{visibility:hidden}</style>\n'
 
 def localize(html: str, name: str, lang: str | None, code: str | None = None, pref: str | None = None) -> str:
     """lang = 주소의 ?lang(정식 주소·hreflang에 쓴다), pref = 쿠키에 기억한 언어(주소에 lang이 없을 때만 본문 언어를 정한다)."""
+    zh = f'<script>window.PT_ZH_SRC="i18n-zh.js?v={_ver("i18n-zh.js") or ""}"</script>'
     if "i18n.js" in html:
-        zh = f'\n<script>window.PT_ZH_SRC="i18n-zh.js?v={_ver("i18n-zh.js") or ""}"</script>'
-        html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n' + LANG_GUARD + zh, 1)
+        html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n' + LANG_GUARD + "\n" + zh, 1)
+    elif "PT_ZH_SRC" in html:  # i18n.js 없이 번역표만 쓰는 쪽(개인정보처리방침)
+        html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n' + zh, 1)
     if name not in EN_META:
         return html
     shown = lang if lang in LANGS else pref if pref in LANGS else None

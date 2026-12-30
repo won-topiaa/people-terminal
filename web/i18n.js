@@ -166,7 +166,7 @@ const EN_COPY = {
 // 토스 미니앱 안에선 늘 한국어로 시작한다(PT_TOSS는 toss-config.js가 먼저 정한다)
 // 중국어(간체)는 영어 화면 위에 얹는다: 숫자·단위·서버가 주는 글(…_en)은 영어 화면과 같고, 화면 문구만 번역표(i18n-zh.js)로 바꾼다.
 // 그래서 다른 파일은 '영어인가'가 아니라 '한국어인가'(language === "ko")만 묻는다.
-const LANGS = ["ko", "en", "zh"];
+const LANGS = window.PT_TOSS ? ["ko", "en"] : ["ko", "en", "zh"];  // 토스 미니앱 묶음엔 중국어 번역표가 없다
 const HTML_LANG = { ko: "ko", en: "en", zh: "zh-Hans" };
 let language = window.PT_TOSS ? "ko" : "en";
 (() => {
@@ -212,7 +212,7 @@ function chineseExact(text) {
   if (typeof text !== "string") return null;
   if (Object.hasOwn(ZH_COPY, text)) return ZH_COPY[text];
   const key = text.trim();
-  return key !== text && key && Object.hasOwn(ZH_COPY, key) ? text.replace(key, ZH_COPY[key]) : null;
+  return key !== text && key && Object.hasOwn(ZH_COPY, key) ? text.replace(key, () => ZH_COPY[key]) : null;
 }
 // 변수가 든 영어 문구("As of Dec 30")는 규칙(PT_ZH_RULES)으로 옮긴다. 괄호에 잡힌 말도 번역표에 있으면 바꾼다
 function chineseRule(en) {
@@ -223,7 +223,8 @@ function chineseRule(en) {
   for (const [pattern, template] of ZH_RULES) {
     const m = pattern.exec(key);
     if (!m) continue;
-    out = en.replace(key, template.replace(/\{(\d+)\}/g, (_, i) => chineseExact(m[i] || "") ?? (m[i] || "")));
+    const zh = template.replace(/\{(\d+)\}/g, (_, i) => chineseExact(m[i] || "") ?? (m[i] || ""));
+    out = en.replace(key, () => zh);  // 함수로 넣는다: 잡힌 말에 $&·$' 같은 글자가 있어도 그대로
     break;
   }
   if (zhMemo.size > 4000) zhMemo.clear();
@@ -269,7 +270,7 @@ function bindStaticCopy(root) {
     if (!node) continue;
     const en = node.data, ko = en.replace(en.trim(), el.dataset.ko);
     const key = el.dataset.ko, shown = en.trim();
-    setters.push(() => { node.data = language === "ko" ? ko : language === "zh" ? en.replace(shown, chineseCopy(key, shown)) : en; });
+    setters.push(() => { node.data = language === "ko" ? ko : language === "zh" ? en.replace(shown, () => chineseCopy(key, shown)) : en; });
   }
   for (const attr of ["aria-label", "title", "placeholder"]) {
     for (const el of root.querySelectorAll(`[data-ko-${attr}]`)) {
@@ -283,7 +284,7 @@ function bindStaticCopy(root) {
     if (Object.hasOwn(EN_COPY, key)) setters.push(() => { node.data = original.replace(key, t(key)); });
     // 영문 짝(data-l="en")으로 따로 써 둔 글: 중국어 화면에선 영어 문구를 열쇠로 번역표를 찾는다
     else if (key && node.parentElement.closest('[data-l="en"]')) {
-      setters.push(() => { node.data = language === "zh" ? original.replace(key, chineseCopy(key, key)) : original; });
+      setters.push(() => { node.data = language === "zh" ? original.replace(key, () => chineseCopy(key, key)) : original; });
     }
   }
   for (const el of root.querySelectorAll("[aria-label], [title], [placeholder]")) {
@@ -319,14 +320,14 @@ function setLanguage(next) {
   if (language === "zh" && !ZH_COPY) loadChinese().then(() => { if (language === "zh") document.dispatchEvent(new Event("pt:language")); });
 }
 function initLanguage(btn) {
-  const more = window.PT_TOSS ? null : document.createElement("button");
+  const more = LANGS.length > 2 ? document.createElement("button") : null;
   if (more) {
     more.type = "button"; more.className = btn.className; more.id = "languageBtnMore";
     btn.after(more);
   }
   const buttons = [btn, more].filter(Boolean);
   const paint = () => {
-    const others = (more ? LANGS : ["ko", "en"]).filter((l) => l !== language);
+    const others = LANGS.filter((l) => l !== language);
     buttons.forEach((b, i) => {
       const to = others[i] || others[0];
       b.dataset.to = to;

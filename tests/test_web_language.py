@@ -279,6 +279,12 @@ class WebLanguageTest(unittest.TestCase):
         page.goto(SITE + "guide.html?lang=zh")
         page.wait_for_function("document.querySelector('h1').textContent.includes('韩国市场入门')")
         self.assertFalse(page.evaluate("document.documentElement.classList.contains('lang-swap')"))
+        # 괄호에 잡힌 말에 $& 같은 글자가 있어도 그대로 들어간다(치환 특수문자로 읽지 않는다)
+        self.assertEqual(page.evaluate("t('x', 'Also covered by A$&B')"), "A$&B 也有报道")
+        # 개인정보처리방침은 i18n.js 없이 영문 판을 번역표로 바꾼다
+        page.goto(SITE + "privacy.html")
+        page.wait_for_function("document.querySelector('h1 [data-l=en], h1').textContent.includes('隐私政策')")
+        self.assertEqual(page.evaluate("[document.documentElement.lang, document.title]"), ["zh-Hans", "隐私政策 · worker's terminal"])
 
     def serve(self, route):
         path = route.request.url.removeprefix(SITE).partition("?")[0]

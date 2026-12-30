@@ -5,15 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>개인정보처리방침 · worker's terminal</title>
 <script>
-  // 언어: ?lang=ko|en → 이 사이트에 기억한 선택(pt.lang) → 영어(사이트 기본과 같게)
+  // 언어: ?lang=ko|en|zh → 이 사이트에 기억한 선택(pt.lang) → 영어(사이트 기본과 같게). 중국어는 영문 판을 번역표(i18n-zh.js)로 바꾼다(맨 아래)
+  window.PT_ZH_SRC = window.PT_ZH_SRC || "i18n-zh.js";
   (function () {
     var l = "en";
     try {
       var q = new URLSearchParams(location.search).get("lang"), s = localStorage.getItem("pt.lang");
-      l = q === "ko" || q === "en" ? q : s === "ko" || s === "en" ? s : "en";
+      var ok = function (x) { return x === "ko" || x === "en" || x === "zh"; };
+      l = ok(q) ? q : ok(s) ? s : "en";
     } catch (e) { /* 저장소 없음 */ }
-    document.documentElement.lang = l;
-    if (l === "en") document.title = "Privacy policy · worker's terminal";
+    document.documentElement.lang = l === "zh" ? "zh-Hans" : l;
+    if (l !== "ko") document.title = l === "zh" ? "隐私政策 · worker's terminal" : "Privacy policy · worker's terminal";
   })();
 </script>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -30,7 +32,7 @@
   footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--sub); font-size: 13px; }
   a { color: inherit; }
   .lang { float: right; font-size: 13px; color: var(--sub); }
-  html[lang="en"] [data-l="ko"], html:not([lang="en"]) [data-l="en"] { display: none !important; }
+  html:not([lang="ko"]) [data-l="ko"], html[lang="ko"] [data-l="en"] { display: none !important; }
 </style>
 </head>
 <body>
@@ -173,5 +175,21 @@
     <span data-l="en">worker's terminal collects and shows market information; it is not investment advice. Prices may be delayed, and investment decisions are your own responsibility.</span>
   </footer>
 </main>
+<script>
+  // 중국어: 영문 판(data-l="en")의 글 마디를 번역표에서 찾아 바꾼다. 못 받거나 표에 없는 글은 영어 그대로
+  if (document.documentElement.lang === "zh-Hans") (function () {
+    var s = document.createElement("script");
+    s.src = window.PT_ZH_SRC;
+    s.onload = function () {
+      var zh = window.PT_ZH || {}, w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), nodes = [];
+      while (w.nextNode()) nodes.push(w.currentNode);
+      nodes.forEach(function (n) {
+        var key = n.data.trim();
+        if (key && n.parentElement.closest('[data-l="en"]') && Object.prototype.hasOwnProperty.call(zh, key)) n.data = n.data.replace(key, function () { return zh[key]; });
+      });
+    };
+    document.head.appendChild(s);
+  })();
+</script>
 </body>
 </html>

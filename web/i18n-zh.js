@@ -1870,7 +1870,7 @@ window.PT_ZH_RULES = [
   ["^Fetched ([-+−]?[\\d.,]+) min ago$", "{1} 分钟前采集"],
   ["^Written at (.+?) KST$", "撰写于 {1}（韩国时间）"],
   ["^· Stands out for: (.+?)$", "· 突出特征：{1}"],
-  ["^Could not load (.+?)\\.$", "无法加载 {1}。"],
+  ["^Could not load ([^.]+)\\.$", "无法加载 {1}。"],
   ["^News clipping \\((.+?)\\)$", "新闻剪报（{1}）"],
   ["^(.+?) KOSPI foreign (.+?)$", "{1} KOSPI 外资 {2}"],
   ["^foreign\\-owned ([-+−]?[\\d.,]+)%$", "外资持股 {1}%"],
