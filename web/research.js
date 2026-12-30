@@ -48,10 +48,10 @@ let preliminaryData = null, selectedPreliminaryRelease = "";
 let selectedIndustryCycle = "semiconductors";
 const note = (text) => h("p", { class: "muted small", text });
 const companyLink = (item, name, englishName, fallback) => link(isStatic ? fallback : stockUrl(item.code),
-  { lang: language === "en" && !englishName ? "ko" : language }, h("b", { text: enOr(name, englishName) }));
+  { lang: language !== "ko" && !englishName ? "ko" : language }, h("b", { text: enOr(name, englishName) }));
 
 function filingRow(item) {
-  const summary = language === "en" ? item.summary_en : item.summary_ko;
+  const summary = language !== "ko" ? item.summary_en : item.summary_ko;
   const text = summary || t(item.title, "No English summary. See the original filing for details.");
   // 서버가 결정·신탁·소각·결과를 가른 이름표를 준다. 예전 저장본처럼 영어 이름표가 없을 때만 넓은 이름으로
   const kind = t(item.kind_ko, item.kind_en || (item.kind === "buyback" ? "Treasury shares" : englishCopy(item.kind_ko)));
@@ -119,13 +119,13 @@ const INDUSTRY_EN = {
 const preliminaryKey = (row) => `${row.kind}:${row.start}:${row.end}`;
 function preliminaryLabel(row) {
   if (!row?.start || !row?.end) return t("기간 미상", "Unknown period");
-  if (language === "en") return `${row.start}–${row.end} · preliminary`;
+  if (language !== "ko") return `${row.start}–${row.end} · preliminary`;
   const [year, month, day] = row.start.split("-").map(Number);
   return `${year}년 ${month}월 ${day}~${Number(row.end.slice(-2))}일 · 잠정치`;
 }
 function preliminaryAmount(value) {
   if (!Number.isFinite(value)) return noValue;
-  return language === "en" ? `$${fmt(value / 1000, 2)}B` : `${fmt(value / 100, 1)}억 달러`;
+  return language !== "ko" ? `$${fmt(value / 1000, 2)}B` : `${fmt(value / 100, 1)}억 달러`;
 }
 function preliminaryBar(value, series, max) {
   if (!Number.isFinite(value)) return null;
@@ -310,8 +310,8 @@ function renderIndustryCycle(data) {
     if (!inventoryAvailable) chartItems.push(note(t("현재 조회 범위에는 이 산업 분류의 재고지수 자료가 없습니다.",
       "ECOS returned no inventory-index values for this industry classification in the queried period.")));
     chart.replaceChildren(...chartItems);
-    const industryName = language === "en" ? item.industry_en : item.industry_ko;
-    mapping.textContent = `${industryName} · ${language === "en" ? item.mapping_en : item.mapping_ko}`;
+    const industryName = language !== "ko" ? item.industry_en : item.industry_ko;
+    mapping.textContent = `${industryName} · ${language !== "ko" ? item.mapping_en : item.mapping_ko}`;
     caveat.textContent = t("월별 원지수의 전년 동월 대비입니다. 위 관세청 품목별 수출 잠정치와 주기·산업 분류가 달라 직접 비교나 인과 해석에 주의하세요.",
       "Monthly unadjusted indices, year over year. The Customs product export estimates above use a different frequency and classification; compare cautiously and do not infer causation.");
     source.replaceChildren(link(data.source_url, { class: "ki-source" },

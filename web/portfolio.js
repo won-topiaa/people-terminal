@@ -306,11 +306,11 @@
 
   // ---------- 소식 탭(보유 종목 뉴스·공시). 영어 화면은 영어 기사(구글 뉴스 영어판)와 번역한 공시 제목
   let newsFilter = "all", newsLoading = false;
-  const newsTitle = (x) => (language !== "en" ? x.title : x.kind === "filing" ? x.title_en || x.label_en || "DART filing" : x.title);
+  const newsTitle = (x) => (language === "ko" ? x.title : x.kind === "filing" ? x.title_en || x.label_en || "DART filing" : x.title);
   async function loadNews(force = false) {
     if (!data || newsLoading || (news && !force)) return;
     newsLoading = true;
-    const lang = language;
+    const lang = dataLang();
     const url = `${API}api/portfolio/news?codes=${encodeURIComponent(data.holdings.map((x) => x.code).join(","))}&lang=${lang}`;
     try {
       const r = await getJSON(url, { cache: "no-store" }, 15000);
@@ -318,7 +318,7 @@
       if (r.ok) keepJSON(url, news);
     } catch (_) { news = { items: [], error: true, lang }; }
     newsLoading = false;
-    if (news.lang !== language) { news = null; loadNews(); return; }  // 받는 사이 언어를 바꿨으면 그 언어로 다시
+    if (news.lang !== dataLang()) { news = null; loadNews(); return; }  // 받는 사이 언어를 바꿨으면 그 언어로 다시
     paintNews(); paintTable();
   }
   function paintNews() {
@@ -341,7 +341,7 @@
             h("b", { text: who.map(([holding]) => nameOf(holding)).join(" · ") }),
             h("small", { text: [x.kind === "filing" ? t(x.label || "공시", x.label_en || "Filing") : t("뉴스", "Live News"), x.source, ago(x.at)].filter(Boolean).join(" · ") })),
           link(x.url, { class: "pf-feed-title" }, newsTitle(x)),
-          (language === "en" ? x.summary_en : x.summary) ? h("p", { class: "muted small", text: language === "en" ? x.summary_en : x.summary }) : null);
+          (language !== "ko" ? x.summary_en : x.summary) ? h("p", { class: "muted small", text: language !== "ko" ? x.summary_en : x.summary }) : null);
       })),
       h("p", { class: "muted small", text: t("출처: 네이버 증권 종목 뉴스, DART 공시. 원문은 한국어입니다.",
         "Sources: Google News (English-language coverage) and DART filings (Korean originals; titles machine-translated).") })].filter(Boolean));
@@ -357,7 +357,7 @@
       const kept = keptJSON(key);
       if (kept?.history?.dates?.length) {
         data = kept;
-        const keptNews = keptJSON(`${API}api/portfolio/news?codes=${encodeURIComponent(data.holdings.map((x) => x.code).join(","))}&lang=${language}`);
+        const keptNews = keptJSON(`${API}api/portfolio/news?codes=${encodeURIComponent(data.holdings.map((x) => x.code).join(","))}&lang=${dataLang()}`);
         if (keptNews) news = keptNews;
         paint();
       }
@@ -496,7 +496,7 @@
 
   mountIcons();
   document.addEventListener("pt:language", () => {
-    if (news && news.lang !== language) { news = null; loadNews(); }  // 소식은 언어마다 다른 기사
+    if (news && news.lang !== dataLang()) { news = null; loadNews(); }  // 소식은 언어마다 다른 기사
     if (creating) paintNew(); else paint();
   });
   if (creating) { startNew(); return; }

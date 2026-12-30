@@ -20,7 +20,7 @@
     return s ? enOr(s.name, s.name_en) : key;
   };
   const when = iso => stampText(iso).replace(/^\d{4}-/, "");
-  const textOf = (ko, en) => language === "en" && en ? {text: en, lang: null} : {text: ko, lang: language === "en" ? "ko" : null};
+  const textOf = (ko, en) => language !== "ko" && en ? {text: en, lang: null} : {text: ko, lang: language !== "ko" ? "ko" : null};
 
   function sectorLink(key, cls, ...kids) {
     const hint = data?.sectors?.[key]?.discover;
@@ -95,7 +95,7 @@
           title: t(`${sectorName(c.sector)} 대표주 · 추천이 아닙니다`, `Large cap in ${sectorName(c.sector)} · not a recommendation`)}, nameOf(c)))),
       h("ul", {class: "pol-sources", "aria-label": t("원문 기사", "Original articles (Korean)")}, (issue.articles || []).map(a =>
         h("li", null, articleLink(a),
-          h("small", {text: [language === "en" ? a.source_en : a.source, when(a.published), t("", "in Korean")].filter(Boolean).join(" · ")})))));
+          h("small", {text: [language !== "ko" ? a.source_en : a.source, when(a.published), t("", "in Korean")].filter(Boolean).join(" · ")})))));
   }
 
   function paint() {

@@ -16,7 +16,7 @@ function render() {
   $("#grIntro").textContent = t("한국 대기업 그룹(재벌)의 상장 계열사를 누가 얼마나 가졌는지. 지분은 각 회사 정기보고서의 최대주주 현황(DART)입니다.",
     "Who owns the listed companies of Korea's big business groups (chaebol). Stakes come from each company's latest periodic report on DART (largest shareholder and related parties).");
   $("#grGrid").replaceChildren(...GR.groups.map((g) => h("section", { class: "panel" },
-    h("div", { class: "ph" }, h("h2", { text: language === "en" ? g.name_en : g.name })),
+    h("div", { class: "ph" }, h("h2", { text: enOr(g.name, g.name_en) })),
     h("div", { class: "tbl gr" }, ...g.members.map((m) => {
       const owners = m.owners.map((o) => `${nameOf(o)} ${fmt(o.pct, 2)}%`).join(" · ");
       const rel = m.related != null ? t(`최대주주·특수관계인 합계 ${fmt(m.related, 2)}%`, `Largest holder & related parties: ${fmt(m.related, 2)}%`) : "";
@@ -29,7 +29,7 @@ function render() {
   $("#pfT").textContent = t("우선주 괴리율", "Preferred-share discount");
   $("#pfTbl").replaceChildren(h("div", { class: "tr head" }, h("span"), h("span", { text: t("보통주", "Common") }), h("span", { text: t("우선주", "Preferred") }), h("span", { text: t("괴리율", "Discount") })),
     ...GR.prefs.map((p) => link(stockUrl(p.pref), { class: "tr" },
-      h("span", { class: "nm col" }, h("b", { text: nameOf(p) }), h("small", { text: language === "en" ? `${p.pref} (preferred)` : p.pref_name })),
+      h("span", { class: "nm col" }, h("b", { text: nameOf(p) }), h("small", { text: language !== "ko" ? `${p.pref} (preferred)` : p.pref_name })),
       cellG("v", t(`${fmt(p.common_price, 0)}원`, `₩${fmt(p.common_price, 0)}`)), cellG("v", t(`${fmt(p.pref_price, 0)}원`, `₩${fmt(p.pref_price, 0)}`)),
       cellG("v", `${fmt(p.discount, 1)}%`))));
   $("#pfFoot").textContent = t("괴리율 = 1 − 우선주 값 ÷ 보통주 값. 우선주는 의결권이 없는 대신 배당을 조금 더 받는 주식으로, 보통 보통주보다 싸게 거래됩니다.",

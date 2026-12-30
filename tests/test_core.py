@@ -3483,6 +3483,28 @@ class ThirdTierTest(unittest.TestCase):
         self.assertIn("lang-swap", plain.text[:plain.text.index("</head>")])
         self.assertIn('pt_lang=', plain.text)
         self.assertNotIn("lang-swap", server.page_html("korean-stocks.html"))  # i18n.js가 없는 쪽은 가리지 않는다
+        # 중국어: 영어 HTML을 주고(검색용 제목·설명은 영어), 화면이 번역표를 받아 바꾼다
+        zh = client.get("/?lang=zh").text
+        self.assertIn('<html lang="en">', zh)
+        self.assertIn('<link rel="canonical" href="https://workersterminal.com/?lang=zh">', zh)
+        self.assertRegex(zh, r'PT_ZH_SRC="i18n-zh\.js\?v=\w{10}"')
+        self.assertIn('<html lang="en">', client.get("/", cookies={"pt_lang": "zh"}).text)
+
+    def test_chinese_copy_table_is_valid(self):
+        import json, subprocess
+        import server
+        web = server.WEB
+        out = subprocess.run(["node", "-e", "global.window={};require(process.argv[1]);const z=window.PT_ZH,r=window.PT_ZH_RULES;"
+                              "r.forEach(([s])=>new RegExp(s));console.log(JSON.stringify({n:Object.keys(z).length,rules:r.length,"
+                              "empty:Object.entries(z).filter(([k,v])=>!k||typeof v!=='string'||!v.trim()).length,"
+                              "hangul:Object.values(z).filter(v=>/[\uac00-\ud7a3]/.test(v)).length}))", str(web / "i18n-zh.js")],
+                             capture_output=True, text=True, timeout=30)
+        if out.returncode and "not found" in out.stderr:
+            self.skipTest("node가 없다")
+        info = json.loads(out.stdout)
+        self.assertGreater(info["n"], 1500)
+        self.assertGreater(info["rules"], 100)
+        self.assertEqual((info["empty"], info["hangul"]), (0, 0))  # 빈 번역·한글이 섞인 번역 없음
 
     def test_adsense_is_off_until_configured_and_only_on_dashboard(self):
         import json

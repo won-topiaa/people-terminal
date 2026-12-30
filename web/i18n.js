@@ -162,38 +162,91 @@ const EN_COPY = {
   "코스피 ETF": "KOSPI ETF", "코스닥 ETF": "KOSDAQ ETF", "ETF": "ETF", "지표": "Indicator",
 };
 
-// 언어: 주소의 ?lang=en|ko(공유·검색 노출용, 고르면 기억) → 이 브라우저에 기억한 선택 → 영어(기본).
+// 언어: 주소의 ?lang=en|ko|zh(공유·검색 노출용, 고르면 기억) → 이 브라우저에 기억한 선택 → 영어(기본).
 // 토스 미니앱 안에선 늘 한국어로 시작한다(PT_TOSS는 toss-config.js가 먼저 정한다)
+// 중국어(간체)는 영어 화면 위에 얹는다: 숫자·단위·서버가 주는 글(…_en)은 영어 화면과 같고, 화면 문구만 번역표(i18n-zh.js)로 바꾼다.
+// 그래서 다른 파일은 '영어인가'가 아니라 '한국어인가'(language === "ko")만 묻는다.
+const LANGS = ["ko", "en", "zh"];
+const HTML_LANG = { ko: "ko", en: "en", zh: "zh-Hans" };
 let language = window.PT_TOSS ? "ko" : "en";
 (() => {
   let q = null, stored = null;
   try { q = new URLSearchParams(location.search).get("lang"); } catch (_) { /* 주소 없음 */ }
   try { stored = localStorage.getItem("pt.lang"); } catch (_) { /* storage is optional */ }
-  if (q === "en" || q === "ko") {
+  if (LANGS.includes(q)) {
     language = q;
     try { localStorage.setItem("pt.lang", q); } catch (_) { /* 이번 화면만 */ }
-  } else if (stored === "en" || stored === "ko") language = stored;
+  } else if (LANGS.includes(stored)) language = stored;
 })();
-document.documentElement.lang = language;
+document.documentElement.lang = HTML_LANG[language];
 // 서버가 다음 화면부터 첫 HTML을 이 언어로 주게 쿠키에도 적는다(server.py localize). 토스 미니앱은 서버 HTML을 안 쓴다
 function rememberLanguage() {
   if (window.PT_TOSS) return;
   try { document.cookie = `pt_lang=${language};path=/;max-age=31536000;samesite=lax`; } catch (_) { /* 쿠키 없이도 화면은 바뀐다 */ }
 }
 try { if (new URLSearchParams(location.search).get("lang") || localStorage.getItem("pt.lang")) rememberLanguage(); } catch (_) { /* 저장소 없음 */ }
+// 중국어 번역표: 중국어를 고른 사람만 받는다(i18n-zh.js가 window.PT_ZH에 둔다). 열쇠는 한국어 원문 또는 영어 문구.
+// 다 받기 전이나 번역이 없는 글은 영어로 보인다
+let ZH_COPY = window.PT_ZH || null, ZH_RULES = null, zhLoading = null;
+const zhMemo = new Map();
+function useChinese() {
+  ZH_COPY = window.PT_ZH || {};
+  ZH_RULES = (window.PT_ZH_RULES || []).map(([source, template]) => [new RegExp(source), template]);
+  zhMemo.clear();
+}
+if (ZH_COPY) useChinese();
+function loadChinese() {
+  if (ZH_COPY) return Promise.resolve();
+  zhLoading = zhLoading || new Promise((done) => {
+    const s = document.createElement("script");
+    s.src = window.PT_ZH_SRC || "i18n-zh.js";
+    s.onload = () => { useChinese(); done(); };
+    s.onerror = () => { zhLoading = null; done(); };
+    document.head.append(s);
+  });
+  return zhLoading;
+}
 const englishCopy = (ko) => Object.hasOwn(EN_COPY, ko) ? EN_COPY[ko] : ko;
-const t = (ko, en = englishCopy(ko)) => language === "en" ? en : ko;
+// 번역표에서 통째로 찾는다(앞뒤 공백은 떼고 찾아 도로 붙인다). 없으면 null
+function chineseExact(text) {
+  if (typeof text !== "string") return null;
+  if (Object.hasOwn(ZH_COPY, text)) return ZH_COPY[text];
+  const key = text.trim();
+  return key !== text && key && Object.hasOwn(ZH_COPY, key) ? text.replace(key, ZH_COPY[key]) : null;
+}
+// 변수가 든 영어 문구("As of Dec 30")는 규칙(PT_ZH_RULES)으로 옮긴다. 괄호에 잡힌 말도 번역표에 있으면 바꾼다
+function chineseRule(en) {
+  if (typeof en !== "string" || !ZH_RULES.length || en.length > 400) return en;
+  if (zhMemo.has(en)) return zhMemo.get(en);
+  const key = en.trim();
+  let out = en;
+  for (const [pattern, template] of ZH_RULES) {
+    const m = pattern.exec(key);
+    if (!m) continue;
+    out = en.replace(key, template.replace(/\{(\d+)\}/g, (_, i) => chineseExact(m[i] || "") ?? (m[i] || "")));
+    break;
+  }
+  if (zhMemo.size > 4000) zhMemo.clear();
+  zhMemo.set(en, out);
+  return out;
+}
+const chineseCopy = (ko, en) => (!ZH_COPY ? en : chineseExact(ko) ?? chineseExact(en) ?? chineseRule(en));
+const t = (ko, en = englishCopy(ko)) => (language === "ko" ? ko : language === "zh" ? chineseCopy(ko, en) : en);
+// 서버가 영어로만 주는 글·API에 쓰는 언어(중국어 화면도 영어 자료를 쓴다)
+const dataLang = () => (language === "ko" ? "ko" : "en");
 // 서버가 영어판(…_en)을 같이 주는 글(브리핑·이슈·일정 설명): 영어 화면이면 영어판, 없으면 한국어 원문.
 // langOf는 그 글의 lang 속성(읽어 주기·글꼴이 맞게)
 // 아직 수집 전인 점수(시장 온도 등): '-- /100' 대신 뜻이 분명한 말
 const pendingText = () => t("업데이트 예정", "Pending update");
-const enOr = (ko, en) => (language === "en" && en ? en : ko);
-const langOf = (ko, en) => (language === "en" && en ? "en" : "ko");
+// 중국어 화면: 짧은 이름(공시 종류·테마)은 번역표에 있으면 중국어로, 긴 글(브리핑·기사)은 영어판 그대로
+const enOr = (ko, en) => (language === "ko" || !en ? ko : language === "zh" && ZH_COPY ? chineseExact(ko) ?? chineseExact(en) ?? en : en);
+const langOf = (ko, en) => (language === "ko" || !en ? "ko" : language === "zh" && ZH_COPY && (chineseExact(ko) ?? chineseExact(en)) != null ? "zh-Hans" : "en");
 // 종목·ETF 이름: 영어 화면이면 서버의 name_en(서버도 모르면 한국어 이름 그대로)
-const nameOf = (x) => (!x ? "" : language === "en" && x.name_en ? x.name_en : t(x.name || ""));
+const nameOf = (x) => (!x ? "" : language === "zh" && ZH_COPY && chineseExact(x.name || "") != null ? chineseExact(x.name)
+  : language !== "ko" && x.name_en ? x.name_en : t(x.name || ""));
 // 서버가 한국어 단위로 적어 보낸 값을 영어 화면에선 영어식으로: +5,733억 → +₩573.3bn · 50점 → 50 · 1,324.9원 → ₩1,324.9
 function tv(s) {
-  if (language !== "en" || typeof s !== "string") return s;
+  if (language === "ko" || typeof s !== "string") return s;
   const m = s.trim().match(/^([+\-−]?)\s*(?:([\d,]+)조)?\s*(?:([\d,]+)억)?\s*(?:원)?$/);
   if (m && (m[2] || m[3])) {
     const n = (k) => Number((k || "0").replace(/,/g, ""));
@@ -215,18 +268,23 @@ function bindStaticCopy(root) {
     const node = texts.find((n) => n.data.trim() === englishCopy(el.dataset.ko).trim()) || texts[0];
     if (!node) continue;
     const en = node.data, ko = en.replace(en.trim(), el.dataset.ko);
-    setters.push(() => { node.data = language === "en" ? en : ko; });
+    const key = el.dataset.ko, shown = en.trim();
+    setters.push(() => { node.data = language === "ko" ? ko : language === "zh" ? en.replace(shown, chineseCopy(key, shown)) : en; });
   }
   for (const attr of ["aria-label", "title", "placeholder"]) {
     for (const el of root.querySelectorAll(`[data-ko-${attr}]`)) {
       const en = el.getAttribute(attr), ko = el.getAttribute(`data-ko-${attr}`);
-      setters.push(() => el.setAttribute(attr, language === "en" ? en : ko));
+      setters.push(() => el.setAttribute(attr, language === "ko" ? ko : language === "zh" ? chineseCopy(ko, en) : en));
     }
   }
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
     const node = walker.currentNode, original = node.data, key = original.trim();
     if (Object.hasOwn(EN_COPY, key)) setters.push(() => { node.data = original.replace(key, t(key)); });
+    // 영문 짝(data-l="en")으로 따로 써 둔 글: 중국어 화면에선 영어 문구를 열쇠로 번역표를 찾는다
+    else if (key && node.parentElement.closest('[data-l="en"]')) {
+      setters.push(() => { node.data = language === "zh" ? original.replace(key, chineseCopy(key, key)) : original; });
+    }
   }
   for (const el of root.querySelectorAll("[aria-label], [title], [placeholder]")) {
     for (const attr of ["aria-label", "title", "placeholder"]) {
@@ -239,27 +297,52 @@ function bindStaticCopy(root) {
   document.addEventListener("pt:language", paint);
 }
 bindStaticCopy(document.body);
-// server.py LANG_GUARD가 다른 언어 HTML을 가려 두었다면, 각 쪽 js가 첫 문구를 다 칠한 뒤(DOMContentLoaded) 보인다
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", () => document.documentElement.classList.remove("lang-swap"));
-} else document.documentElement.classList.remove("lang-swap");
+// server.py LANG_GUARD가 다른 언어 HTML을 가려 두었다면, 각 쪽 js가 첫 문구를 다 칠한 뒤(DOMContentLoaded) 보인다.
+// 중국어는 번역표까지 받은 뒤에 보인다(LANG_GUARD가 1.5초 뒤엔 어쨌든 보이게 한다)
+(() => {
+  const show = () => document.documentElement.classList.remove("lang-swap");
+  const ready = () => (language === "zh" ? loadChinese().then(show) : show());
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready); else ready();
+  if (language === "zh") loadChinese().then(() => { if (language === "zh") document.dispatchEvent(new Event("pt:language")); });
+})();
 
+// 언어 버튼: 지금 언어를 뺀 나머지 두 언어를 버튼 둘로 보인다(한국어 화면 = EN·中, 영어 = 한·中, 중국어 = 한·EN).
+// 둘째 버튼은 여기서 만든다(토스 미니앱은 한국어·영어만)
+const LANG_BUTTON = { ko: ["한", "한국어로 전환"], en: ["EN", "Switch to English"], zh: ["中", "切换到中文"] };
+function setLanguage(next) {
+  if (!LANGS.includes(next) || next === language) return;
+  language = next;
+  document.documentElement.lang = HTML_LANG[language];
+  try { localStorage.setItem("pt.lang", language); } catch (_) { /* still works for this page */ }
+  rememberLanguage();
+  document.dispatchEvent(new Event("pt:language"));
+  if (language === "zh" && !ZH_COPY) loadChinese().then(() => { if (language === "zh") document.dispatchEvent(new Event("pt:language")); });
+}
 function initLanguage(btn) {
+  const more = window.PT_TOSS ? null : document.createElement("button");
+  if (more) {
+    more.type = "button"; more.className = btn.className; more.id = "languageBtnMore";
+    btn.after(more);
+  }
+  const buttons = [btn, more].filter(Boolean);
   const paint = () => {
-    btn.textContent = t("EN", "한");
-    btn.lang = t("en", "ko");
-    btn.title = t("Switch to English", "한국어로 전환");
-    btn.setAttribute("aria-label", btn.title);
+    const others = (more ? LANGS : ["ko", "en"]).filter((l) => l !== language);
+    buttons.forEach((b, i) => {
+      const to = others[i] || others[0];
+      b.dataset.to = to;
+      b.textContent = LANG_BUTTON[to][0];
+      b.lang = HTML_LANG[to];
+      b.title = LANG_BUTTON[to][1];
+      b.setAttribute("aria-label", b.title);
+    });
   };
-  btn.addEventListener("click", () => {
-    const focused = document.activeElement === btn;
-    language = t("en", "ko");
-    document.documentElement.lang = language;
-    try { localStorage.setItem("pt.lang", language); } catch (_) { /* still works for this page */ }
-    rememberLanguage();
-    document.dispatchEvent(new Event("pt:language"));
-    if (focused && document.activeElement !== btn) btn.focus({ preventScroll: true });
-  });
+  for (const b of buttons) {
+    b.addEventListener("click", () => {
+      const focused = document.activeElement === b;
+      setLanguage(b.dataset.to);
+      if (focused && document.activeElement !== b) b.focus({ preventScroll: true });
+    });
+  }
   document.addEventListener("pt:language", paint);
   paint();
 }

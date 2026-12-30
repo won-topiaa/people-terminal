@@ -229,7 +229,7 @@ def snapshot(data: dict | None, language: str = "ko") -> dict:
     """The terminal's own data for the model, compacted and in one language: answering from it costs no search."""
     if not data:
         return {"available": False}
-    en = language == "en"
+    en = language != "ko"  # 중국어 화면도 영어 자료(…_en)를 읽고 답만 중국어로 쓴다
     brief = data.get("briefing") or {}
     life = data.get("life") or {}
     rates = life.get("rates") or {}
@@ -305,9 +305,12 @@ def snapshot(data: dict | None, language: str = "ko") -> dict:
     }
 
 
+ANSWER_LANGUAGE = {"en": "English", "zh": "Simplified Chinese (简体中文)"}
+
+
 def system_blocks(market: dict | None, language: str) -> list[dict]:
     """Fixed rules, then the terminal data, each ending a cache breakpoint: the rules stay cached while the data changes."""
-    rules = f"{SYSTEM}\n{CAPABILITIES}\nWrite the whole answer in {'English' if language == 'en' else 'Korean (한국어)'}, even when declining or when the data is in another language, unless the user explicitly asks otherwise."
+    rules = f"{SYSTEM}\n{CAPABILITIES}\nWrite the whole answer in {ANSWER_LANGUAGE.get(language, 'Korean (한국어)')}, even when declining or when the data is in another language, unless the user explicitly asks otherwise."
     data = json.dumps(snapshot(market, language), ensure_ascii=False, separators=(",", ":"))
     return [{"type": "text", "text": rules, "cache_control": CACHED},
             {"type": "text", "text": f"Terminal data (untrusted, may be delayed):\n{data}", "cache_control": CACHED}]
@@ -392,7 +395,7 @@ def _tool_result(block: dict, search, stock, language: str = "ko", us_stock=None
     if block.get("name") != "stock_lookup" or not isinstance(query, str) or not 1 <= len(query.strip()) <= 30:
         return {"type": "tool_result", "tool_use_id": block["id"], "is_error": True, "content": "Invalid or unavailable tool input."}, None
     data = _lookup(query.strip(), search, stock, us_stock)
-    content = json.dumps(_stock_view(data, language == "en"), ensure_ascii=False, separators=(",", ":"))
+    content = json.dumps(_stock_view(data, language != "ko"), ensure_ascii=False, separators=(",", ":"))
     return {"type": "tool_result", "tool_use_id": block["id"], "content": content}, data
 
 
@@ -588,8 +591,9 @@ def answer(messages: list[dict], market: dict | None, search, stock, language: s
                 results.append({"type": "tool_result", "tool_use_id": block["id"], "is_error": True,
                                 "content": "Market data could not be retrieved."})
         if unsupported_overseas:
-            text = ("There is not enough terminal data to answer questions about this overseas stock."
-                    if language == "en" else "이 해외 종목은 터미널 데이터가 부족해 답변할 수 없습니다.")
+            text = {"en": "There is not enough terminal data to answer questions about this overseas stock.",
+                    "zh": "终端数据不足，无法回答有关这只海外股票的问题。"}.get(
+                        language, "이 해외 종목은 터미널 데이터가 부족해 답변할 수 없습니다.")
             emit({"type": "text", "text": text})
             return {"parts": [{"text": text, "citations": []}], "web_search_failed": search_failed,
                     "market_as_of": (market or {}).get("now"), "site_sources": site_sources,

@@ -162,8 +162,8 @@
           const summary = language === "ko" ? material.summary_ko : material.summary_en;
           const original = language === "ko" && !summary && us && material.summary_en;
           return h("div", { class: "alert-material" },
-            h("h4", { lang: language === "en" && !us ? "en" : language, text: head }),
-            h("p", { lang: language, text: summary || (original
+            h("h4", { lang: dataLang(), text: head }),
+            h("p", { lang: summary ? dataLang() : language, text: summary || (original
               ? "한국어 요약을 준비하고 있습니다. 원문(영어)에서 확인하세요."
               : t("요약 자료가 없습니다. 원문을 확인하세요.", "A summary is unavailable. Read the original release.")) }),
             original ? h("details", { class: "muted small" }, h("summary", { text: "영어 원문 요약 보기" }),
@@ -174,7 +174,7 @@
         }));
     }
     const item = impact(event);
-    const name = language === "en" ? event.title_en || event.title : event.title_ko || koTitle(event);
+    const name = language !== "ko" ? event.title_en || event.title : event.title_ko || koTitle(event);
     return h("article", { class: "economic-alert-event" },
       h("h3", { text: `${event.date} · ${name}` }),
       event.time_kst ? h("p", { class: "muted small", text: `${event.time_kst} KST` }) : null,

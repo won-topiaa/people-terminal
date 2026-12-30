@@ -27,7 +27,7 @@
     h("button", {type: "submit"}, icon("search")), search);
   const quick = h("a", {class: "ws-quick icon-btn", href: "screener.html#screenQuery"}, icon("search"));
   const homeSearch = !watch && $("#topSearch");
-  const tools = h("div", {class: "ws-utils"}, homeSearch || find, quick, $("#languageBtn"), $("#themeBtn"), $("#shareBtn"));
+  const tools = h("div", {class: "ws-utils"}, homeSearch || find, quick, $("#languageBtn"), $("#languageBtnMore"), $("#themeBtn"), $("#shareBtn"));
   $(".ws-tools")?.remove();
   const nav = h("nav", {class: "ws-nav"}, h("div", {class: "ws-bar"}, brand, menu, tools));
   function paint() {

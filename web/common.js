@@ -180,7 +180,7 @@ document.addEventListener("visibilitychange", refreshAges);
 function eok(v) {
   if (v == null) return "-";
   const a = Math.abs(Math.round(v));
-  if (language === "en") return `${v < 0 ? "−" : "+"}₩${fmt(a / 10, 1)}bn`;
+  if (language !== "ko") return `${v < 0 ? "−" : "+"}₩${fmt(a / 10, 1)}bn`;
   const jo = Math.floor(a / 10000), rest = a % 10000;
   const s = jo ? `${jo}조${rest ? ` ${rest.toLocaleString("ko-KR")}억` : ""}` : `${a.toLocaleString("ko-KR")}억`;
   return (v < 0 ? "-" : "+") + s;
@@ -220,7 +220,7 @@ function usdText(v, sign = false) {
 function wonText(v, sign = false) {
   if (v == null || !Number.isFinite(v)) return "-";
   const a = Math.abs(v), pre = sign ? (v < 0 ? "−" : "+") : v < 0 ? "−" : "";
-  if (language !== "en") return `${pre}${fmt(a, 0)}원`;
+  if (language === "ko") return `${pre}${fmt(a, 0)}원`;
   return `${pre}₩${a >= 1e12 ? `${fmt(a / 1e12, 1)}tn` : a >= 1e9 ? `${fmt(a / 1e9, 1)}bn` : fmt(a, 0)}`;
 }
 // fxMoney(값, 단위): 단위 "won"(원) · "eok"(억 원). 돌려주는 {main, alt}: main은 고른 통화, alt는 다른 통화(작게 쓰는 보조 표기).
@@ -233,12 +233,12 @@ function fxMoney(v, unit = "won", opts = {}) {
   if (!FX.rate) return { main: krw, alt: CCY === "usd" || opts.always ? t("환율 미제공", "USD n/a") : null };
   const usd = usdText(won / FX.rate, sign);
   if (CCY === "usd") return { main: usd, alt: krw };
-  return { main: krw, alt: language === "en" || opts.always ? `≈ ${usd}` : null };
+  return { main: krw, alt: language !== "ko" || opts.always ? `≈ ${usd}` : null };
 }
 // 억 원 → 영어 '₩1,039.5tn' · 한국어 '1,039조 4,683억'(부호 없이)
 function capWon(eokV) {
   const a = Math.abs(eokV);
-  if (language === "en") return `₩${a >= 10000 ? `${fmt(a / 10000, 1)}tn` : `${fmt(a / 10, 1)}bn`}`;
+  if (language !== "ko") return `₩${a >= 10000 ? `${fmt(a / 10000, 1)}tn` : `${fmt(a / 10, 1)}bn`}`;
   const jo = Math.floor(a / 10000), rest = Math.round(a % 10000);
   return jo ? `${fmt(jo, 0)}조${rest ? ` ${fmt(rest, 0)}억` : ""}` : `${fmt(rest, 0)}억`;
 }
@@ -311,7 +311,7 @@ function link(href, attrs, ...kids) {
 }
 // 한국어 기사 링크(title·title_en·link): 영어 화면은 서버가 번역해 둔 제목, 아직 없으면 '한국어 기사'(원문 제목은 안 보인다)
 function articleLink(a) {
-  if (language !== "en") return link(a.link, { lang: "ko" }, a.title || "");
+  if (language === "ko") return link(a.link, { lang: "ko" }, a.title || "");
   return link(a.link, { lang: "en", title: "Opens the Korean-language original" }, a.title_en || "Korean-language article");
 }
 // 토스 안에선 바깥 사이트를 토스 방식(openURL)으로 연다(웹뷰에선 새 창 링크가 막히거나 미니앱을 덮어쓴다)

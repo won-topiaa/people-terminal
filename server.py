@@ -808,7 +808,7 @@ class AskTurn(BaseModel):
 
 class AskIn(BaseModel):
     messages: list[AskTurn] = Field(min_length=1, max_length=7)
-    language: str = Field("ko", pattern="^(ko|en)$")
+    language: str = Field("ko", pattern="^(ko|en|zh)$")
 
 
 @app.get("/api/ask/status")
@@ -1224,11 +1224,15 @@ def _set_meta(html: str, attr: str, value: str) -> str:
     return re.sub(rf'(<meta {attr} content=")[^"]*(")', lambda m: f"{m[1]}{value}{m[2]}", html)
 
 
+# 화면 언어. 중국어(zh)는 영어 HTML을 받아 화면에서 번역표(web/i18n-zh.js)로 바꾼다(검색용 제목·설명은 영어 그대로)
+LANGS = ("en", "ko", "zh")
+
+
 def _page_url(name: str, lang: str | None, code: str | None = None) -> str:
     query = {}
     if name == "stock.html" and code and re.fullmatch(r"\w{6}", code):
         query["code"] = code
-    if lang in ("en", "ko"):
+    if lang in LANGS:
         query["lang"] = lang
     path = "/" if name == "index.html" else f"/{name}"
     return SITE + path + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
@@ -1240,19 +1244,20 @@ def _page_url(name: str, lang: str | None, code: str | None = None) -> str:
 # 그 사이 쿠키도 적어 다음부터는 서버가 바로 한국어로 준다. 스크립트가 실패해도 1.5초 뒤엔 보인다
 LANG_GUARD = ('<style>html.lang-swap body{visibility:hidden}</style>\n'
               '<script>(function(){try{var d=document.documentElement,q=new URLSearchParams(location.search).get("lang"),'
-              's=localStorage.getItem("pt.lang"),c=(q==="en"||q==="ko")?q:(s==="en"||s==="ko")?s:null,l=c||"en";'
+              's=localStorage.getItem("pt.lang"),k=function(x){return x==="en"||x==="ko"||x==="zh"},c=k(q)?q:k(s)?s:null,l=c||"en";'
               'if(c)document.cookie="pt_lang="+c+";path=/;max-age=31536000;samesite=lax";'
-              'if(l!==d.lang){d.classList.add("lang-swap");setTimeout(function(){d.classList.remove("lang-swap")},1500)}'
+              'if(l!==d.lang.slice(0,2)){d.classList.add("lang-swap");setTimeout(function(){d.classList.remove("lang-swap")},1500)}'
               '}catch(e){}})();</script>')
 
 
 def localize(html: str, name: str, lang: str | None, code: str | None = None, pref: str | None = None) -> str:
     """lang = 주소의 ?lang(정식 주소·hreflang에 쓴다), pref = 쿠키에 기억한 언어(주소에 lang이 없을 때만 본문 언어를 정한다)."""
     if "i18n.js" in html:
-        html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n' + LANG_GUARD, 1)
+        zh = f'\n<script>window.PT_ZH_SRC="i18n-zh.js?v={_ver("i18n-zh.js") or ""}"</script>'
+        html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n' + LANG_GUARD + zh, 1)
     if name not in EN_META:
         return html
-    shown = lang if lang in ("en", "ko") else pref if pref in ("en", "ko") else None
+    shown = lang if lang in LANGS else pref if pref in LANGS else None
     if shown != "ko":
         title, desc = (escape(x, quote=True) for x in EN_META[name])
         html = html.replace('<html lang="ko">', '<html lang="en">', 1)
@@ -1539,7 +1544,7 @@ def page_html(name: str, lang: str | None = None, code: str | None = None, pref:
     if name == "index.html":
         html = _ads_head(html)
     if name == "stock.html":
-        html = stock_meta(html, code, lang if lang in ("en", "ko") else pref)
+        html = stock_meta(html, code, lang if lang in LANGS else pref)
     return ASSET.sub(lambda m: f'{m[1]}="{m[2]}?v={v}"' if (v := _ver(m[2])) else m[0], html)
 
 

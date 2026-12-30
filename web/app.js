@@ -54,9 +54,9 @@ function briefChange(b) {
   return t(`시장 온도 ${move} · 직전 브리핑(${at}) 대비`, `Market temperature ${move} since the previous briefing (${at})`);
 }
 // 3줄: 영어 화면이면 서버의 영어 3줄(lines_en), 없으면(예전 저장 브리핑) 한국어 원문
-const briefLines = (b) => (language === "en" && (b.lines_en || []).length ? { list: b.lines_en, lang: "en" } : { list: b.lines || [], lang: "ko" });
+const briefLines = (b) => (language !== "ko" && (b.lines_en || []).length ? { list: b.lines_en, lang: "en" } : { list: b.lines || [], lang: "ko" });
 // 'AI 요약' 표시: 지금 보이는 3줄을 AI가 썼을 때만(영어 3줄이 규칙으로 만든 것이면 표시 안 함)
-const briefAi = (b) => (briefLines(b).lang === "en" && language === "en" ? b.lines_en_by === "ai" : b.by === "ai");
+const briefAi = (b) => (briefLines(b).lang === "en" && language !== "ko" ? b.lines_en_by === "ai" : b.by === "ai");
 function valueHighlights() {
   return [
     h("strong", { text: t("한국 시장을 3분 안에", "Korea's market in three minutes") }),
@@ -116,7 +116,7 @@ function briefBasis(b) {
     if (basis.headlines?.length) contents.push(
       h("p", { text: t("입력된 뉴스 제목 (원문)", "Input headlines (Korean-language articles; titles machine-translated)") }),
       h("ul", null, basis.headlines.map((it) => {
-        const source = language === "en" ? it.source_en : it.source;
+        const source = language !== "ko" ? it.source_en : it.source;
         return h("li", null, articleLink(it), source ? ` · ${source}` : "",
           stampText(it.published) ? ` · ${stampText(it.published)}` : "");
       })));
@@ -155,7 +155,7 @@ function renderBrief(d) {
   $("#lines").replaceChildren(...lines.list.map((l) => h("li", { text: l })));
   $("#briefBasis").replaceChildren(briefBasis(b));
   $("#valueProp").replaceChildren(...valueHighlights());
-  $(".source-language").hidden = !(language === "en" && lines.lang === "ko" && lines.list.length);  // 영어판이 없을 때만 'Briefing in Korean'
+  $(".source-language").hidden = !(language !== "ko" && lines.lang === "ko" && lines.list.length);  // 영어판이 없을 때만 'Briefing in Korean'
   $("#tempComps").replaceChildren(...(temp.components || []).map((c) => h("li", null,
     h("span", null, t(c.name), c.note ? h("small", { text: t(c.note) }) : null),
     h("span", { class: "muted", text: tv(c.value) }), h("b", { text: c.score }))));
@@ -199,7 +199,7 @@ function koreaInsights(d) {
       : note(t("수출 지수 자료를 사용할 수 없습니다.", "Export index data is unavailable."))));
   blocks.push(block(t("한국 주요 일정", "Korea events to watch"),
     events.length ? h("div", null, ...events.slice(0, 3).map((e) => h("div", { class: "ki-event" },
-      link(e.source, null, eventTitle(e)), language === "en" && /[가-힣]/.test(eventTitle(e)) ? " (Korean)" : null,
+      link(e.source, null, eventTitle(e)), language !== "ko" && /[가-힣]/.test(eventTitle(e)) ? " (Korean)" : null,
       h("small", { text: `${when(e)} · ${t("일정표 기준", "Calendar as of")} ${e.calendar_as_of || "—"}` }))),
       note(t("일정은 출처에서 다시 확인하세요.", "Check the source for updates.")))
       : note(t("등록된 한국 경제 일정이 없습니다.", "No Korean economic events are currently listed."))));
@@ -346,12 +346,12 @@ function renderSemi(d) {
 const GLOSS = { ".VIX": "공포지수" };
 // 영어 화면의 비트코인은 업비트 원화 대신 코인베이스 달러 시세(값·등락·추세·시각·링크를 통째로 바꾼다)
 function localQuote(q) {
-  return language === "en" && q.key === "btc" && q.usd?.value != null ? { ...q, ...q.usd, change_text: pct(q.usd.change_pct) } : q;
+  return language !== "ko" && q.key === "btc" && q.usd?.value != null ? { ...q, ...q.usd, change_text: pct(q.usd.change_pct) } : q;
 }
 const macroOf = (d) => (d.macro || []).map(localQuote);
 function quoteValue(q) {
   if (q.currency === "USD" && q.value != null) return `$${fmt(q.value, 0)}`;
-  if (language === "en" && q.value != null && (q.key === "btc" || q.key === "usdkrw")) return `₩${fmt(q.value, q.key === "btc" ? 0 : 1)}`;
+  if (language !== "ko" && q.value != null && (q.key === "btc" || q.key === "usdkrw")) return `₩${fmt(q.value, q.key === "btc" ? 0 : 1)}`;
   return q.value_text;
 }
 function qrow(r) {
@@ -395,7 +395,7 @@ function renderMarket(d) {
 const HORIZON_EN = [[/(\d{4})\s*년\s*말/, "end-$1"], [/(\d{4})\s*년/, "$1"], [/(\d+)\s*개월/, "$1 months"], [/내년\s*상반기/, "1H next year"], [/내년\s*하반기/, "2H next year"],
   [/상반기/, "1H"], [/하반기/, "2H"], [/내년/, "next year"], [/연말/, "year-end"], [/올해/, "this year"]];
 function horizonText(s) {
-  if (!s || language !== "en") return s || "";
+  if (!s || language === "ko") return s || "";
   for (const [rx, en] of HORIZON_EN) { const m = s.match(rx); if (m) return en.replace("$1", m[1] || ""); }
   return "";
 }
@@ -405,7 +405,7 @@ function kospiTargetNodes(d) {
   const level = k.value, vals = items.map((x) => x.target).sort((a, b) => a - b), n = vals.length;
   const med = n % 2 ? vals[n >> 1] : (vals[n / 2 - 1] + vals[n / 2]) / 2, hi = vals[n - 1], lo = vals[0];
   const up = (v) => (v / level - 1) * 100, pct1 = (v) => `${v > 0 ? "+" : ""}${fmt(v, 1)}%`;
-  const name = (x) => (language === "en" ? x.broker_en : x.broker);
+  const name = (x) => (language !== "ko" ? x.broker_en : x.broker);
   const min = Math.min(level, ...items.map((x) => x.low || x.target)), max = Math.max(level, hi), pad = (max - min) * 0.06 || max * 0.05;
   const pos = (v) => `${((v - (min - pad)) / (max - min + 2 * pad)) * 100}%`;
   const scen = { bull: ["강세 시나리오", "Bull case"], bear: ["약세 시나리오", "Bear case"] };
@@ -416,7 +416,7 @@ function kospiTargetNodes(d) {
     h("span", { class: "tg-val" }, h("b", { class: "num", text: x.low ? `${fmt(x.low, 0)}–${fmt(x.target, 0)}` : fmt(x.target, 0) }),
       h("span", { class: `num ${tone(up(x.target))}`, text: pct1(up(x.target)) })),
     h("small", { class: "muted tg-meta" }, [horizonText(x.horizon), x.date].filter(Boolean).join(" · "), " · ",
-      link(x.link, { title: language === "en" ? x.title_en || "Korean-language article" : x.title }, language === "en" ? x.source_en || "Article" : x.source)));
+      link(x.link, { title: language !== "ko" ? x.title_en || "Korean-language article" : x.title }, language !== "ko" ? x.source_en || "Article" : x.source)));
   const kr = items.filter((x) => x.region === "KR"), us = items.filter((x) => x.region === "US");
   return [
     h("dl", { class: "tg-stats" },
@@ -595,8 +595,8 @@ function watchView(w) {
     return { ...v, name: t(IND_BY[id].name), sub: indicatorGroup(w), chg: t(v.chg) };
   }
   const q = watchQuotes[w.code] || {};
-  const value = language === "en" && q.nation === "KOR" && q.price != null ? `₩${fmt(q.price, 0)}` : q.price_text || "-";
-  const name = language === "en" ? q.name_en || w.name_en || q.name || w.name : q.name || w.name;
+  const value = language !== "ko" && q.nation === "KOR" && q.price != null ? `₩${fmt(q.price, 0)}` : q.price_text || "-";
+  const name = language !== "ko" ? q.name_en || w.name_en || q.name || w.name : q.name || w.name;
   return { name, sub: t(w.market || ""), value, chg: pct(q.change_pct), tone: tone(q.change_pct), spark: q.spark, url: q.url, at: q.as_of };
 }
 function loadWatch() {
@@ -638,7 +638,7 @@ async function refreshWatch(auto = false) {
 window.ptAskSamples = () => {
   const stocks = WATCH.filter((w) => w.kind !== "ind");
   if (!watchOnly || !stocks.length) return [];
-  const names = stocks.map((w) => `${language === "en" ? w.name_en || w.name : w.name} (${w.code})`).join(", ");
+  const names = stocks.map((w) => `${nameOf(w)} (${w.code})`).join(", ");
   return [t(`내 관심 종목(${names})의 오늘 움직임과 이유를 요약해 줘`, `Summarize today's moves for my watchlist (${names}) and what drove them`),
     t(`내 관심 종목(${names}) 중 외국인 수급이 가장 좋은 곳은?`, `Which of my watchlist stocks (${names}) has the strongest foreign investor flows?`)];
 };
@@ -1325,21 +1325,21 @@ function renderOvernight(d) {
 
 // ---------- 주요 공시(DART): 시가총액 상위 회사의 실적·자사주·배당·계약 등. AI가 한 줄로(없으면 공시 제목)
 function filingLine(x) {
-  const sum = language === "en" ? x.summary_en : x.summary_ko;
-  if (sum) return { text: sum, lang: language };
-  return language === "en" ? { text: `${x.kind_en} filing · details in Korean on DART`, lang: "en" } : { text: x.title, lang: "ko" };
+  const sum = language !== "ko" ? x.summary_en : x.summary_ko;
+  if (sum) return { text: sum, lang: dataLang() };
+  return language !== "ko" ? { text: `${x.kind_en} filing · details in Korean on DART`, lang: "en" } : { text: x.title, lang: "ko" };
 }
 function renderFilings(d) {
   const items = d.filings?.items || [];
   $("#filings").hidden = !items.length;
   if (!items.length) return;
   panelTime("#filingsDate", d.filings.at, "수집");
-  $("#filingsAi").hidden = !items.some((x) => x.by === "ai" && (language === "en" ? x.summary_en : x.summary_ko));
+  $("#filingsAi").hidden = !items.some((x) => x.by === "ai" && (language !== "ko" ? x.summary_en : x.summary_ko));
   $("#filingsList").replaceChildren(...items.slice(0, 8).map((x) => {
     const line = filingLine(x);
     return h("li", { class: "fi" },
-      h("div", { class: "fi-top" }, link(stockUrl(x.code), { class: "fi-co" }, h("b", { text: language === "en" ? x.corp_en || x.corp : x.corp })),
-        h("span", { class: `ci-tag k-${x.kind}`, text: language === "en" ? x.kind_en : x.kind_ko }), h("span", { class: "fi-d", text: md(ymd8(x.date)) })),
+      h("div", { class: "fi-top" }, link(stockUrl(x.code), { class: "fi-co" }, h("b", { text: language !== "ko" ? x.corp_en || x.corp : x.corp })),
+        h("span", { class: `ci-tag k-${x.kind}`, text: enOr(x.kind_ko, x.kind_en) }), h("span", { class: "fi-d", text: md(ymd8(x.date)) })),
       link(x.url, { class: "fi-sum", lang: line.lang }, line.text));
   }));
 }
@@ -1348,7 +1348,7 @@ function renderFilings(d) {
 let valueSort = "pbr";
 const trillion = (eok) => (eok == null ? "-" : t(`${fmt(eok / 10000, 1)}조 원`, `₩${fmt(eok / 10000, 1)}tn`));
 const xTimes = (v) => (v == null ? "-" : `${fmt(v, 2)}${t("배", "x")}`);
-const retTag = (r) => h("span", { class: "rtag", title: `${md(ymd8(r.date))} ${language === "en" ? r.kind_en : r.title}`, text: language === "en" ? r.kind_en : r.kind_ko });
+const retTag = (r) => h("span", { class: "rtag", title: `${md(ymd8(r.date))} ${language !== "ko" ? r.kind_en : r.title}`, text: enOr(r.kind_ko, r.kind_en) });
 function renderValueup(d) {
   const v = d.valuation;
   $("#valueup").hidden = !v;
@@ -1374,10 +1374,10 @@ function renderValueup(d) {
 // ---------- 한국 경제 신호: 수출 잠정치(관세청)
 function exportPeriod(x) {
   const s = new Date(`${x.start}T00:00:00Z`), e = new Date(`${x.end}T00:00:00Z`);
-  if (x.kind === "month") return language === "en" ? s.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }) : `${s.getUTCFullYear()}년 ${s.getUTCMonth() + 1}월`;
-  return language === "en" ? `${s.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })} 1–${e.getUTCDate()}` : `${s.getUTCMonth() + 1}월 1~${e.getUTCDate()}일`;
+  if (x.kind === "month") return language !== "ko" ? s.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }) : `${s.getUTCFullYear()}년 ${s.getUTCMonth() + 1}월`;
+  return language !== "ko" ? `${s.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })} 1–${e.getUTCDate()}` : `${s.getUTCMonth() + 1}월 1~${e.getUTCDate()}일`;
 }
-const usdBn = (v) => (v == null ? "-" : language === "en" ? `$${fmt(v / 10, 1)}bn` : `${fmt(v, 0)}억$`);
+const usdBn = (v) => (v == null ? "-" : language !== "ko" ? `$${fmt(v / 10, 1)}bn` : `${fmt(v, 0)}억$`);
 function renderSignals(d) {
   const x = d.exports;
   $("#signals").hidden = !x;
@@ -1388,7 +1388,7 @@ function renderSignals(d) {
   ...rel.slice(0, 3).map((e) => link(e.url, { class: "tr" }, h("span", { class: "nm" }, h("b", { text: exportPeriod(e) }),
     e.semis_yoy != null ? h("small", { text: t(`반도체 ${pct(e.semis_yoy)}`, `chips ${pct(e.semis_yoy)}`) }) : null),
   cell("v", usdBn(e.exports)), cell(`c ${tone(e.exports_yoy)}`, pct(e.exports_yoy)), cell(`c ${tone(e.daily_avg_yoy)}`, pct(e.daily_avg_yoy))))] : []));
-  const top = rel[0], note = top && (language === "en" ? top.summary_en : top.summary_ko);
+  const top = rel[0], note = top && (language !== "ko" ? top.summary_en : top.summary_ko);
   $("#exportsNote").hidden = !note;
   $("#exportsNote").textContent = note || "";
   $("#exportsAi").hidden = !note || top.by !== "ai";
@@ -1516,8 +1516,8 @@ function themeCard(th) {
   const v = th[themePeriod];
   const stocks = [...th.stocks].filter((s) => s[key] != null).sort((a, b) => Math.abs(b[key]) - Math.abs(a[key])).slice(0, 3);
   return h("div", { class: "th" },
-    h("div", { class: "th-h" }, h("b", { text: language === "en" ? th.name_en : th.name }), h("span", { class: `th-v ${tone(v)}`, text: pct(v) })),
-    h("p", { class: "th-why", text: language === "en" ? th.why_en : th.why }),
+    h("div", { class: "th-h" }, h("b", { text: enOr(th.name, th.name_en) }), h("span", { class: `th-v ${tone(v)}`, text: pct(v) })),
+    h("p", { class: "th-why", text: enOr(th.why, th.why_en) }),
     ...stocks.map((s) => link(stockUrl(s.code), { class: "th-s" }, h("span", { text: nameOf(s) }), h("span", { class: tone(s[key]), text: pct(s[key]) }))));
 }
 function renderThemes(d) {
@@ -1531,7 +1531,7 @@ function renderThemes(d) {
 // ---------- 영어로 읽는 한국 뉴스(영어 화면에서만): 한국 언론 영문판 원문
 function renderKrNews(d) {
   const items = (d.kr_en || {}).items || [];
-  $("#krnews").hidden = language !== "en" || !items.length;
+  $("#krnews").hidden = language === "ko" || !items.length;
   if ($("#krnews").hidden) return;
   panelTime("#krnewsDate", d.kr_en.at, "수집");
   $("#krnewsList").replaceChildren(...items.slice(0, 10).map((x) => h("li", { class: "fi" },
@@ -1544,11 +1544,11 @@ const MUST = { MORNING: "출근하면서 꼭 보자", LIVE: "장중에 꼭 보�
 function renderNews(d) {
   panelTime("#newsDate", d.briefing.clusters?.length ? d.briefing.at : null, "작성");
   const cs = d.briefing.clusters || [];
-  $("#newsT").lastChild.textContent = t(MUST[d.mode] || "꼭 볼 뉴스") + (language === "en" && cs.length && !cs[0].headline_en ? " (Korean)" : "");
+  $("#newsT").lastChild.textContent = t(MUST[d.mode] || "꼭 볼 뉴스") + (language !== "ko" && cs.length && !cs[0].headline_en ? " (Korean)" : "");
   $("#newsAi").hidden = d.briefing.clusters_by !== "ai";
   $("#newsList").replaceChildren(...cs.map((c) => {
     const [lead, ...rest] = c.articles || [];
-    const tags = language === "en" && (c.tags_en || []).length ? c.tags_en : language === "en" && c.headline_en ? [] : c.tags || [];
+    const tags = language !== "ko" && (c.tags_en || []).length ? c.tags_en : language !== "ko" && c.headline_en ? [] : c.tags || [];
     return h("article", { class: "ni" },
       link(lead && lead.link, { class: "ni-h", lang: langOf(c.headline, c.headline_en) }, enOr(c.headline, c.headline_en)),
       c.summary ? h("p", { class: "ni-sum", lang: langOf(c.summary, c.summary_en), text: enOr(c.summary, c.summary_en) }) : null,
@@ -1574,7 +1574,7 @@ function renderWorld(d) {
   panelTime("#worldDate", d.updated?.world, "수집");
   const arts = (d.world || {}).articles || [];
   $("#world").hidden = !arts.length;
-  $("#worldAi").hidden = language === "en" || (d.world || {}).by !== "ai";
+  $("#worldAi").hidden = language !== "ko" || (d.world || {}).by !== "ai";
   const sig = language + arts.map((a) => a.link + (a.title_ko || "")).join("|");
   if (sig === worldSig) {
     document.querySelectorAll("#stories .st-time").forEach((el) => { el.textContent = ago(el.dataset.at, d.now); });
@@ -1620,7 +1620,7 @@ function when(e) {
   const [y, m, d] = e.date.split("-").map(Number);
   // 시각이 정해진 일정은 해외에서 보는 사람에게 그 사람 시각도('새벽'·'밤'처럼 말로 된 시각은 그대로)
   const local = /^\d{2}:\d{2}$/.test(e.time_kst || "") ? localClock(kstDate(e.date, e.time_kst)) : "";
-  if (language === "en") {
+  if (language !== "ko") {
     const date = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
     return e.time_kst ? `${date} · ${t(e.time_kst)} KST${local ? ` (${local})` : ""}` : date;
   }
@@ -1631,7 +1631,7 @@ function when(e) {
 const calEvents = (d) => d.schedule || (d.checkpoints || []).map((e) => ({ ...e, kind: "macro" }));
 const earnTag = (e) => (e.kind === "earnings" ? (e.country === "KR" ? t("국내 실적", "Korean earnings") : t("미국 실적", "US earnings"))
   : e.kind === "index" ? (e.tag === "holiday" ? t("휴장", "Market closed") : t("지수 이벤트", "Index event")) : "");
-const eventTitle = (e) => language === "en" ? e.title_en || (e.kind === "earnings" && e.ticker ? `${e.ticker} earnings` : t(e.title)) : e.title;
+const eventTitle = (e) => language !== "ko" ? enOr(e.title, e.title_en || (e.kind === "earnings" && e.ticker ? `${e.ticker} earnings` : t(e.title))) : e.title;
 const beaCalendarNote = (d) => d.bea_calendar_status?.state === "unavailable"
   ? t("BEA GDP·PCE 일정 확인 불가. 원문에서 확인하세요.", "BEA GDP/PCE calendar unavailable. Check the source.")
   : d.bea_calendar_status?.state === "stale"

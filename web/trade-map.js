@@ -4,7 +4,7 @@
 const mapWidth = 800, mapHeight = 350;
 const noValue = "—";
 const tradeLabel = (entry) => t(entry.ko, entry.en);
-const money = (usd) => language === "en"
+const money = (usd) => language !== "ko"
   ? (usd >= 1e9 ? `$${fmt(usd / 1e9, 2)}B` : `$${fmt(usd / 1e6, 1)}M`)
   : `${fmt(usd / 1e8, 1)}억 달러`;
 const change = (current, prior) => prior > 0 && current != null ? (current / prior - 1) * 100 : null;

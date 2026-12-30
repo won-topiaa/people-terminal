@@ -32,7 +32,7 @@
     if (code === "T1") return "Tor";
     if (regionsLang !== language) {
       regionsLang = language;
-      try { regions = new Intl.DisplayNames([language === "en" ? "en" : "ko"], { type: "region" }); } catch (_) { regions = null; }
+      try { regions = new Intl.DisplayNames([language === "zh" ? "zh-Hans" : language], { type: "region" }); } catch (_) { regions = null; }
     }
     try { return (regions && regions.of(code)) || code; } catch (_) { return code; }
   }

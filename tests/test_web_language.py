@@ -254,6 +254,32 @@ class WebLanguageTest(unittest.TestCase):
         page.locator("#languageBtn").click()
         self.assertEqual(back.inner_text(), "← 터미널")
 
+    def test_chinese_button_translates_screen_and_returns_to_english_and_korean(self):
+        # 언어 버튼은 지금 언어를 뺀 나머지 둘: 한국어 화면 = EN·中. 중국어는 번역표(i18n-zh.js)를 그때 받아 화면 문구를 바꾼다
+        page = self.page
+        page.goto(SITE + "etf.html")
+        first, more = page.locator("#languageBtn"), page.locator("#languageBtnMore")
+        self.assertEqual([first.inner_text(), more.inner_text()], ["EN", "中"])
+        more.click()
+        page.wait_for_function("document.querySelector('h1').textContent === 'ETF 板块'")
+        self.assertEqual(page.evaluate("document.documentElement.lang"), "zh-Hans")
+        self.assertEqual(page.locator(".tb-nav").get_attribute("aria-label"), "菜单")
+        self.assertEqual(page.locator("a.back").inner_text(), "← 终端")
+        self.assertEqual([first.inner_text(), more.inner_text()], ["한", "EN"])
+        self.assertEqual(page.evaluate("[localStorage.getItem('pt.lang'), document.cookie.includes('pt_lang=zh')]"), ["zh", True])
+        # 변수가 든 문구는 규칙으로, 번역표에 없는 글은 영어로, 서버 자료에 쓰는 언어는 영어
+        self.assertEqual(page.evaluate("[t('3종목', '3 stocks'), t('없는 글', 'No such copy'), dataLang(), nameOf({name: '삼성전자', name_en: 'Samsung Electronics'})]"),
+                         ["3 只股票", "No such copy", "en", "三星电子"])
+        more.click()
+        self.assertEqual(page.locator("h1").first.inner_text(), "ETF sectors")
+        self.assertEqual([first.inner_text(), more.inner_text()], ["한", "中"])
+        first.click()
+        self.assertEqual(page.locator("h1").first.inner_text(), "ETF 섹터")
+        # 중국어를 고른 사람은 다음 방문도 중국어(영어 HTML을 받아 번역표를 받은 뒤 보인다)
+        page.goto(SITE + "guide.html?lang=zh")
+        page.wait_for_function("document.querySelector('h1').textContent.includes('韩国市场入门')")
+        self.assertFalse(page.evaluate("document.documentElement.classList.contains('lang-swap')"))
+
     def serve(self, route):
         path = route.request.url.removeprefix(SITE).partition("?")[0]
         if path == "api/community/session":

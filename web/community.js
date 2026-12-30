@@ -118,8 +118,8 @@
       text: when.toLocaleString(t("ko-KR", "en-US"), {dateStyle: "medium", timeStyle: "short"})}));
   }
   // 자동 글은 한국어·영어를 같이 갖고 있어 화면 언어에 맞춰 고른다(회원 글은 쓴 그대로)
-  const titleOf = (item) => (language === "en" && item.title_en) || item.title;
-  const bodyOf = (item) => (language === "en" && item.body_en) || item.body;
+  const titleOf = (item) => (language !== "ko" && item.title_en) || item.title;
+  const bodyOf = (item) => (language !== "ko" && item.body_en) || item.body;
   function board() {
     const inTopic = topic !== null;
     $("#allTopics").hidden = !inTopic;
@@ -237,7 +237,7 @@
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       google.initialize({client_id: session.google_client_id, nonce: r.data.nonce, callback: finishLogin, auto_select: false});
       const dark = (document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
-      google.renderButton($("#googleButton"), {type: "standard", size: "large", locale: language, theme: dark ? "filled_black" : "outline"});
+      google.renderButton($("#googleButton"), {type: "standard", size: "large", locale: language === "zh" ? "zh_CN" : language, theme: dark ? "filled_black" : "outline"});
     } catch (e) { console.warn("Community sign-in:", e.message); accountMessage = "google"; }
     finally { clientLoading = false; account(); }
   });

@@ -14,7 +14,7 @@ const M_HELLO = { MORNING: "출근길 브리핑", LIVE: "장중 브리핑", EVEN
 const M_MUST = { MORNING: "출근하면서 꼭 보자", LIVE: "장중에 꼭 보자", EVENING: "퇴근하면서 꼭 보자", WEEKEND: "주말에 꼭 보자" };
 // 영어 화면인데 이슈 묶음에 영어판이 없으면(AI가 못 쓴 때) 한국어라고 알린다
 const mustTitle = (d) => t((d && M_MUST[d.mode]) || "꼭 볼 뉴스")
-  + (language === "en" && ((d?.briefing?.clusters || [])[0] || { headline_en: 1 }).headline_en ? "" : t("", " (Korean)"));
+  + (language !== "ko" && ((d?.briefing?.clusters || [])[0] || { headline_en: 1 }).headline_en ? "" : t("", " (Korean)"));
 
 const mChg = (v, text) => h("span", { class: `m-chg ${tone(v)}`, text: text ?? pct(v) });
 const mBand = (label) => h("span", { class: `m-band ${TEMP_TONE[label] || "flat"}`, text: t(label || "-") });
@@ -114,11 +114,11 @@ function mValueCard(d) {
       `Top-50 P/B ${xTimes(v.pbr)} · P/E ${xTimes(v.per)} · yield ${v.div == null ? "-" : `${fmt(v.div, 2)}%`} · ${v.below_book} below book`) }),
     h("small", { class: "m-sub", text: t("PBR 낮은 순", "Lowest P/B") }), h("div", { class: "m-list" }, rows.map(row)),
     ret.length ? h("small", { class: "m-sub", text: t("최근 주주환원 공시", "Recent shareholder-return filings") }) : null,
-    ret.length ? h("div", { class: "m-list" }, ret.map((r) => mRow(nameOf(r), r.returns.map((x) => `${language === "en" ? x.kind_en : x.kind_ko} ${md(ymd8(x.date))}`).join(" · "),
+    ret.length ? h("div", { class: "m-list" }, ret.map((r) => mRow(nameOf(r), r.returns.map((x) => `${enOr(x.kind_ko, x.kind_en)} ${md(ymd8(x.date))}`).join(" · "),
       "", null, stockUrl(r.code)))) : null);
 }
 function mExportsCard(d) {
-  const rel = d.exports.releases.slice(0, 3), top = rel[0], note = language === "en" ? top.summary_en : top.summary_ko;
+  const rel = d.exports.releases.slice(0, 3), top = rel[0], note = language !== "ko" ? top.summary_en : top.summary_ko;
   return h("article", { class: "m-card" }, mHead(t("수출(관세청 잠정치)", "Exports (customs, preliminary)"), null, !!note && top.by === "ai"),
     h("div", { class: "m-list" }, rel.map((e) => mRow(exportPeriod(e), t(`일평균 ${pct(e.daily_avg_yoy)}`, `per day ${pct(e.daily_avg_yoy)}`), usdBn(e.exports), mChg(e.exports_yoy), e.url))),
     note ? h("p", { class: "m-aicap", text: note }) : null);
@@ -146,7 +146,7 @@ function mToday(d) {
       h("div", null, h("div", { class: "m-tags" }, mBand(b.label), briefAi(b) ? mAi("AI 요약") : null), h("small", { text: t("시장 온도 · 100점 만점") }), dataTime(b.at, "작성"))),
     temp.score == null ? null : h("div", { class: "m-bar", "aria-hidden": "true" }, h("span", { style: `left:${temp.score}%` })),
     change ? h("p", { class: "brief-change", text: change }) : null,
-    language === "en" && lines.lang === "ko" && lines.list.length ? h("small", { text: "Briefing in Korean" }) : null,
+    language !== "ko" && lines.lang === "ko" && lines.list.length ? h("small", { text: "Briefing in Korean" }) : null,
     h("ol", { class: "m-lines", lang: lines.lang }, lines.list.map((l) => h("li", { text: l }))),
     briefBasis(b),
     week.length ? h("p", { class: "m-us" }, h("b", { text: t("이번 주") }), ...week.flatMap((q) => [" · ", `${t(q.name)} `, mChg(q.change_pct)]))
@@ -156,14 +156,14 @@ function mToday(d) {
   const note = macroNote(d, "m-card");  // Macro → Korea(접고 펴기, 이름을 누르면 시장 탭의 그 행으로)
   if (note) out.push(note);
   // 영어 화면: 코스피·코스닥 칸에 달러 기준 등락도(외국인은 달러로 수익을 센다)
-  const usdRow = (key) => language === "en" && (d.usd_view?.rows || []).find((r) => r.key === key);
+  const usdRow = (key) => language !== "ko" && (d.usd_view?.rows || []).find((r) => r.key === key);
   out.push(h("div", { class: "m-tiles" }, idx.map((q) => link(q.url, { class: "m-tile" },
     h("span", { class: "m-tn" }, t(q.name), q.status === "OPEN" ? h("i", { class: "m-live", title: t("거래 중") }) : null),
     h("b", { class: "m-tv", text: fmt(q.value) }), mChg(q.change_pct),
     usdRow(q.key) ? h("small", { class: "m-usd" }, "in USD ", h("span", { class: tone(usdRow(q.key).usd), text: pct(usdRow(q.key).usd) })) : null,
     spark(q.spark), dataTime(q.as_of)))));
   // 아침(간밤 미국장 뒤)·영어 화면: 밤사이 미국에서 거래된 한국(EWY·ADR)
-  if (d.overnight && (d.mode === "MORNING" || language === "en")) out.push(mOvernightCard(d, 4));
+  if (d.overnight && (d.mode === "MORNING" || language !== "ko")) out.push(mOvernightCard(d, 4));
   if (chips.length) out.push(h("div", { class: "m-pills" }, chips.map((c) => link(c.url, { class: "m-pill" },
     h("span", null, t(c.name), dataTime(c.at)), h("b", { text: c.value }), mChg(c.v, c.text)))));
 
@@ -282,7 +282,7 @@ function mMarket(d) {
     out.push(h("article", { class: "m-card" }, mHead("테마 지도"),
       h("div", { class: "m-list" }, [...d.themes].sort((a, b) => (b.today ?? -99) - (a.today ?? -99)).map((th) => {
         const top = [...th.stocks].filter((s) => s.change_pct != null).sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct))[0];
-        return mRow(language === "en" ? th.name_en : th.name, top ? `${nameOf(top)} ${pct(top.change_pct)} · ${t("1주", "1W")} ${pct(th.w1)}` : "",
+        return mRow(enOr(th.name, th.name_en), top ? `${nameOf(top)} ${pct(top.change_pct)} · ${t("1주", "1W")} ${pct(th.w1)}` : "",
           "", mChg(th.today), top ? stockUrl(top.code) : null);
       }))));
   }
@@ -320,11 +320,11 @@ function mMarket(d) {
 // ---------------------------------------------------------------- 뉴스
 
 // 이슈 태그: 영어 화면이면 영어 태그(영어 제목은 있는데 영어 태그가 없으면 한국어 태그는 빼고)
-const mTags = (c) => (language === "en" ? c.tags_en || [] : c.tags || []);
+const mTags = (c) => (language !== "ko" ? c.tags_en || [] : c.tags || []);
 function mNews(d) {
   const chips = [["kr", "국내 이슈"], ["world", "해외 기사"], ["filings", "공시"], ["cal", "일정·실적"]];
-  if (language === "en" && (d.kr_en || {}).items) chips.splice(1, 0, ["kren", "Korea (EN)"]);  // 한국 언론 영문판(영어 화면만)
-  if (mChip.news === "kren" && (language !== "en" || !((d.kr_en || {}).items || []).length)) mChip.news = "kr";
+  if (language !== "ko" && (d.kr_en || {}).items) chips.splice(1, 0, ["kren", "Korea (EN)"]);  // 한국 언론 영문판(영어 화면만)
+  if (mChip.news === "kren" && (language === "ko" || !((d.kr_en || {}).items || []).length)) mChip.news = "kr";
   const out = [mChips("news", chips)];
   if (mChip.news === "kren") {
     out.push(dataTime(d.kr_en.at, "수집"), ...d.kr_en.items.map((x) => link(x.link, { class: "m-card m-story" },
@@ -337,8 +337,8 @@ function mNews(d) {
     out.push(...(items.length ? items.map((x) => {
       const line = filingLine(x);
       return link(x.url, { class: "m-card m-story m-fil" },
-        h("span", { class: "m-meta" }, h("i", { text: language === "en" ? x.kind_en : x.kind_ko }), md(ymd8(x.date))),
-        h("b", { text: language === "en" ? x.corp_en || x.corp : x.corp }),
+        h("span", { class: "m-meta" }, h("i", { text: enOr(x.kind_ko, x.kind_en) }), md(ymd8(x.date))),
+        h("b", { text: language !== "ko" ? x.corp_en || x.corp : x.corp }),
         h("p", { lang: line.lang, text: line.text }));
     }) : [h("p", { class: "m-empty", text: t("최근 7일 주요 공시가 없습니다.", "No key filings in the last 7 days.") })]));
     return out;
@@ -378,7 +378,7 @@ function mNews(d) {
 
 // 뉴스 탭(국내 이슈·해외 기사)을 AI가 묶고 옮겼으면 제목 옆에 AI 표시만(2026-11-22 사용자: 설명 문장은 빼고 표시만)
 const newsAi = (d) => mChip.news === "kr" ? (d.briefing || {}).clusters_by === "ai"
-  : mChip.news === "filings" ? (d.filings?.items || []).some((x) => x.by === "ai" && (language === "en" ? x.summary_en : x.summary_ko))
+  : mChip.news === "filings" ? (d.filings?.items || []).some((x) => x.by === "ai" && (language !== "ko" ? x.summary_en : x.summary_ko))
     : language === "ko" && mChip.news === "world" && (d.world || {}).by === "ai";
 
 // ---------------------------------------------------------------- 틀 · 그리기
@@ -435,7 +435,7 @@ function renderMobile(d, auto = false) {
   if (auto && document.activeElement && root.contains(document.activeElement) && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
   const day = d ? when({ date: d.now.slice(0, 10), time_kst: "" }) : "";
   const newsTitle = mChip.news === "cal" ? t("주요 일정") : mChip.news === "filings" ? t("주요 공시") : mChip.news === "kren" ? "Korea news in English"
-    : mChip.news === "world" && language === "en" ? t("해외 기사") : mustTitle(d);
+    : mChip.news === "world" && language !== "ko" ? t("해외 기사") : mustTitle(d);
   const title = mTab === "today"
     ? h("div", { class: "m-hello" }, h("h1", { text: t(d ? (M_HELLO[d.mode] || "브리핑") : "불러오는 중") }), h("p", { text: day }))
     : h("div", { class: "m-hello" }, h("h1", null, { watch: t("관심"), market: t("시장"), news: newsTitle }[mTab],

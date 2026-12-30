@@ -131,7 +131,7 @@ function sections(d) {
   const nw = [];
   (b.clusters || []).forEach((cl) => nw.push([c(t("국내", "Korea")), c(enOr(cl.headline, cl.headline_en), "", ((cl.articles || [])[0] || {}).link || ""),
     c(t(`기사 ${cl.count}건`, `${cl.count} articles`))]));
-  ((d.world || {}).articles || []).forEach((a) => nw.push([c(t("해외", "World")), c(language === "en" ? a.title || a.title_ko : a.title_ko || a.title, "", a.link), c(a.source)]));
+  ((d.world || {}).articles || []).forEach((a) => nw.push([c(t("해외", "World")), c(language !== "ko" ? a.title || a.title_ko : a.title_ko || a.title, "", a.link), c(a.source)]));
   out.push({ id: "news", name: t("뉴스"), sender: t("뉴스 클리핑", "News Clipping"), subject: t(`뉴스 클리핑 (${nw.length}건)`, `News clipping (${nw.length})`),
     title: t("뉴스 클리핑", "News clipping"), head: [t("구분", "Type"), t("제목", "Headline"), t("출처", "Source")], widths: [60, 620, 130], rows: nw });
 
