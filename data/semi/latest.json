@@ -1,8 +1,8 @@
 {
  "version": 2,
- "score": 32,
+ "score": 31,
  "band": "공포",
- "change": -0.8,
+ "change": -2.0,
  "spark": [
   60.5,
   57.0,
@@ -63,7 +63,7 @@
   35.3,
   35.3,
   32.8,
-  32.0
+  30.8
  ],
  "as_of": "20261230",
  "markets": [
@@ -72,9 +72,9 @@
    "name": "미국 · 필라델피아 반도체",
    "url": "https://m.stock.naver.com/worldstock/index/.SOX",
    "date": "20261230",
-   "score": 33,
+   "score": 30,
    "band": "공포",
-   "change": -2.0,
+   "change": -4.5,
    "groups": [
     {
      "key": "trend",
@@ -85,27 +85,27 @@
       {
        "key": "mom",
        "name": "125일 평균 대비",
-       "value": "-14.3%",
-       "score": 6
+       "value": "-15.1%",
+       "score": 5
       },
       {
        "key": "dd",
        "name": "1년 고점 대비",
-       "value": "-34.5%",
+       "value": "-35.1%",
        "score": 3
       },
       {
        "key": "rsi",
        "name": "RSI(14일)",
-       "value": "49",
-       "score": 49
+       "value": "48",
+       "score": 48
       }
      ]
     },
     {
      "key": "vol",
      "name": "변동성",
-     "score": 55,
+     "score": 52,
      "weight": 1.0,
      "items": [
       {
@@ -117,22 +117,22 @@
       {
        "key": "vix",
        "name": "VIX(50일 평균 대비, 낮을수록 탐욕)",
-       "value": "-27%",
-       "score": 98
+       "value": "-20%",
+       "score": 92
       }
      ]
     },
     {
      "key": "breadth",
      "name": "종목 폭",
-     "score": 38,
+     "score": 35,
      "weight": 1.0,
      "items": [
       {
        "key": "breadth",
        "name": "50일선 위 종목 비율",
-       "value": "28%",
-       "score": 28
+       "value": "22%",
+       "score": 22
       },
       {
        "key": "strength",
@@ -145,20 +145,20 @@
     {
      "key": "flow",
      "name": "자금 흐름",
-     "score": 18,
+     "score": 15,
      "weight": 1.0,
      "items": [
       {
        "key": "rs",
        "name": "상대 강도(60일)",
-       "value": "-23.3%",
+       "value": "-23.6%",
        "score": 0
       },
       {
        "key": "upratio",
        "name": "오른 날 거래대금 비중(20일)",
-       "value": "50%",
-       "score": 36
+       "value": "49%",
+       "score": 30
       }
      ]
     }
@@ -223,7 +223,7 @@
     37.7,
     39.0,
     34.6,
-    32.6
+    30.1
    ]
   },
   {
@@ -400,5 +400,5 @@
    ]
   }
  ],
- "generated_at": "2026-12-31T00:35:20+09:00"
+ "generated_at": "2026-12-31T12:00:31+09:00"
 }
