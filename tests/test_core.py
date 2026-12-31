@@ -1,7 +1,7 @@
 """네트워크 없이 도는 순수 로직 시험.  .venv/bin/python -m unittest -v"""
 import tempfile
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from terminal import briefing as B
@@ -569,11 +569,30 @@ class WorldTest(unittest.TestCase):
             first = W.world_top(self.now)
             again = W.world_top(self.now, prev=first)          # 같은 후보 → AI 안 부름
             feed.append(self.art("CNBC", "Yen hits record low as Bank of Japan holds", 0.5))
-            newer = W.world_top(self.now, prev=again)          # 새 기사 → AI 부름
+            held = W.world_top(self.now + timedelta(minutes=30), prev=again)   # 새 기사지만 1시간이 안 됨 → 그대로
+            self.assertEqual((len(calls), held["articles"], held["ai_at"]), (1, first["articles"], first["ai_at"]))
+            still = W.world_top(self.now + timedelta(minutes=40), prev=held)
+            # 새 기사가 기다리는 동안 화면의 '수집' 시각은 목록을 고른 때 그대로(방금 수집한 것처럼 보이지 않게)
+            self.assertEqual((held["at"], held["listed_at"], still["listed_at"]), ("2026-11-19T12:30:00+09:00", first["at"], first["at"]))
+            newer = W.world_top(self.now + timedelta(hours=1), prev=still)     # 1시간 뒤 → 모인 새 기사까지 AI에
         self.assertEqual(len(calls), 2)
+        self.assertFalse([x for x in (first, again, newer) if "listed_at" in x])
+        self.assertIn("Yen hits record low as Bank of Japan holds", [a["title"] for a in newer["articles"]])
         self.assertEqual((first["by"], again["by"], newer["by"]), ("ai", "ai", "ai"))
         self.assertEqual(again["articles"], first["articles"])
         self.assertEqual(again["ai_at"], first["ai_at"])
+
+    def test_ai_gap_is_longer_at_night(self):
+        def hold(asked, now):
+            at = "2026-11-19T{}:00+09:00"
+            return W._hold({"by": "ai", "ai_at": at.format(asked), "articles": [{}]}, datetime.fromisoformat(at.format(now)))
+        self.assertTrue(hold("01:00", "03:30"))
+        self.assertFalse(hold("01:00", "04:00"))
+        self.assertFalse(hold("04:30", "06:00"))  # 6시부터는 낮 간격: 출근 전에 새로 고른다
+        self.assertTrue(hold("12:00", "12:59"))
+        self.assertFalse(hold("12:00", "13:00"))
+        self.assertFalse(W._hold({"by": "rules", "articles": [{}]}, self.now))  # AI가 실패했던 뒤엔 기다리지 않는다
+        self.assertFalse(W._hold(None, self.now))
 
     def test_ai_failure_keeps_last_ai_result(self):
         from unittest import mock
@@ -2577,6 +2596,16 @@ class OldBriefingEnglishTest(unittest.TestCase):
         self.assertTrue(out["briefing"]["lines_en"])
         self.assertIsNone(B.HANGUL.search(" ".join(out["briefing"]["lines_en"])))
         self.assertNotIn("lines_en", b)  # 저장본은 건드리지 않는다
+
+    def test_world_time_on_screen_is_when_the_list_was_made(self):
+        from terminal import build
+        b = {"mode": "LIVE", "at": "2026-11-18T10:00+09:00", "by": "rules", "lines": ["한", "글", "줄"], "clusters": [],
+             "macro_comments": {}, "temperature": {"score": 50, "components": []}, "label": "중립"}
+        m = {**market(), "fetched_at": "2026-11-18T10:00:00+09:00"}
+        world = {"at": "2026-11-18T10:00:00+09:00", "by": "ai", "articles": [], "errors": []}
+        shown = lambda w: build.assemble(m, [], b, at("2026-11-18 10:00"), None, w)["updated"]["world"]
+        self.assertEqual(shown(world), "2026-11-18T10:00:00+09:00")
+        self.assertEqual(shown({**world, "listed_at": "2026-11-18T09:20:00+09:00"}), "2026-11-18T09:20:00+09:00")
 
 
 class ForeignViewTest(unittest.TestCase):

@@ -253,7 +253,8 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         # 영어 테마 지도(대표 종목) · 한국 언론 영문판 뉴스
         "themes": themes,
         "kr_en": K.latest(),
-        "updated": {"quotes": market["fetched_at"], "news": news_at, "briefing": brief["at"], "world": world["at"], "etf": etf_at},
+        "updated": {"quotes": market["fetched_at"], "news": news_at, "briefing": brief["at"],
+                    "world": world.get("listed_at") or world["at"], "etf": etf_at},  # listed_at: 새 기사가 AI를 기다리는 동안은 목록을 고른 때
         "errors": market.get("errors", []) + [f"해외 {e}" for e in world.get("errors", [])]
         + list((life or {}).get("errors", [])) + EARN.errors() + F.errors() + FL.errors() + X.errors() + R.errors() + SH.visible_errors(last_trade_day) + K.errors(),
         "sources": [

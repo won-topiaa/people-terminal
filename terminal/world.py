@@ -19,7 +19,7 @@ import time
 import urllib.parse
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from typing import List
 
@@ -387,6 +387,22 @@ def ai_pick(cands: list[dict], limit: int = LIMIT) -> list[dict] | None:
 # 새 기사가 없어도 지난 AI 결과가 이보다 적게 남으면 다시 고른다(그 전엔 3건까지 줄어든 채로 있었다)
 CARRY_MIN = 7
 
+# 새 기사가 있어도 AI에 다시 묻기까지 두는 간격(요금). 새벽(0~6시, 한국 시간)엔 보는 사람이 적어 더 길게 둔다
+AI_GAP = timedelta(hours=1)
+AI_GAP_NIGHT = timedelta(hours=3)
+NIGHT_END = 6
+
+
+def _hold(prev: dict | None, now: datetime) -> bool:
+    """지난번 AI가 고른 지 얼마 안 됐으면 True. 새 기사는 버리지 않고 간격이 지난 뒤 한꺼번에 묻는다."""
+    if not prev or prev.get("by") != "ai" or not prev.get("articles"):
+        return False
+    try:
+        asked = datetime.fromisoformat(prev["ai_at"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return now - asked < (AI_GAP_NIGHT if now.astimezone(KST).hour < NIGHT_END else AI_GAP)
+
 
 def _carry(prev: dict | None, links: set[str]) -> list[dict] | None:
     """지난번 AI 결과 가운데 이번 후보에도 있는 기사. 3건이 안 되면 None."""
@@ -397,7 +413,8 @@ def _carry(prev: dict | None, links: set[str]) -> list[dict] | None:
 
 
 def world_top(now: datetime, use_ai: bool = True, prev: dict | None = None) -> dict:
-    """prev = 직전 결과. 후보 링크가 모두 지난번 AI에 보낸 것이고 지난 결과가 충분히 남아 있으면 AI를 부르지 않는다."""
+    """prev = 직전 결과. 지난번 AI가 고른 지 얼마 안 됐거나(_hold), 후보 링크가 모두 지난번 AI에 보낸 것이고
+    지난 결과가 충분히 남아 있으면 AI를 부르지 않는다."""
     items, errors = fetch_all()
     cands = rank(items, now, limit=25)
     links = {c["link"] for c in cands}
@@ -405,7 +422,9 @@ def world_top(now: datetime, use_ai: bool = True, prev: dict | None = None) -> d
     picked, ai_links, ai_at, ai_error = None, None, None, None
     if use_ai and ai.enabled() and cands:
         kept = _carry(prev, links) if prev and links <= seen else None
-        if kept and len(kept) >= min(CARRY_MIN, len(prev.get("articles") or [])):
+        if _hold(prev, now):
+            picked, ai_links, ai_at = prev["articles"], prev.get("ai_links"), prev["ai_at"]  # ai_links는 그대로: 새 기사는 다음에 묻는다
+        elif kept and len(kept) >= min(CARRY_MIN, len(prev.get("articles") or [])):
             picked, ai_links, ai_at = kept, sorted(seen), prev.get("ai_at")  # 새 기사 없음 → 지난번 그대로
         else:
             try:
@@ -429,6 +448,11 @@ def world_top(now: datetime, use_ai: bool = True, prev: dict | None = None) -> d
            "articles": articles, "errors": errors}
     if picked:
         out["ai_links"], out["ai_at"] = ai_links, ai_at
+        # 고른 목록에 아직 들지 못한 새 기사가 있으면(AI 간격을 기다리는 중이거나 AI 실패) 화면의 '수집' 시각은
+        # 목록을 고른 때 그대로 둔다. at은 피드를 본 시각이라 서버가 다음 수집 때를 정하는 데 쓴다
+        waiting = prev and not links <= set(ai_links or [])
+        if waiting and (since := prev.get("listed_at") or prev.get("at")):
+            out["listed_at"] = since
     if ai_error:
         out["ai_error"] = ai_error  # 서버가 30분을 기다리지 않고 WORLD_RETRY 뒤 다시 부른다
     return out

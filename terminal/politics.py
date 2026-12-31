@@ -2,7 +2,7 @@
 
 - 1시간마다 뒤에서: 연합뉴스·매일경제·한국경제 정치면 RSS와 구글 뉴스 검색(입법, 정치·정책 × 증시, 정부 대책·통상)을 받는다.
   최근 HOURS시간 제목을 POOL개까지 모아 두고(CACHE/politics.json) 다시 켜도 이어 쓴다.
-- 지난번에 묻지 않은 제목이 있을 때만 AI(Gemini)에 한 번 묻는다: 증시와 이어질 수 있는 이슈, 분류, 영향 업종·방향·이유(한국어·영어).
+- 지난번에 묻지 않은 제목이 있으면 AI(Gemini)에 3시간마다(AI_EVERY), 새 제목이 많이 쌓였으면 그 전에라도(_piled) 한 번 묻는다: 증시와 이어질 수 있는 이슈, 분류, 영향 업종·방향·이유(한국어·영어).
   분류·업종·방향은 정해 둔 목록 밖이면 버리고, 회사는 그 이슈 기사 제목·요약에 이름이 나오고 종목 목록에 있는 것만 남긴다.
 - AI가 꺼졌거나(맥 개발 서버) 실패하면 직전 AI 결과를 AI_KEEP 동안 두고, 그것도 없으면 키워드 규칙으로
   정치·정책 낱말과 업종 낱말이 함께 든 제목만 묶어 '관련 업종'만 단다(방향·이유 없음).
@@ -36,7 +36,9 @@ from . import world as W
 log = logging.getLogger("terminal.politics")
 
 PATH = S.CACHE / "politics.json"
-EVERY = timedelta(hours=1)
+EVERY = timedelta(hours=1)     # 기사 모으기(요금 없음)
+AI_EVERY = timedelta(hours=3)  # AI 정리(요금). 그 사이 새 제목은 pool에 모아 두었다가 한꺼번에 묻는다
+AI_PILE = 3                    # 다만 보낼 자리의 1/AI_PILE이 새 제목으로 차면 AI_EVERY를 기다리지 않는다(_piled)
 RETRY = timedelta(minutes=10)  # 실패하면 10분 뒤 다시(성공하면 원래 주기)
 _RETRY = S.RetryOnFail()  # 실패하면 받을 때까지 10분마다 다시(받으면 원래 주기)
 HOURS = 24
@@ -339,6 +341,23 @@ def _ask(items: list[dict]) -> list[dict]:
     return sanitize(digest, items, _directory()) if digest else []
 
 
+def _ai_due(ai_at: str | None, now: datetime) -> bool:
+    try:
+        return now - datetime.fromisoformat(ai_at) >= AI_EVERY
+    except (TypeError, ValueError):
+        return True
+
+
+def _piled(cand: list[dict], fresh: set[str]) -> bool:
+    """새 제목이 많이 쌓였는가. candidates()는 새것부터 정해진 수만 보내서, 기사가 몰리는 날 AI_EVERY를 다 기다리면
+    먼저 나온 제목이 한 번도 묻지 못한 채 밀려난다. 구글 검색이든 정치면이든 보낼 자리의 1/AI_PILE이 새 제목이면 바로 묻는다
+    (2026-12-31 서버에 쌓인 제목 시각으로 견주니, 기사량을 4배로 늘려도 1시간마다 묻던 때와 빠지는 제목 수가 같았다)."""
+    google = [x for x in cand if x["feed"] == "google"]
+    press = [x for x in cand if x["feed"] != "google"]
+    return any(sum(x["key"] in fresh for x in rows) * AI_PILE >= slots
+               for rows, slots in ((google, ASK_GOOGLE), (press, ASK - len(google))))
+
+
 def refresh(now: datetime) -> dict:
     prev = _DATA
     fresh, errs = [], []
@@ -356,7 +375,7 @@ def refresh(now: datetime) -> dict:
             "errors": [f"정치 뉴스: {', '.join(errs[:3])}"] if errs else []}
     fresh_keys = set(keys) - set(data["asked"])
     failed = bool(errs)  # 한 곳이라도 못 읽으면 1시간 대신 RETRY 뒤 다시
-    if ai.enabled() and cand and (fresh_keys or data["by"] != "ai"):
+    if ai.enabled() and cand and (data["by"] != "ai" or (fresh_keys and (_ai_due(data["ai_at"], now) or _piled(cand, fresh_keys)))):
         try:
             got = _ask(cand)
             if len(got) >= MIN_AI:

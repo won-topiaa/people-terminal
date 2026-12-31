@@ -115,14 +115,32 @@ class PoliticsRefreshTest(unittest.TestCase):
             self.assertEqual(ask.call_count, 1)
 
             self.feed.append(item(5, "정부, 반도체 지원 대책 발표", minutes=-50))
+            P._DATA = P.refresh(NOW + timedelta(hours=2))  # 새 제목이 있어도 AI는 3시간에 한 번: 제목만 모아 둔다
+            self.assertEqual((ask.call_count, P._DATA["ai_at"], len(P._DATA["pool"])), (1, NOW.isoformat(timespec="seconds"), 4))
             ask.side_effect = RuntimeError("quota")
-            P._DATA = P.refresh(NOW + timedelta(hours=1))
+            P._DATA = P.refresh(NOW + timedelta(hours=3))
             self.assertEqual((P._DATA["by"], P._DATA["ai_error"], ask.call_count), ("ai", "RuntimeError", 2))
+            P._DATA = P.refresh(NOW + timedelta(hours=3, minutes=10))  # 실패한 뒤엔 3시간을 또 기다리지 않는다
+            self.assertEqual(ask.call_count, 3)
 
         with patch.object(P.ai, "enabled", return_value=False):
             P._DATA = P.refresh(NOW + timedelta(hours=13))
         self.assertEqual(P._DATA["by"], "rules")
         self.assertIn("정부, 반도체 지원 대책 발표", [i["headline"] for i in P._DATA["issues"]])
+
+    def test_ai_is_asked_early_when_new_headlines_pile_up(self):
+        """새 제목이 보낼 자리의 1/3만큼 쌓이면 3시간을 기다리지 않는다(기사가 몰리는 날 먼저 나온 제목이 밀려나지 않게)."""
+        with patch.object(P.ai, "enabled", return_value=True), patch.object(P.ai, "structured", return_value=GOOD) as ask:
+            P._DATA = P.refresh(NOW)
+            slots = P.ASK - 1  # 구글 검색 제목이 1건이라 정치면 자리는 99
+            need = -(-slots // P.AI_PILE)
+            self.feed += [item(100 + i, f"국회 본회의 법안 {i}호 처리", minutes=-30) for i in range(need - 1)]
+            P._DATA = P.refresh(NOW + timedelta(hours=1))
+            self.assertEqual(ask.call_count, 1)  # 아직 1/3에 못 미침
+            self.feed.append(item(999, "정부, 반도체 지원 대책 발표", minutes=-50))
+            P._DATA = P.refresh(NOW + timedelta(hours=1))
+            self.assertEqual((ask.call_count, P._DATA["ai_at"]), (2, (NOW + timedelta(hours=1)).isoformat(timespec="seconds")))
+            self.assertEqual(len(P._DATA["asked"]), 3 + need)
 
     def test_failures_retry_after_ten_minutes_instead_of_an_hour(self):
         self.addCleanup(setattr, P, "_tried", None)
@@ -132,12 +150,13 @@ class PoliticsRefreshTest(unittest.TestCase):
             self.assertEqual([P.stale(NOW + timedelta(minutes=m)) for m in (20, 60)], [False, True])
             self.feed.append(item(5, "정부, 반도체 지원 대책 발표", minutes=1))
             ask.side_effect = RuntimeError("quota")
-            P._DATA = P.refresh(NOW)
-            self.assertEqual([P.stale(NOW + timedelta(minutes=m)) for m in (9, 10)], [False, True])
+            later = NOW + P.AI_EVERY
+            P._DATA = P.refresh(later)
+            self.assertEqual([P.stale(later + timedelta(minutes=m)) for m in (9, 10)], [False, True])
             ask.side_effect = None
             with patch.object(P, "_fetch", side_effect=ConnectionError("down")):
-                P._DATA = P.refresh(NOW)
-            self.assertEqual((P._DATA["by"], len(P._DATA["pool"]), P.stale(NOW + timedelta(minutes=20))), ("ai", 4, True))
+                P._DATA = P.refresh(later)
+            self.assertEqual((P._DATA["by"], len(P._DATA["pool"]), P.stale(later + timedelta(minutes=20))), ("ai", 4, True))
 
     def test_related_stocks_rotate_through_sectors_and_skip_named_companies(self):
         by_code = {c: {"code": c, "name": f"종목{c}", "name_en": f"Stock {c}"} for c in ("005930", "000660", "012450", "064350", "079550")}

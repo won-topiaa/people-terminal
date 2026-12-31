@@ -213,7 +213,7 @@ def tick(now: datetime) -> None:
     R.refresh_soon(now)     # 개인 투자자 온도(금융투자협회 예탁금·신용융자): 6시간마다
     SH.refresh_soon(now)    # 공매도 거래·잔고(거래소) · 대차잔고(금융투자협회): 3시간마다
     K.refresh_soon(now)     # 영어로 읽는 한국 뉴스(한국 언론 영문판 RSS): 30분마다, 연결 실패 시 10분
-    PO.refresh_soon(now)    # 정치·정책 이슈와 영향 업종(정치면 RSS + AI 정리): 1시간마다
+    PO.refresh_soon(now)    # 정치·정책 이슈와 영향 업종(정치면 RSS 1시간마다 + AI 정리 3시간마다, 새 제목이 많이 쌓이면 바로)
     TG.refresh_soon(now)    # 미국 증권사 목표주가·코스피 목표치(뉴스 제목 + AI, 숫자는 제목과 대조): 6시간마다
     G.refresh_soon(now)     # 그룹 지도(DART 최대주주 현황): 1주일마다
     INV.refresh_soon(now)
