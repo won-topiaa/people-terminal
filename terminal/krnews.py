@@ -33,10 +33,12 @@ HOURS = 36
 LIMIT = 15
 PER_SOURCE = 4  # 한 곳이 목록을 다 차지하지 않게(코리아타임스는 글마다 같은 시각을 달기도 한다)
 EVERY = timedelta(minutes=30)
+CARRY = timedelta(hours=3)  # 못 읽은 곳은 마지막으로 읽은 글을 이만큼까지 이어 쓴다
 _RETRY = S.RetryOnFail()  # 못 읽은 곳이 있으면 다 읽을 때까지 10분마다 다시
 HANGUL = re.compile(r"[가-힣]")
 
 _DATA: dict = {"at": None, "items": [], "errors": []}
+_LAST: dict[str, tuple[datetime, list[dict]]] = {}  # 출처 → (마지막으로 읽은 시각, 그때의 글)
 _lock = threading.Lock()
 _running = False
 
@@ -76,18 +78,28 @@ def pick(items: list[dict], now: datetime) -> list[dict]:
 
 
 def refresh(now: datetime) -> dict:
-    items, errs = [], []
+    """못 읽은 곳은 CARRY 안에 읽어 둔 글로 메우고 화면엔 알리지 않는다(기록에만). 그보다 오래 못 읽으면 오류를 보인다.
+    KED Global은 2026-12-21부터 RSS가 빈 응답이라 구글 뉴스로 받는데, 구글이 429로 15분씩 쉴 때마다(길어도 1시간 남짓)
+    그 기사들이 목록에서 빠지고 '못 읽은 출처'가 떴다. 메웠어도 retry는 그대로라 10분마다 다시 받는다."""
+    items, errs, failed = [], [], False
     with ThreadPoolExecutor(max_workers=len(FEEDS)) as ex:
         for feed, res in zip(FEEDS, ex.map(_safe, FEEDS)):
-            if isinstance(res, Exception):
-                errs.append(f"{feed[0]}: {type(res).__name__}")
-            else:
+            if not isinstance(res, Exception):
+                _LAST[feed[0]] = (now, res)
                 items += res
+                continue
+            failed = True
+            last = _LAST.get(feed[0])
+            if last and now - last[0] <= CARRY:
+                log.info("영문 한국 뉴스 %s 못 읽음(%s) — %s에 읽은 글로 메움", feed[0], type(res).__name__, last[0].strftime("%H:%M"))
+                items += last[1]
+            else:
+                errs.append(f"{feed[0]}: {type(res).__name__}")
     got = pick(items, now)
     if not got and _DATA.get("items"):
         got = _DATA["items"]
     return {"at": now.isoformat(timespec="seconds"), "items": got, "errors": [f"영문 한국 뉴스 {e}" for e in errs],
-            "retry": bool(errs)}
+            "retry": failed}
 
 
 def _safe(feed):

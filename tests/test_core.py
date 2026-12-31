@@ -3433,6 +3433,7 @@ class ThirdTierTest(unittest.TestCase):
         result = requests.ConnectionError("reset")
 
         with mock.patch.object(K, "_DATA", {"at": None, "items": [], "errors": []}), \
+                mock.patch.dict(K._LAST, clear=True), \
                 mock.patch.object(K, "_running", False), mock.patch.object(K, "FEEDS", [ked, yonhap]), \
                 mock.patch.object(K, "_safe", side_effect=lambda f: result if f == ked else yonhap_items), \
                 mock.patch.object(K, "threading") as threading:
@@ -3453,6 +3454,26 @@ class ThirdTierTest(unittest.TestCase):
             self.assertEqual(thread.call_count, 2)
             K.refresh_soon(recovered + timedelta(minutes=30))
             self.assertEqual(thread.call_count, 3)
+
+    def test_krnews_carries_last_good_items_through_a_short_outage(self):
+        from datetime import timedelta
+        from unittest import mock
+        from xml.etree.ElementTree import ParseError
+
+        from terminal import krnews as K
+
+        now = at("2026-12-31 16:16")
+        ked = next(f for f in K.FEEDS if f[0] == "KED Global")
+        result = [{"source": "KED Global", "title": "Korean exports grow", "link": "ked", "published": now}]
+        with mock.patch.object(K, "_DATA", {"at": None, "items": [], "errors": []}), mock.patch.dict(K._LAST, clear=True), \
+                mock.patch.object(K, "FEEDS", [ked]), mock.patch.object(K, "_safe", side_effect=lambda f: result):
+            self.assertFalse(K.refresh(now)["retry"])
+            result = ParseError("no element found")
+            for wait in (timedelta(minutes=30), K.CARRY):  # 메워도 10분마다 다시 받는다(retry), 메운 것이 3시간을 늘리지 않는다
+                got = K.refresh(now + wait)
+                self.assertEqual(([x["link"] for x in got["items"]], got["errors"], got["retry"]), (["ked"], [], True))
+            got = K.refresh(now + K.CARRY + timedelta(minutes=1))
+            self.assertEqual((got["errors"], got["retry"]), (["영문 한국 뉴스 KED Global: ParseError"], True))
 
     def test_english_html_for_search_engines(self):
         import re
