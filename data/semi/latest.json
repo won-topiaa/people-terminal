@@ -71,54 +71,54 @@
    "key": "US",
    "name": "미국 · 필라델피아 반도체",
    "url": "https://m.stock.naver.com/worldstock/index/.SOX",
-   "date": "20261230",
+   "date": "20261231",
    "score": 30,
    "band": "공포",
-   "change": -4.5,
+   "change": -0.4,
    "groups": [
     {
      "key": "trend",
      "name": "추세",
-     "score": 19,
+     "score": 18,
      "weight": 1.0,
      "items": [
       {
        "key": "mom",
        "name": "125일 평균 대비",
-       "value": "-15.1%",
+       "value": "-15.9%",
        "score": 5
       },
       {
        "key": "dd",
        "name": "1년 고점 대비",
-       "value": "-35.1%",
-       "score": 3
+       "value": "-35.9%",
+       "score": 2
       },
       {
        "key": "rsi",
        "name": "RSI(14일)",
-       "value": "48",
-       "score": 48
+       "value": "46",
+       "score": 46
       }
      ]
     },
     {
      "key": "vol",
      "name": "변동성",
-     "score": 52,
+     "score": 48,
      "weight": 1.0,
      "items": [
       {
        "key": "rv",
        "name": "20일 변동성(낮을수록 탐욕)",
-       "value": "61%",
+       "value": "60%",
        "score": 13
       },
       {
        "key": "vix",
        "name": "VIX(50일 평균 대비, 낮을수록 탐욕)",
-       "value": "-20%",
-       "score": 92
+       "value": "-15%",
+       "score": 82
       }
      ]
     },
@@ -145,7 +145,7 @@
     {
      "key": "flow",
      "name": "자금 흐름",
-     "score": 15,
+     "score": 19,
      "weight": 1.0,
      "items": [
       {
@@ -157,14 +157,13 @@
       {
        "key": "upratio",
        "name": "오른 날 거래대금 비중(20일)",
-       "value": "49%",
-       "score": 30
+       "value": "50%",
+       "score": 37
       }
      ]
     }
    ],
    "spark": [
-    60.6,
     58.3,
     52.5,
     51.7,
@@ -223,7 +222,8 @@
     37.7,
     39.0,
     34.6,
-    30.1
+    30.1,
+    29.8
    ]
   },
   {
@@ -400,5 +400,5 @@
    ]
   }
  ],
- "generated_at": "2026-12-31T12:00:31+09:00"
+ "generated_at": "2027-01-01T00:46:32+09:00"
 }
