@@ -76,6 +76,14 @@ class MarketPathsTest(unittest.TestCase):
             q = S._yahoo_cross("FX_CNYKRW", "cny", "위안", "원")
         self.assertEqual((q["value"], q["change"]), (198.9552, -1.0448))
 
+    def test_hong_kong_dollar_moves_to_yahoo_when_naver_is_down(self):
+        y = {"value": 168.75, "prev": 169.10, "as_of": "2026-12-21T10:55:41+00:00", "day": "2026-12-21", "status": "CLOSE",
+             "history": [{"localTradedAt": "2026-12-21", "closePrice": 168.75}, {"localTradedAt": "2026-12-18", "closePrice": 169.10}]}
+        code, key, name = S.FX_RATES[0]
+        with patch.object(S, "_json", side_effect=OSError("naver down")), patch.object(S, "_yahoo_daily", side_effect=lambda sym, ttl=0: {"HKDKRW=X": y}[sym]):
+            q = S.market_index("exchange", code, key, name, "원")
+        self.assertEqual((q["key"], q["value"], q["as_of"], q["source"]), ("hkdkrw", 168.75, "2026-12-21T10:55:41+00:00", "Yahoo Finance"))
+
     def test_bitcoin_krw_moves_to_bithumb_with_its_own_basis(self):
         tick = [{"trade_price": 61384000, "signed_change_price": -1341000, "signed_change_rate": -0.0214,
                  "trade_date_kst": "20261221", "trade_time_kst": "182828"}]

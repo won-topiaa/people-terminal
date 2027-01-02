@@ -948,6 +948,14 @@ html.toss .topbar.solo, html.toss .page > .back { display: none !important; }
 .st-price .muted { font: 13px var(--mono); }
 .st-price .c { font: 600 14px var(--mono); }
 .page.stock .spark.wide { height: 54px; margin: 6px 0 10px; }
+/* 휴대폰: 이름과 가격이 한 줄, 통화 고르기와 버튼은 그 아래 화면 너비 전체(통화 네 칸이 왼쪽 칸에 눌려 글자가 잘리지 않게) */
+@media (max-width: 640px) {
+  .page.stock .page-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; }
+  .page.stock .page-head > div:first-child { display: contents; }
+  .page.stock .page-head > div:first-child > * { grid-column: 1; min-width: 0; }
+  .page.stock .page-head > div:first-child > :is(.ccy-toggle, .st-actions) { grid-column: 1 / -1; }
+  .page.stock .st-price { grid-column: 2; grid-row: 1 / span 2; }
+}
 .st-grid { display: grid; gap: 8px; }
 @media (min-width: 820px) { .st-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } .st-wide { grid-column: 1 / -1; } }
 #stRecentNote { margin: 0; padding: 0 14px 8px; }
@@ -1853,7 +1861,7 @@ html.watch-only:not(.disguise-on) body .app { display: block !important; }
 .macro-note .mn-foot { margin: 8px 0 0; color: var(--muted); font-size: 11.5px; }
 .macro-note .mn-foot a { color: inherit; text-decoration: underline; }
 
-/* ---------- 원화·달러 공통 표기(common.js money · ccyToggle) */
+/* ---------- 통화 공통 표기(common.js money · ccyToggle) */
 .money { display: inline-flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
 .money-alt { display: block; font-size: 11px; font-weight: 400; color: var(--muted); white-space: nowrap; }
 .money.up .money-main, td.up .money-main { color: var(--up); }
@@ -1862,6 +1870,12 @@ html.watch-only:not(.disguise-on) body .app { display: block !important; }
 .ccy-toggle .seg { padding: 2px; border: 1px solid var(--line); border-radius: 16px; }
 .ccy-toggle .seg button[aria-pressed="true"] { background: var(--press); color: var(--ink); font-weight: 600; }
 .ccy-fx { font-size: 11.5px; }
+/* 통화가 넷이라 좁은 화면에선 같은 너비 네 칸 한 줄(글자가 꺾이거나 줄이 갈라지지 않게), 환율은 그 아래 줄 */
+@media (max-width: 640px) {
+  .ccy-toggle { width: 100%; }
+  .ccy-toggle .seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); flex: 1 1 100%; max-width: 420px; border-radius: 19px; }
+  .ccy-toggle .seg button { height: 34px; padding: 0 2px; border-radius: 17px; }
+}
 .st-price .money-alt { text-align: right; }
 .rc .money-alt, .tg-stats .money-alt { margin-top: 2px; }
 .tg-val .money-alt { flex-basis: 100%; text-align: right; }
@@ -1869,6 +1883,37 @@ html.watch-only:not(.disguise-on) body .app { display: block !important; }
 .screen-head .ccy-toggle { margin-top: 0; }
 #screenRows td .money { align-items: flex-end; }
 .screen-empty td { padding: 18px 10px; color: var(--muted); text-align: center; }
+
+/* ---------- 공유 카드(share-card.js): 만들기 버튼 · 미리보기 창 */
+.sc-make { gap: 6px; }
+.sc-make .ic { width: 15px; height: 15px; }
+.sc-open { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 12px; }
+.sc-open small { word-break: keep-all; }
+.share-card { width: min(860px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); margin: auto; padding: 16px; overflow: auto;
+  border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--ink); }
+.share-card::backdrop { background: color-mix(in srgb, #080a10 42%, transparent); backdrop-filter: blur(3px); }
+.sc-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.sc-head h2 { margin: 0; font-size: 18px; }
+.sc-body { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 20px; align-items: start; }
+.sc-view { display: grid; gap: 12px; place-items: center; }
+.sc-img { width: auto; max-width: 100%; height: auto; max-height: calc(100dvh - 110px); border-radius: 8px; }
+.sc-state { margin: 48px 0 0; }
+.sc-state:empty, .sc-said:empty { display: none; }
+.sc-retry.ws-action { margin: 0 0 48px; }
+.sc-side .ccy-toggle { margin: 0 0 14px; }
+.sc-side .ccy-toggle .seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); flex: 1 1 100%; max-width: none; }
+.sc-side .ccy-toggle .seg button { padding: 0 2px; }
+.sc-acts { display: grid; gap: 8px; }
+.sc-acts .ws-action.secondary { min-height: 42px; margin: 0; }
+.sc-side p { margin: 10px 0 0; }
+@media (hover: hover) and (pointer: fine) { .sc-hint { display: none; } }  /* '길게 눌러 저장'은 손가락으로 쓰는 기기에만 */
+@media (max-width: 720px) {
+  .share-card { padding: 12px; }
+  .sc-body { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .sc-img { max-height: calc(100dvh - 300px); }
+  .sc-side .ccy-toggle { margin-bottom: 10px; }
+  .sc-acts { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+}
 
 /* ---------- 위쪽 검색 제안: 줄 고르기(종목 화면) + 오른쪽 작은 관심 버튼 */
 .results li.has-watch { display: flex; align-items: center; gap: 4px; }

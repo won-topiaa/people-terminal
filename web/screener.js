@@ -122,7 +122,7 @@
   const unpack = d => ({...d, rows: d.rows.map(r => Object.fromEntries(d.fields.map((f, i) => [f, r[i]])))});
   function use(companies) {
     directory = companies;
-    setFx(companies.fx?.value, companies.fx?.as_of);  // 새 자료에 환율이 없으면 예전 환율로 바꾸지 않고 원화만
+    setFx(companies.fx?.value, companies.fx?.as_of, companies.fx_rates);  // 새 자료에 환율이 없으면 예전 환율로 바꾸지 않고 원화만
     pbCount = directory.rows.filter(row => Number.isFinite(row.pbr)).length;
     yieldCount = directory.rows.filter(row => Number.isFinite(row.div)).length;
     flowCount = directory.rows.filter(row => Number.isFinite(row.net5)).length;

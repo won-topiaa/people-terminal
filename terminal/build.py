@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import math
 import os
 from datetime import date, datetime
 
@@ -41,6 +42,23 @@ log = logging.getLogger("terminal.build")
 def kr_last_trade_day(market: dict) -> str | None:
     q = B.find(market["indices"], "KOSPI")
     return (q or {}).get("as_of", "")[:10] or None
+
+
+FX_KEYS = ("usdkrw", "hkdkrw", "cnykrw")
+
+
+def fx_rates(market: dict | None) -> dict[str, dict | None]:
+    """화면의 통화 전환용 환율: {"usdkrw": {"value": 1달러의 원화 값, "as_of": 기준 시각, "source": 출처}, "hkdkrw": …, "cnykrw": …}.
+    원/달러는 기존 fx와 같은 값(매크로 칸), 홍콩달러·위안은 이번에 받은 값만. 없으면 None으로 두고 어림값으로 채우지 않는다
+    (화면은 그 통화를 '환율 미제공'으로 두고 원화만 보인다)."""
+    quotes = (market or {}).get("macro", []) + (market or {}).get("fx_rates", [])
+    out = {}
+    for key in FX_KEYS:
+        q = B.find(quotes, key) or {}
+        value = q.get("value")
+        ok = isinstance(value, (int, float)) and math.isfinite(value) and value > 0
+        out[key] = {"value": value, "as_of": q.get("as_of"), "source": q.get("source") or "Naver Finance"} if ok else None
+    return out
 
 
 def usd_kospi_return(market: dict, usd_view: dict | None) -> dict | None:
@@ -225,6 +243,7 @@ def assemble(market: dict, items: list[dict], brief: dict, now: datetime, news_a
         "week_events": B.week_events(now) if mode == "WEEKEND" or (mode == "MORNING" and B.us_quiet(market, now)) else None,
         "indices": indices,
         "macro": macro,
+        "fx_rates": fx_rates(market),  # 통화 전환(KRW·USD·HKD·CNY)용. 못 받은 통화는 null
         "flows": market["flows"],
         "korea_insight": {"usd_return": usd_kospi_return(market, usd_view), "foreign_flow": flow_history or [],
                           "events": [e for e in all_checkpoints if e.get("country") == "KR"]},

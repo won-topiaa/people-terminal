@@ -1,8 +1,10 @@
 """Optional browser checks for the static terminal; requests never leave the fixture."""
 import json
 import re
+import sys
 import unittest
 from datetime import datetime
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 from pathlib import Path
 
@@ -3112,6 +3114,327 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("USD/KRW unavailable", page.locator(".ccy-fx").inner_text())
         self.assertNotIn("$", page.locator("#stFor").inner_text())
         self.assertIn("USD n/a", page.locator("#stPrice").inner_text())
+
+    FX_AT = "2026-11-24T06:48:00+09:00"
+    FX_RATES = {"usdkrw": {"value": 1350.0, "as_of": FX_AT, "source": "Naver Finance"},
+                "hkdkrw": {"value": 170.0, "as_of": "2026-11-24T06:49:00+09:00", "source": "Naver Finance"},
+                "cnykrw": {"value": 200.0, "as_of": "2026-11-24T06:50:00+09:00", "source": "Yahoo Finance(교차 환율)"}}
+
+    def test_money_converts_to_hkd_and_cny_with_signs_units_and_missing_rates(self):
+        """common.js fxMoney: 통화마다 기호(₩·$·HK$·¥)와 단위(T·B·M·K), 보조 표기, 환율이 없을 때."""
+        page = self.page
+        page.goto(SITE + "guide.html?lang=en")
+        money = lambda ccy, v, unit="won", **opts: tuple(page.evaluate(
+            "([c, v, u, o]) => { setCcy(c); const m = fxMoney(v, u, o); return [m.main, m.alt]; }", [ccy, v, unit, opts]))
+        page.evaluate("r => setFx(r.usdkrw.value, r.usdkrw.as_of, r)", self.FX_RATES)
+        for args, opts, want in (
+                (("usd", 9000000, "eok"), {}, ("$667B", "₩900.0tn")),
+                (("hkd", 9000000, "eok"), {}, ("HK$5.29T", "₩900.0tn")),           # 900조 원 ÷ 170
+                (("cny", 9000000, "eok"), {}, ("¥4.50T", "₩900.0tn")),             # 900조 원 ÷ 200
+                (("cny", -2798.3, "eok"), {"sign": True}, ("−¥1.4B", "−₩279.8bn")),
+                (("hkd", 54, "eok"), {"sign": True}, ("+HK$31.8M", "+₩5.4bn")),
+                (("hkd", 0.05, "eok"), {"sign": True}, ("+HK$29.4K", "+₩0.0bn")),
+                (("hkd", 176500), {}, ("HK$1,038.24", "₩176,500")),
+                (("cny", 3500000), {}, ("¥17,500.00", "₩3,500,000")),              # 한 주 가격은 1만을 넘어도 K로 줄이지 않는다
+                (("krw", 176500), {}, ("₩176,500", "≈ $130.74")),
+                (("cny", None), {}, ("-", None))):
+            with self.subTest(args=args):
+                self.assertEqual(money(*args, **opts), want)
+        # 예전처럼 원/달러만 넘겨도 된다: 달러는 그대로, 나머지는 원화 + 미제공
+        page.evaluate("setFx(1350, '2026-11-24T06:48:00+09:00')")
+        self.assertEqual(money("usd", 176500), ("$130.74", "₩176,500"))
+        self.assertEqual(money("hkd", 176500), ("₩176,500", "HKD n/a"))
+        self.assertEqual(money("cny", -2798.3, "eok", sign=True), ("−₩279.8bn", "CNY n/a"))
+        # 한 통화만 못 받아도 나머지는 그대로. 이상한 값은 환율로 쓰지 않는다
+        for broken in (None, {"value": 0, "as_of": self.FX_AT}, {"value": "170", "as_of": self.FX_AT}):
+            page.evaluate("r => setFx(r.usdkrw.value, r.usdkrw.as_of, r)", {**self.FX_RATES, "hkdkrw": broken})
+            self.assertEqual((money("hkd", 176500)[1], money("cny", 176500)[0]), ("HKD n/a", "¥882.50"), broken)
+        page.evaluate("setFx(null, null)")
+        self.assertEqual(money("usd", 176500), ("₩176,500", "USD n/a"))
+
+    def test_ccy_address_memory_and_toggle_cover_four_currencies_in_three_languages(self):
+        self.stock = {**STOCK, "fx_rates": self.FX_RATES}
+        page = self.page
+        pressed = lambda: page.locator(".page-head .ccy-toggle [aria-pressed=true]").inner_text()
+        for query, name, price, note in (("hkd", "HKD HK$", "HK$393.53", "HKD/KRW 170.00"), ("cny", "CNY ¥", "¥334.50", "CNY/KRW 200.00")):
+            page.goto(SITE + f"stock.html?code=017670&lang=en&ccy={query}")
+            page.locator("#stKey .tr").first.wait_for()
+            self.assertEqual(pressed(), name)
+            self.assertTrue(page.locator("#stPrice").inner_text().startswith(price), page.locator("#stPrice").inner_text())
+            self.assertIn("₩66,900", page.locator("#stPrice").inner_text())
+            self.assertIn(note, page.locator(".ccy-fx").inner_text())
+            self.assertIn("Nov 24", page.locator(".ccy-fx").inner_text())
+        # 누르면 바로 바뀐다: 숫자 · 막대 설명 · 환율 줄 · 주소. 고른 통화는 기억된다
+        page.get_by_role("button", name="HKD HK$").click()
+        self.assertIn("HK$307.06 ~ HK$825.29", page.locator("#stKey").inner_text())
+        self.assertIn("+HK$88.8M", page.locator("#stFor").inner_text())
+        self.assertIn("+HK$88.8M", page.locator("#stBars .bcol").last.get_attribute("title"))
+        self.assertIn("HKD/KRW 170.00", page.locator(".ccy-fx").inner_text())
+        self.assertIn("ccy=hkd", page.url)
+        self.assertEqual(page.evaluate("localStorage.getItem('pt.ccy')"), "hkd")
+        page.goto(SITE + "stock.html?code=017670&lang=zh")
+        page.get_by_role("button", name="港元 HK$").wait_for()  # 중국어 이름, 기억한 통화
+        self.assertEqual(page.locator(".page-head .ccy-toggle button").all_inner_texts(), ["韩元 ₩", "美元 $", "港元 HK$", "人民币 ¥"])
+        self.assertEqual(pressed(), "港元 HK$")
+        self.assertTrue(page.locator(".ccy-fx").inner_text().startswith("港元/韩元 170.00"))
+        self.assertEqual(page.locator(".ccy-fx").get_attribute("title"), "港元金额按此汇率换算")
+        # 모르는 통화는 원화로
+        page.evaluate("localStorage.setItem('pt.ccy', 'constructor')")
+        page.goto(SITE + "stock.html?code=017670&lang=ko&ccy=jpy")
+        page.locator("#stKey .tr").first.wait_for()
+        self.assertEqual(pressed(), "KRW ₩")
+        # 못 받은 통화: 원화 + '환율 미제공'(범위 칸에 같은 말이 두 번 나오지 않는다)
+        self.stock = {**STOCK, "fx_rates": {**self.FX_RATES, "cnykrw": None}}
+        page.goto(SITE + "stock.html?code=017670&lang=ko&ccy=cny")
+        page.locator("#stKey .tr").first.wait_for()
+        self.assertEqual(page.locator(".ccy-fx").inner_text(), "환율 미제공 · 원화로만 표시")
+        self.assertIn("66,900원", page.locator("#stPrice").inner_text())
+        self.assertIn("52,200원 ~ 140,300원\n환율 미제공", page.locator("#stKey").inner_text())
+        self.assertNotIn("미제공 ~", page.locator("#stKey").inner_text())
+        self.assertNotIn("¥", page.locator(".page.stock .st-grid").inner_text())
+
+    def test_screener_converts_to_hkd_and_cny(self):
+        self.screener = {**self.SCREENER_ROWS, "fx_rates": self.FX_RATES}
+        page = self.page
+        page.goto(SITE + "screener.html?lang=en&ccy=cny")
+        page.get_by_text("6 matches", exact=False).wait_for()
+        first = page.locator("#screenRows tr").first
+        self.assertEqual(first.locator(".money-main").all_inner_texts(), ["¥4.50T", "−¥12.0B"])
+        self.assertIn("₩900.0tn", first.inner_text())
+        page.get_by_role("button", name="HKD HK$").click()
+        self.assertEqual(first.locator(".money-main").all_inner_texts(), ["HK$5.29T", "−HK$14.1B"])
+
+    def flow_data(self, **extra):
+        """수급·신용·외국인 표가 있는 대시보드 자료."""
+        row = lambda code, name, name_en, net, **more: {"code": code, "name": name, "name_en": name_en, "date": "20261124", "net": net, "net5": net * 2,
+                                                        "hold": 45.48, "hold_chg20": -0.56, "limit_rate": None, "url": "https://example.org", **more}
+        segment = {"date": "2026-11-24", "value": 59966, "d1": 113, "w1": 2.5, "m1": -2.0, "spark": [59853, 59966]}
+        return {**DATA, "macro": [{"key": "usdkrw", "name": "환율", "value": 1350.0, "value_text": "1,350.0원", "change_pct": 0.1, "as_of": self.FX_AT}],
+                "indices": [{"key": "KOSPI", "name": "코스피", "value": 5177.8, "change_pct": -1.16, "as_of": NOW, "status": "CLOSE"}],
+                "fx_rates": self.FX_RATES,
+                "flows": [{"market": "KOSPI", "date": "2026-11-24", "foreign": -2408.0, "institution": -9307.0, "individual": 11490.0, "rise": 548, "fall": 318, "steady": 43}],
+                "foreign": {"at": NOW, "date": "20261124", "rows": [
+                    row("005930", "삼성전자", "Samsung Electronics", -2798.3), row("000660", "SK하이닉스", "SK hynix", 54.0),
+                    row("028260", "삼성물산", "Samsung C&T", 172.0), row("207940", "삼성바이오로직스", "Samsung Biologics", 159.0),
+                    row("034730", "SK", "SK Inc.", 99.0), row("003670", "포스코퓨처엠", "POSCO Future M", 206.0),
+                    row("012450", "한화에어로스페이스", "Hanwha Aerospace", 30.0), row("999990", "멈춘종목", "Halted Co", 9999.0, date="20261101")]},
+                "retail": {"credit": {**segment, "value": 249072, "d1": 611, "segments": {"kospi": {**segment, "value": 189106, "d1": 498}, "kosdaq": segment}},
+                           "settlement": {"date": "2026-11-23", "receivables": 9705, "forced_sales": 36, "forced_sales_pct": 0.4}}, **extra}
+
+    def test_dashboard_amounts_follow_the_currency_at_once_and_return_to_won(self):
+        """메인: 수급 · 외국인 · 신용 칸이 새로고침 없이 같이 바뀌고, 원화로 돌아오면 처음과 똑같다. 휴대폰 간단 화면도."""
+        self.data = self.flow_data()
+        page = self.page
+        page.goto(SITE + "?view=terminal&lang=ko&ccy=krw")
+        page.locator("#foreign .ccy-toggle").wait_for()
+        panels = ("#flows", "#foreignTbl", "#marketCredit")
+        read = lambda: [page.locator(p).text_content() for p in panels]
+        won = read()
+        self.assertIn("-2,408억", won[0])
+        self.assertIn("-2,798억", won[1])
+        self.assertIn("24.91조 원", won[2])
+        for name, flow, stock, credit in (("HKD HK$", "−HK$1.4B", "−HK$1.6B", "HK$147B"), ("CNY ¥", "−¥1.2B", "−¥1.4B", "¥125B"), ("USD $", "−$178.4M", "−$207.3M", "$18.4B")):
+            page.locator("#foreign").get_by_role("button", name=name).click()
+            now = read()
+            for text, panel in zip((flow, stock, credit), now):
+                self.assertIn(text, panel)
+            self.assertNotRegex(now[0] + now[2], r"\d(?:억|조)")
+        page.locator("#foreign").get_by_role("button", name="KRW ₩").click()
+        self.assertEqual(read(), won)
+        # 중국어: 통화 버튼이 있는 외국인 칸에 영어 제목이 남지 않는다
+        page.goto(SITE + "?view=terminal&lang=zh&ccy=cny")
+        page.locator("#foreignTbl").get_by_text("外资净买入前列", exact=True).wait_for()
+        self.assertNotRegex(page.locator("#foreign").inner_text(), r"Top foreign|Flows as of|n/a")
+        self.assertIn("−¥1.4B", page.locator("#foreignTbl").inner_text())
+        # 홍콩달러를 못 받은 날: 지어내지 않고 원화 + 미제공
+        self.data = self.flow_data(fx_rates={**self.FX_RATES, "hkdkrw": None})
+        page.goto(SITE + "?view=terminal&lang=ko&ccy=hkd")
+        page.locator("#foreign .ccy-toggle").wait_for()
+        self.assertEqual(page.locator("#foreign .ccy-fx").inner_text(), "환율 미제공 · 원화로만 표시")
+        self.assertIn("환율 미제공", page.locator("#foreignTbl").inner_text())
+        self.assertEqual(page.locator("#flows").text_content(), won[0])
+
+    def test_phone_currency_buttons_stay_on_one_line_without_clipping(self):
+        """통화 네 칸: 320·360·390px, 세 언어 모두 한 줄이고 글자가 잘리거나 화면이 옆으로 밀리지 않는다. 누르면 카드 금액이 바로 바뀐다."""
+        self.data = self.flow_data()
+        self.stock = {**STOCK, "fx_rates": self.FX_RATES}
+        self.screener = {**self.SCREENER_ROWS, "fx_rates": self.FX_RATES}
+        page = self.page
+        fits = """sel => { const box = document.querySelector(sel), bs = [...box.querySelectorAll('button')];
+          return [bs.length, new Set(bs.map(b => Math.round(b.getBoundingClientRect().top))).size,
+            bs.filter(b => b.scrollWidth > b.clientWidth || b.scrollHeight > b.clientHeight).map(b => b.textContent),
+            box.getBoundingClientRect().right <= innerWidth]; }"""
+        for width in (320, 360, 390):
+            page.set_viewport_size({"width": width, "height": 844})
+            for lang in ("ko", "en", "zh"):
+                for path, sel in (("?view=terminal&", "#m .ccy-toggle"), ("stock.html?code=017670&", ".page-head .ccy-toggle"), ("screener.html?", "#screenCcy .ccy-toggle")):
+                    with self.subTest(width=width, lang=lang, page=path):
+                        page.goto(SITE + f"{path}lang={lang}&ccy=hkd")
+                        if sel.startswith("#m"):
+                            page.locator("#m > *").first.wait_for()
+                            page.evaluate("mGo('market')")
+                        page.locator(sel).wait_for()
+                        self.assertEqual(page.evaluate(fits, sel), [4, 1, [], True])
+        page.goto(SITE + "?view=terminal&lang=en&ccy=krw")
+        page.locator("#m > *").first.wait_for()
+        page.evaluate("mGo('market')")
+        self.assertIn("−₩279.8bn", page.locator("#m").inner_text())
+        page.locator("#m .ccy-toggle").get_by_role("button", name="CNY ¥").click()
+        self.assertIn("−¥1.4B", page.locator("#m").inner_text())
+        self.assertEqual(page.evaluate("document.activeElement.dataset.ccy"), "cny")  # 다시 그려도 누른 버튼에 그대로
+
+    def card_open(self, button=".sc-make"):
+        """공유 카드를 열고 (그림 크기, 그림 속 글, 파일 이름)을 돌려준다."""
+        page = self.page
+        page.locator(f"{button}:not([disabled])").click()
+        return self.card_read()
+
+    def card_read(self):
+        page = self.page
+        page.locator("#shareCard .sc-img[src]").wait_for()
+        size = page.evaluate("""async () => { const r = await fetch(document.querySelector('#shareCard .sc-save').href), b = await createImageBitmap(await r.blob());
+          return [r.headers.get('content-type'), b.width, b.height]; }""")
+        return size, page.locator("#shareCard .sc-img").get_attribute("alt"), page.locator("#shareCard .sc-save").get_attribute("download")
+
+    def test_share_card_on_investors_page_draws_real_flows_in_each_language_and_currency(self):
+        self.investors = {"at": NOW, "status": "ready", "days": 90, "source_url": "https://opendart.fss.or.kr/", "managers": [], "events": []}
+        self.data = self.flow_data()
+        page = self.page
+        asked = []
+        page.on("request", lambda r: asked.append(r.url))
+        page.goto(SITE + "investors.html?lang=zh&ccy=cny")
+        page.get_by_role("button", name="制作分享卡片").wait_for()
+        size, text, name = self.card_open()
+        self.assertEqual(size, ["image/png", 2160, 2700])              # 1080×1350의 2배
+        self.assertEqual(name, "workersterminal-flows-2026-11-24.png")  # 자료 날짜
+        for part in ("外资流向", "截至 2026-11-24", "KOSPI 指数 · 5,177.80 · −1.16% · 2026-11-24 收盘", "−¥1.2B · −₩240.8bn", "三星电子 · 005930 · −¥1.4B · −¥2.8B · 45.48%",
+                     "SK 海力士 · 000660 · +¥27.0M", "汇率 人民币/韩元 200.00 · 2026-11-24 06:50 KST", "来源: Naver 证券, Yahoo Finance", "workersterminal.com"):
+            self.assertIn(part, text)
+        # 순매수 상위 5: 기준일이 다른 종목(거래 정지)은 섞지 않는다
+        self.assertRegex(text, r"1 · 浦项 Future M · \+¥103\.0M · 2 · 三星物产 · \+¥86\.0M · 3 · .+? · \+¥79\.5M · 4 · SK Inc\. · \+¥49\.5M · 5 · SK 海力士 · \+¥27\.0M")
+        self.assertNotRegex(text, r"[가-힣]|Halted|免费|[Ff]ree")
+        # 창 안에서 통화를 바꾸면 그림도 바로 다시 그린다
+        before = page.locator("#shareCard .sc-img").get_attribute("src")
+        page.locator("#shareCard").get_by_role("button", name="港元 HK$").click()
+        _, text, _ = self.card_read()
+        self.assertNotEqual(page.locator("#shareCard .sc-img").get_attribute("src"), before)
+        self.assertIn("三星电子 · 005930 · −HK$1.6B", text)
+        self.assertIn("汇率 港元/韩元 170.00 · 2026-11-24 06:49 KST", text)
+        page.locator("#shareCard").get_by_role("button", name="韩元 ₩").click()
+        self.assertIn("金额单位：韩元（KRW）", self.card_read()[1])
+        page.keyboard.press("Escape")
+        self.assertFalse(page.locator("#shareCard").is_visible())
+        self.assertEqual(page.evaluate("document.activeElement.id"), "invCard")  # 닫으면 누르던 버튼으로
+        # 바깥에서 글꼴·그림을 받지 않는다
+        self.assertEqual([u for u in asked if not u.startswith((SITE, "data:", "blob:"))], [])
+        # 한국어 카드: 빼기 기호는 모두 같은 모양(−)
+        page.goto(SITE + "investors.html?lang=ko&ccy=cny")
+        _, text, _ = self.card_open()
+        self.assertIn("코스피 전체 외국인 순매수 · −¥1.2B · −2,408억 · 2026-11-24", text)
+        self.assertNotRegex(text, r" -\d")
+        # 한국어 · 환율을 못 받은 통화: 원화로 그리고 그렇게 적는다
+        self.data = self.flow_data(fx_rates={**self.FX_RATES, "hkdkrw": None})
+        page.goto(SITE + "investors.html?lang=ko&ccy=hkd")
+        _, text, _ = self.card_open()
+        for part in ("외국인 수급 요약", "2026-11-24 기준", "삼성전자 · 005930 · −2,798억", "환율 미제공 · 원화로만 표시", "출처: 네이버 증권 ·"):
+            self.assertIn(part, text)
+        self.assertNotIn("HK$", text)
+
+    def test_share_card_shows_dashes_for_missing_values_and_retries_after_a_failure(self):
+        self.investors = {"at": NOW, "status": "ready", "days": 90, "source_url": "https://opendart.fss.or.kr/", "managers": [], "events": []}
+        self.data = {**DATA, "indices": []}  # 수급 자료가 없다
+        page = self.page
+        page.goto(SITE + "investors.html?lang=en&ccy=usd")
+        page.locator(".sc-make").click()
+        page.get_by_text("Could not create the card.", exact=False).wait_for()
+        self.assertFalse(page.locator("#shareCard .sc-save").is_visible())
+        self.data = {**DATA, "indices": [], "flows": [{"market": "KOSPI", "date": "2026-11-24", "foreign": None}], "foreign": None}
+        page.locator("#shareCard").get_by_role("button", name="Retry").click()
+        _, text, name = self.card_read()
+        self.assertEqual(name, "workersterminal-flows-2026-11-24.png")
+        self.assertIn("KOSPI index · — · — · —", text)
+        self.assertIn("Foreign net buying, all KOSPI · — · 2026-11-24", text)
+        self.assertIn("Samsung Electronics · 005930 · — · — · — · — over 20 sessions", text)
+        self.assertIn("1 · — · — · 2 · — · —", text)
+        self.assertNotRegex(text, r"NaN|undefined|null|\$")
+        # 창 안쪽 여백을 눌러도 닫히지 않고, 바깥을 누르면 닫힌다
+        box = page.locator("#shareCard").bounding_box()
+        page.mouse.click(box["x"] + 4, box["y"] + 4)
+        self.assertTrue(page.locator("#shareCard").is_visible())
+        page.mouse.click(5, 5)
+        self.assertFalse(page.locator("#shareCard").is_visible())
+
+    def test_share_card_on_stock_page_draws_flow_bars_and_ownership(self):
+        days = [{"date": f"202611{d:02d}", "net": n, "hold": 46.0 + i / 100} for i, (d, n) in enumerate(((18, 120.0), (19, -950.0), (20, 300.0), (23, 0.0), (24, 151.0)))]
+        self.stock = {**STOCK, "fx_rates": self.FX_RATES, "status": "CLOSE", "flows": days,
+                      "indices": [{"key": "KOSPI", "name": "코스피", "value": 5177.8, "change_pct": -1.16, "as_of": NOW, "status": "OPEN", "source": None}]}
+        page = self.page
+        page.goto(SITE + "stock.html?code=017670&lang=en&ccy=hkd")
+        page.get_by_role("button", name="Create share card").wait_for()
+        size, text, name = self.card_open()
+        self.assertEqual((size, name), (["image/png", 2160, 2700], "workersterminal-flows-2026-11-24.png"))
+        for part in ("017670 · KOSPI · As of 2026-11-24 · SK Telecom · Foreign Flows", "HK$393.53 · −0.74% · ₩66,900 · 2026-11-24 close",
+                     "KOSPI index · 5,177.80 · −1.16% · 2026-11-24 16:00 KST", "+HK$88.8M · +₩15.1bn", "−HK$86.5M", "35.00% · −0.31%p over 20 sessions",
+                     "Foreign net buying, last 5 sessions", "+HK$176.5M · −HK$558.8M · 2026-11-18 · 2026-11-24", "46.00% · 46.04%", "FX HKD/KRW 170.00", "Source: Naver Finance ·"):
+            self.assertIn(part, text)
+        # 언어를 바꾸면(중국어 번역표가 늦게 와도) 그림도 그 언어로
+        page.evaluate("setLanguage('zh')")
+        page.wait_for_function("document.querySelector('#shareCard .sc-img').alt.includes('SK 电讯 外资流向') || document.querySelector('#shareCard .sc-img').alt.includes('外资流向')")
+        self.assertIn("近 5 个交易日外资净买入", self.card_read()[1])
+        # 수급·지수가 아직 없는 종목
+        self.stock = {k: v for k, v in STOCK.items() if k not in ("flows", "net", "net5", "hold", "hold_chg20", "change_pct")}
+        page.goto(SITE + "stock.html?code=017670&lang=en&ccy=krw")
+        _, text, _ = self.card_open()
+        self.assertIn("Foreign net buy (1D) · — · Foreign net buy (5D) · — · Foreign-owned · — · — over 20 sessions", text)
+        self.assertIn("KOSPI index · — · — · —", text)
+        self.assertNotRegex(text, r"NaN|undefined|null")
+
+    def test_share_card_bar_labels_sit_on_their_own_bar_inside_the_margins(self):
+        """가장 큰 날의 금액은 제 막대 가운데에 적는다(옆 막대 값으로 읽히지 않게). 끝 막대라 여백을 넘을 때만 안쪽으로 민다."""
+        nets = [10.0, 300.0, *[-20.0] * 17, -950.0]
+        self.stock = {**STOCK, "fx_rates": self.FX_RATES, "flows": [{"date": f"202611{i + 1:02d}", "net": n, "hold": 46.0} for i, n in enumerate(nets)]}
+        page = self.page
+        page.add_init_script("""const draw = CanvasRenderingContext2D.prototype.fillText; window.drawn = {};
+          CanvasRenderingContext2D.prototype.fillText = function (s, x, y) { window.drawn[s] = [this.textAlign, x, this.measureText(s).width]; draw.call(this, s, x, y); };""")
+        page.goto(SITE + "stock.html?code=017670&lang=en&ccy=hkd")
+        self.card_open()
+        align, x, width = page.evaluate("window.drawn['+HK$176.5M']")
+        self.assertEqual((align, round(x, 1)), ("center", 142.2))  # 왼쪽 여백 72 + 막대 1.5칸 × 936/20
+        align, x, width = page.evaluate("window.drawn['−HK$558.8M']")
+        self.assertEqual(align, "center")
+        self.assertAlmostEqual(x + width / 2, 1008, delta=0.5)     # 오른쪽 여백에 딱 맞춘다
+
+    def test_share_card_is_left_out_of_the_toss_mini_app(self):
+        """토스 안에서는 그림을 내려받을 수 없어 버튼도 파일도 두지 않는다(toss/scripts/bundle-web.mjs가 부르는 줄을 뺀다)."""
+        page = self.page
+        page.add_init_script("window.PT_TOSS = true")
+        page.route("**/share-card.js*", lambda route: route.abort())
+        page.goto(SITE + "stock.html?code=017670&lang=ko")
+        page.locator("#stKey .tr").first.wait_for()
+        self.assertTrue(page.get_by_role("button", name="관심에 추가").is_visible())
+        self.assertEqual(page.locator(".sc-make").count(), 0)
+        line = re.search(r'<script src="share-card\.js"></script>\n', (WEB / "stock.html").read_text(encoding="utf-8"))[0]
+        self.assertIn(f".replace('{line.strip()}\\n', '')", (WEB.parent / "toss/scripts/bundle-web.mjs").read_text(encoding="utf-8"))
+
+    def test_share_card_image_copy_appears_only_where_the_browser_allows_it(self):
+        self.stock = {**STOCK, "fx_rates": self.FX_RATES}
+        page = self.page
+        page.goto(SITE + "stock.html?code=017670&lang=ko")  # http 주소: 브라우저가 이미지 복사를 막는다
+        self.card_open()
+        self.assertFalse(page.get_by_role("button", name="이미지 복사").is_visible())
+        self.assertTrue(page.get_by_role("link", name="PNG 다운로드").is_visible())
+        # https에서는 복사 버튼이 보이고 PNG가 클립보드로 간다(시험에선 실제 클립보드를 건드리지 않는다)
+        page.add_init_script("if (navigator.clipboard) navigator.clipboard.write = async items => { if (window.copyFails) throw new Error('no'); window.copied = items; }")
+        with patch.object(sys.modules[__name__], "SITE", SITE.replace("http://", "https://")):
+            page.goto(SITE + "stock.html?code=017670&lang=ko")
+            self.card_open()
+            page.get_by_role("button", name="이미지 복사").click()
+            page.get_by_text("이미지를 복사했습니다").wait_for()
+            self.assertEqual(page.evaluate("""async () => { const b = await window.copied[0].getType('image/png'), i = await createImageBitmap(b);
+              return [window.copied.length, b.type, i.width, i.height]; }"""), [1, "image/png", 2160, 2700])
+            page.evaluate("window.copyFails = true")
+            page.get_by_role("button", name="이미지 복사").click()
+            page.get_by_text("이미지를 복사하지 못했습니다", exact=False).wait_for()
 
     def test_screener_drops_a_saved_rate_when_fresh_list_has_none_and_stock_page_follows_other_tabs(self):
         self.screener = self.SCREENER_ROWS

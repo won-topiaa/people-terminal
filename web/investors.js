@@ -56,6 +56,10 @@
         `Ratios by filing date · ${first.date} to ${last.date} · Holdings between points are unknown.`)}));
   }
 
+  // 공유 카드(share-card.js): 이 화면의 공시가 아니라 대시보드와 같은 외국인 수급 자료로 그린다
+  mountIcons();
+  $("#invCard").addEventListener("click", () => ptShareCard.open(ptShareCard.market));
+
   function paint() {
     document.title = `${t("투자자", "Investors")} · worker's terminal`;
     $("#invRetry").hidden = !failed && !["unavailable", "partial", "stale"].includes(data?.status);

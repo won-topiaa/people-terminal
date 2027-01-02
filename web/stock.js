@@ -5,11 +5,11 @@
 const CODE = (new URLSearchParams(location.search).get("code") || "").trim();
 let ST = null, LIVE = false;
 
-// 금액은 모두 common.js fxMoney()로: 고른 통화(KRW/USD)가 큰 글자, 다른 통화는 작게. 환율은 서버가 준 값(ST.fx)과 그 기준 시각뿐
+// 금액은 모두 common.js fxMoney()로: 고른 통화(KRW·USD·HKD·CNY)가 큰 글자, 다른 통화는 작게. 환율은 서버가 준 값(ST.fx·ST.fx_rates)과 그 기준 시각뿐
 const won = (v) => fxMoney(v, "won").main;
 const alt = (v, unit = "won", opts = {}) => fxMoney(v, unit, opts).alt;
-// 두 금액의 보조 표기를 한 줄로('≈ $78.96 ~ $282.53'). 보조 표기가 없으면(한국어 원화 보기) null
-const altPair = (a, b, sep) => { const x = alt(a), y = alt(b); return x && y ? `${x}${sep}${y.replace(/^≈ /, "")}` : x || null; };
+// 두 금액의 보조 표기를 한 줄로('≈ $78.96 ~ $282.53'). 보조 표기가 없으면(한국어 원화 보기) null, 둘이 같으면('환율 미제공') 한 번만
+const altPair = (a, b, sep) => { const x = alt(a), y = alt(b); return x && y && x !== y ? `${x}${sep}${y.replace(/^≈ /, "")}` : x || null; };
 const times = (v) => (v == null ? "-" : t(`${fmt(v, 2)}배`, `${fmt(v, 2)}x`));
 // 한 줄: 이름(아래 작은 설명) · 값. 휴대폰 폭에서도 이름이 잘리지 않게 설명은 이름 밑에
 const row = (label, value, sub) => h("div", { class: "tr" }, h("span", { class: "nm col" }, h("b", { text: label }), sub ? h("small", { text: sub }) : null),
@@ -20,7 +20,7 @@ const cell = (cls, text) => h("span", { class: cls, text });
 
 function render() {
   const s = ST;
-  setFx(s.fx, s.fx_as_of);
+  setFx(s.fx, s.fx_as_of, s.fx_rates);
   document.title = `${nameOf(s)} · worker's terminal`;
   $("#stName").textContent = nameOf(s);
   $("#stName").lang = langOf(s.name, s.name_en);
@@ -245,9 +245,18 @@ watchBtn.addEventListener("click", () => {
   paintWatch();
 });
 addEventListener("storage", (e) => { if (e.key === WATCH_STORE) paintWatch(); });  // 다른 탭에서 바꾸면
-$(".page-head > div").append(ccyToggle(), h("div", { class: "st-actions" }, watchBtn,
+// 이 종목의 외국인 수급 공유 카드(share-card.js). 토스 안에서는 그림을 내려받을 수 없어 두지 않는다
+const cardBtn = TOSS ? null : h("button", { type: "button", class: "text-btn sc-make", disabled: true,
+  onclick: () => ptShareCard.open(async () => ptShareCard.stock(ST)) });
+function paintCardBtn() {
+  if (!cardBtn) return;
+  cardBtn.disabled = !ST;
+  cardBtn.replaceChildren(icon("image"), t("공유 카드 만들기", "Create share card"));
+}
+$(".page-head > div").append(ccyToggle(), h("div", { class: "st-actions" }, watchBtn, cardBtn,
   shareButton(() => window.ptShareInfo(), { label: "이 종목 공유", labelEn: "Share this stock", cls: "icon-btn sm st-share" }), watchMsg));
 paintWatch();
+paintCardBtn();
 
 let retryTimer = null, loadFails = 0;
 async function load() {
@@ -260,6 +269,7 @@ async function load() {
       ST = r.data; LIVE = true; loadFails = 0; errorMsg = null;
       render();
       paintWatch();
+      paintCardBtn();
       if (first) { document.dispatchEvent(new Event("pt:ask-context")); loadTargets(); } else renderTargets();
       const live = t("1분마다 갱신", "Updates every minute");
       $("#stamp").replaceChildren(stampText(ST.as_of), h("span", { class: "live", title: live, "aria-label": live }));
@@ -272,7 +282,7 @@ async function load() {
 }
 
 mountIcons();
-document.addEventListener("pt:language", () => { paintWatch(); watchMsg.textContent = ""; if (ST) { render(); renderTargets(); } else if (errorMsg) showError(errorMsg); });
+document.addEventListener("pt:language", () => { paintWatch(); paintCardBtn(); watchMsg.textContent = ""; if (ST) { render(); renderTargets(); } else if (errorMsg) showError(errorMsg); });
 document.addEventListener("pt:ccy", () => { if (ST) { render(); renderTargets(); } });
 load();
 setInterval(() => { if (LIVE && document.visibilityState === "visible") load(); }, 60000);

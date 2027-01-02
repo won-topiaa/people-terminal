@@ -198,7 +198,8 @@ def tick(now: datetime) -> None:
     if not quotes_ok:
         log.warning("지수 수집 실패, 새 브리핑 생략: %s", market["errors"])
         if state["market"]:
-            market = {**state["market"], "errors": market["errors"]}
+            # 홍콩달러·위안 환율은 이번에 받은 것만 쓴다(못 받았으면 비운다: 화면은 '환율 미제공')
+            market = {**state["market"], "errors": market["errors"], "fx_rates": market.get("fx_rates", [])}
     mode = B.mode_for(now, build.kr_last_trade_day(market))
     # 영어 화면용 이름: 미국은 네이버 영어 이름을 적어 두고(검색·관심에도 쓰이게), 국내 시총 상위는 모르는 것만 AI에 묻는다
     for r in (market.get("leaders") or {}).get("US", []):
@@ -502,23 +503,26 @@ def korea_research() -> JSONResponse:
 
 
 SCREENER_TTL = 300  # 종목 목록은 하루 한 번, 수급은 1시간마다 바뀐다: 5분이면 충분히 새롭다
-SCREENER_NO_FX_TTL = 30  # 원/달러 없이 만든 목록(다시 켠 직후)은 이만큼만 쓰고 다시 만든다
+SCREENER_NO_FX_TTL = 30  # 환율이 빠진 채 만든 목록(다시 켠 직후·한 통화를 못 받은 때)은 이만큼만 쓰고 다시 만든다
 _screener = {"at": 0.0, "body": None, "ttl": SCREENER_TTL}
 
 
 @app.get("/api/screener")
 def screener_directory() -> Response:
     """스크리너 첫 화면용 가벼운 종목 목록(build.screener_view). 만든 JSON을 5분 동안 그대로 주고 브라우저도 5분 캐시.
-    원/달러가 아직 없을 때 만든 것은 30초만 쓰고 브라우저에도 저장시키지 않는다(달러 환산이 5분 동안 빠지지 않게)."""
+    환율이 빠진 채 만든 것은 30초만 쓰고 브라우저에도 저장시키지 않는다(그 통화 환산이 5분 동안 빠지지 않게)."""
     if not _screener["body"] or time.monotonic() - _screener["at"] >= _screener.get("ttl", SCREENER_TTL):
         data = build.screener_view()
         if not data:
             return JSONResponse({"error": "종목 목록을 모으는 중입니다."}, status_code=503, headers={"Cache-Control": "no-store"})
-        usd = next((q for q in (state["market"] or {}).get("macro", []) if q.get("key") == "usdkrw"), None)
+        market = state["market"] or {}
+        usd = next((q for q in market.get("macro", []) if q.get("key") == "usdkrw"), None)
         if usd and usd.get("value"):  # 달러 환산용 원/달러(값 + 기준 시각). 없으면 화면은 원화만
             data["fx"] = {"value": usd["value"], "as_of": usd.get("as_of")}
+        data["fx_rates"] = build.fx_rates(market)  # 달러·홍콩달러·위안. 못 받은 통화는 null
+        missing = "fx" not in data or ("fx_rates" in market and None in data["fx_rates"].values())
         _screener.update(at=time.monotonic(), body=json.dumps(data, ensure_ascii=False, separators=(",", ":")),
-                         ttl=SCREENER_TTL if "fx" in data else SCREENER_NO_FX_TTL)
+                         ttl=SCREENER_NO_FX_TTL if missing else SCREENER_TTL)
     full = _screener.get("ttl", SCREENER_TTL) == SCREENER_TTL
     return Response(_screener["body"], media_type="application/json",
                     headers={"Cache-Control": "public, max-age=300" if full else "no-store"})
@@ -741,10 +745,14 @@ def stock_page(code: str = Query("", max_length=6)) -> JSONResponse:
     """종목 한 장(web/stock.html): 국내 6자리 코드만."""
     if not WL.KR_CODE.match(code):
         return JSONResponse({"error": "국내 종목 코드(6자리)만 됩니다."}, status_code=400)
-    now = S.now_kst()
-    usd = next((q for q in (state["market"] or {}).get("macro", []) if q.get("key") == "usdkrw"), None)
+    now, market = S.now_kst(), state["market"] or {}
+    usd = next((q for q in market.get("macro", []) if q.get("key") == "usdkrw"), None)
     name = WL.quote(code).get("name")
-    extra = {"filings": FL.for_code(code, now.date()),
+    extra = {"fx_rates": build.fx_rates(market),  # 통화 전환용(달러·홍콩달러·위안). 못 받은 통화는 null
+             # 공유 카드에 적는 시장 지수(값·등락·기준 시각)
+             "indices": [{k: q.get(k) for k in ("key", "name", "value", "change_pct", "as_of", "status", "source")}
+                         for q in market.get("indices", []) if q.get("key") in ("KOSPI", "KOSDAQ")],
+             "filings": FL.for_code(code, now.date()),
              "earnings": next((e for e in EARN.upcoming(now.date(), days=90, min_stars=0) if e.get("country") == "KR" and e.get("name") == name), None),
              "overnight": next((a for a in ((state["overnight"] or {}).get("adrs") or []) if a.get("local") == code), None)}
     try:

@@ -93,12 +93,14 @@ function mOvernightCard(d, n) {
       `$${fmt(a.price)}`, mChg(a.change_pct), a.url))),
     h("p", { class: "m-aicap", text: krHoursText(d.now.slice(0, 10)) }));
 }
+// 통화 고르기는 한 번만 만들어 다시 그릴 때마다 옮겨 붙인다(누른 버튼이 사라지지 않게)
+const M_CCY = ccyToggle();
 function mForeignCard(d) {
   const f = d.foreign;
   if (!f) return null;
   const by = [...f.rows].sort((a, b) => b.net - a.net);
-  const row = (r) => mRow(nameOf(r), r.hold != null ? t(`외국인 보유 ${r.hold.toFixed(1)}%`, `foreign-owned ${r.hold.toFixed(1)}%`) : "", "", mChg(r.net, eok(r.net)), r.url);
-  return h("article", { class: "m-card" }, mHead("외국인 순매수·순매도"), dataTime(ymd8(f.date), "수급 기준"),
+  const row = (r) => mRow(nameOf(r), r.hold != null ? t(`외국인 보유 ${r.hold.toFixed(1)}%`, `foreign-owned ${r.hold.toFixed(1)}%`) : "", "", mChg(r.net, netText(r.net)), r.url);
+  return h("article", { class: "m-card" }, mHead("외국인 순매수·순매도"), dataTime(ymd8(f.date), "수급 기준"), M_CCY,
     h("small", { class: "m-sub", text: t("순매수 상위", "Top foreign buying") }), h("div", { class: "m-list" }, by.filter((r) => r.net > 0).slice(0, 5).map(row)),
     h("small", { class: "m-sub", text: t("순매도 상위", "Top foreign selling") }), h("div", { class: "m-list" }, by.reverse().filter((r) => r.net < 0).slice(0, 5).map(row)),
     h("p", { class: "m-aicap", text: t("코스피 시가총액 상위 50종목", "Top 50 KOSPI stocks by market cap") }));
@@ -461,6 +463,14 @@ function renderMobile(d, auto = false) {
   if (!TOSS) mTabs().replaceChildren(mNav());
   if (!TOSS && mTab === "watch") renderIndicatorPopularity();
 }
+
+// 통화를 바꾸면 이 화면의 금액도 바로(누른 버튼에 초점을 그대로 둔다)
+document.addEventListener("pt:ccy", () => {
+  if (typeof DATA === "undefined" || !DATA || watchOnly) return;
+  const at = document.activeElement;
+  renderMobile(DATA);
+  if (M_CCY.contains(at)) at.focus({ preventScroll: true });
+});
 
 // 전체 터미널을 보다가 간단한 화면으로 돌아오는 버튼
 if (!TOSS && !watchOnly) window.ptShareInfo = () => matchMedia("(max-width: 640px)").matches ? mShareInfo(DATA) : null;

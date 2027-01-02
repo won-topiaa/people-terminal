@@ -384,12 +384,15 @@ POLL_INDEX = "https://polling.finance.naver.com/api/realtime/domestic/index/"
 # 같은 상품의 야후 기호(예비 경로). 값은 같은 지수·같은 상품, 시각은 야후가 준 거래 시각 그대로
 YAHOO = {"KOSPI": "^KS11", "KOSDAQ": "^KQ11", ".INX": "^GSPC", ".IXIC": "^IXIC", ".DJI": "^DJI", ".VIX": "^VIX",
          "FX_USDKRW": "KRW=X", "US10YT=RR": "^TNX", "CLcv1": "CL=F",
-         "FX_JPYKRW": "JPYKRW=X", "FX_EURKRW": "EURKRW=X"}  # 위안(CNYKRW=X)은 야후에 값이 없다
+         "FX_JPYKRW": "JPYKRW=X", "FX_EURKRW": "EURKRW=X", "FX_HKDKRW": "HKDKRW=X"}  # 위안(CNYKRW=X)은 야후에 값이 없다
 YAHOO_SCALE = {"FX_JPYKRW": 100}  # 네이버 엔화는 100엔당 원, 야후는 1엔당
 # 야후에 원화 직접 시세가 없는 통화: 두 달러 시세로 교차 환율(원/달러 ÷ 위안/달러 = 원/위안)
 YAHOO_CROSS = {"FX_CNYKRW": ("KRW=X", "CNY=X")}
 # FRED 일별 계열(마지막 예비 경로, 하루 이틀 늦다)
 FRED_IDS = {"FX_USDKRW": "DEXKOUS", "US10YT=RR": "DGS10", "CLcv1": "DCOILWTICO", "US2YT=RR": "DGS2"}
+# 화면의 통화 전환에 쓰는 환율(1통화 = N원). 원/달러(usdkrw)와 같은 출처·같은 방식·같은 1분 주기로 받고,
+# 매크로 칸에는 넣지 않고 따로 둔다(build.fx_rates가 원/달러와 묶어 내보낸다)
+FX_RATES = [("FX_HKDKRW", "hkdkrw", "홍콩달러 환율"), ("FX_CNYKRW", "cnykrw", "위안 환율")]
 
 
 def kr_index(code: str, name: str) -> dict:
@@ -1121,6 +1124,8 @@ def collect_market() -> dict:
         _safe(market_index, "energy", "CLcv1", "wti", "유가(WTI)", "달러", errors=errors, label="WTI"),
         _safe(bitcoin, errors=errors, label="비트코인"),
     ]
+    # 통화마다 따로 받는다: 하나를 못 받아도 나머지는 나가고, 못 받은 통화는 이번 묶음에서 빠진다(직전 값을 쓰지 않는다)
+    fx_rates = [_safe(market_index, "exchange", code, key, name, "원", errors=errors, label=name) for code, key, name in FX_RATES]
     btc = next((q for q in macro if q and q["key"] == "btc"), None)
     usd = _safe(bitcoin_usd, errors=errors, label="비트코인(달러)") if btc else None
     if usd and usd.get("value") is not None:
@@ -1133,6 +1138,7 @@ def collect_market() -> dict:
         "fetched_at": now_kst().isoformat(timespec="seconds"),
         "indices": [q for q in indices if q],
         "macro": [q for q in macro if q],
+        "fx_rates": [q for q in fx_rates if q],
         "flows": [f for f in flows if f],
         "leaders": {
             "KR": _safe(kr_leaders, errors=errors, label="코스피 대장주") or [],

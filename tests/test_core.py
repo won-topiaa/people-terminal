@@ -2255,7 +2255,8 @@ class ServerTickTest(unittest.TestCase):
         import server
         calls = []
         patches = {
-            (server.S, "collect_market"): lambda: {"indices": [], "macro": [], "flows": [], "errors": ["지수: 503"]},
+            (server.S, "collect_market"): lambda: {"indices": [], "macro": [], "flows": [], "errors": ["지수: 503"],
+                                                   "fx_rates": [{"key": "hkdkrw", "value": 170.34, "as_of": "2026-11-19T10:05:00+09:00"}]},
             (server.L, "collect"): lambda today: calls.append("life") or {"fx": []},
             (server.E, "fetch_list"): lambda: calls.append("etf") or [{"code": "1"}],
             (server.E, "detail"): lambda rows, today: {"sectors": [], "errors": []},
@@ -2280,12 +2281,15 @@ class ServerTickTest(unittest.TestCase):
             for (mod, name), fn in patches.items():
                 setattr(mod, name, fn)
             prev = {"indices": [{"key": "KOSPI", "change_pct": -3.0}], "macro": [], "flows": [], "errors": [],
+                    "fx_rates": [{"key": "hkdkrw", "value": 169.0}, {"key": "cnykrw", "value": 199.0}],
                     "fetched_at": "2026-11-19T10:00:00+09:00"}
             server.state.update(market=prev, brief=None, news_at=None, world=None, fired=set())
             server.tick(datetime(2026, 11, 19, 10, 5, tzinfo=KST))
             self.assertEqual(sorted(calls), ["etf", "life", "news", "world"])      # 브리핑은 안 씀
             self.assertEqual(server.state["market"]["indices"], prev["indices"])    # 시세는 직전 값
             self.assertEqual(server.state["market"]["errors"], ["지수: 503"])      # 오류는 지금 것
+            rates = server.build.fx_rates(server.state["market"])                   # 홍콩달러·위안은 이번에 받은 것만(위안은 못 받아 null)
+            self.assertEqual((rates["hkdkrw"]["value"], rates["cnykrw"]), (170.34, None))
             self.assertEqual(server.state["fired"], set())                          # 낡은 시세로 급변 표시 안 함
         finally:
             for (mod, name), fn in saved.items():
@@ -3351,6 +3355,99 @@ class SecondTierTest(unittest.TestCase):
             self.assertEqual(len(FL.for_code("005490", date(2026, 12, 1))), 2)    # 종목 한 장: 120일 안 공시 모두
         finally:
             FL._DATA = saved
+
+
+class CurrencyRatesTest(unittest.TestCase):
+    """통화 전환(KRW·USD·HKD·CNY)용 환율: 원/달러와 같은 길로 받고, 못 받은 통화는 지어내지 않고 null."""
+    AT = "2026-12-21T13:02:49+09:00"
+    VALUES = {"FX_USDKRW": 1336.0, "FX_HKDKRW": 170.34, "FX_CNYKRW": 200.35}
+
+    def collect(self, down=()):
+        """바깥에 묻지 않는 collect_market. down에 든 시세는 출처가 죽은 것으로."""
+        from contextlib import ExitStack
+        from unittest.mock import patch
+        from terminal import sources as S
+
+        def quote(category, code, key, name, unit):
+            self.asked.append((category, code, unit))
+            if code in down:
+                raise OSError("down")
+            return {"key": key, "name": name, "value": self.VALUES.get(code, 1.0), "as_of": self.AT, "change_pct": 0.1}
+        self.asked = []
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(S, "market_index", side_effect=quote))
+            for name, value in (("kr_index", {"key": "KOSPI", "value": 1.0}), ("world_index", {"key": ".INX", "value": 1.0}), ("bitcoin", {"key": "btc"}),
+                                ("bitcoin_usd", None), ("kr_flows", {"market": "KOSPI"}), ("kr_leaders", []), ("us_leaders", [])):
+                stack.enter_context(patch.object(S, name, return_value=value))
+            return S.collect_market()
+
+    def test_hkd_and_cny_come_the_same_way_as_usd_with_their_own_time(self):
+        from terminal import build
+        m = self.collect()
+        self.assertEqual([a for a in self.asked if a[0] == "exchange"],
+                         [("exchange", "FX_USDKRW", "원"), ("exchange", "FX_HKDKRW", "원"), ("exchange", "FX_CNYKRW", "원")])
+        self.assertEqual([q["key"] for q in m["macro"]], ["usdkrw", "us10y", "wti", "btc"])  # 대시보드 매크로 칸은 그대로
+        self.assertEqual(build.fx_rates(m), {
+            "usdkrw": {"value": 1336.0, "as_of": self.AT, "source": "Naver Finance"},
+            "hkdkrw": {"value": 170.34, "as_of": self.AT, "source": "Naver Finance"},
+            "cnykrw": {"value": 200.35, "as_of": self.AT, "source": "Naver Finance"}})
+        self.assertEqual(m["errors"], [])
+
+    def test_a_currency_that_fails_is_null_and_does_not_touch_the_others(self):
+        from terminal import build
+        for code, key, label in (("FX_HKDKRW", "hkdkrw", "홍콩달러 환율"), ("FX_CNYKRW", "cnykrw", "위안 환율"), ("FX_USDKRW", "usdkrw", "환율")):
+            with self.subTest(code):
+                m = self.collect(down={code})
+                rates = build.fx_rates(m)
+                self.assertIsNone(rates.pop(key))
+                self.assertTrue(all(r["value"] > 0 and r["as_of"] == self.AT for r in rates.values()), rates)
+                self.assertEqual(m["errors"], [f"{label}: OSError: down"])
+        self.assertEqual(build.fx_rates(None), {"usdkrw": None, "hkdkrw": None, "cnykrw": None})
+        for broken in (0, -1, None, float("nan"), float("inf"), "170"):  # 값이 이상하면 환산하지 않는다
+            self.assertIsNone(build.fx_rates({"macro": [], "fx_rates": [{"key": "hkdkrw", "value": broken, "as_of": self.AT}]})["hkdkrw"], broken)
+
+    def test_backup_source_is_named(self):
+        from terminal import build
+        rates = build.fx_rates({"macro": [], "fx_rates": [{"key": "cnykrw", "value": 199.0, "as_of": self.AT, "source": "Yahoo Finance(교차 환율)"}]})
+        self.assertEqual(rates["cnykrw"]["source"], "Yahoo Finance(교차 환율)")
+
+    def test_terminal_screener_and_stock_apis_carry_the_rates_next_to_the_old_fields(self):
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        import server
+        m = dict(market(), fetched_at=self.AT, errors=[])
+        m["macro"] = [{"key": "usdkrw", "name": "환율", "value": 1336.0, "as_of": self.AT, "unit": "원"}]
+        m["fx_rates"] = [{"key": "hkdkrw", "value": 170.34, "as_of": self.AT}]  # 위안은 이번에 못 받았다
+        m["indices"][0].update(value=5177.8, as_of=self.AT, status="CLOSE")
+        want = {"usdkrw": {"value": 1336.0, "as_of": self.AT, "source": "Naver Finance"},
+                "hkdkrw": {"value": 170.34, "as_of": self.AT, "source": "Naver Finance"}, "cnykrw": None}
+        brief = {"mode": "LIVE", "at": "2026-12-21T16:00+09:00", "by": "rule", "lines": ["한", "글", "줄"], "clusters": [],
+                 "macro_comments": {}, "temperature": {"score": 50, "components": []}, "label": "중립"}
+        out = server.build.assemble(m, [], brief, at("2026-12-21T16:00"), None)
+        self.assertEqual(out["fx_rates"], want)
+        self.assertEqual([q["key"] for q in out["macro"]], ["usdkrw"])
+
+        client = TestClient(server.app)
+        companies = {"date": "2026-12-21", "valuation_date": "2026-12-21", "directory": True, "metrics": {}, "rows": []}
+        with patch.dict(server.state, market=m), patch.object(server.build, "_research_companies", return_value=companies):
+            with patch.dict(server._screener, at=0.0, body=""):
+                r = client.get("/api/screener")
+                self.assertEqual(r.json()["fx"], {"value": 1336.0, "as_of": self.AT})  # 예전 칸은 그대로
+                self.assertEqual(r.json()["fx_rates"], want)
+                self.assertEqual(r.headers["cache-control"], "no-store")  # 한 통화가 빠진 목록은 오래 저장시키지 않는다
+            full = {**m, "fx_rates": [*m["fx_rates"], {"key": "cnykrw", "value": 200.35, "as_of": self.AT}]}
+            with patch.dict(server.state, market=full), patch.dict(server._screener, at=0.0, body=""):
+                r = client.get("/api/screener")
+                self.assertEqual(r.json()["fx_rates"]["cnykrw"]["value"], 200.35)
+                self.assertEqual(r.headers["cache-control"], "public, max-age=300")
+            page = {"code": "005930", "price": 176500.0, "cap": 10318682.0}
+            with patch.object(server.F._PAGE, "get", return_value=page), patch.object(server.WL, "quote", return_value={"name": "삼성전자"}), \
+                    patch.object(server.FL, "for_code", return_value=[]), patch.object(server.EARN, "upcoming", return_value=[]):
+                d = client.get("/api/stock?code=005930").json()
+        self.assertEqual((d["fx"], d["fx_as_of"], d["price_usd"]), (1336.0, self.AT, 132.11))
+        self.assertEqual(d["fx_rates"], want)
+        self.assertEqual([(q["key"], q["value"], q["as_of"], q["status"]) for q in d["indices"]][:1], [("KOSPI", 5177.8, self.AT, "CLOSE")])
+        self.assertLessEqual({q["key"] for q in d["indices"]}, {"KOSPI", "KOSDAQ"})
 
 
 class ThirdTierTest(unittest.TestCase):

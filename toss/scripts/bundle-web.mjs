@@ -37,6 +37,7 @@ for (const page of ['index.html', 'etf.html', 'stock.html', 'guide.html', 'group
     .replace('<link rel="stylesheet" href="disguise.css">\n', '')
     .replace('<script src="disguise.js"></script>\n', '')
     .replace('<script src="workspace-nav.js"></script>\n', '')
+    .replace('<script src="share-card.js"></script>\n', '')
     .replace(/^<script>if\(new URLSearchParams\(location\.search\)\.get\("view"\).*<\/script>\n/m, '')
     .replace(/<section class="landing" id="landing"[\s\S]*?<\/section>\n/, '')
     .replace(/<section class="desk-overview" id="deskOverview"[\s\S]*?<\/section>\n/, '')

@@ -185,36 +185,59 @@ function eok(v) {
   const s = jo ? `${jo}조${rest ? ` ${rest.toLocaleString("ko-KR")}억` : ""}` : `${a.toLocaleString("ko-KR")}억`;
   return (v < 0 ? "-" : "+") + s;
 }
-// ---------- 원화·달러: 화면마다 따로 환산하지 않고 이 한 곳에서. 환율은 서버가 준 원/달러(값 + 기준 시각)만 쓴다.
-// 환율이 없으면 어림값을 지어내지 않고 원화만 + '환율 미제공'. 고른 통화는 이 브라우저에 기억(?ccy=usd 주소가 우선)
+// ---------- 통화(원·달러·홍콩달러·위안): 화면마다 따로 환산하지 않고 이 한 곳에서. 환율은 서버가 준 값(1통화 = N원)과 그 기준 시각만 쓴다.
+// 환율이 없으면 어림값을 지어내지 않고 원화만 + '환율 미제공'. 고른 통화는 이 브라우저에 기억(?ccy=usd|hkd|cny 주소가 우선)
 const CCY_KEY = "pt.ccy";
+// label = 버튼 글자, sign = 금액 앞 기호, pair = 환율 이름(한국어, 영어), digits = 환율 소수 자리, note = 환율 줄의 풍선 설명
+const CCYS = {
+  krw: { label: "KRW ₩", sign: "₩" },
+  usd: { label: "USD $", sign: "$", digits: 1, pair: ["원/달러", "USD/KRW"], note: ["달러 금액은 이 환율로 환산한 값입니다", "USD amounts are converted at this rate"] },
+  hkd: { label: "HKD HK$", sign: "HK$", digits: 2, pair: ["원/홍콩달러", "HKD/KRW"], note: ["홍콩달러 금액은 이 환율로 환산한 값입니다", "HKD amounts are converted at this rate"] },
+  cny: { label: "CNY ¥", sign: "¥", digits: 2, pair: ["원/위안", "CNY/KRW"], note: ["위안 금액은 이 환율로 환산한 값입니다", "CNY amounts are converted at this rate"] },
+};
+const isCcy = (v) => typeof v === "string" && Object.hasOwn(CCYS, v);
 let CCY = (() => {
   const q = new URLSearchParams(location.search).get("ccy");
-  if (q === "usd" || q === "krw") return q;
-  try { const v = localStorage.getItem(CCY_KEY); return v === "usd" || v === "krw" ? v : "krw"; } catch (_) { return "krw"; }
+  if (isCcy(q)) return q;
+  try { const v = localStorage.getItem(CCY_KEY); return isCcy(v) ? v : "krw"; } catch (_) { return "krw"; }
 })();
-const FX = { rate: null, as_of: null };  // 1달러 = rate원
-function setFx(rate, asOf) {
-  const ok = typeof rate === "number" && Number.isFinite(rate) && rate > 0;
-  FX.rate = ok ? rate : null;
-  FX.as_of = ok ? asOf || null : null;
-  document.querySelectorAll(".ccy-fx").forEach(paintFxNote);
+const FX = { usd: { rate: null, as_of: null }, hkd: { rate: null, as_of: null }, cny: { rate: null, as_of: null } };  // 1통화 = rate원
+const fxRate = (ccy = CCY) => FX[ccy]?.rate ?? null;  // 원화는 환산이 없어 null
+const ccyPaints = [];  // 통화 고르기(ccyToggle)마다 버튼과 환율 줄을 다시 칠하는 함수
+// rates = 서버의 fx_rates({usdkrw, hkdkrw, cnykrw}: 값·기준 시각·출처, 못 받은 통화는 null).
+// 예전처럼 setFx(원/달러, 기준 시각)만 불러도 된다: 그때 홍콩달러·위안은 '환율 미제공'
+function setFx(rate, asOf, rates) {
+  const put = (ccy, q) => {
+    const ok = typeof q?.value === "number" && Number.isFinite(q.value) && q.value > 0;
+    FX[ccy] = ok ? { rate: q.value, as_of: q.as_of || null, source: q.source || null } : { rate: null, as_of: null };
+  };
+  put("usd", { value: rate, as_of: asOf, source: rates?.usdkrw?.source });
+  put("hkd", rates?.hkdkrw);
+  put("cny", rates?.cnykrw);
+  ccyPaints.forEach((paint) => paint());
+}
+// 대시보드 자료(/api/terminal)의 환율: 원/달러는 '달러로 본 지수'와 같은 값(없으면 매크로 값), 홍콩달러·위안은 fx_rates
+function setFxFrom(d) {
+  const usd = d.usd_view?.fx?.value ? d.usd_view.fx : (d.macro || []).find((q) => q.key === "usdkrw");
+  setFx(usd?.value, usd?.as_of, d.fx_rates);
 }
 function setCcy(ccy) {
-  if (ccy !== "usd" && ccy !== "krw") return;
+  if (!isCcy(ccy)) return;
   CCY = ccy;
   try { localStorage.setItem(CCY_KEY, ccy); } catch (_) { /* 이번 화면만 */ }
   const u = new URL(location.href);
   if (u.searchParams.has("ccy")) { u.searchParams.set("ccy", ccy); history.replaceState(history.state, "", u); }
-  document.querySelectorAll(".ccy-toggle button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.ccy === ccy)));
+  ccyPaints.forEach((paint) => paint());
   document.dispatchEvent(new Event("pt:ccy"));
 }
-// $ 금액: 10억 달러 이상 B, 100만 이상 M, 1만 이상 K, 그 아래는 그대로(가격처럼 1만 달러 아래는 센트까지)
-function usdText(v, sign = false) {
+// 외화 금액($ · HK$ · ¥): 1조 이상 T, 10억 이상 B, 100만 이상 M, 1만 이상 K, 그 아래는 소수 둘째 자리까지.
+// 한 주 가격(price)은 홍콩달러·위안으로 1만을 넘는 종목이 있어 K로 줄이지 않는다
+function ccyText(v, ccy, { sign = false, price = false } = {}) {
   if (v == null || !Number.isFinite(v)) return "-";
   const a = Math.abs(v), pre = sign ? (v < 0 ? "−" : "+") : v < 0 ? "−" : "";
-  const body = a >= 1e9 ? `${fmt(a / 1e9, a >= 1e11 ? 0 : 1)}B` : a >= 1e6 ? `${fmt(a / 1e6, 1)}M` : a >= 1e4 ? `${fmt(a / 1e3, 1)}K` : fmt(a, 2);
-  return `${pre}$${body}`;
+  const body = a >= 1e12 ? `${fmt(a / 1e12, 2)}T` : a >= 1e9 ? `${fmt(a / 1e9, a >= 1e11 ? 0 : 1)}B` : a >= 1e6 ? `${fmt(a / 1e6, 1)}M`
+    : a >= 1e4 && !price ? `${fmt(a / 1e3, 1)}K` : fmt(a, 2);
+  return `${pre}${CCYS[ccy].sign}${body}`;
 }
 // ₩ 금액(원 단위). 1조 이상 tn·10억 이상 bn(영어), 한국어는 원 그대로
 function wonText(v, sign = false) {
@@ -223,18 +246,23 @@ function wonText(v, sign = false) {
   if (language === "ko") return `${pre}${fmt(a, 0)}원`;
   return `${pre}₩${a >= 1e12 ? `${fmt(a / 1e12, 1)}tn` : a >= 1e9 ? `${fmt(a / 1e9, 1)}bn` : fmt(a, 0)}`;
 }
-// fxMoney(값, 단위): 단위 "won"(원) · "eok"(억 원). 돌려주는 {main, alt}: main은 고른 통화, alt는 다른 통화(작게 쓰는 보조 표기).
-// 달러를 골랐는데 환율이 없으면 main은 원화, alt는 '환율 미제공'. 한국어 + 원화 보기에선 표가 붐비지 않게 ≈ $는
-// opts.always(종목 화면의 가격·시총처럼 원래 달러를 같이 보이던 곳)일 때만
+// fxMoney(값, 단위): 단위 "won"(한 주 가격, 원) · "eok"(억 원). 돌려주는 {main, alt}: main은 고른 통화, alt는 작게 쓰는 보조 표기
+// (외화 보기면 원화, 원화 보기면 달러). 외화를 골랐는데 그 환율이 없으면 main은 원화, alt는 '환율 미제공'.
+// 한국어 + 원화 보기에선 표가 붐비지 않게 ≈ $는 opts.always(종목 화면의 가격·시총처럼 원래 달러를 같이 보이던 곳)일 때만
 function fxMoney(v, unit = "won", opts = {}) {
   if (v == null || !Number.isFinite(v)) return { main: "-", alt: null };
   const sign = !!opts.sign, won = unit === "eok" ? v * 1e8 : v;
   const krw = unit === "eok" && !opts.plainWon ? (sign ? eok(v) : capWon(v)) : wonText(won, sign);
-  if (!FX.rate) return { main: krw, alt: CCY === "usd" || opts.always ? t("환율 미제공", "USD n/a") : null };
-  const usd = usdText(won / FX.rate, sign);
-  if (CCY === "usd") return { main: usd, alt: krw };
-  return { main: krw, alt: language !== "ko" || opts.always ? `≈ ${usd}` : null };
+  const ccy = CCY === "krw" ? "usd" : CCY, rate = fxRate(ccy);
+  if (!rate) return { main: krw, alt: CCY !== "krw" || opts.always ? t("환율 미제공", `${ccy.toUpperCase()} n/a`) : null };
+  const text = ccyText(won / rate, ccy, { sign, price: unit !== "eok" });
+  if (CCY !== "krw") return { main: text, alt: krw };
+  return { main: krw, alt: language !== "ko" || opts.always ? `≈ ${text}` : null };
 }
+// 보조 표기 없이 한 줄만 쓰는 칸: netText는 부호가 붙는 억 원(eok와 같은 모양), ccyOr는 그 칸이 쓰던 원화 글(krw)을
+// 외화를 골랐을 때만 환산한 글로 바꾼다
+const netText = (v) => fxMoney(v, "eok", { sign: true }).main;
+const ccyOr = (v, krw) => (v == null || !fxRate() ? krw : fxMoney(v, "eok").main);
 // 억 원 → 영어 '₩1,039.5tn' · 한국어 '1,039조 4,683억'(부호 없이)
 function capWon(eokV) {
   const a = Math.abs(eokV);
@@ -248,20 +276,29 @@ function moneyEl(v, unit = "won", opts = {}) {
   return h("span", { class: `money ${opts.cls || ""}`.trim() }, h("span", { class: "money-main num", text: m.main }),
     m.alt && !opts.noAlt ? h("small", { class: "money-alt num", text: m.alt }) : null);
 }
+// 지금 쓰는 환율과 그 기준 시각(원화 보기에선 보조 표기에 쓰는 원/달러)
 function paintFxNote(el) {
-  const at = asOf(FX.as_of);
-  el.textContent = FX.rate ? `${t("원/달러", "USD/KRW")} ${fmt(FX.rate, 1)} · ${at ? at.text : t("기준 시각 없음", "no timestamp")}`
-    : t("환율 미제공 · 원화로만 표시", "USD/KRW unavailable · showing KRW only");
-  el.title = FX.rate ? t("달러 금액은 이 환율로 환산한 값입니다", "USD amounts are converted at this rate") : "";
+  const ccy = CCY === "krw" ? "usd" : CCY, { pair, note, digits } = CCYS[ccy], { rate, as_of } = FX[ccy], at = asOf(as_of);
+  el.textContent = rate ? `${t(...pair)} ${fmt(rate, digits)} · ${at ? at.text : t("기준 시각 없음", "no timestamp")}`
+    : t("환율 미제공 · 원화로만 표시", `${pair[1]} unavailable · showing KRW only`);
+  el.title = rate ? t(...note) : "";
 }
-// KRW / USD 고르기 + 쓰는 환율과 기준 시각
+// KRW / USD / HKD / CNY 고르기 + 쓰는 환율과 기준 시각
 function ccyToggle() {
-  const btn = (key, text) => h("button", { type: "button", "data-ccy": key, "aria-pressed": String(CCY === key), onclick: () => setCcy(key) }, text);
   const note = h("small", { class: "ccy-fx muted" });
-  paintFxNote(note);
-  const box = h("div", { class: "ccy-toggle" }, h("div", { class: "seg", role: "group", "aria-label": t("통화", "Currency") }, btn("krw", "KRW ₩"), btn("usd", "USD $")), note);
-  document.addEventListener("pt:language", () => { paintFxNote(note); box.firstChild.setAttribute("aria-label", t("통화", "Currency")); });
-  return box;
+  const seg = h("div", { class: "seg", role: "group" }, Object.keys(CCYS).map((key) => h("button", { type: "button", "data-ccy": key, onclick: () => setCcy(key) })));
+  const paint = () => {
+    seg.setAttribute("aria-label", t("통화", "Currency"));
+    for (const b of seg.children) {
+      b.textContent = t(CCYS[b.dataset.ccy].label);
+      b.setAttribute("aria-pressed", String(b.dataset.ccy === CCY));
+    }
+    paintFxNote(note);
+  };
+  paint();
+  ccyPaints.push(paint);
+  document.addEventListener("pt:language", paint);
+  return h("div", { class: "ccy-toggle" }, seg, note);
 }
 
 // ---------- 짧은 알림(토스트): 화면 아래에 2초 남짓 보였다 사라진다. 읽기 프로그램에도 읽힌다
@@ -375,6 +412,7 @@ const ICONS = {
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   pencil: '<path d="M21.17 6.81a1 1 0 0 0-3.98-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/>',
+  image: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.83 0L6 21"/>',
   download: '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
   grip: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>',

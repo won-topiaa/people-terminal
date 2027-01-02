@@ -180,7 +180,7 @@ function koreaInsights(d) {
       link("https://m.stock.naver.com/domestic/index/KOSPI/total", { class: "ki-source" }, t("출처: 네이버 증권", "Source: Naver Finance")))
       : note(t("같은 날짜의 지수와 환율 기록이 부족합니다.", "Not enough matching index and exchange-rate observations."))));
   const entries = history.slice().reverse();
-  const flowRow = (x) => h("div", null, row(x.date, eok(x.foreign), x.foreign),
+  const flowRow = (x) => h("div", null, row(x.date, netText(x.foreign), x.foreign),
     x.observed_at ? dataTime(x.observed_at, "수집") : null);
   blocks.push(block(t("외국인 코스피 수급 추이", "Foreign flows into KOSPI"),
     history.length ? h("div", null, flowRow(entries[0]),
@@ -1001,7 +1001,7 @@ const bShort = (id) => t(B_SHORT[id] || (IND_BY[id] || {}).name || id);
 function bMember(id, d) {
   if (id === "flow") {
     const f = (d.flows || []).find((x) => x.market === "KOSPI");
-    return f ? { id, name: "외국인(코스피)", value: eok(f.foreign), chg: "", tone: tone(f.foreign), at: f.date } : null;
+    return f ? { id, name: "외국인(코스피)", value: netText(f.foreign), chg: "", tone: tone(f.foreign), at: f.date } : null;
   }
   const v = indView(id, d);
   return v.value === "-" ? null : { id, name: bShort(id), value: v.value, chg: v.chg, tone: v.tone, at: v.at };
@@ -1232,7 +1232,7 @@ function renderFlows(d) {
       const w = (Math.abs(v || 0) / max) * 50;
       const side = v >= 0 ? `left:50%;width:${w}%` : `left:${50 - w}%;width:${w}%`;
       return h("div", { class: "fl-row", id: `row-${m}-${who}-flow`, "data-row": `row-${m}-${who}-flow` }, h("span", { text: t(label) }),
-        h("span", { class: "fl-bar" }, h("span", { class: tone(v), style: side })), cell(`fl-val ${tone(v)}`, v == null ? "—" : eok(v)));
+        h("span", { class: "fl-bar" }, h("span", { class: tone(v), style: side })), cell(`fl-val ${tone(v)}`, v == null ? "—" : netText(v)));
     };
     const tot = (f.rise + f.fall + f.steady) || 1;
     return h("div", { class: "fl", id: `row-${m}-flow`, "data-row": `row-${m}-flow` },
@@ -1264,9 +1264,7 @@ function renderForeign(d) {
   $("#foreign").hidden = !u && !f;
   if (!u && !f) return;
   $("#foreignDate").replaceChildren(...[f?.date ? asOfTag(ymd8(f.date), rowAsOf(d, "kr1", { label: "수급 기준" })) : null].filter(Boolean));
-  // 순매수 금액의 달러 환산: 이 칸이 쓰는 원/달러(값 + 기준 시각). 통화 고르기는 사이트 전체에 기억된다
-  const usdkrw = u?.fx?.value ? u.fx : macroOf(d).find((q) => q.key === "usdkrw");
-  setFx(usdkrw?.value, usdkrw?.as_of);
+  // 통화 고르기(환율은 render가 넣는다). 고른 통화는 사이트 전체에 기억된다
   if (!$("#foreign .ccy-toggle")) $("#foreignDate").after(ccyToggle());
   const usd = [];
   if (u) {
@@ -1346,7 +1344,7 @@ function renderFilings(d) {
 
 // ---------- 밸류업·코리아 디스카운트: 상위 50 PER·PBR·배당 + 최근 주주환원 공시
 let valueSort = "pbr";
-const trillion = (eok) => (eok == null ? "-" : t(`${fmt(eok / 10000, 1)}조 원`, `₩${fmt(eok / 10000, 1)}tn`));
+const trillion = (eok) => (eok == null ? "-" : ccyOr(eok, t(`${fmt(eok / 10000, 1)}조 원`, `₩${fmt(eok / 10000, 1)}tn`)));
 const xTimes = (v) => (v == null ? "-" : `${fmt(v, 2)}${t("배", "x")}`);
 const retTag = (r) => h("span", { class: "rtag", title: `${md(ymd8(r.date))} ${language !== "ko" ? r.kind_en : r.title}`, text: enOr(r.kind_ko, r.kind_en) });
 function renderValueup(d) {
@@ -1401,13 +1399,13 @@ function marketCreditContent(r) {
   if (!r) return [h("p", { class: "muted", text: t("신용 자료를 아직 불러오지 못했습니다.", "Market credit data is not available yet.") })];
   const { credit: c, deposit: d, settlement: s } = r;
   const rate = (v, signed = false) => v == null ? "—" : `${signed && v > 0 ? "+" : ""}${fmt(v, 1)}%`;
-  const amount = (v) => v == null ? "—" : t(`${fmt(v, 0)}억 원`, `₩${fmt(v / 10, 1)}bn`);
+  const amount = (v) => v == null ? "—" : ccyOr(v, t(`${fmt(v, 0)}억 원`, `₩${fmt(v / 10, 1)}bn`));
   const field = (label, text, cls) => h("div", null, h("dt", { text: label }), h("dd", { class: cls, text }));
   const balance = (label, b) => h("div", { class: "credit-balance" },
     h("div", { class: "credit-line" }, h("b", { text: label }),
-      h("span", { class: "num", text: b.value == null ? "—" : t(`${fmt(b.value / 10000, 2)}조 원`, `₩${fmt(b.value / 10000, 2)}tn`) })),
+      h("span", { class: "num", text: b.value == null ? "—" : ccyOr(b.value, t(`${fmt(b.value / 10000, 2)}조 원`, `₩${fmt(b.value / 10000, 2)}tn`)) })),
     h("dl", { class: "credit-stats" },
-      field(t("전 거래일 대비", "Vs. prior session"), b.d1 == null ? "—" : eok(b.d1), tone(b.d1)),
+      field(t("전 거래일 대비", "Vs. prior session"), b.d1 == null ? "—" : netText(b.d1), tone(b.d1)),
       field(t("5거래일", "5 sessions"), rate(b.w1, true), tone(b.w1)),
       field(t("20거래일", "20 sessions"), rate(b.m1, true), tone(b.m1))),
     b.spark?.length > 1 ? spark(b.spark) : null);
@@ -1456,7 +1454,7 @@ const SHORT_SOURCE = "https://data.krx.co.kr/comm/srt/srtLoader/index.cmd?screen
 function shortsContent(s) {
   const rate = (v, signed = false) => v == null ? "—" : `${signed && v > 0 ? "+" : ""}${fmt(v, 1)}%`;
   const ppt = (v) => v == null ? "—" : `${v > 0 ? "+" : ""}${fmt(v, 2)}%p`;
-  const money = (v) => v == null ? "—" : v >= 10000 ? t(`${fmt(v / 10000, 2)}조 원`, `₩${fmt(v / 10000, 2)}tn`) : t(`${fmt(v, 0)}억 원`, `₩${fmt(v / 10, 1)}bn`);
+  const money = (v) => v == null ? "—" : ccyOr(v, v >= 10000 ? t(`${fmt(v / 10000, 2)}조 원`, `₩${fmt(v / 10000, 2)}tn`) : t(`${fmt(v, 0)}억 원`, `₩${fmt(v / 10, 1)}bn`));
   const field = (label, text, cls) => h("div", null, h("dt", { text: label }), h("dd", { class: cls, text }));
   const line = (label, value) => h("div", { class: "credit-line" }, h("b", { text: label }), h("span", { class: "num", text: value }));
   const markets = (o) => ["KOSPI", "KOSDAQ"].filter((m) => o?.[m]);
@@ -1499,7 +1497,7 @@ function shortsContent(s) {
         "Shares borrowed by institutions and foreign investors — often read as ammunition for short selling. A rising balance can mean more short pressure ahead.") }),
       line(t("전체 종목", "All listed stocks"), money(lend.value)),
       h("dl", { class: "credit-stats" },
-        field(t("전 거래일 대비", "Vs. prior session"), lend.d1 == null ? "—" : eok(lend.d1), tone(lend.d1)),
+        field(t("전 거래일 대비", "Vs. prior session"), lend.d1 == null ? "—" : netText(lend.d1), tone(lend.d1)),
         field(t("5거래일", "5 sessions"), rate(lend.w1, true), tone(lend.w1)),
         field(t("20거래일", "20 sessions"), rate(lend.m1, true), tone(lend.m1))),
       lend.spark?.length > 1 ? spark(lend.spark) : null) : null,
@@ -1739,6 +1737,7 @@ function render(d, languageChange = false, saved = false) {
   // 연준 금리를 못 읽은 때 서버는 국채만 us_rates_partial로 보낸다(예전 화면 호환). 새 화면은 같은 칸으로 쓴다
   if (d.life && !d.life.us_rates && d.life.us_rates_partial) d = { ...d, life: { ...d.life, us_rates: d.life.us_rates_partial } };
   DATA = d;
+  setFxFrom(d);  // 금액이 든 칸을 그리기 전에(수급·신용 칸은 외국인 칸보다 먼저 그린다)
   if (watchOnly) {
     $("#watchLoad").textContent = d.stale || !LIVE ? t("저장된 시세입니다.", "Showing a saved market snapshot.") : "";
     if (languageChange || saved) renderWatch(); else refreshWatch(true);
@@ -1879,7 +1878,11 @@ function openFilings() {
   return true;
 }
 document.addEventListener("pt:open-filings", openFilings);
-document.addEventListener("pt:ccy", () => { if (DATA) renderForeign(DATA); });
+// 통화를 바꾸면 금액이 든 칸을 모두 바로 다시 그린다. 아직 안 그린 PC 칸(휴대폰 간단 화면)은 showPc()가 그때의 통화로 그린다
+document.addEventListener("pt:ccy", () => {
+  if (!DATA || watchOnly || pcStale) return;
+  renderMacroNote(DATA); renderKorea(DATA); renderFlows(DATA); renderForeign(DATA); renderMarketCredit(DATA);
+});
 function focusRow(id) {
   if (!/^row-[\w-]+$/.test(id || "") || !DATA) return false;
   const phone = !TOSS && PHONE.matches && !document.documentElement.classList.contains("m-full");
@@ -1918,7 +1921,7 @@ function noteValue(f) {
   if (f.unit === "range") return fedRange(v);
   if (f.unit === "krw") return t(`${fmt(v, 1)}원`, `₩${fmt(v, 1)}`);
   if (f.unit === "pct") return `${fmt(v, f.key === "us10y" ? 3 : 2)}%`;
-  if (f.unit === "eok") return eok(v);
+  if (f.unit === "eok") return netText(v);
   return fmt(v);
 }
 function noteChange(f) {
@@ -1933,7 +1936,7 @@ function noteSince(sn) {
   const parts = [cite(sn.kospi.row, t("코스피", "KOSPI"), " ", h("b", { class: tone(sn.kospi.change_pct), text: pct(sn.kospi.change_pct) }))];
   if (sn.usdkrw) parts.push(cite(sn.usdkrw.row, t("원/달러", "USD/KRW"), " ",
     h("b", { text: t(`${sn.usdkrw.change > 0 ? "+" : ""}${fmt(sn.usdkrw.change, 1)}원`, `${sn.usdkrw.change > 0 ? "+" : ""}${fmt(sn.usdkrw.change, 1)} won`) })));
-  if (sn.foreign) parts.push(cite(sn.foreign.row, t("외국인 누적", "Foreign net, total"), " ", h("b", { class: tone(sn.foreign.sum), text: eok(sn.foreign.sum) })));
+  if (sn.foreign) parts.push(cite(sn.foreign.row, t("외국인 누적", "Foreign net, total"), " ", h("b", { class: tone(sn.foreign.sum), text: netText(sn.foreign.sum) })));
   const year = Number((DATA?.now || "").slice(0, 4));
   const span = t(`${shortDay(sn.from, year)} 종가 → ${shortDay(sn.to, year)} 종가 · ${sn.sessions}거래일`,
     `${shortDay(sn.from, year)} close → ${shortDay(sn.to, year)} close · ${sn.sessions} sessions`);
@@ -1977,16 +1980,16 @@ function macroNote(d, cls = "") {
 const PANEL_SUMMARY = {
   market: (d) => (d.indices || []).filter((q) => ["KOSPI", "KOSDAQ", ".INX", ".IXIC"].includes(q.key))
     .map((q) => `${t(q.name)} ${fmt(q.value)} (${pct(q.change_pct)})`).join(" · "),
-  flows: (d) => (d.flows || []).map((f) => `${t(f.market === "KOSPI" ? "코스피" : "코스닥")} ${t("외국인")} ${eok(f.foreign)} · ${t("기관")} ${eok(f.institution)} · ${t("개인")} ${eok(f.individual)}`).join("\n"),
+  flows: (d) => (d.flows || []).map((f) => `${t(f.market === "KOSPI" ? "코스피" : "코스닥")} ${t("외국인")} ${netText(f.foreign)} · ${t("기관")} ${netText(f.institution)} · ${t("개인")} ${netText(f.individual)}`).join("\n"),
   marketCredit: (d) => {
     const c = d.retail?.credit;
-    return c?.value == null ? "" : t(`신용거래융자 잔고 ${fmt(c.value / 10000, 2)}조 원 (전 거래일 대비 ${eok(c.d1)}, ${c.date})`,
-      `Margin loan balance ₩${fmt(c.value / 10000, 2)}tn (vs. prior session ${eok(c.d1)}, ${c.date})`);
+    return c?.value == null ? "" : t(`신용거래융자 잔고 ${ccyOr(c.value, `${fmt(c.value / 10000, 2)}조 원`)} (전 거래일 대비 ${netText(c.d1)}, ${c.date})`,
+      `Margin loan balance ${ccyOr(c.value, `₩${fmt(c.value / 10000, 2)}tn`)} (vs. prior session ${netText(c.d1)}, ${c.date})`);
   },
   shorts: (d) => ["KOSPI", "KOSDAQ"].filter((m) => d.shorts?.trades?.[m]).map((m) => {
     const x = d.shorts.trades[m];
-    return t(`${m} 공매도 ${fmt(x.value, 0)}억 원 · 거래대금의 ${fmt(x.share, 1)}% (평소 ${fmt(x.avg20, 1)}%, ${x.date})`,
-      `${m} short selling ₩${fmt(x.value / 10, 1)}bn · ${fmt(x.share, 1)}% of turnover (avg ${fmt(x.avg20, 1)}%, ${x.date})`);
+    return t(`${m} 공매도 ${ccyOr(x.value, `${fmt(x.value, 0)}억 원`)} · 거래대금의 ${fmt(x.share, 1)}% (평소 ${fmt(x.avg20, 1)}%, ${x.date})`,
+      `${m} short selling ${ccyOr(x.value, `₩${fmt(x.value / 10, 1)}bn`)} · ${fmt(x.share, 1)}% of turnover (avg ${fmt(x.avg20, 1)}%, ${x.date})`);
   }).join("\n"),
 };
 function panelShareInfo(panel) {

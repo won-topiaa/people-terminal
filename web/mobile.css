@@ -249,6 +249,9 @@ html.toss .m-nav { bottom: calc(14px + max(env(safe-area-inset-bottom), var(--to
 html.disguise-on #m, html.disguise-on #mTabs, html.landing-on #mTabs, html.disguise-on .m-back, html.landing-on .m-back { display: none !important; }
 
 /* 외국인 눈으로: 카드 안 작은 소제목 · 코스피 칸의 달러 기준 등락(영어 화면) */
+#m .ccy-toggle { margin: 10px 0 4px; }
+#m .ccy-toggle .seg button { font-size: 12px; color: var(--m-sub); }
+#m .ccy-toggle .seg button[aria-pressed="true"] { color: inherit; font-weight: 600; }
 #m .m-sub { display: block; margin: 8px 0 2px; color: var(--m-sub); font-size: 12px; font-weight: 600; }
 #m .m-usd { color: var(--m-sub); font-size: 11.5px; }
 #m .m-usd span { font-family: var(--mono); font-weight: 600; }
