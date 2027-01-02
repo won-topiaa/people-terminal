@@ -1002,6 +1002,15 @@ class EtfTest(unittest.TestCase):
         self.assertEqual(s["up"][0]["today"], 2.5)  # 중앙값
         self.assertEqual(s["up"][0]["lead"]["name"], "TIGER 조선TOP10")  # 시가총액 1위
 
+    def test_summary_lists_every_industry_for_the_phone_tiles(self):
+        """휴대폰 ETF 섹터 칸: 많이 움직였는지와 상관없이 업종만, 많이 오른 것부터. 금·채권·나라 지수와 ETF가 하나뿐인 것은 뺀다."""
+        names = [("TIGER 조선TOP10", 0.1), ("KODEX 조선", 0.1), ("KODEX 2차전지산업", -2.5), ("TIGER 2차전지테마", -1.5), ("KODEX 반도체", 1.0), ("TIGER 반도체", 2.0),
+                 ("KODEX 국고채3년", 5.0), ("TIGER 국채10년", 5.0), ("ACE KRX금현물", 5.0), ("TIGER KRX금현물", 5.0), ("TIGER 미국S&P500", 5.0), ("KODEX 미국S&P500", 5.0),
+                 ("KODEX 바이오", 9.0)]
+        rows = [{"code": str(i), "name": n, "today": t, "m3": 0, "cap": 10, "price": 1} for i, (n, t) in enumerate(names)]
+        self.assertEqual([(x["id"], x["today"]) for x in E.summary(rows)["industries"]], [("semi", 1.5), ("ship", 0.1), ("battery", -2.0)])
+        self.assertEqual(set(E.summary(rows)["industries"][0]), {"id", "name", "today"})
+
     def test_stats_skip_today_bar(self):
         from datetime import date
         closes = [(f"2026{10 + (i // 28):02d}{i % 28 + 1:02d}", 100.0 + (i % 2)) for i in range(30)]

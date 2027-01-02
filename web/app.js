@@ -999,96 +999,6 @@ function renderIndicatorPopularity() {
 }
 if (!TOSS) { loadIndicatorPopularity(); if (popularityToken) syncIndicatorPopularity(); }
 
-// ---------- 같이 보기 묶음: 따로 보면 헷갈리고 같이 보면 이해가 쉬운 지표들(휴대폰 오늘·시장·관심 탭이 쓴다)
-// 경향만 말하고 사라·팔라는 신호는 주지 않는다. pair = 날짜를 맞춰 '같이/반대로 움직인 날'을 셀 두 지표
-// (30일 흐름에 날짜가 있는 지수·환율·금리만), rel = 1 같은 방향 · -1 반대 방향. "flow"는 오늘 외국인 순매수(코스피, 관심엔 못 넣음)
-const BUNDLES = [
-  { id: "fx", name: "달러와 외국인", ids: ["usd", "flow", "KOSPI"], pair: ["usd", "KOSPI"], rel: -1,
-    why: "달러 값, 외국인 매매, 코스피는 서로 영향을 주고받습니다. 같이 보면 오늘 코스피가 왜 움직였는지 보입니다." },
-  { id: "rate", name: "미국 금리와 기술주", ids: ["us10y", ".IXIC"], pair: ["us10y", ".IXIC"], rel: -1,
-    why: "금리가 오르면 기술주에 부담이 될 수 있습니다. 경기가 좋아 둘이 함께 오르는 때도 있어 같이 봐야 합니다." },
-  { id: "fear", name: "공포를 재는 세 잣대", ids: [".VIX", "fg_cnn", "fg_ndx"], pair: [".VIX", ".INX"], rel: -1,
-    why: "VIX가 오르면 공포탐욕지수는 공포 쪽으로 가는 경우가 많습니다. 셋이 엇갈리면 한쪽이 과한 것일 수 있습니다." },
-  { id: "semi", name: "미국과 한국 반도체", ids: ["semi_us", "semi_kr", "KOSPI"],
-    why: "미국 반도체 분위기가 다음 날 국내 반도체와 코스피로 이어지기도 합니다." },
-  { id: "oil", name: "유가 · 물가 · 금리", ids: ["wti", "cpi", "base"],
-    why: "기름값이 물가를, 물가가 기준금리를 움직이는 길입니다. 물가는 한 달에 한 번 나옵니다." },
-  { id: "mine", name: "기준금리와 내 금리", ids: ["base", "deposit", "mortgage"],
-    why: "기준금리가 바뀌면 예금·주담대 금리가 뒤따라 움직이는 경우가 많습니다." },
-];
-const B_SHORT = { usd: "달러", flow: "외국인", KOSPI: "코스피", us10y: "미 10년 금리", ".IXIC": "나스닥", ".INX": "S&P 500", ".VIX": "VIX",
-  fg_cnn: "CNN 공포탐욕", fg_ndx: "실질 공포탐욕", semi_us: "미국 반도체", semi_kr: "국내 반도체", wti: "유가", cpi: "물가",
-  base: "기준금리", deposit: "예금 금리", mortgage: "주담대 금리" };
-const bShort = (id) => t(B_SHORT[id] || (IND_BY[id] || {}).name || id);
-// 묶음 안 지표 하나: 이름·값·등락
-function bMember(id, d) {
-  if (id === "flow") {
-    const f = (d.flows || []).find((x) => x.market === "KOSPI");
-    return f ? { id, name: "외국인(코스피)", value: netText(f.foreign), chg: "", tone: tone(f.foreign), at: f.date } : null;
-  }
-  const v = indView(id, d);
-  return v.value === "-" ? null : { id, name: bShort(id), value: v.value, chg: v.chg, tone: v.tone, at: v.at };
-}
-// 날짜가 붙은 30일 흐름(지수·환율·금리). 없으면 null
-function bSeries(id, d) {
-  const key = id === "usd" ? "usdkrw" : id;
-  const q = d.indices.find((x) => x.key === key) || d.macro.find((x) => x.key === key);
-  return q && q.days && q.spark && q.days.length === q.spark.length ? q.days.map((day, i) => [day, q.spark[i]]) : null;
-}
-// 두 지표가 날짜를 맞춰 하루 사이 같은/반대 방향으로 움직인 날 수(둘 중 하나라도 그대로인 날은 뺀다).
-// 설명과 다르게 나와도 양쪽 날 수를 그대로 보여 준다(최근 30일은 늘 바뀐다 — 설명을 숫자에 맞춰 단정하지 않는다)
-function coMove(b, d) {
-  if (!b.pair) return null;
-  const A = bSeries(b.pair[0], d), Bs = bSeries(b.pair[1], d);
-  if (!A || !Bs) return null;
-  const bm = new Map(Bs), common = A.filter(([day]) => bm.has(day));
-  let n = 0, k = 0;
-  for (let i = 1; i < common.length; i++) {
-    const da = common[i][1] - common[i - 1][1], db = bm.get(common[i][0]) - bm.get(common[i - 1][0]);
-    if (!da || !db) continue;
-    n++;
-    if (Math.sign(da) * Math.sign(db) === b.rel) k++;
-  }
-  if (n < 10) return null;
-  const parts = [`반대로 ${b.rel < 0 ? k : n - k}일`, `같은 방향 ${b.rel < 0 ? n - k : k}일`];
-  if (b.rel > 0) parts.reverse();
-  return { n, k, text: `${bShort(b.pair[0])} · ${bShort(b.pair[1])} ${t(`최근 ${n}거래일: ${parts.join(" · ")}`, `over ${n} sessions: ${b.rel < 0 ? k : n - k} opposite, ${b.rel < 0 ? n - k : k} same direction`)}` };
-}
-// 오늘 얼마나 크게 움직였나(평소 하루 움직임 대비 배수). '오늘의 묶음'을 고를 때만 쓴다.
-// 단위가 같아야 견줄 수 있어 30일 흐름이 날마다 있는 지표만 센다(외국인 수급·달마다 나오는 물가·금리는 0)
-const B_DAILY = new Set(["usd", "KOSPI", "us10y", ".IXIC", ".INX", ".VIX", "fg_cnn", "fg_ndx", "semi_us", "semi_kr", "wti"]);
-function bMove(id, d) {
-  if (!B_DAILY.has(id)) return 0;
-  const s = (bSeries(id, d) || []).map(([, v]) => v);
-  const sp = s.length ? s : (indView(id, d).spark || []);
-  if (sp.length < 6) return 0;
-  const ch = sp.slice(1).map((v, i) => v - sp[i]), last = ch.pop();
-  const sd = Math.sqrt(ch.reduce((a, x) => a + x * x, 0) / ch.length) || 0;
-  return sd ? Math.abs(last) / sd : 0;
-}
-function todayBundle(d) {
-  let best = null, top = -1;
-  for (const b of BUNDLES) {
-    const ms = b.ids.filter((id) => bMember(id, d)), daily = ms.filter((id) => B_DAILY.has(id));
-    if (ms.length < 2 || !daily.length) continue;
-    const score = daily.map((id) => bMove(id, d)).reduce((a, x) => a + x, 0) / daily.length;
-    if (score > top) { top = score; best = b; }
-  }
-  return best;
-}
-// 묶음의 지표를 관심에 한꺼번에(이미 있는 건 건너뛰고 10개까지). 결과 한 줄
-function addBundle(b) {
-  const want = b.ids.filter((id) => IND_BY[id] && !isWatched(`ind:${id}`));
-  if (!want.length) return t("이미 모두 관심에 있습니다", "All already on your watchlist");
-  const room = WMAX - WATCH.length;
-  if (room <= 0) return t(`관심은 ${WMAX}개까지입니다`, `Watchlist limit: ${WMAX}`);
-  const add = want.slice(0, room);
-  add.forEach((id) => { const it = indItem(id); WATCH.push({ kind: "ind", code: it.code, name: it.name, market: it.market }); });
-  saveWatch();
-  syncIndicatorPopularity();
-  refreshWatch();
-  return add.length < want.length ? t(`${add.length}개만 넣었습니다(관심은 ${WMAX}개까지)`, `Added ${add.length} (limit: ${WMAX})`) : t(`관심에 ${add.length}개 넣었습니다`, `Added ${add.length} to your watchlist`);
-}
 function toggleWatchSearch(open, focus = true) {
   if (!open && !WATCH.length) return;  // 비어 있으면 검색 칸은 늘 연다
   $("#watchSearch").hidden = !open;
@@ -1227,6 +1137,9 @@ function renderEtf(d) {
 // 원화 등락 r% · 원/달러 변화 fx% → 달러 기준 등락%(서버 terminal/foreign.py usd_view와 같은 식)
 const usdPct = (r, fx) => (r == null || fx == null ? r : ((1 + r / 100) / (1 + fx / 100) - 1) * 100);
 let heatCur = "KRW";
+// 등락 p%의 칸 색: 오르면 초록, 내리면 빨강, 많이 움직일수록 진하게(4%에서 가장 진하다)
+const heatMix = (p) => (p ? Math.round(18 + Math.min(Math.abs(p) / 4, 1) * 70) : 0);
+const heatColor = (p) => (p ? `color-mix(in srgb, var(--heat-${p > 0 ? "up" : "down"}) ${heatMix(p)}%, var(--tile))` : "var(--tile)");
 function renderHeat() {
   const rows = (DATA.leaders || {})[heatMarket] || [];
   panelTime("#heatDate", rows.length ? DATA.updated?.quotes : null, "수집");
@@ -1236,11 +1149,9 @@ function renderHeat() {
   const inUsd = !$("#heatCur").hidden && heatCur === "USD";
   for (const b of document.querySelectorAll("#heatCur button")) b.setAttribute("aria-selected", String(b.dataset.cur === (inUsd ? "USD" : "KRW")));
   $("#heatGrid").replaceChildren(...rows.map((r, i) => {
-    const raw = inUsd ? usdPct(r.change_pct, fx) : r.change_pct, p = raw ?? 0;  // 색 계산만 0으로, 글자는 '-'로
-    const mix = p === 0 ? 0 : Math.round(18 + Math.min(Math.abs(p) / 4, 1) * 70);
-    const bg = mix ? `color-mix(in srgb, var(--heat-${p > 0 ? "up" : "down"}) ${mix}%, var(--tile))` : "var(--tile)";
+    const raw = inUsd ? usdPct(r.change_pct, fx) : r.change_pct;
     const size = i < 2 ? "big" : i < 6 ? "wide" : "";
-    return link((heatMarket === "KR" && stockUrl(r.code)) || r.url, { class: `tile ${size} ${mix > 45 ? "light" : ""}`, style: `background:${bg}`, title: `${nameOf(r)} ${pct(raw)}${inUsd ? t(" (달러 기준)", " (in USD)") : ""}` },
+    return link((heatMarket === "KR" && stockUrl(r.code)) || r.url, { class: `tile ${size} ${heatMix(raw) > 45 ? "light" : ""}`, style: `background:${heatColor(raw)}`, title: `${nameOf(r)} ${pct(raw)}${inUsd ? t(" (달러 기준)", " (in USD)") : ""}` },
       h("span", { class: "t-name", text: nameOf(r) }), h("span", { class: "t-pct", text: pct(raw) }));
   }));
 }
@@ -1310,7 +1221,7 @@ function renderForeign(d) {
   if (f) {
     const key = foreignPeriod === "5" ? "net5" : "net";
     const head = (ko, en) => h("div", { class: "tr band" }, h("span", { text: t(ko, en) }), h("span", { text: t("순매수", "Net buy") }), h("span", { text: t("20일 보유", "20D own") }));
-    const by = [...f.rows].sort((a, b) => b[key] - a[key]);
+    const by = sameDayRows(f).sort((a, b) => b[key] - a[key]);
     out.push(head(foreignPeriod === "5" ? "외국인 순매수 상위 · 5거래일" : "외국인 순매수 상위", foreignPeriod === "5" ? "Top foreign buying · 5 days" : "Top foreign buying"),
       ...foreignRows(by.filter((r) => r[key] > 0), key, 5),
       head(foreignPeriod === "5" ? "외국인 순매도 상위 · 5거래일" : "외국인 순매도 상위", foreignPeriod === "5" ? "Top foreign selling · 5 days" : "Top foreign selling"),
@@ -1580,11 +1491,6 @@ function renderNews(d) {
 
 // ---------- 해외 핵심 기사: 옆으로 넘겨 읽기 (같은 목록이면 다시 그리지 않아 읽던 자리 유지)
 let worldSig = "";
-function ago(iso, nowIso) {
-  if (!iso) return "";
-  const m = Math.max(0, Math.round((new Date(nowIso) - new Date(iso)) / 60000));
-  return m < 60 ? t(`${m}분 전`, `${m}m ago`) : t(`${Math.floor(m / 60)}시간 전`, `${Math.floor(m / 60)}h ago`);
-}
 function storyCopy(a) {
   const koTitle = a.title_ko && (language === "ko" || !a.title);
   const koSummary = a.summary_ko && (language === "ko" || (!a.summary && !a.title));
@@ -1872,14 +1778,16 @@ function scrollToRow(el) {
   el.scrollIntoView({ block: "center", behavior: still ? "instant" : "smooth" });
   flashRow(el);
 }
-// 휴대폰 간단 화면(#m): 시장 탭(전체)에 같은 행이 있으면 거기로. 없으면(수급·외국인 종목) 전체 터미널로
+// 휴대폰 간단 화면(#m): 지금 탭 → 오늘 탭(환율·금리 칩) → 시장 탭(지수·심리)에서 같은 행을 찾는다. 없으면(수급·금리 표) 전체 터미널로
 function focusPhoneRow(id) {
   if (typeof mGo !== "function" || !$("#m")) return false;
-  let el = $(`#m [data-row="${id}"]`);
-  if (!el) {
+  const find = () => $(`#m [data-row="${id}"]`);
+  let el = find();
+  for (const tab of ["today", "market"]) {
+    if (el) break;
     mChip.market = "all";
-    mGo("market");
-    el = $(`#m [data-row="${id}"]`);
+    mGo(tab);
+    el = find();
   }
   if (!el) return false;
   scrollToRow(el);

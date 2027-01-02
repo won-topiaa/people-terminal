@@ -1448,9 +1448,9 @@ class WebLanguageTest(unittest.TestCase):
         page.evaluate("render({...DATA, kr_en: null})")                     # 서버를 다시 켜 영문 뉴스가 아직 없을 때
         self.assertIn("Korean news", page.locator("#m .m-chips").inner_text())
         self.assertNotIn("Korea (EN)", page.locator("#m .m-chips").inner_text())
-        page.evaluate("mChip.market = 'value'; mGo('market')")
-        self.assertIn("yield -", page.locator("#m").inner_text())
-        self.assertNotIn("null", page.locator("#m").inner_text())
+        for chip in ("all", "idx", "credit", "foreign", "mood"):
+            page.evaluate("c => { mChip.market = c; mGo('market'); }", chip)
+            self.assertNotRegex(page.locator("#m").inner_text(), r"null|undefined|NaN")
 
     def test_mobile_switch_preserves_tab_and_survives_refresh(self):
         page = self.page
@@ -1845,6 +1845,9 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.locator('#mTabs [aria-current="page"]').inner_text(), "시장")
         self.assertFalse(page.evaluate("document.documentElement.classList.contains('m-full')"))
         page.locator('#mTabs button', has_text="오늘").click()
+        page.evaluate("focusPhoneRow('row-usdkrw')")  # 환율은 시장 탭에 없다: 오늘 탭의 알약 칩으로
+        page.wait_for_function("document.querySelector('#m .m-pill[data-row=\"row-usdkrw\"]')?.classList.contains('row-flash')")
+        self.assertEqual(page.locator('#mTabs [aria-current="page"]').inner_text(), "오늘")
         page.locator("#m .macro-note a.mn-cite", has_text="코스피 외국인 순매수").first.click()
         page.wait_for_function("document.querySelector('#row-kospi-foreign-flow')?.classList.contains('row-flash')")
         self.assertTrue(page.evaluate("document.documentElement.classList.contains('m-full')"))
@@ -3624,6 +3627,7 @@ class WebLanguageTest(unittest.TestCase):
         won = read()
         self.assertIn("-2,408억", won[0])
         self.assertIn("-2,798억", won[1])
+        self.assertNotIn("멈춘종목", won[1])  # 거래가 멈춘 종목의 지난 순매수를 오늘 상위로 치지 않는다
         self.assertIn("24.91조 원", won[2])
         for name, flow, stock, credit in (("HKD HK$", "−HK$1.4B", "−HK$1.6B", "HK$147B"), ("CNY ¥", "−¥1.2B", "−¥1.4B", "¥125B"), ("USD $", "−$178.4M", "−$207.3M", "$18.4B")):
             page.locator("#foreign").get_by_role("button", name=name).click()
@@ -3664,16 +3668,99 @@ class WebLanguageTest(unittest.TestCase):
                         page.goto(SITE + f"{path}lang={lang}&ccy=hkd")
                         if sel.startswith("#m"):
                             page.locator("#m > *").first.wait_for()
-                            page.evaluate("mGo('market')")
+                            page.evaluate("mChip.market = 'foreign'; mGo('market')")
                         page.locator(sel).wait_for()
                         self.assertEqual(page.evaluate(fits, sel), [4, 1, [], True])
         page.goto(SITE + "?view=terminal&lang=en&ccy=krw")
         page.locator("#m > *").first.wait_for()
-        page.evaluate("mGo('market')")
+        page.evaluate("mChip.market = 'foreign'; mGo('market')")
         self.assertIn("−₩279.8bn", page.locator("#m").inner_text())
         page.locator("#m .ccy-toggle").get_by_role("button", name="CNY ¥").click()
         self.assertIn("−¥1.4B", page.locator("#m").inner_text())
         self.assertEqual(page.evaluate("document.activeElement.dataset.ccy"), "cny")  # 다시 그려도 누른 버튼에 그대로
+
+    def phone_data(self):
+        """휴대폰 오늘·시장 탭이 쓰는 자료를 모두 채운 것(전에 시장 탭에 있던 환율·금리·밸류업·테마·수출까지)."""
+        sector = lambda sid, name, today: {"id": sid, "name": name, "today": today}
+        gauge = lambda score, band: {"score": score, "band": band, "fg_date": "2026-11-24"}
+        return self.flow_data(
+            etf={"up": [], "down": [], "industries": [sector("battery", "2차전지", 3.57), sector("bio", "바이오·헬스", 2.74), sector("green", "친환경에너지", 0.0),
+                                                      sector("fin", "금융", -0.68), sector("semi", "반도체", -2.9)]},
+            life={"fear_greed": {"cnn": gauge(40, "공포"), "rfg": [gauge(50, "중립"), gauge(61, "탐욕")], "as_of": "2026-11-24"}, "semi": {**gauge(33, "공포"), "as_of": "2026-11-24", "markets": [{**gauge(30, "공포"), "key": "US", "date": "2026-11-24"}, {**gauge(36, "공포"), "key": "KR", "date": "2026-11-24"}]}},
+            shorts={"trades": {"KOSPI": {"date": "2026-11-24", "value": 12690, "share": 6.43, "avg20": 4.39}}, "lending": {"date": "2026-11-23", "value": 1379000, "w1": -2.0, "m1": 1.0, "spark": [1, 2]}},
+            valuation={"date": NOW, "n": 1, "per": 6.5, "pbr": 1.5, "div": 2.0, "below_book": 0, "rows": []}, exports={"rel": [], "note": None},
+            themes=[{"id": "ships", "name": "조선", "name_en": "Shipbuilding", "why": "수주", "why_en": "Orders.", "today": 4.0, "w1": 10.0, "m1": -9.0, "stocks": []}])
+
+    def test_phone_market_tab_shows_only_five_short_parts(self):
+        """휴대폰 시장 탭은 칩 다섯 개만. '전체'는 네 칸의 핵심만 짧게, 칩이나 '자세히'는 그 칸을 모두. 다른 화면 단추 줄은 이 탭에만 없다."""
+        self.data = self.phone_data()
+        page = self.page
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(SITE + "?view=terminal&lang=ko")
+        page.locator("#m .m-card").first.wait_for()
+        self.assertTrue(page.locator("#m .m-settings").is_visible())
+        page.locator("#mTabs button", has_text="시장").click()
+        chips, heads = page.locator("#m .m-chips button"), page.locator("#m .m-card h2")
+        self.assertEqual(chips.all_inner_texts(), ["전체", "지수", "주식시장 신용", "외국인", "심리"])
+        self.assertEqual(heads.all_inner_texts(), ["지수", "주식시장 신용", "외국인 순매수·순매도", "투자 심리"])
+        self.assertEqual(page.locator("#m .m-settings").count(), 0)
+        self.assertEqual(page.locator("#m .ccy-toggle").count(), 0)
+        text = page.locator("#m").inner_text()
+        for shown in ("24.9조 원", "+2.5%", "평소 4.4%", "+2.04%p", "137.9조 원"):
+            self.assertIn(shown, text)
+        for gone in ("같이 보", "밸류업", "테마", "수출", "ETF 섹터", "멈춘종목"):
+            self.assertNotIn(gone, text)
+        foreign = page.locator("#m .m-card").nth(2)
+        self.assertEqual(foreign.locator(".m-row").count(), 4)          # 사들인 위 세 종목 + 판 한 종목
+        self.assertIn("포스코퓨처엠", foreign.locator(".m-row").first.inner_text())
+        page.locator("#m .m-card").nth(1).get_by_role("button", name="자세히").click()
+        self.assertEqual(page.locator("#m .m-chips [aria-selected='true']").inner_text(), "주식시장 신용")
+        self.assertEqual(heads.all_inner_texts(), ["주식시장 신용", "공매도·대차"])
+        for chip, want in (("외국인", ["외국인 순매수·순매도"]), ("심리", ["투자 심리"]), ("지수", ["지수"])):
+            chips.filter(has_text=chip).click()
+            self.assertEqual(heads.all_inner_texts(), want)
+        page.locator("#mTabs button", has_text="관심").click()
+        self.assertNotIn("묶음으로 넣기", page.locator("#m").inner_text())
+        self.assertTrue(page.locator("#m .m-settings").is_visible())
+        for lang in ("en", "zh"):
+            for width in (320, 390):
+                with self.subTest(lang=lang, width=width):
+                    page.set_viewport_size({"width": width, "height": 844})
+                    page.goto(SITE + f"?view=terminal&lang={lang}")
+                    page.locator("#m .m-card").first.wait_for()
+                    page.evaluate("mChip.market = 'all'; mGo('market')")
+                    self.assertNotRegex(page.locator("#m").inner_text(), "[가-힣]")
+                    self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+                    if width == 390:  # 다섯 칩이 밀지 않아도 다 보인다
+                        self.assertLessEqual(page.locator("#m .m-chips").evaluate("e => e.scrollWidth - e.clientWidth"), 0)
+        self.assertIn("平时 4.4%", page.locator("#m").inner_text())
+
+    def test_phone_today_tab_shows_etf_sectors_as_even_colour_tiles(self):
+        """오늘 탭의 ETF 섹터: 같은 크기의 칸을 받은 순서(많이 오른 것부터)로, 색이 등락이고 누르면 그 섹터의 ETF 목록."""
+        self.data = self.phone_data()
+        page = self.page
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(SITE + "?view=terminal&lang=ko")
+        tiles = page.locator(".m-sectors a")
+        tiles.first.wait_for()
+        self.assertEqual([t.split("\n") for t in tiles.all_inner_texts()],
+                         [["2차전지", "+3.57%"], ["바이오·헬스", "+2.74%"], ["친환경에너지", "0.00%"], ["금융", "-0.68%"], ["반도체", "-2.90%"]])
+        self.assertEqual(tiles.evaluate_all("a => a.map(e => e.getAttribute('href'))"), [f"etf.html#{x}" for x in ("battery", "bio", "green", "fin", "semi")])
+        self.assertEqual(len(set(map(tuple, tiles.evaluate_all("a => a.map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })")))), 1)
+        red, green = (tiles.nth(i).evaluate("e => getComputedStyle(e).backgroundColor") for i in (4, 0))
+        self.assertNotEqual(red, green)
+        self.assertNotIn(tiles.nth(2).evaluate("e => getComputedStyle(e).backgroundColor"), (red, green))  # 그대로인 섹터는 색이 없다
+        order = page.locator("#m .m-card h2").all_inner_texts()
+        self.assertEqual(order.index("투자 심리") - order.index("ETF 섹터"), 1)
+        self.assertNotIn("같이 보면 좋은 지표", page.locator("#m").inner_text())
+        for lang in ("en", "zh"):
+            page.goto(SITE + f"?view=terminal&lang={lang}")
+            tiles.first.wait_for()
+            self.assertNotRegex(page.locator("#m .m-card", has=tiles).inner_text(), "[가-힣]")
+            self.assertEqual(tiles.evaluate_all("a => a.filter(e => e.scrollWidth > e.clientWidth || e.querySelector('b').scrollWidth > e.querySelector('b').clientWidth).map(e => e.textContent)"), [])
+        page.evaluate("render({...DATA, etf: {up: [], down: []}})")  # 섹터를 아직 못 받았으면 빈 칸을 두지 않는다
+        self.assertEqual(tiles.count(), 0)
+        self.assertNotIn("ETF 板块", page.locator("#m .m-card h2").all_inner_texts())
 
     def test_phone_header_keeps_every_button_inside_the_margin(self):
         """맨 위 줄: 휴대폰 폭·세 언어 모두 공유 버튼까지 오른쪽 여백 안에 있다. 자리가 모자라면 글자가 반쯤 잘리지 않고 '소개'부터 통째로 가려진다.
@@ -4044,7 +4131,7 @@ class WebLanguageTest(unittest.TestCase):
         self.assertNotRegex(text, "[가-힣]")
         self.assertEqual(panel.get_by_role("link", name="Article").get_attribute("title"), "Korean-language article")
         page.set_viewport_size({"width": 390, "height": 800})
-        page.evaluate("mGo('market')")
+        page.evaluate("mChip.market = 'idx'; mGo('market')")
         card = page.locator(".m-tg")
         card.wait_for()
         self.assertIn("Morgan Stanley", card.inner_text())
@@ -4756,6 +4843,13 @@ class WebLanguageTest(unittest.TestCase):
                          "https://www.coinbase.com/advanced-trade/spot/BTC-USD")
         self.assertIn("+1.03%", page.locator("#tickers").inner_text())
 
+    def open_phone_rates(self):
+        """휴대폰에서 금리 표까지: 시장 탭 → 전체 터미널 보기 → 생활."""
+        self.page.evaluate("mGo('market')")
+        self.page.get_by_role("button", name="전체 터미널 보기").click()
+        self.page.locator(".tabbar").get_by_role("link", name="생활").click()
+        self.page.locator("#ratesTbl").wait_for()
+
     def test_new_macro_indicators_render_on_desktop_and_mobile(self):
         self.data = {**DATA, "life": {
             "usd_broad": {"name": "미 연준 광의 달러지수", "key": "usd_broad", "value": 121.2,
@@ -4780,11 +4874,9 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("-0.250%p", page.locator("#watchTbl").inner_text())
         self.assertIn("-0.250%p", page.locator("#ratesTbl").inner_text())
         page.set_viewport_size({"width": 360, "height": 800})
-        page.evaluate("mGo('market')")
-        page.get_by_role("tab", name="환율·금리").click()
-        self.assertIn("미 연준 광의 달러지수", page.locator("#m").inner_text())
-        page.get_by_role("tab", name="생활").click()
-        self.assertIn("미 국채 장단기 금리차", page.locator("#m").inner_text())
+        self.assertIn("미 연준 광의 달러지수", page.locator("#m .m-pills").inner_text())
+        self.open_phone_rates()
+        self.assertIn("미 국채 장단기 금리차", page.locator("#ratesTbl").inner_text())
 
     def test_treasury_spread_renders_without_fed_policy_data(self):
         self.data = {**DATA, "life": {"us_rates": {"policy": None, "items": [
@@ -4797,9 +4889,8 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("-0.250%p", page.locator("#ratesTbl").inner_text())
         self.assertFalse(page.locator("#ratesBig").is_visible())
         page.set_viewport_size({"width": 360, "height": 800})
-        page.evaluate("mGo('market')")
-        page.get_by_role("tab", name="생활").click()
-        self.assertIn("미 국채 장단기 금리차", page.locator("#m").inner_text())
+        self.open_phone_rates()
+        self.assertIn("미 국채 장단기 금리차", page.locator("#ratesTbl").inner_text())
 
     def test_offline_switch_with_storage_blocked(self):
         self.offline = True

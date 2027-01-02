@@ -54,6 +54,8 @@ SECTORS = [
     ("kr", "국내 지수", r"200|코스피|코스닥|KRX300|TOP10|Top5|MSCI Korea|밸류업|그룹|지주|우량주|성장주|가치주|핵심기업|경기방어"),
 ]
 _SECTOR_RE = [(sid, name, re.compile(p)) for sid, name, p in SECTORS]
+# 업종이 아닌 묶음(지수·나라·채권·금·배당). 휴대폰 첫 화면의 업종 칸에서만 뺀다
+BROAD = {"gold", "bond", "dividend", "china", "japan", "emerging", "us", "global", "kr"}
 
 
 def classify(name: str) -> tuple[str, str] | None:
@@ -130,7 +132,8 @@ MIN_MOVE = 0.3  # 이보다 덜 움직인 섹터는 첫 화면 '오른·내린'�
 
 
 def summary(rows: list[dict], n: int = 3) -> dict:
-    """첫 화면용: 오늘 가장 많이 오른 섹터 n개, 가장 많이 내린 섹터 n개(2개 이상 ETF가 있는 섹터만)."""
+    """첫 화면용: 오늘 가장 많이 오른 섹터 n개, 가장 많이 내린 섹터 n개(2개 이상 ETF가 있는 섹터만).
+    industries = 업종만 모두, 많이 오른 순서(휴대폰 대시보드의 색칠한 칸)."""
     gs = [g for g in group(rows) if g["count"] >= 2]
     gs.sort(key=lambda g: -g["today"])
 
@@ -140,7 +143,8 @@ def summary(rows: list[dict], n: int = 3) -> dict:
                 "lead": {"code": lead["code"], "name": lead["name"], "today": lead["today"]}}
 
     return {"up": [pick(g) for g in gs if g["today"] >= MIN_MOVE][:n],
-            "down": [pick(g) for g in reversed(gs) if g["today"] <= -MIN_MOVE][:n]}
+            "down": [pick(g) for g in reversed(gs) if g["today"] <= -MIN_MOVE][:n],
+            "industries": [{k: g[k] for k in ("id", "name", "today")} for g in gs if g["id"] not in BROAD]}
 
 
 # ---------------------------------------------------------------- 일별 가격 → 1개월 수익률·변동성

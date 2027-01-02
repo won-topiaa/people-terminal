@@ -70,6 +70,14 @@ function hm(iso) {
 const kstStamp = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit",
   day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const enMonth = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", year: "numeric" });
+// 외국인 수급 표에서 기준일의 줄만. 거래가 멈춘 종목은 예전 날짜의 순매수가 남아 있어 오늘 상위로 섞이면 안 된다
+const sameDayRows = (f) => (f?.rows || []).filter((r) => !r.date || r.date === f.date);
+// 몇 분 전·몇 시간 전. nowIso는 서버 시각(없으면 이 기기 시각)
+function ago(iso, nowIso) {
+  if (!iso) return "";
+  const m = Math.max(0, Math.round(((nowIso ? Date.parse(nowIso) : Date.now()) - Date.parse(iso)) / 60000));
+  return m < 60 ? t(`${m}분 전`, `${m}m ago`) : t(`${Math.floor(m / 60)}시간 전`, `${Math.floor(m / 60)}h ago`);
+}
 function stampText(raw) {
   if (!raw || typeof raw !== "string") return "";
   const value = raw.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");

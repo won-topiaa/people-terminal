@@ -283,7 +283,7 @@ def snapshot(data: dict | None, language: str = "ko") -> dict:
         "themes": [{**named(t, ("today", "w1", "m1")), "etf": named(t.get("etf") or {}, ("today", "m1")),
                     "stocks": [named(s, ("code", "change_pct", "m1")) for s in t.get("stocks", [])[:4]]}
                    for t in data.get("themes", []) if isinstance(t, dict)],
-        "etf_moves": data.get("etf"),
+        "etf_moves": _pick(data.get("etf"), ("up", "down")),
         "calendar": [{**_pick(e, ("date", "time_kst", "country", "kind")), "title": _text(e, "title", en)}
                      for e in data.get("schedule", [])[:12] if isinstance(e, dict)],
         "korea_rates": {"base": rates.get("base"), "next_mpc": rates.get("next_mpc"),

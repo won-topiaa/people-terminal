@@ -362,7 +362,7 @@ def _spark(history_newest_first: list, current: float | None, current_day: str, 
 
 
 def _spark_days(history_newest_first: list, current: float | None, current_day: str) -> tuple[list[float], list[str]]:
-    """(값, 날짜). 날짜는 화면이 두 지표를 날짜끼리 맞춰 '같이 움직인 날'을 셀 때 쓴다(같이 보기 묶음)."""
+    """(값, 날짜). 날짜는 매크로 노트가 발표 앞뒤의 값을 찾을 때 쓴다(macro_note)."""
     pts = _series(history_newest_first, current, current_day)
     return [v for _, v in pts], [d for d, _ in pts]
 

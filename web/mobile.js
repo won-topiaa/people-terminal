@@ -1,6 +1,7 @@
 "use strict";
 // 휴대폰(폭 640px 이하) 전용 화면. 출퇴근길·짧은 틈에 1분 안에 읽을 것만 보여 준다.
-//   오늘 = 브리핑(시장 온도·3줄) · 핵심 지수 4개 · 환율·금리 칩 · 심리 3개 · 관심(종목·지표) · 꼭 볼 이슈 3개 · 다음 일정
+//   오늘 = 브리핑(시장 온도·3줄) · 핵심 지수 4개 · 환율·금리 칩 · ETF 섹터(업종 칸) · 심리 3개 · 관심(종목·지표) · 꼭 볼 이슈 3개 · 다음 일정
+//   시장 = 지수 · 주식시장 신용 · 외국인 · 심리만. '전체'는 칸마다 핵심만 짧게
 //   관심 · 시장 · 뉴스 탭은 떠 있는 알약 메뉴로. 전부 보고 싶으면 '전체 터미널 보기'(지금의 전체 판).
 // 디자인은 designbookmark.com을 참고: 무채색 바탕, 큰 둥근 카드, 알약 칩, 화면 아래 떠 있는 알약 메뉴.
 // app.js의 DATA · LIVE · WATCH · watchQuotes · addWatch · removeWatch · TEMP_TONE · md · mon · pp · when · calEvents · earnTag 를 같이 쓴다.
@@ -21,6 +22,8 @@ const mBand = (label) => h("span", { class: `m-band ${TEMP_TONE[label] || "flat"
 const mHead = (title, more, ai) => h("div", { class: "m-h" }, h("h2", null, t(title), ai ? mAi() : null), more || null);
 const mAi = (text = "AI") => h("span", { class: "m-ai", title: t("생성형 AI가 쓴 글", "AI-generated content"), text: t(text) });
 const mMore = (label, tab) => h("button", { type: "button", class: "m-more", onclick: () => mGo(tab) }, t(label), icon("chevR"));
+// 시장 탭의 그 칩으로
+const mToMarket = (chip, label = "자세히") => h("button", { type: "button", class: "m-more", onclick: () => { mChip.market = chip; mGo("market"); } }, t(label), icon("chevR"));
 // chg가 null이면 값이 등락 칸까지 쓴다(미국 기준금리 '3.75~4.00%'처럼 긴 값이 이름을 가리지 않게)
 // at = 기준일(app.js rowAsOf 규칙으로 '지연'까지). fav 키에 PC 표와 같은 행이 있으면 data-row(노트 링크·#row-…가 찾는다)
 function mRow(name, sub, value, chg, url, fav, at, asOfOpts) {
@@ -37,32 +40,6 @@ function mRow(name, sub, value, chg, url, fav, at, asOfOpts) {
     "aria-label": t(`${label} 관심${on ? "에서 빼기" : "에 넣기"}`, on ? `Remove ${label} from watchlist` : `Add ${label} to watchlist`), onclick: () => toggleInd(fav) }, icon("star")));
 }
 const mWatchRow = (w) => { const v = watchView(w); return mRow(v.name, v.sub, v.value, v.chg ? h("span", { class: `m-chg ${v.tone}`, text: v.chg }) : null, v.url, null, v.at); };
-// ---------- 같이 보기 묶음(app.js BUNDLES). 카드 하나 = 이름 · 지표 2~3개 · 왜 같이 보나 · 지난 30일 기록 · 관심에 넣기
-let mBMsg = null, mBTimer = null;  // 묶음 넣기 결과 한 줄 {at: 어느 버튼, text}
-function mSay(at, text) {
-  mBMsg = { at, text };
-  renderMobile(DATA);
-  clearTimeout(mBTimer);
-  // 3초 뒤 지운다. 입력 칸에 커서가 있으면 자동 다시 그리기를 건너뛰므로 글줄은 직접 뗀다
-  mBTimer = setTimeout(() => { mBMsg = null; document.querySelectorAll("#m [data-bmsg]").forEach((e) => e.remove()); renderMobile(DATA, true); }, 3000);
-}
-const mGoPair = () => { mChip.market = "pair"; mGo("market"); };
-function mBundle(b, d, title) {
-  const ms = b.ids.map((id) => bMember(id, d)).filter(Boolean), co = coMove(b, d);
-  const canAdd = b.ids.some((id) => IND_BY[id] && !isWatched(`ind:${id}`));
-  return h("article", { class: "m-card m-bundle" },
-    title ? mHead(title, h("button", { type: "button", class: "m-more", onclick: mGoPair }, t("전체"), icon("chevR"))) : null,
-    h("h3", { text: t(b.name) }),
-    h("div", { class: "m-bms" }, ms.map((m) => h("div", { class: "m-bm" }, h("small", { text: t(m.name) }),
-      h("b", { class: m.chg ? null : `m-chg ${m.tone}`, text: m.value }), m.chg ? h("span", { class: `m-chg ${m.tone}`, text: t(m.chg) }) : null, dataTime(m.at)))),
-    h("p", { class: "m-bwhy", text: t(b.why) }),
-    co ? h("p", { class: "m-bstat", text: co.text }) : null,
-    h("div", { class: "m-bact" },
-      mBMsg && mBMsg.at === b.id ? h("small", { role: "status", "data-bmsg": true, text: mBMsg.text })
-        : canAdd ? h("button", { type: "button", class: "m-more", onclick: () => mSay(b.id, addBundle(b)) }, icon("star"), t("관심에 묶음 넣기", "Add group to watchlist"))
-          : h("small", { text: t("관심에 모두 있습니다", "All on your watchlist") })));
-}
-
 function mChips(kind, items) {
   return h("div", { class: "m-chips", role: "tablist" }, items.map(([k, label]) => h("button", { type: "button", role: "tab",
     "aria-selected": String(mChip[kind] === k), onclick: () => { mChip[kind] = k; renderMobile(DATA); } }, t(label))));
@@ -86,8 +63,7 @@ function mOvernightCard(d, n) {
   let rows = [o.ewy, ...(o.adrs || [])].filter(Boolean);
   if (n) rows = [rows[0], ...rows.slice(1).sort((a, b) => Math.abs(b.change_pct || 0) - Math.abs(a.change_pct || 0)).slice(0, n - 1)];
   const lead = rows[0];
-  const more = n ? h("button", { type: "button", class: "m-more", onclick: () => { mChip.market = "foreign"; mGo("market"); } }, t("전체"), icon("chevR")) : null;
-  return h("article", { class: "m-card" }, mHead("밤사이 미국에서 본 한국", more),
+  return h("article", { class: "m-card" }, mHead("밤사이 미국에서 본 한국", n ? mToMarket("foreign", "전체") : null),
     h("small", { class: "m-sub", text: lead.status === "OPEN" ? t("미국 거래 중", "US market open") : t(`미국 ${md(lead.as_of)} 마감`, `US close ${md(lead.as_of)}`) }),
     h("div", { class: "m-list" }, rows.map((a) => mRow(a.ticker === "EWY" ? t("EWY · MSCI 한국 ETF", "EWY · MSCI Korea ETF") : nameOf(a), a.ticker === "EWY" ? "" : a.ticker,
       `$${fmt(a.price)}`, mChg(a.change_pct), a.url))),
@@ -95,35 +71,45 @@ function mOvernightCard(d, n) {
 }
 // 통화 고르기는 한 번만 만들어 다시 그릴 때마다 옮겨 붙인다(누른 버튼이 사라지지 않게)
 const M_CCY = ccyToggle();
-function mForeignCard(d) {
+// n개만(시장 '전체'): 통화 고르기 없이 위아래 n종목씩
+function mForeignCard(d, n) {
   const f = d.foreign;
   if (!f) return null;
-  const by = [...f.rows].sort((a, b) => b.net - a.net);
+  const by = sameDayRows(f).sort((a, b) => b.net - a.net);
   const row = (r) => mRow(nameOf(r), r.hold != null ? t(`외국인 보유 ${r.hold.toFixed(1)}%`, `foreign-owned ${r.hold.toFixed(1)}%`) : "", "", mChg(r.net, netText(r.net)), r.url);
-  return h("article", { class: "m-card" }, mHead("외국인 순매수·순매도"), dataTime(ymd8(f.date), "수급 기준"), M_CCY,
-    h("small", { class: "m-sub", text: t("순매수 상위", "Top foreign buying") }), h("div", { class: "m-list" }, by.filter((r) => r.net > 0).slice(0, 5).map(row)),
-    h("small", { class: "m-sub", text: t("순매도 상위", "Top foreign selling") }), h("div", { class: "m-list" }, by.reverse().filter((r) => r.net < 0).slice(0, 5).map(row)),
+  return h("article", { class: "m-card" }, mHead("외국인 순매수·순매도", n ? mToMarket("foreign") : null), dataTime(ymd8(f.date), "수급 기준"), n ? null : M_CCY,
+    h("small", { class: "m-sub", text: t("순매수 상위", "Top foreign buying") }), h("div", { class: "m-list" }, by.filter((r) => r.net > 0).slice(0, n || 5).map(row)),
+    h("small", { class: "m-sub", text: t("순매도 상위", "Top foreign selling") }), h("div", { class: "m-list" }, by.reverse().filter((r) => r.net < 0).slice(0, n || 5).map(row)),
     h("p", { class: "m-aicap", text: t("코스피 시가총액 상위 50종목", "Top 50 KOSPI stocks by market cap") }));
 }
 
-function mValueCard(d) {
-  const v = d.valuation;
-  const rows = [...v.rows].filter((r) => r.pbr != null).sort((a, b) => a.pbr - b.pbr).slice(0, 5);
-  const ret = v.rows.filter((r) => r.returns.length).sort((a, b) => b.returns[0].date.localeCompare(a.returns[0].date)).slice(0, 5);
-  const row = (r) => mRow(nameOf(r), `PER ${xTimes(r.per)} · ${t("배당", "yield")} ${r.div == null ? "-" : `${fmt(r.div, 2)}%`}`, `PBR ${xTimes(r.pbr)}`, null, stockUrl(r.code));
-  return h("article", { class: "m-card" }, mHead("밸류업·주주환원"),
-    h("p", { class: "m-aicap", text: t(`상위 50 PBR ${xTimes(v.pbr)} · PER ${xTimes(v.per)} · 배당 ${v.div == null ? "-" : `${fmt(v.div, 2)}%`} · PBR 1배 미만 ${v.below_book}종목`,
-      `Top-50 P/B ${xTimes(v.pbr)} · P/E ${xTimes(v.per)} · yield ${v.div == null ? "-" : `${fmt(v.div, 2)}%`} · ${v.below_book} below book`) }),
-    h("small", { class: "m-sub", text: t("PBR 낮은 순", "Lowest P/B") }), h("div", { class: "m-list" }, rows.map(row)),
-    ret.length ? h("small", { class: "m-sub", text: t("최근 주주환원 공시", "Recent shareholder-return filings") }) : null,
-    ret.length ? h("div", { class: "m-list" }, ret.map((r) => mRow(nameOf(r), r.returns.map((x) => `${enOr(x.kind_ko, x.kind_en)} ${md(ymd8(x.date))}`).join(" · "),
-      "", null, stockUrl(r.code)))) : null);
+// 시장 '전체'의 신용 카드: 네 줄만. 등락은 5거래일 전보다, 공매도는 평소(20거래일 평균)보다
+function mCreditCard(d) {
+  const { credit, deposit } = d.retail || {}, { trades, lending } = d.shorts || {}, short = trades?.KOSPI;
+  const week = (v) => mChg(v, v == null ? "-" : `${v > 0 ? "+" : ""}${fmt(v, 1)}%`);
+  const row = (name, x) => x && mRow(name, t("5거래일 전보다", "vs 5 sessions ago"), trillion(x.value), week(x.w1), null, null, x.date);
+  const rows = [row(t("신용거래융자 잔고", "Margin loan balance"), credit), row(t("투자자예탁금", "Investor deposits"), deposit),
+    short && mRow(t("코스피 공매도 비중", "KOSPI short selling share"), short.avg20 == null ? "" : t(`평소 ${fmt(short.avg20, 1)}%`, `usually ${fmt(short.avg20, 1)}%`),
+      `${fmt(short.share, 1)}%`, mChg(short.avg20 == null ? null : short.share - short.avg20, short.avg20 == null ? "-" : pp(short.share - short.avg20)), null, null, short.date),
+    row(t("대차잔고", "Stock lending balance"), lending)].filter(Boolean);
+  return rows.length ? h("article", { class: "m-card" }, mHead("주식시장 신용", mToMarket("credit")), h("div", { class: "m-list" }, rows)) : null;
 }
-function mExportsCard(d) {
-  const rel = d.exports.releases.slice(0, 3), top = rel[0], note = language !== "ko" ? top.summary_en : top.summary_ko;
-  return h("article", { class: "m-card" }, mHead(t("수출(관세청 잠정치)", "Exports (customs, preliminary)"), null, !!note && top.by === "ai"),
-    h("div", { class: "m-list" }, rel.map((e) => mRow(exportPeriod(e), t(`일평균 ${pct(e.daily_avg_yoy)}`, `per day ${pct(e.daily_avg_yoy)}`), usdBn(e.exports), mChg(e.exports_yoy), e.url))),
-    note ? h("p", { class: "m-aicap", text: note }) : null);
+// 투자 심리 세 칸(오늘 탭 · 시장 '전체')
+function mMoodCard(d) {
+  const { fear_greed: fg, semi: sm } = d.life || {};
+  const gauges = [fg && ["공포탐욕", "CNN", fg.cnn, fg.cnn.fg_date], fg && ["실질 공포탐욕", "나스닥 100", fg.rfg[1], fg.as_of], sm && ["반도체", "공포탐욕", sm, sm.as_of]].filter(Boolean);
+  return gauges.length ? h("article", { class: "m-card" }, mHead("투자 심리", mToMarket("mood")),
+    h("div", { class: "m-gauges" }, gauges.map(([a, s, x, at]) => h("div", { class: "m-g" },
+      h("span", { class: "m-gn", text: x.score }), mBand(x.band), h("small", null, h("b", { text: t(a) }), ` ${t(s)}`), dataTime(at))))) : null;
+}
+// ETF 섹터: 업종마다 같은 크기의 칸을 많이 오른 순서로. 칸 색이 하루 등락, 누르면 그 업종의 ETF(etf.html).
+// 지수·나라·채권·금처럼 업종이 아닌 묶음은 '전체'(etf.html)에만
+function mSectorCard(d) {
+  const rows = d.etf?.industries || [];
+  return rows.length ? h("article", { class: "m-card" }, mHead("ETF 섹터", h("a", { class: "m-more", href: "etf.html" }, t("전체"), icon("chevR"))),
+    h("p", { class: "m-sub" }, t("하루 등락", "1-day change"), " · ", dataTime(d.updated?.etf, "수집")),
+    h("div", { class: "m-sectors" }, rows.map((s) => h("a", { href: `etf.html#${s.id}`, style: `background:${heatColor(s.today)}` },
+      h("b", { text: t(s.name) }), h("span", { text: pct(s.today) }))))) : null;
 }
 
 // ---------------------------------------------------------------- 오늘
@@ -134,11 +120,11 @@ function mToday(d) {
   const idx = order.map((k) => d.indices.find((q) => q.key === k)).filter(Boolean);
   const usd = (L.fx || []).find((q) => q.key === "usdkrw");  // 달러를 못 받은 날엔 첫 줄이 엔이라 키로 찾는다
   const broadUsd = L.usd_broad;
-  const chips = [usd && { name: "달러", value: `${fmt(usd.value, 1)}${t("원", " KRW")}`, v: usd.change_pct, url: usd.url, at: usd.as_of },
-    broadUsd && { name: "미 연준 광의 달러지수", value: fmt(broadUsd.value, 1), v: broadUsd.change_pct, url: broadUsd.url, at: broadUsd.as_of },
-    ...macroOf(d).filter((q) => q.key !== "usdkrw").map((q) => ({ name: q.name, value: quoteValue(q), v: q.key === "us10y" ? q.change : q.change_pct,
+  const chips = [usd && { key: "usd", name: "달러", value: `${fmt(usd.value, 1)}${t("원", " KRW")}`, v: usd.change_pct, url: usd.url, at: usd.as_of },
+    broadUsd && { key: "usd_broad", name: "미 연준 광의 달러지수", value: fmt(broadUsd.value, 1), v: broadUsd.change_pct, url: broadUsd.url, at: broadUsd.as_of },
+    ...macroOf(d).filter((q) => q.key !== "usdkrw").map((q) => ({ key: q.key, name: q.name, value: quoteValue(q), v: q.key === "us10y" ? q.change : q.change_pct,
       text: q.key === "us10y" ? q.change_text : null, url: q.url, at: q.as_of }))].filter(Boolean);
-  const fg = L.fear_greed, sm = L.semi, us = d.us;
+  const us = d.us;
   const week = d.mode === "WEEKEND" ? ((d.week || {}).indices || []) : [];  // 주말엔 미국장 줄 대신 한 주 등락
   const out = [], change = briefChange(b), lines = briefLines(b);
 
@@ -166,16 +152,10 @@ function mToday(d) {
     spark(q.spark), dataTime(q.as_of)))));
   // 아침(간밤 미국장 뒤)·영어 화면: 밤사이 미국에서 거래된 한국(EWY·ADR)
   if (d.overnight && (d.mode === "MORNING" || language !== "ko")) out.push(mOvernightCard(d, 4));
-  if (chips.length) out.push(h("div", { class: "m-pills" }, chips.map((c) => link(c.url, { class: "m-pill" },
+  if (chips.length) out.push(h("div", { class: "m-pills" }, chips.map((c) => link(c.url, { class: "m-pill", "data-row": ROW_OF[c.key] },
     h("span", null, t(c.name), dataTime(c.at)), h("b", { text: c.value }), mChg(c.v, c.text)))));
 
-  const gauges = [fg && ["공포탐욕", "CNN", fg.cnn, fg.cnn.fg_date], fg && ["실질 공포탐욕", "나스닥 100", fg.rfg[1], fg.as_of], sm && ["반도체", "공포탐욕", sm, sm.as_of]].filter(Boolean);
-  if (gauges.length) out.push(h("article", { class: "m-card" }, mHead("투자 심리", mMore("자세히", "market")),
-    h("div", { class: "m-gauges" }, gauges.map(([a, s, x, at]) => h("div", { class: "m-g" },
-      h("span", { class: "m-gn", text: x.score }), mBand(x.band), h("small", null, h("b", { text: t(a) }), ` ${t(s)}`), dataTime(at))))));
-
-  const tb = todayBundle(d);  // 오늘 가장 크게 같이 움직인 묶음 하나(날마다 바뀐다)
-  if (tb) out.push(mBundle(tb, d, "같이 보면 좋은 지표"));
+  out.push(mSectorCard(d), mMoodCard(d));
 
   out.push(h("article", { class: "m-card" }, mHead("관심", mMore(WATCH.length ? "편집" : "추가", "watch")),
     WATCH.length ? h("div", { class: "m-list" }, WATCH.map(mWatchRow))
@@ -205,7 +185,7 @@ function mToday(d) {
   else if (near.length) out.push(evCard("다음 일정", near));
 
   out.push(fullTerminalButton());
-  return out;
+  return out.filter(Boolean);
 }
 
 // ---------------------------------------------------------------- 관심
@@ -220,12 +200,6 @@ function mWatch() {
     results,
     chips.length ? h("div", { class: "m-indchips" }, h("small", { text: t("자주 찾는 지표") }), h("div", null, chips)) : null,
     TOSS ? null : h("div", { id: "mIndicatorPopularity", class: "m-card indicator-popularity" }),
-    (() => {
-      const bs = BUNDLES.filter((b) => b.ids.some((id) => IND_BY[id] && !isWatched(`ind:${id}`)));
-      return bs.length ? h("div", { class: "m-indchips" }, h("small", { text: t("같이 보면 좋은 지표 묶음으로 넣기", "Add related indicators as a group") }),
-        h("div", null, bs.map((b) => h("button", { type: "button", class: "ind-chip", onclick: () => mSay("watch", addBundle(b)) }, `+ ${t(b.name)}`))),
-        mBMsg && mBMsg.at === "watch" ? h("small", { role: "status", "data-bmsg": true, text: mBMsg.text }) : null) : null;
-    })(),
     WATCH.length ? h("article", { class: "m-card" }, h("div", { class: "m-list" }, WATCH.map((w) => {
       const v = watchView(w);
       // 작은 그래프가 없는 지표(기준금리 등)는 그 칸을 이름이 쓴다('3.75~4.00%'처럼 긴 값에도 이름이 안 잘리게)
@@ -241,82 +215,32 @@ function mWatch() {
 
 // ---------------------------------------------------------------- 시장
 
+// 휴대폰에선 네 가지만(2027-01-03 사용자: 정보가 너무 많다). '전체'는 칸마다 핵심만 짧게, 칩이나 '자세히'를 누르면 그 칸을 모두.
+// 환율·금리 표, 밸류업, 테마, 생활 경제, 수출은 전체 터미널에서 본다
 function mMarket(d) {
-  const L = d.life || {}, c = mChip.market, show = (k) => c === "all" || c === k, out = [];
-  out.push(mChips("market", [["all", "전체"], ["idx", "지수"], ["credit", "주식시장 신용"], ["foreign", "외국인"], ["value", "밸류업"], ["fx", "환율·금리"], ["mood", "심리"], ["pair", "같이 보기"], ["sector", "섹터"], ["life", "생활"]]));
-  if (c === "pair") {
-    out.push(h("p", { class: "m-aicap", text: t("따로 보면 헷갈리고, 같이 보면 이해가 쉬운 지표들입니다. 지난 기록일 뿐 앞일을 알려 주진 않습니다.", "Read these indicators together for context. Historical relationships do not predict future moves.") }),
-      ...BUNDLES.map((b) => mBundle(b, d)));
-    out.push(fullTerminalButton());
-    return out;
-  }
-  if (c === "all") out.push(h("button", { type: "button", class: "m-card m-bnav", onclick: mGoPair },
-    h("span", null, h("b", { text: t("같이 보면 좋은 지표") }), h("small", { text: `${BUNDLES.slice(0, 3).map((b) => t(b.name)).join(" · ")} ${t(`외 ${BUNDLES.length - 3}개`, `and ${BUNDLES.length - 3} more`)}` })), icon("chevR")));
-  if (show("idx")) out.push(h("article", { class: "m-card" }, mHead("지수"),
+  const c = mChip.market, all = c === "all";
+  const out = [mChips("market", [["all", "전체"], ["idx", "지수"], ["credit", "주식시장 신용"], ["foreign", "외국인"], ["mood", "심리"]])];
+  if (all || c === "idx") out.push(h("article", { class: "m-card" }, mHead("지수"),
     h("div", { class: "m-list" }, d.indices.map((q) => mRow(q.name, q.key === ".VIX" ? "공포지수" : "", fmt(q.value), mChg(q.change_pct), q.url, q.key, q.as_of,
       rowAsOf(d, q.key.startsWith(".") ? "us" : "kr", { close: q.status !== "OPEN" }))))));
-  const kospiTgt = show("idx") && kospiTargetNodes(d);
+  if (all) out.push(mCreditCard(d), mForeignCard(d, 3), mMoodCard(d));
+  const kospiTgt = c === "idx" && kospiTargetNodes(d);
   if (kospiTgt) out.push(h("article", { class: "m-card" }, mHead("코스피 전망"), h("div", { class: "tg m-tg" }, ...kospiTgt)));
-  if (show("foreign")) out.push(...[mUsdCard(d), mOvernightCard(d), mForeignCard(d)].filter(Boolean),
+  if (c === "credit") out.push(h("article", { class: "m-card" }, mHead("주식시장 신용"), h("div", { class: "market-credit" }, ...marketCreditContent(d.retail))),
+    d.shorts && h("article", { class: "m-card" }, mHead("공매도·대차"), h("div", { class: "market-credit" }, ...shortsContent(d.shorts).filter(Boolean))));
+  if (c === "foreign") out.push(mUsdCard(d), mOvernightCard(d), mForeignCard(d),
     h("div", { class: "m-pills" }, link("guide.html", { class: "m-pill" }, h("b", { text: t("한국 시장 101") })), link("groups.html", { class: "m-pill" }, h("b", { text: t("그룹 지도") }))));
-  if (show("value") && d.valuation) out.push(mValueCard(d));
-  if (show("fx")) out.push(h("article", { class: "m-card" }, mHead("환율 · 금리 · 유가 · 코인"),
-    h("div", { class: "m-list" },
-      ...(L.fx || []).map((q) => mRow(q.name, "원", fmt(q.value, q.value < 300 ? 2 : 1), mChg(q.change_pct), q.url, q.key === "usdkrw" ? "usd" : q.key, q.as_of, rowAsOf(d, "daily"))),
-      L.usd_broad ? mRow(L.usd_broad.name, "", fmt(L.usd_broad.value, 1), mChg(L.usd_broad.change_pct), L.usd_broad.url, "usd_broad", L.usd_broad.as_of, rowAsOf(d, "weekly")) : null,
-      ...macroOf(d).filter((q) => q.key !== "usdkrw").map((q) => mRow(q.name, "", quoteValue(q),
-        mChg(q.key === "us10y" ? q.change : q.change_pct, q.key === "us10y" ? q.change_text : null), q.url, q.key, q.as_of, rowAsOf(d, "daily"))))));
-  if (show("mood")) {
-    const fg = L.fear_greed, sm = L.semi, rows = [];
+  if (c === "mood") {
+    const { fear_greed: fg, semi: sm } = d.life || {}, temp = d.briefing?.temperature || {}, rows = [];
     if (fg) rows.push(mRow("공포탐욕지수", "CNN", String(fg.cnn.score), mBand(fg.cnn.band), null, "fg_cnn", fg.cnn.fg_date),
       ...fg.rfg.map((x, k) => mRow("실질 공포탐욕", x.name, String(x.score), mBand(x.band), null, k ? "fg_ndx" : "fg_spx", fg.as_of)));
     if (sm) rows.push(mRow("반도체 공포탐욕", "합계", String(sm.score), mBand(sm.band), null, "semi", sm.as_of),
       ...sm.markets.map((m) => mRow("반도체 공포탐욕", m.key === "US" ? "미국" : "국내", String(m.score), mBand(m.band), null, m.key === "US" ? "semi_us" : "semi_kr", m.date)));
-    const t = (d.briefing || {}).temperature || {};
-    rows.push(mRow("시장 온도", "이 터미널", t.score == null ? pendingText() : String(t.score), mBand(d.briefing.label), null, "temp", d.briefing.at));
+    rows.push(mRow("시장 온도", "이 터미널", temp.score == null ? pendingText() : String(temp.score), mBand(d.briefing.label), null, "temp", d.briefing.at));
     out.push(h("article", { class: "m-card" }, mHead("투자 심리"), h("div", { class: "m-list" }, rows)));
   }
-  if (show("credit") && (d.retail || c === "credit")) out.push(h("article", { class: "m-card" }, mHead("주식시장 신용"),
-    h("div", { class: "market-credit" }, ...marketCreditContent(d.retail))));
-  if (show("credit") && d.shorts) out.push(h("article", { class: "m-card" }, mHead("공매도·대차"),
-    h("div", { class: "market-credit" }, ...shortsContent(d.shorts).filter(Boolean))));
-  if (show("sector") && (d.themes || []).length) {
-    out.push(h("article", { class: "m-card" }, mHead("테마 지도"),
-      h("div", { class: "m-list" }, [...d.themes].sort((a, b) => (b.today ?? -99) - (a.today ?? -99)).map((th) => {
-        const top = [...th.stocks].filter((s) => s.change_pct != null).sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct))[0];
-        return mRow(enOr(th.name, th.name_en), top ? `${nameOf(top)} ${pct(top.change_pct)} · ${t("1주", "1W")} ${pct(th.w1)}` : "",
-          "", mChg(th.today), top ? stockUrl(top.code) : null);
-      }))));
-  }
-  if (show("sector")) {
-    const e = d.etf || {};
-    out.push(h("article", { class: "m-card" }, mHead("ETF 섹터", h("a", { class: "m-more", href: "etf.html" }, t("전체"), icon("chevR"))),
-      dataTime(d.updated?.etf, "수집"),
-      h("div", { class: "m-list" },
-        ...(e.up || []).map((s) => mRow(s.name, nameOf(s.lead), "", mChg(s.today), `etf.html#${s.id}`)),
-        ...(e.down || []).map((s) => mRow(s.name, nameOf(s.lead), "", mChg(s.today), `etf.html#${s.id}`)))));
-  }
-  if (show("life")) {
-    const rows = [];
-    if (L.rates) {
-      const r = L.rates;
-      rows.push(mRow("기준금리", r.next_mpc ? `${t("다음 금통위", "Next BOK meeting")} ${md(r.next_mpc.date)}` : "", `${r.base.value.toFixed(2)}%`, null, null, "base", r.base.as_of, rowAsOf(d, "daily")));
-    }
-    // 미국은 한국 바로 아래에(나란히 견주게)
-    const u = L.us_rates;
-    if (u?.policy) rows.push(mRow("미국 기준금리", u.next_fomc ? `${t("다음 FOMC", "Next FOMC")} ${md(u.next_fomc.date)}` : "", fedRange(u.policy), null, null, "fed", u.policy.as_of, rowAsOf(d, "daily")));
-    const spread = u?.items.find((x) => x.key === "us10y2y");
-    if (spread) rows.push(mRow(spread.name, "", `${spread.value.toFixed(3)}%p`, mChg(spread.change, pp(spread.change, 3)), null, "us10y2y", spread.as_of, rowAsOf(d, "us")));
-    if (L.rates) L.rates.items.filter((x) => ["deposit", "mortgage"].includes(x.key)).forEach((x) => rows.push(mRow(x.name, "", `${x.value.toFixed(2)}%`, mChg(x.change, pp(x.change)), null, x.key, x.as_of, rowAsOf(d, "monthly"))));
-    const cpiRow = (P, name, fav) => mRow(name, "1년 전보다", `${P.cpi.value.toFixed(1)}%`, mChg(P.cpi.change, pp(P.cpi.change, 1)), null, fav, P.cpi.as_of);
-    if (L.prices) rows.push(cpiRow(L.prices, "소비자물가", "cpi"));
-    if (L.us_prices) rows.push(cpiRow(L.us_prices, "미국 소비자물가", "us_cpi"));
-    if (L.house && !TOSS) rows.push(mRow("서울 아파트 공포탐욕", "", String(Math.round(L.house.seoul.score)), mBand(L.house.seoul.band), L.house.url, "apt", L.house.month));
-    out.push(h("article", { class: "m-card" }, mHead("생활 경제"), h("div", { class: "m-list" }, rows)));
-    if (d.exports) out.push(mExportsCard(d));
-  }
   out.push(fullTerminalButton());
-  return out;
+  return out.filter(Boolean);
 }
 
 // ---------------------------------------------------------------- 뉴스
@@ -444,7 +368,8 @@ function renderMobile(d, auto = false) {
       mTab === "news" && d && newsAi(d) ? mAi() : null));
   const body = !d ? [h("p", { class: "m-empty", text: t(LOAD_MSG || "데이터를 모으는 중입니다.") })]
     : mTab === "watch" ? mWatch() : mTab === "market" ? mMarket(d) : mTab === "news" ? mNews(d) : mToday(d);
-  root.replaceChildren(...[title, h("div", { class: "m-settings" },
+  // 시장 탭은 칩 다섯 개만 보이게 다른 화면으로 가는 단추 줄을 뺀다(오늘·관심·뉴스 탭에는 있다)
+  root.replaceChildren(...[title, mTab === "market" ? null : h("div", { class: "m-settings" },
       h("nav", { class: "m-pages", "aria-label": t("페이지", "Pages") },
         TOSS ? null : h("a", { class: "m-page", href: "investors.html", text: t("투자자") }),
         TOSS ? null : h("a", { class: "m-page", href: "research.html", text: t("리서치") }),

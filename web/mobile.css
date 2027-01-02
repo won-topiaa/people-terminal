@@ -106,11 +106,22 @@
 .m-pill span { color: var(--m-sub); }
 .m-pill b { font: 600 13px var(--mono); letter-spacing: -0.02em; }
 
+/* ETF 섹터: 업종마다 같은 크기의 칸. 글씨는 밝은 화면에선 검게, 어두운 화면에선 희게(칸 색이 진해도 또렷하게) */
+.m-sectors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 6px; }
+#m .m-sectors a { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; gap: 1px; min-height: 48px; padding: 6px 8px; border-radius: 10px; color: light-dark(#111, #fff); }
+.m-sectors b { font-size: 12.5px; line-height: 1.25; letter-spacing: -0.02em; overflow-wrap: break-word; hyphens: auto; }
+html[lang="en"] .m-sectors b { font-size: 11.5px; }
+@media (max-width: 374px) { html[lang="en"] #m .m-sectors a { padding-inline: 5px; } html[lang="en"] .m-sectors b { font-size: 11px; } }
+.m-sectors span { font: 600 14px/1.3 var(--mono); letter-spacing: -0.03em; }
+#m p.m-sub { margin: 0 0 8px; font-weight: 500; }
+.m-sub .data-time { display: inline; font-size: inherit; }
+
 /* 심리 */
 .m-gauges { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .m-g { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px; border-radius: 16px; background: var(--m-card2); }
 .m-gn { font: 600 28px/1 var(--mono); letter-spacing: -0.05em; }
 .m-g .m-band { font-size: 11.5px; padding: 1px 8px; }
+.m-g .data-time { word-break: keep-all; }
 .m-g small { color: var(--m-sub); font-size: 11.5px; line-height: 1.3; }
 .m-g small b { display: block; color: var(--m-ink); font-size: 12px; }
 
@@ -169,9 +180,11 @@
 .m-del .ic { width: 14px; height: 14px; }
 
 /* 시장·뉴스 탭: 알약 칩 */
-.m-chips { display: flex; gap: 8px; margin: 0 -16px 2px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+.m-chips { display: flex; gap: 4px; margin: 0 -16px 2px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
 .m-chips::-webkit-scrollbar { display: none; }
-.m-chips button { flex: none; height: 36px; padding: 0 16px; border: 0; border-radius: 999px; background: none; color: var(--m-sub) !important; font-size: 14px; font-weight: 500; cursor: pointer; }
+.m-chips button { flex: 1 0 auto; height: 36px; padding: 0 11px; border: 0; border-radius: 999px; background: none; color: var(--m-sub) !important; font-size: 14px; font-weight: 500; cursor: pointer; }
+html[lang="en"] .m-chips { gap: 2px; }  /* 영어 이름은 길다: 시장 탭의 다섯 칩이 375px부터 다 보이게 */
+html[lang="en"] .m-chips button { padding: 0 6px; font-size: 13px; }
 .m-chips button[aria-selected="true"] { background: var(--press); color: var(--m-ink) !important; font-weight: 600; }
 .m-story { display: flex; flex-direction: column; gap: 6px; }
 .m-story b { font-size: 16px; font-weight: 700; line-height: 1.45; letter-spacing: -0.015em; }
@@ -195,22 +208,6 @@
 
 /* 투자 권유 아님 안내(모든 탭 맨 아래) */
 .m-note { margin: 18px 4px 0; font-size: 11.5px; line-height: 1.5; color: var(--m-sub); text-align: center; }
-/* 같이 보기 묶음 */
-.m-bundle h3 { margin: 0 0 10px; font-size: 16px; font-weight: 800; }
-.m-bms { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; }
-.m-bm { display: grid; gap: 2px; padding: 10px 12px; border-radius: 14px; background: var(--m-card2); }
-.m-bm small { color: var(--m-sub); font-size: 12px; font-weight: 600; }
-.m-bm b { font: 600 14.5px var(--mono); letter-spacing: -0.03em; word-spacing: -0.22em; }
-.m-bm .m-chg { font-size: 12.5px; }
-.m-bwhy { margin: 10px 2px 0; font-size: 14px; line-height: 1.5; }
-.m-bstat { margin: 6px 2px 0; color: var(--m-sub); font-size: 12.5px; line-height: 1.45; }
-.m-bact { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.m-bact .m-more { padding: 6px 12px; }
-.m-bact .m-more .ic { width: 14px; height: 14px; margin-right: 2px; }
-.m-bact small, .m-indchips small[role="status"] { color: var(--m-sub); font-size: 12.5px; }
-#m .m-bnav { display: flex; align-items: center; justify-content: space-between; width: 100%; border: 0; text-align: left; cursor: pointer; }
-.m-bnav span { display: grid; gap: 2px; }
-.m-bnav small { color: var(--m-sub); font-size: 12.5px; }
 .m-site { font-weight: 600; }
 /* 누적 방문자 · 문의하기(모든 탭 맨 아래). 글자 16px: 아이폰이 입력 칸을 누를 때 화면을 확대하지 않게 */
 .m-foot { margin: 8px 4px 0; font-size: 12px; line-height: 1.5; color: var(--m-sub); text-align: center; }
