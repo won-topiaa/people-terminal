@@ -152,6 +152,21 @@
     <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/politics.html?lang=ko"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/politics.html"/>
   </url>
+  <url><loc>https://workersterminal.com/patterns.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/patterns.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/patterns.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/patterns.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/patterns.html?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/patterns.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/patterns.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/patterns.html"/>
+  </url>
+  <url><loc>https://workersterminal.com/patterns.html?lang=ko</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/patterns.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/patterns.html?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workersterminal.com/patterns.html"/>
+  </url>
   <url><loc>https://workersterminal.com/onchain.html</loc>
     <xhtml:link rel="alternate" hreflang="en" href="https://workersterminal.com/onchain.html?lang=en"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://workersterminal.com/onchain.html?lang=ko"/>

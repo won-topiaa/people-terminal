@@ -1349,15 +1349,21 @@ html.landing-on.workspace .landing { bottom: var(--ws-bottom, 0px); }
   .ws-links a[aria-current]::after { inset: auto 4px 0; }
 }
 @media (min-width: 1200px) and (max-width: 1399px) { .ws-bar:has(.ask-launch) .ws-brand span { display: none; } }
+@media (min-width: 1100px) and (max-width: 1479px) {  /* 영어는 탭 이름이 길다: 탭 8개와 검색창(안내 글자까지)이 한 줄에 들어가게 탭 사이를 좁힌다 */
+  html[lang="en"] .ws-links a { padding: 0 4px; }
+  html[lang="en"] .ws-links a[aria-current]::after { inset: auto 4px 0; }
+}
+@media (min-width: 1200px) and (max-width: 1279px) { html[lang="en"] .ws-brand span { display: none; } }  /* AI 버튼이 없을 때도 위와 같은 까닭으로 */
 @media (max-width: 959px) {
   :root.workspace { --top-h: 54px; --ws-bottom: calc(56px + env(safe-area-inset-bottom)); }
   .workspace body { padding-bottom: var(--ws-bottom); }
-  .ws-links { position: fixed; inset: auto 0 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0;
+  /* 아래 막대: 칸은 같은 너비로 나누되, 이름이 긴 칸(영어 Dashboard · Community)은 제 글자만큼은 차지한다(좁은 휴대폰에서 글자가 칸 밖으로 나가지 않게) */
+  .ws-links { position: fixed; inset: auto 0 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(min-content, 1fr); gap: 0;
     padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); border-top: 1px solid var(--line); background: var(--surface); }
-  .ws-links a { display: flex; flex-direction: column; justify-content: center; gap: 2px; height: 55px; padding: 0; font: 600 clamp(9px, 2.6vw, 12px) var(--font); }
+  .ws-links a { display: flex; flex-direction: column; justify-content: center; gap: 2px; height: 55px; padding: 0 2px; font: 600 clamp(9px, 2.6vw, 12px) var(--font); }
   .ws-links a[data-view="watchlist"] { display: none; }
   .ws-links .ic { display: block; width: 19px; height: 19px; }
-  .ws-links a span { white-space: normal; text-align: center; line-height: 1.1; }
+  .ws-links a span { white-space: normal; word-break: keep-all; text-align: center; line-height: 1.1; }
   .ws-links a[aria-current] { color: var(--ws-key); background: none; }
   .ws-links a[aria-current]::after { inset: 0 18% auto; }
   .ws-nav .icon-btn { height: 42px; }
@@ -1394,6 +1400,7 @@ html.landing-on.workspace .landing { bottom: var(--ws-bottom, 0px); }
 }
 @media (max-width: 374px) { .ws-brand span { display: none; } }
 @media (max-width: 359px) { .ws-links a { letter-spacing: -.03em; } }
+@media (max-width: 309px) { .ws-links { grid-auto-columns: minmax(0, 1fr); } }  /* 이보다 좁으면 글자만큼 줄 자리가 없다: 막대가 화면 밖으로 나가지 않게 똑같이 나눈다 */
 .ws-eyebrow { color: var(--ws-key); font: 650 10px/1.5 var(--font); letter-spacing: .12em; text-transform: uppercase; }
 .ws-action { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 10px 18px; border-radius: 10px;
   border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); font: 650 14px var(--font); text-decoration: none; cursor: pointer; }

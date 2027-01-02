@@ -6,6 +6,7 @@
 - [Korea market guide](https://workersterminal.com/guide.html?lang=en): introduction to Korean market rules.
 - [Largest Korean stocks](https://workersterminal.com/korean-stocks.html): the 200 largest KOSPI and KOSDAQ companies by market cap, in won and US dollars, linking to an English page for each stock.
 - [Research](https://workersterminal.com/research.html?lang=en): Korean companies, trade and industry.
+- [Chart patterns](https://workersterminal.com/patterns.html?lang=en): Korean and US stocks whose daily charts currently match one of 14 textbook chart patterns, found with fixed rules and ranked by how closely each shape fits its definition. A description of shapes, not a trading signal.
 - [Korean semiconductor exports](https://workersterminal.com/semiconductor-exports.html?lang=en): latest monthly year-over-year change in the Bank of Korea ECOS semiconductor export value index, with methodology and source. This is an index change, not export revenue or shipment volume.
 
 The read-only Streamable HTTP MCP endpoint is https://workersterminal.com/mcp.

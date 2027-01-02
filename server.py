@@ -69,6 +69,7 @@ from terminal import indicator_popularity as IP
 from terminal import names as N
 from terminal import onchain as OC
 from terminal import politics as PO
+from terminal import pattern_scan as PS
 from terminal import onchain_trends as OT
 from terminal import fomc_calendar as FC
 from terminal import bea_calendar as BC
@@ -217,6 +218,7 @@ def tick(now: datetime) -> None:
     TG.refresh_soon(now)    # 미국 증권사 목표주가·코스피 목표치(뉴스 제목 + AI, 숫자는 제목과 대조): 6시간마다
     G.refresh_soon(now)     # 그룹 지도(DART 최대주주 현황): 1주일마다
     INV.refresh_soon(now)
+    PS.refresh_soon(now)    # 차트 패턴(교과서 차트 모양 14가지): 새 일봉이 굳으면 시장마다 하루 한 번(한국 16:40 · 뉴욕 17:00 뒤)
     SP.refresh_soon(now)    # 코인 충격 → 주식 DEX 포지션 관측: 5분 표본, 주소는 메모리에만
     FC.refresh_soon(now)
     BC.refresh_soon(now)
@@ -358,6 +360,7 @@ async def lifespan(_: FastAPI):
     SH.load()
     G.load()
     INV.load()
+    PS.load()
     PO.load()
     TG.load()
     RS.load()
@@ -472,6 +475,16 @@ def earnings_releases() -> JSONResponse:
 def investors() -> JSONResponse:
     INV.refresh_soon(S.now_kst())
     return JSONResponse(INV.view(), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/patterns")
+def chart_patterns(pattern: str | None = None, market: str = "kr") -> JSONResponse:
+    """차트 패턴: 한 시장(kr 한국 · us 미국)의 모양별 종목 수와 상태. ?pattern=<모양>이면 그 모양에 가까운 종목(봉·겹쳐 그릴 선)도 같이."""
+    if market not in PS.MARKETS:
+        return JSONResponse({"error": "모르는 시장입니다."}, status_code=404, headers={"Cache-Control": "no-store"})
+    if pattern is not None and pattern not in PS.KEYS:
+        return JSONResponse({"error": "모르는 차트 모양입니다."}, status_code=404, headers={"Cache-Control": "no-store"})
+    return JSONResponse(PS.view(pattern, market), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/politics")
@@ -987,7 +1000,7 @@ def health() -> dict:
     return {"quotes": m.get("fetched_at"), "news": state["news_at"],
             "briefing": (state["brief"] or {}).get("at"), "world": (state["world"] or {}).get("at"),
             "earnings": EARN.status(), "foreign": F.status(), "filings": FL.status(), "exports": X.status(), "retail": R.status(), "shorts": SH.status(), "groups": G.status(),
-            "politics": PO.status(), "targets": TG.status(), "research": RS.status(), "errors": m.get("errors", []), "x": x,
+            "politics": PO.status(), "patterns": PS.status(), "targets": TG.status(), "research": RS.status(), "errors": m.get("errors", []), "x": x,
             # 생활 경제 항목마다 마지막으로 새로 받은 시각(주기대로 갱신되는지 보려고) + 못 받은 것
             "life": {k: datetime.fromtimestamp(t, S.KST).isoformat(timespec="seconds") for k, t in sorted(L.stamps().items(), key=lambda x: x[1])},
             "life_errors": (state["life"] or {}).get("errors", []),
@@ -1105,6 +1118,9 @@ EN_META = {
                        "Anyone can read; sign in with Google to post or reply."),
     "politics.html": ("Korean politics & policy · worker's terminal",
                       "Korean political and policy news that can move KOSPI, grouped by issue, with the sectors each could affect."),
+    "patterns.html": ("Korean & US Stock Chart Patterns — Double Bottoms, Triangles, Cup & Handle · Worker's Terminal",
+                      "Korean and US stocks that currently match 14 textbook chart patterns, found with fixed rules and ranked by "
+                      "how closely each shape fits its definition. Daily candlestick charts included. Not a trading signal."),
     "investors.html": ("Investors in Korean stocks · worker's terminal",
                        "Track global managers' Korean large-holding disclosures, reported changes and original DART filings. Not a live trade feed."),
     "semiconductor-exports.html": (

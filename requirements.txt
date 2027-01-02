@@ -6,5 +6,6 @@ google-auth[requests]>=2.29
 fastapi>=0.115
 uvicorn>=0.32
 mcp>=1.30,<2
+numpy>=1.26  # 차트 패턴 탐지(terminal/patterns.py)만 쓴다. 없으면 그 화면만 꺼진다
 # 커뮤니티 글 그림 업로드(multipart/form-data)
 python-multipart>=0.0.9

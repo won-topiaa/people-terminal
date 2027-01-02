@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>차트 패턴 · worker's terminal</title>
+<meta name="description" content="쌍바닥·삼각수렴·컵 앤 핸들 같은 교과서 차트 모양 14가지를 정해진 규칙으로 찾아, 모양마다 그 정의에 가장 가까운 한국·미국 종목을 차트와 함께 보여 줍니다. 매매 신호가 아닙니다.">
+<meta property="og:title" content="차트 패턴 · worker's terminal">
+<meta property="og:description" content="쌍바닥·삼각수렴·컵 앤 핸들 같은 교과서 차트 모양 14가지를 정해진 규칙으로 찾아, 모양마다 그 정의에 가장 가까운 한국·미국 종목을 차트와 함께 보여 줍니다. 매매 신호가 아닙니다.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="discover.css">
+<link rel="stylesheet" href="patterns.css">
+<script>try{const theme=localStorage.getItem("pt.theme");if(theme==="dark"||theme==="light")document.documentElement.dataset.theme=theme;}catch(e){}</script>
+</head>
+<body>
+<header class="topbar ws-tools"><div class="tb-pill tb-right"><button class="icon-btn language-btn" id="languageBtn" type="button">EN</button><button class="icon-btn" id="themeBtn" type="button"></button></div></header>
+<main class="ws-page cp-page">
+  <header class="ws-hero"><small class="ws-eyebrow">CHART PATTERNS / KR · US</small>
+    <h1><span data-l="ko">차트 패턴</span><span data-l="en">Chart patterns</span></h1>
+    <p><span data-l="ko">교과서에 나오는 차트 모양 14가지를 정해진 규칙으로 찾아, 모양마다 그 정의에 가장 가까운 한국·미국 종목을 보여 줍니다. 모양을 찾아 줄 뿐, 오를지 내릴지 알려 주는 신호가 아닙니다.</span><span data-l="en">We scan Korean and US stocks for 14 textbook chart patterns with fixed rules and show the closest matches for each. It finds shapes; it does not tell you where prices will go.</span></p>
+  </header>
+  <nav id="cpMarket" class="cp-market"></nav>
+  <p id="cpStatus" class="muted small" role="status">불러오는 중</p>
+  <button type="button" id="cpRetry" class="text-btn" hidden><span data-l="ko">다시 시도</span><span data-l="en">Retry</span></button>
+  <nav id="cpPicker" class="cp-picker" hidden></nav>
+  <section id="cpAbout" class="ws-card cp-about" aria-labelledby="cpTitle" hidden>
+    <div class="cp-about-head">
+      <div id="cpGlyph" class="cp-glyph-lg" aria-hidden="true"></div>
+      <div><h2 id="cpTitle"></h2><p id="cpPlain"></p></div>
+    </div>
+    <details id="cpGuide" class="cp-guide">
+      <summary><span data-l="ko">찾는 기준과 점수 매기는 법</span><span data-l="en">How it is matched and scored</span></summary>
+      <div id="cpGuideBody"></div>
+    </details>
+  </section>
+  <p id="cpEmpty" class="cp-empty" hidden></p>
+  <div id="cpMatches" class="cp-grid"></div>
+  <details class="ws-card cp-method">
+    <summary><span data-l="ko">어떻게 찾나요</span><span data-l="en">How the scan works</span></summary>
+    <p><span data-l="ko">한국: 코스피·코스닥에서 시가총액이 큰 회사 30곳과, 나머지 중 그날 거래대금이 많은 300종목을 봅니다. 하루 한 번, 그날 일봉이 굳은 뒤(한국 시간 16:40 이후) 다시 훑습니다.</span><span data-l="en">Korea: we look at the 30 largest KOSPI and KOSDAQ companies by market cap plus the 300 most-traded of the rest by that day's trading value. The scan runs once a day after the daily bar is final (after 16:40 KST).</span></p>
+    <p><span data-l="ko">미국: 나스닥·뉴욕증권거래소·아멕스에 상장된 회사 가운데 시가총액이 큰 300곳을 봅니다(미국에 상장된 해외 기업의 예탁증서 ADR 포함). 하루 한 번, 뉴욕 장이 끝나 일봉이 굳은 뒤(뉴욕 시간 17:00 이후, 한국 시간으로 아침 6~7시) 다시 훑습니다.</span><span data-l="en">US: we look at the 300 largest companies by market cap listed on NASDAQ, NYSE and AMEX, including ADRs of non-US companies. The scan runs once a day after the New York close, when the daily bar is final (after 17:00 New York time).</span></p>
+    <p><span data-l="ko">일봉은 액면분할 등을 반영한 수정주가이고, 거래가 멈춘 날은 뺍니다. 같은 회사의 주식이 여럿이면(우선주, 알파벳 A·C) 하나만 보여 줍니다.</span><span data-l="en">Daily bars are adjusted for splits; halted days are left out. When a company has more than one share class (preferred shares, Alphabet A and C), only one is shown.</span></p>
+    <p><span data-l="ko">모양은 학습된 AI가 아니라 교과서 정의를 옮긴 규칙으로 찾습니다. 같은 차트에는 늘 같은 결과가 나옵니다. ‘정석 부합도’(0~100)는 그 모양이 교과서 정의에 얼마나 가까운지를 나타내는 점수이며, 앞으로의 수익이나 확률이 아닙니다. 모양마다 이 점수가 높은 순으로 8종목까지 보여 줍니다.</span><span data-l="en">Shapes are found with rules written from textbook definitions, not a trained AI model, so the same chart always gives the same result. The textbook-fit score (0–100) says how closely a shape follows its textbook definition; it is not a return forecast or a probability. Each pattern lists up to eight stocks by that score.</span></p>
+    <p><span data-l="ko">자료: 네이버 금융 일봉 · 비교 지수는 코스피(한국), S&amp;P 500(미국)</span><span data-l="en">Data: Naver Finance daily bars · benchmark index: KOSPI (Korea), S&amp;P 500 (US)</span></p>
+  </details>
+  <p class="cp-note"><span data-l="ko">차트 모양은 지나간 가격을 정리한 참고 정보이며, 투자 권유나 주가 예측이 아닙니다. 같은 모양 뒤에도 가격은 어느 쪽으로든 움직일 수 있습니다.</span><span data-l="en">Chart patterns describe past prices for reference only. They are not investment advice or price forecasts: after the same shape, prices can move either way.</span></p>
+</main>
+<script src="i18n.js"></script>
+<script src="common.js"></script>
+<script src="workspace-nav.js"></script>
+<script src="patterns-guide.js"></script>
+<script src="patterns.js"></script>
+</body>
+</html>

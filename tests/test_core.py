@@ -2234,6 +2234,7 @@ class ServerTickTest(unittest.TestCase):
             stub(server.R, "refresh_soon")
             stub(server.K, "refresh_soon")
             stub(server.G, "refresh_soon")
+            stub(server.PS, "refresh_soon")
             stub(server.TH, "view", return_value=[])
             stub(server.F, "overnight", return_value=None)
             stub(server.B, "ai_briefing", return_value=None)
@@ -2269,6 +2270,7 @@ class ServerTickTest(unittest.TestCase):
             (server.R, "refresh_soon"): lambda now: None,
             (server.K, "refresh_soon"): lambda now: None,
             (server.G, "refresh_soon"): lambda now: None,
+            (server.PS, "refresh_soon"): lambda now: None,
             (server.TH, "view"): lambda sectors=None: [],
             (server.F, "overnight"): lambda: None,
         }
@@ -2316,6 +2318,7 @@ class ServerTickTest(unittest.TestCase):
                     (server.R, "refresh_soon", lambda now: None),
                     (server.K, "refresh_soon", lambda now: None),
                     (server.G, "refresh_soon", lambda now: None),
+                    (server.PS, "refresh_soon", lambda now: None),
                     (server.TH, "view", lambda sectors=None: []),
                     (server.F, "overnight", lambda: None),
                     (server, "_save", lambda *a: None),
@@ -2366,6 +2369,7 @@ class ServerTickTest(unittest.TestCase):
                     (server.R, "refresh_soon", lambda now: None),
                     (server.K, "refresh_soon", lambda now: None),
                     (server.G, "refresh_soon", lambda now: None),
+                    (server.PS, "refresh_soon", lambda now: None),
                     (server.TH, "view", lambda sectors=None: []),
                     (server.F, "overnight", lambda: None),
                     (server, "_save", lambda *a: None),

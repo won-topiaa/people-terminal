@@ -1,5 +1,6 @@
 """Optional browser checks for the static terminal; requests never leave the fixture."""
 import json
+import re
 import unittest
 from datetime import datetime
 from urllib.parse import parse_qs, urlsplit
@@ -166,6 +167,53 @@ CHOSE_KOREAN = 'try { localStorage.getItem("pt.lang") || localStorage.setItem("p
 # 대시보드 기본은 '핵심 칸만'이다. 칸별 시험은 '모든 칸'을 고른 방문자로(핵심만 보기는 따로 시험)
 ALL_PANELS = 'try { localStorage.getItem("pt.dashView") || localStorage.setItem("pt.dashView", "all"); } catch (e) {}'
 
+
+def pattern_match(code, name, name_en, score, bars=60, overlays=None, market="KOSPI"):
+    """차트 패턴 카드 하나: 날짜·시가·고가·저가·종가가 봉 번호로 정해지는 가짜 일봉."""
+    days = [f"2026-{9 + i // 28:02d}-{1 + i % 28:02d}" for i in range(bars)]
+    close = [1000 + 10 * ((i * 7) % 13) for i in range(bars)]
+    return {"code": code, "name": name, "name_en": name_en, "market": market, "score": score,
+            "summary": "쌍바닥 1,000 · 1,010 · 넥라인 1,120", "summary_en": "Double bottom 1,000 · 1,010 · neckline 1,120",
+            "overlays": overlays or [{"name": "넥라인", "points": [[10, 1120], [bars - 1, 1120]]},
+                                     {"name": "골격", "points": [[10, 1000], [20, 1120], [30, 1010]]}],
+            "dates": days, "o": [c - 5 for c in close], "h": [c + 20 for c in close], "l": [c - 20 for c in close], "c": close}
+
+
+PATTERN_KEYS = ["downtrend_break", "uptrend_break", "head_shoulders", "inv_head_shoulders", "double_top", "double_bottom",
+                "triple_top", "triple_bottom", "triangle", "wedge", "rectangle", "flag", "cup_handle", "stage2"]
+PATTERNS = {"status": "ready", "refreshing": False, "progress": None, "at": "2026-12-30T16:43:00+09:00", "day": "2026-12-30",
+            "universe": 330, "scanned": 315, "errors": [], "top": 8, "keys": PATTERN_KEYS, "mega": 30, "liquid": 300,
+            "counts": {**{key: 0 for key in PATTERN_KEYS}, "double_bottom": 12, "flag": 1},
+            "matches": {"double_bottom": [pattern_match("005930", "삼성전자", "Samsung Electronics", 88.6),
+                                          pattern_match("247540", "에코프로비엠", None, 61.2, market="KOSDAQ")],
+                        "flag": [pattern_match("000660", "SK하이닉스", "SK hynix", 74.0, bars=112, overlays=[
+                            {"name": "깃발 위쪽 선", "points": [[92, 1130], [111, 1110]]},
+                            {"name": "깃발 아래쪽 선", "points": [[92, 1040], [111, 1030]]},
+                            {"name": "깃대", "points": [[12, 900], [92, 1130]]}])]}}
+
+
+
+def us_pattern_match(code, name, name_en, score, market="NASDAQ", reuters=None, bars=60, long_day=None):
+    """미국 종목 카드: 값은 달러(센트까지), 영어 이름과 네이버 종목 화면 주소가 같이 온다.
+    long_day = 값이 열 배(자릿수가 하나 더)인 날: 좁은 화면에서 읽기 줄의 줄 수가 달라지는 날."""
+    base = pattern_match(code, name, name_en, score, bars=bars, market=market)
+    close = [(10 if i == long_day else 1) * (100.5 + 1.25 * ((i * 7) % 13)) for i in range(bars)]
+    return {**base, "url": "https://m.stock.naver.com/worldstock/stock/" + (reuters or code),
+            "summary": "쌍바닥 100.50 · 101.75 · 넥라인 112.25", "summary_en": "Double bottom 100.50 · 101.75 · neckline 112.25",
+            "overlays": [{"name": "넥라인", "points": [[10, 112.25], [bars - 1, 112.25]]},
+                         {"name": "골격", "points": [[10, 100.5], [20, 112.25], [30, 101.75]]}],
+            "o": [round(c - 0.5, 2) for c in close], "h": [round(c + 2.25, 2) for c in close],
+            "l": [round(c - 2.25, 2) for c in close], "c": close}
+
+
+PATTERNS_US = {"status": "ready", "refreshing": False, "progress": None, "at": "2026-12-31T07:03:00+09:00", "day": "2026-12-30",
+               "universe": 300, "scanned": 299, "errors": [], "top": 8, "keys": PATTERN_KEYS, "caps": 300, "market": "us",
+               "counts": {**{key: 0 for key in PATTERN_KEYS}, "double_bottom": 3, "wedge": 1},
+               "matches": {"double_bottom": [us_pattern_match("AAPL", "애플", "Apple", 91.4, reuters="AAPL.O", long_day=1),
+                                             us_pattern_match("BRK.B", "버크셔 해서웨이", "Berkshire Hathaway", 80.0, market="NYSE", reuters="BRKb"),
+                                             us_pattern_match("IMO", "임페리얼 오일", None, 55.5, market="AMEX", reuters="IMO.A")],
+                           "wedge": [us_pattern_match("TSM", "TSMC", "Taiwan Semiconductor", 70.0, market="NYSE")]}}
+
 # 첫 화면(사이트 소개)은 따로 시험하고, 나머지 시험은 소개를 본 세션으로 대시보드부터 연다
 @unittest.skipUnless(sync_playwright, "optional: install playwright and its Chromium browser")
 class WebLanguageTest(unittest.TestCase):
@@ -189,6 +237,13 @@ class WebLanguageTest(unittest.TestCase):
         self.research_snapshot = None
         self.onchain = ONCHAIN
         self.politics = POLITICS
+        self.patterns = None             # 차트 패턴: 한국 결과(없으면 서버가 404)
+        self.patterns_us = None          # 차트 패턴: 미국 결과
+        self.pattern_requests = []       # 화면이 물은 것: "kr"(요약만) · "kr/double_bottom" · "us" · "us/flag"
+        self.pattern_hold = set()        # 답을 붙잡아 둘 시장(늦게 오는 답 시험). 붙잡은 답은 pattern_held 의 함수를 불러 보낸다
+        self.pattern_held = []
+        self.hold_files = set()          # 늦게 보낼 파일 이름(예: 중국어 번역표 i18n-zh.js). 붙잡은 것은 held_files 의 함수를 불러 보낸다
+        self.held_files = []
         self.investors = None
         self.demo = None
         self.chat_status = None
@@ -321,6 +376,21 @@ class WebLanguageTest(unittest.TestCase):
                 "site_sources": [{"title": "Samsung", "url": "https://example.org/stock", "as_of": NOW}], **quota}]
             route.fulfill(content_type="application/x-ndjson", body="\n".join(map(json.dumps, events)) + "\n")
             return
+        if path == "api/patterns" and not self.offline:
+            query = parse_qs(urlsplit(route.request.url).query)
+            market, key = query.get("market", [None])[0], query.get("pattern", [None])[0]
+            source = {"kr": self.patterns, "us": self.patterns_us}.get(market)   # 화면은 늘 시장을 적어 묻는다
+            if source is not None:
+                self.pattern_requests.append(f"{market}/{key}" if key else market)
+                body = {"market": market, **{k: v for k, v in source.items() if k != "matches"}}
+                if key:
+                    body.update(pattern=key, matches=source["matches"].get(key, []))
+                send = lambda: route.fulfill(content_type="application/json", body=json.dumps(body))
+                if market in self.pattern_hold:
+                    self.pattern_held.append(send)
+                else:
+                    send()
+                return
         payload = {"api/terminal": self.data, "api/etf": ETF, "api/search": [], "api/stock": self.stock, "api/groups": GROUPS,
                    "api/research": self.research, "data/research.json": self.research_snapshot,
                    "api/onchain": self.onchain, "api/politics": self.politics, "api/investors": self.investors, "api/portfolio/demo": self.demo,
@@ -333,7 +403,10 @@ class WebLanguageTest(unittest.TestCase):
             route.fulfill(content_type="text/html; charset=utf-8",
                           body=server.page_html(path or "index.html", *(query.get(k, [None])[0] for k in ("lang", "code"))))
         elif path in {p.name for p in WEB.iterdir() if p.is_file()}:
-            route.fulfill(path=WEB / path)
+            if path in self.hold_files:
+                self.held_files.append(lambda: route.fulfill(path=WEB / path))
+            else:
+                route.fulfill(path=WEB / path)
         else:
             route.fulfill(status=404, body="")
 
@@ -1311,7 +1384,7 @@ class WebLanguageTest(unittest.TestCase):
                 page.wait_for_url(SITE + "investors.html")
                 page.get_by_role("heading", name="Investors", exact=True).wait_for()
                 links = page.locator(".ws-links a")
-                self.assertEqual(links.count(), 7)
+                self.assertEqual(links.count(), 8)
                 active = page.locator('.ws-links a[aria-current="page"]')
                 self.assertEqual(active.inner_text(), "Dashboard")
                 bounds = links.evaluate_all("""links => links.map(link => {
@@ -1471,14 +1544,14 @@ class WebLanguageTest(unittest.TestCase):
         for width in (959, 390, 320):
             page.set_viewport_size({"width": width, "height": 844})
             self.assertFalse(watch.is_visible())
-            self.assertEqual(page.locator(".ws-links a:visible").count(), 6)
+            self.assertEqual(page.locator(".ws-links a:visible").count(), 7)
         page.locator("#mTabs").get_by_role("button", name="Watchlist", exact=True).click()
         self.assertTrue(page.locator("#m .m-search input").is_visible())
         page.locator("#languageBtn").click()
         self.assertFalse(watch.is_visible())
         page.set_viewport_size({"width": 960, "height": 844})
         self.assertTrue(watch.is_visible())
-        self.assertEqual(page.locator(".ws-links a:visible").count(), 7)
+        self.assertEqual(page.locator(".ws-links a:visible").count(), 8)
 
     def test_workspace_watchlist_shares_existing_data_and_mobile_menu(self):
         page = self.page
@@ -1507,7 +1580,7 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('pt.watch.v1'))"), [])
         self.assertFalse(page.locator("#watchEdit").is_visible())
         self.assertTrue(page.locator("#watchInput").is_visible())
-        self.assertEqual(workspace.locator(".ws-links a:visible").count(), 6)
+        self.assertEqual(workspace.locator(".ws-links a:visible").count(), 7)
         self.assertEqual(workspace.locator(".ws-links").bounding_box()["y"], 664)
         self.assertEqual(workspace.get_by_role("link", name="Community").get_attribute("href"), "community.html")
         workspace.get_by_role("link", name="About Workers Terminal").click()
@@ -1827,6 +1900,889 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.locator('.m-nav [aria-current="page"]').inner_text(), "Market")
         self.assertEqual(page.locator(".ws-links a[aria-current]").inner_text(), "Dashboard")
 
+    def test_patterns_page_lists_matches_with_candles_for_the_picked_pattern(self):
+        self.patterns = PATTERNS
+        page = self.page
+        page.emulate_media(reduced_motion="reduce")
+        page.set_viewport_size({"width": 700, "height": 740})   # 카드가 전부 보이는 가장 좁은 쪽(태블릿). 휴대폰 폭은 작은 칸 시험들이 본다
+        page.goto(SITE + "patterns.html?lang=en")
+        page.get_by_role("heading", name="Chart patterns", level=1).wait_for()
+        cards = page.locator("#cpMatches article")
+        cards.first.wait_for()
+        self.assertEqual(page.title(), "Korean & US Stock Chart Patterns — Double Bottoms, Triangles, Cup & Handle · Worker's Terminal")
+        self.assertRegex(page.locator("#cpStatus").inner_text(),
+                         r"^As of the Dec 30(, 2026)? close · 315 stocks scanned · Updated 2026-12-30 16:43 KST$")
+        # 주소에 모양이 없으면 요약을 받고, 종목이 있는 첫 모양을 이어서 받는다
+        self.assertEqual(self.pattern_requests, ["kr", "kr/double_bottom"])
+        picker = page.get_by_role("navigation", name="Choose a chart pattern")
+        self.assertEqual(picker.get_by_role("link").count(), 14)
+        self.assertEqual([g.get_attribute("aria-label") for g in picker.get_by_role("group").all()],
+                         ["Trendlines", "Peaks & troughs", "Between two lines", "Other shapes"])
+        current = picker.locator("a[aria-current]")
+        self.assertEqual((current.get_attribute("href"), current.get_attribute("aria-label")), ("#double_bottom", "Double bottom: 12 stocks"))
+        self.assertEqual(current.locator("svg").get_attribute("aria-hidden"), "true")
+        title = page.locator("#cpTitle").inner_text()
+        self.assertIn("Double bottom", title)
+        self.assertIn("Top 8 of 12 stocks by textbook fit", title)
+        self.assertEqual(page.locator("#cpPlain").inner_text(), "Two lows at about the same level, like the letter W.")
+        guide = page.locator("#cpGuide")
+        self.assertFalse(guide.locator("#cpGuideBody").is_visible())     # 긴 기준 글은 접어 둔다
+        guide.locator("summary").click()
+        self.assertIn("Sources: ", guide.locator(".cp-src").inner_text())
+        self.assertNotRegex(guide.inner_text(), r"[가-힣]")
+
+        self.assertEqual(cards.count(), 2)
+        first = cards.first
+        name = first.get_by_role("heading", level=3).get_by_role("link")
+        self.assertEqual((name.inner_text(), name.get_attribute("href")), ("Samsung Electronics", "stock.html?code=005930"))
+        self.assertIn("005930 · KOSPI", first.inner_text())
+        self.assertEqual(first.locator(".cp-score b").inner_text(), "89")
+        self.assertIn("Textbook fit", first.locator(".cp-score").inner_text())
+        summary = first.locator(".cp-summary")
+        self.assertEqual((summary.inner_text(), summary.get_attribute("lang")), ("Double bottom 1,000 · 1,010 · neckline 1,120", "en"))
+        self.assertEqual(cards.nth(1).get_by_role("heading", level=3).get_by_role("link").inner_text(), "에코프로비엠")   # 영어 이름을 모르면 한국어 이름
+        self.assertIn("247540 · KOSDAQ", cards.nth(1).inner_text())
+        plot = first.locator(".cp-plot")
+        self.assertEqual(plot.get_attribute("aria-label"), "Samsung Electronics: 60 daily bars. Use the left and right arrow keys to read each day.")
+        plot.locator("svg polyline").nth(1).wait_for(state="attached")
+        self.assertEqual(plot.locator("svg polyline").count(), 2)
+        self.assertEqual(plot.locator("svg path.cp-body").count(), 2)     # 오른 봉 · 내린 봉
+        self.assertEqual(first.locator(".cp-legend li").all_inner_texts(), ["Neckline 1,120", "Skeleton"])
+        self.assertEqual(first.get_by_role("list", name="Lines on the chart").get_by_role("listitem").count(), 2)
+        self.assertLessEqual(plot.locator("svg").bounding_box()["width"], plot.bounding_box()["width"] + 0.5)
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 700)
+        self.assertTrue(page.get_by_text("not investment advice or price forecasts", exact=False).is_visible())
+
+        # 종목이 없는 모양: 없다고 알려 준다. 고른 모양의 칸이 화면 아래쪽에 있으면 그리로 화면을 옮긴다
+        picker.get_by_role("link", name="Triple top: 0 stocks").click()
+        page.get_by_text("No stock matches this pattern as of the Dec 30", exact=False).wait_for()
+        self.assertTrue(page.url.endswith("#triple_top"))
+        self.assertEqual(cards.count(), 0)
+        self.assertEqual(picker.locator("a[aria-current]").get_attribute("href"), "#triple_top")
+        self.assertLess(page.locator("#cpAbout").bounding_box()["y"], 740 * 0.6)
+        # 깃발형은 최근 90봉만 그린다(짧은 모양이 오른쪽 끝에 눌리지 않게). 선 이름은 영어로
+        picker.get_by_role("link", name="Flag / pennant: 1 stock").click()
+        cards.first.wait_for()
+        self.assertIn("SK hynix: 90 daily bars.", cards.first.locator(".cp-plot").get_attribute("aria-label"))
+        self.assertEqual(cards.first.locator(".cp-legend li").all_inner_texts(), ["Flag top 1,110", "Flag bottom 1,030", "Pole"])
+        cards.first.locator(".cp-plot svg polyline").nth(2).wait_for(state="attached")   # 차트는 자리가 잡힌 다음 프레임에 그린다
+        self.assertEqual(cards.first.locator(".cp-plot svg polyline").count(), 3)
+        # 이미 받은 모양으로 돌아가면 다시 묻지 않는다
+        asked = len(self.pattern_requests)
+        picker.get_by_role("link", name="Double bottom: 12 stocks").click()
+        cards.nth(1).wait_for()
+        self.assertEqual(len(self.pattern_requests), asked)
+        page.go_back()                                                   # 뒤로 가기 = 직전에 본 모양
+        page.locator("#cpTitle", has_text="Flag / pennant").wait_for()
+        self.assertEqual(cards.count(), 1)
+
+    def test_patterns_chart_reads_each_day_by_pointer_and_keyboard(self):
+        self.patterns = PATTERNS
+        page = self.page
+        page.emulate_media(reduced_motion="reduce")                      # 부드러운 스크롤이 끝나기 전에 위치를 재지 않게
+        page.clock.set_fixed_time(datetime(2026, 12, 31, 12))            # 일봉과 같은 해: 그래도 읽기 줄의 날짜는 연도까지 쓴다
+        page.goto(SITE + "patterns.html?lang=ko#double_bottom")
+        card = page.locator("#cpMatches article").first
+        card.wait_for()
+        self.assertEqual(self.pattern_requests, ["kr/double_bottom"])   # 주소에 모양이 있으면 한 번에 받는다
+        self.assertIn("12/30 종가 기준", page.locator("#cpStatus").inner_text())   # 위 상태 줄은 올해 날짜를 짧게 쓴다
+        self.assertEqual(page.title(), "차트 패턴 · worker's terminal")
+        self.assertEqual(page.get_by_role("navigation", name="차트 모양 고르기").locator("a[aria-current]").get_attribute("aria-label"), "쌍바닥: 12종목")
+        self.assertEqual(card.get_by_role("heading", level=3).get_by_role("link").inner_text(), "삼성전자")
+        self.assertIn("정석 부합도", card.locator(".cp-score").inner_text())
+        self.assertEqual(card.locator(".cp-summary").inner_text(), "쌍바닥 1,000 · 1,010 · 넥라인 1,120")
+        match = PATTERNS["matches"]["double_bottom"][0]
+
+        def line(i):                                                     # 읽기 줄의 날짜는 늘 연도까지 쓴다
+            return " ".join([match["dates"][i], f"시가 {match['o'][i]:,}", f"고가 {match['h'][i]:,}", f"저가 {match['l'][i]:,}",
+                             f"종가 {match['c'][i]:,}"])
+        read = card.locator(".cp-read")
+        text = lambda: " ".join(read.inner_text().split())
+        self.assertEqual(text(), line(59))                               # 처음엔 마지막 날
+        self.assertEqual(card.locator(".cp-legend li").all_inner_texts(), ["넥라인 1,120", "골격"])
+        plot = card.locator(".cp-plot")
+        self.assertEqual(plot.get_attribute("aria-label"), "삼성전자 일봉 60개. 좌우 화살표 키로 날짜를 옮기면 그 날 값을 읽습니다.")
+        shown = lambda: plot.locator(".cp-hair").get_attribute("hidden") is None   # 십자선(세로선)이 보이는가
+        self.assertFalse(shown())
+        plot.focus()
+        self.assertTrue(shown())
+        page.keyboard.press("ArrowLeft")
+        self.assertEqual(text(), line(58))
+        self.assertEqual(read.get_attribute("aria-live"), "polite")      # 키보드로 옮긴 값은 읽어 준다
+        page.keyboard.press("Home")
+        self.assertEqual(text(), line(0))
+        self.assertEqual(card.locator(".cp-legend li").first.inner_text(), "넥라인 –")   # 선이 지나지 않는 날
+        page.keyboard.press("ArrowLeft")
+        self.assertEqual(text(), line(0))                                # 끝에서 멈춘다
+        page.keyboard.press("End")
+        self.assertEqual(text(), line(59))
+        page.evaluate("document.activeElement.blur()")
+        self.assertFalse(shown())
+        # 마우스: 가운데 봉 위에 올리면 그 날 값, 벗어나면 마지막 날로
+        plot.scroll_into_view_if_needed()
+        box = plot.bounding_box()
+        page.mouse.move(box["x"] + 4 + (box["width"] - 54) * 30.5 / 60, box["y"] + box["height"] / 2)
+        self.assertEqual(text(), line(30))
+        self.assertEqual(read.get_attribute("aria-live"), "off")
+        self.assertTrue(shown())
+        self.assertEqual(card.locator(".cp-legend li").first.inner_text(), "넥라인 1,120")
+        self.assertAlmostEqual(plot.bounding_box()["y"], box["y"], delta=0.5)   # 읽기 줄이 바뀌어도 차트가 밀리지 않는다
+        page.mouse.move(2, 2)
+        self.assertEqual(text(), line(59))
+        self.assertFalse(shown())
+        # 언어를 바꾸면 차트 글자도 바뀐다
+        page.locator("#languageBtn").click()
+        page.locator(".cp-legend li", has_text="Neckline").first.wait_for()
+        self.assertIn("Close 1,", " ".join(page.locator("#cpMatches article").first.locator(".cp-read").inner_text().split()))
+        self.assertIn("Double bottom", page.locator("#cpTitle").inner_text())
+
+    def test_patterns_page_in_chinese(self):
+        self.patterns = PATTERNS
+        page = self.page
+        page.goto(SITE + "patterns.html?lang=zh#double_bottom")
+        card = page.locator("#cpMatches article").first
+        card.wait_for()
+        page.get_by_role("heading", name="图表形态", level=1).wait_for()
+        # 중국어는 화면을 그린 뒤에 글을 옮긴다: 카드의 글이 옮겨질 때까지 기다렸다가 읽는다
+        card.locator(".cp-legend li", has_text="颈线").wait_for()
+        card.locator(".cp-read", has_text="收盘").wait_for()
+        card.locator(".cp-score", has_text="形态契合度").wait_for()
+        page.locator("#cpTitle", has_text="只股票").wait_for()
+        self.assertEqual(page.evaluate("document.documentElement.lang"), "zh-Hans")
+        picker = page.get_by_role("navigation", name="选择图表形态")
+        self.assertEqual(picker.locator("a[aria-current]").get_attribute("aria-label"), "双底: 12 只股票")
+        self.assertEqual([g.get_attribute("aria-label") for g in picker.get_by_role("group").all()], ["趋势线", "波峰与波谷", "两线之间", "其他形态"])
+        self.assertNotRegex(picker.inner_text(), r"[A-Za-z가-힣]")        # 모양 이름은 모두 옮겼다
+        self.assertRegex(page.locator("#cpStatus").inner_text(), r"^截至 Dec 30(, 2026)? 收盘 · 已扫描 315 只股票 · 更新于 2026-12-30 16:43 KST$")
+        self.assertIn("12 只股票中形态契合度最高的 8 只", page.locator("#cpTitle").inner_text())
+        self.assertEqual(page.locator("#cpPlain").inner_text(), "在相近的价位两次形成低点，形似字母 W。")
+        self.assertIn("形态契合度", card.locator(".cp-score").inner_text())
+        self.assertEqual(card.locator(".cp-legend li").all_inner_texts(), ["颈线 1,120", "形态骨架"])
+        self.assertRegex(" ".join(card.locator(".cp-read").inner_text().split()), r"开盘 [\d,]+ 最高 [\d,]+ 最低 [\d,]+ 收盘 [\d,]+$")
+        self.assertEqual(page.locator(".cp-method summary").inner_text(), "扫描方式")
+        self.assertEqual(page.locator("#cpGuide summary").inner_text(), "识别标准与评分方法")
+        self.assertEqual(page.locator("#cpGuideBody p").first.get_attribute("lang"), "en")   # 긴 기준 글은 영어판
+
+    def test_patterns_page_turns_chinese_when_the_word_table_arrives_late(self):
+        """중국어 번역표(i18n-zh.js)가 종목 자료보다 늦게 오면: 먼저 영어로 그렸다가, 표가 오면 설명과 카드까지 중국어로 다시 그린다."""
+        self.patterns, self.patterns_us = PATTERNS, PATTERNS_US
+        self.hold_files = {"i18n-zh.js"}
+        page = self.page
+        page.goto(SITE + "patterns.html?lang=zh#us/double_bottom", wait_until="domcontentloaded")   # 붙잡힌 번역표를 기다리지 않는다
+        cards = page.locator("#cpMatches article")
+        cards.nth(2).wait_for()
+        for _ in range(150):
+            if self.held_files:
+                break
+            page.wait_for_timeout(20)
+        self.assertEqual(len(self.held_files), 1)
+        # 번역표가 오기 전: 영어로 보인다(빈 화면이 아니다)
+        self.assertEqual([c.locator(".cp-id small").inner_text() for c in cards.all()], ["AAPL · NASDAQ", "BRK.B · NYSE", "IMO · AMEX"])
+        self.assertIn("Double bottom", page.locator("#cpTitle").inner_text())
+        self.assertEqual(cards.first.locator(".cp-legend li").all_inner_texts(), ["Neckline $112.25", "Skeleton"])
+        self.held_files[0]()                                             # 번역표 도착
+        page.get_by_role("navigation", name="选择市场").wait_for()
+        cards.nth(2).locator(".cp-id small", has_text="美交所").wait_for()
+        self.assertEqual([c.locator(".cp-id small").inner_text() for c in cards.all()], ["AAPL · 纳斯达克", "BRK.B · 纽交所", "IMO · 美交所"])
+        self.assertEqual(cards.first.locator(".cp-legend li").all_inner_texts(), ["颈线 $112.25", "形态骨架"])
+        self.assertIn("形态契合度", cards.first.locator(".cp-score").inner_text())
+        self.assertRegex(" ".join(cards.first.locator(".cp-read").inner_text().split()), r"开盘 \$[\d.,]+ 最高 \$[\d.,]+ 最低 \$[\d.,]+ 收盘 \$[\d.,]+$")
+        self.assertIn("双底", page.locator("#cpTitle").inner_text())
+        self.assertIn("3 只股票", page.locator("#cpTitle").inner_text())
+        self.assertEqual(page.locator("#cpPlain").inner_text(), "在相近的价位两次形成低点，形似字母 W。")
+        self.assertEqual(page.get_by_role("navigation", name="选择图表形态").locator("a[aria-current]").get_attribute("aria-label"), "双底: 3 只股票")
+        self.assertEqual(self.pattern_requests, ["us/double_bottom"])   # 다시 그릴 뿐, 서버에 다시 묻지 않는다
+
+    def test_patterns_page_follows_a_scan_in_progress(self):
+        waiting = {**PATTERNS, "status": "loading", "refreshing": True, "progress": {"done": 120, "total": 330}, "at": None,
+                   "day": None, "scanned": 0, "counts": {key: 0 for key in PATTERN_KEYS}, "matches": {}}
+        self.patterns = waiting
+        page = self.page
+        page.clock.install()
+        page.goto(SITE + "patterns.html?lang=en")
+        page.get_by_text("Running the first scan. This takes a few minutes. 120/330", exact=True).wait_for()
+        self.assertFalse(page.locator("#cpPicker").is_visible())
+        self.assertFalse(page.locator("#cpAbout").is_visible())
+        self.assertFalse(page.get_by_role("button", name="Retry").is_visible())
+        self.patterns = {**PATTERNS, "status": "partial", "errors": ["partial"], "refreshing": True, "progress": {"done": 10, "total": 330}}
+        page.clock.run_for(5000)                                         # 훑는 동안 5초마다 따라간다
+        cards = page.locator("#cpMatches article")
+        cards.first.wait_for()
+        self.assertTrue(page.locator("#cpPicker").is_visible())
+        self.assertIn("Some stocks unavailable · Rescanning 10/330", page.locator("#cpStatus").inner_text())
+        asked = len(self.pattern_requests)
+        self.patterns = PATTERNS
+        page.clock.run_for(5000)
+        page.locator("#cpStatus").filter(has_not_text="Rescanning").wait_for()
+        self.assertEqual(self.pattern_requests[asked:], ["kr"])          # 종목을 이미 받았으면 요약만 묻는다
+        self.assertNotIn("Some stocks unavailable", page.locator("#cpStatus").inner_text())
+
+    def test_open_patterns_page_picks_up_the_next_scan(self):
+        self.patterns = PATTERNS
+        page = self.page
+        page.clock.install()
+        page.goto(SITE + "patterns.html?lang=en")
+        cards = page.locator("#cpMatches article")
+        cards.nth(1).wait_for()
+        # 다음 날 결과가 나오면 띄워 둔 화면도 새 종목으로 바뀐다
+        asked = len(self.pattern_requests)
+        self.patterns = {**PATTERNS, "at": "2026-12-31T16:43:00+09:00", "day": "2026-12-31", "counts": {**PATTERNS["counts"], "double_bottom": 1},
+                         "matches": {"double_bottom": PATTERNS["matches"]["double_bottom"][1:]}}
+        page.clock.run_for(10 * 60 * 1000)
+        page.locator("#cpStatus", has_text="Updated 2026-12-31 16:43 KST").wait_for()
+        cards.first.get_by_role("link", name="에코프로비엠").wait_for()
+        self.assertEqual(self.pattern_requests[asked:], ["kr", "kr/double_bottom"])
+        self.assertEqual(cards.count(), 1)
+        self.assertIn("1 stock", page.locator("#cpTitle").inner_text())
+        # 낡은 결과(새 일봉을 못 받음)도 그렇다고 적는다
+        self.patterns = {**self.patterns, "status": "stale", "errors": ["refresh_failed"]}
+        page.clock.run_for(10 * 60 * 1000)
+        page.locator("#cpStatus", has_text="Showing the previous scan: new daily bars are not in yet").wait_for()
+
+    def test_patterns_page_offers_retry_when_the_server_is_unreachable(self):
+        page = self.page                                                 # self.patterns 가 없다: 서버가 404
+        page.clock.install()
+        page.goto(SITE + "patterns.html?lang=en")
+        page.get_by_text("Could not load chart patterns.", exact=True).wait_for()
+        retry = page.get_by_role("button", name="Retry")
+        self.assertTrue(retry.is_visible())
+        self.assertFalse(page.locator("#cpPicker").is_visible())
+        self.patterns = PATTERNS
+        retry.click()
+        cards = page.locator("#cpMatches article")
+        cards.first.wait_for()
+        self.assertFalse(retry.is_visible())
+        # 다른 모양을 고르는 순간 서버가 끊기면: 그 칸에 알리고 다시 시도 단추를 보인다
+        self.offline = True
+        page.locator('#cpPicker a[href="#flag"]').click()
+        page.get_by_text("Could not load the stocks.", exact=True).wait_for()
+        self.assertTrue(retry.is_visible())
+        self.assertEqual(cards.count(), 0)
+        self.offline = False
+        retry.click()
+        cards.first.wait_for()
+        self.assertIn("SK hynix", cards.first.inner_text())
+        self.assertFalse(retry.is_visible())
+        # 아직 한 번도 못 훑었고 지금도 못 하는 서버
+        self.patterns = {**PATTERNS, "status": "unavailable", "errors": ["detector_missing"], "at": None, "day": None, "scanned": 0,
+                         "counts": {key: 0 for key in PATTERN_KEYS}, "matches": {}}
+        page.goto(SITE + "patterns.html?lang=en")
+        page.get_by_text("The scan could not run just now. It will try again shortly.", exact=True).wait_for()
+        self.assertFalse(page.locator("#cpPicker").is_visible())
+
+    def test_patterns_page_switches_between_korea_and_the_us(self):
+        self.patterns, self.patterns_us = PATTERNS, PATTERNS_US
+        page = self.page
+        page.emulate_media(reduced_motion="reduce")
+        page.set_viewport_size({"width": 700, "height": 740})   # 카드가 전부 보이는 폭
+        page.goto(SITE + "patterns.html?lang=en")
+        cards = page.locator("#cpMatches article")
+        cards.nth(1).wait_for()
+        switch = page.get_by_role("navigation", name="Choose a market")
+        self.assertEqual([(a.inner_text(), a.get_attribute("href"), a.get_attribute("aria-current")) for a in switch.get_by_role("link").all()],
+                         [("Korea", "#double_bottom", "true"), ("US", "#us/double_bottom", None)])
+        cards.first.locator(".cp-plot svg polyline").nth(1).wait_for(state="attached")
+        korean_axis = cards.first.locator(".cp-plot svg text.cp-axis").all_text_contents()
+        self.assertGreaterEqual(len(korean_axis), 4)
+        self.assertFalse([text for text in korean_axis if "$" in text], korean_axis)
+        # 미국으로: 고른 모양(쌍바닥)은 그대로 두고, 그 시장의 요약과 종목을 한 번에 받는다
+        switch.get_by_role("link", name="US").click()
+        cards.nth(2).wait_for()
+        self.assertTrue(page.url.endswith("#us/double_bottom"), page.url)
+        self.assertEqual(self.pattern_requests, ["kr", "kr/double_bottom", "us/double_bottom"])
+        self.assertEqual([(a.inner_text(), a.get_attribute("href"), a.get_attribute("aria-current")) for a in switch.get_by_role("link").all()],
+                         [("Korea", "#double_bottom", None), ("US", "#us/double_bottom", "true")])
+        self.assertRegex(page.locator("#cpStatus").inner_text(),
+                         r"^As of the Dec 30(, 2026)? close · 299 stocks scanned · Updated 2026-12-31 07:03 KST$")
+        picker = page.get_by_role("navigation", name="Choose a chart pattern")
+        current = picker.locator("a[aria-current]")
+        self.assertEqual((current.get_attribute("href"), current.get_attribute("aria-label")), ("#us/double_bottom", "Double bottom: 3 stocks"))
+        self.assertEqual(picker.get_by_role("link", name="Flag / pennant: 0 stocks").get_attribute("href"), "#us/flag")   # 한국에는 1종목이 있던 모양
+        self.assertIn("3 stocks", page.locator("#cpTitle").inner_text())
+        # 미국 종목 카드: 영어 이름, 기호·거래소, 네이버 종목 화면(새 창), 달러 값
+        first = cards.first
+        name = first.get_by_role("heading", level=3).get_by_role("link")
+        self.assertEqual((name.inner_text(), name.get_attribute("href"), name.get_attribute("target"), name.get_attribute("rel")),
+                         ("Apple", "https://m.stock.naver.com/worldstock/stock/AAPL.O", "_blank", "noopener noreferrer"))
+        self.assertIn("AAPL · NASDAQ", first.inner_text())
+        second = cards.nth(1).get_by_role("heading", level=3).get_by_role("link")
+        self.assertEqual((second.inner_text(), second.get_attribute("href")), ("Berkshire Hathaway", "https://m.stock.naver.com/worldstock/stock/BRKb"))
+        self.assertIn("BRK.B · NYSE", cards.nth(1).inner_text())
+        self.assertEqual(cards.nth(2).get_by_role("heading", level=3).get_by_role("link").inner_text(), "임페리얼 오일")   # 영어 이름을 못 받은 종목
+        self.assertIn("IMO · AMEX", cards.nth(2).inner_text())
+        match = PATTERNS_US["matches"]["double_bottom"][0]
+        line = lambda i: " ".join([f"Open ${match['o'][i]:,.2f}", f"High ${match['h'][i]:,.2f}", f"Low ${match['l'][i]:,.2f}", f"Close ${match['c'][i]:,.2f}"])
+        read = first.locator(".cp-read")
+        text = lambda: " ".join(read.inner_text().split())
+        self.assertEqual(text(), "Nov 4, 2026 " + line(59))
+        self.assertEqual(first.locator(".cp-legend li").all_inner_texts(), ["Neckline $112.25", "Skeleton"])
+        plot = first.locator(".cp-plot")
+        plot.locator("svg polyline").nth(1).wait_for(state="attached")
+        axis = plot.locator("svg text.cp-axis").all_text_contents()
+        prices = [label for label in axis if "$" in label]
+        self.assertGreaterEqual(len(prices), 2, axis)
+        self.assertTrue(all(re.fullmatch(r"\$\d[\d,]*(\.\d\d?)?", label) for label in prices), prices)
+        self.assertLessEqual(plot.locator("svg").bounding_box()["width"], plot.bounding_box()["width"] + 0.5)
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 700)
+        # 좁은 화면(휴대폰에서 그 종목만 자세히 볼 때)의 읽기 줄은 여러 줄이다. 값이 한 자리 더 긴 날(줄 수가 늘어나는 날)을 읽어도 차트가 밀리지 않는다
+        page.set_viewport_size({"width": 320, "height": 740})
+        page.goto(SITE + "patterns.html?lang=en#us/double_bottom/AAPL")
+        page.locator("a.cp-back").wait_for()
+        self.assertEqual(cards.count(), 1)
+        plot.locator("svg polyline").nth(1).wait_for(state="attached")
+        self.assertEqual(text(), "Nov 4, 2026 " + line(59))
+        self.assertLessEqual(plot.locator("svg").bounding_box()["width"], plot.bounding_box()["width"] + 0.5)
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 320)
+        self.assertGreater(read.bounding_box()["height"], 30)            # 두 줄 이상
+        plot.scroll_into_view_if_needed()
+        top, height = plot.bounding_box()["y"], read.bounding_box()["height"]
+        plot.focus()
+        for key, want in (("Home", "Sep 1, 2026 " + line(0)), ("ArrowRight", "Sep 2, 2026 " + line(1)),
+                          ("End", "Nov 4, 2026 " + line(59)), ("ArrowLeft", "Nov 3, 2026 " + line(58))):
+            page.keyboard.press(key)
+            self.assertEqual(text(), want, key)
+            self.assertAlmostEqual(plot.bounding_box()["y"], top, delta=0.5, msg=key)
+            self.assertAlmostEqual(read.bounding_box()["height"], height, delta=0.5, msg=key)
+        self.assertIn("Open $1,", "Sep 2, 2026 " + line(1))                # 그 날은 천 달러대
+        page.keyboard.press("Home")
+        self.assertEqual(first.locator(".cp-legend li").first.inner_text(), "Neckline –")
+        page.evaluate("document.activeElement.blur()")
+        page.set_viewport_size({"width": 700, "height": 740})
+        page.goto(SITE + "patterns.html?lang=en#us/double_bottom")
+        cards.nth(2).wait_for()
+        self.assertEqual(self.pattern_requests, ["kr", "kr/double_bottom", "us/double_bottom"])   # 폭을 바꾸고 종목을 드나들어도 다시 묻지 않는다
+
+        # 미국 안에서 다른 모양
+        picker.get_by_role("link", name="Wedge: 1 stock").click()
+        cards.first.get_by_role("link", name="Taiwan Semiconductor").wait_for()
+        self.assertTrue(page.url.endswith("#us/wedge"), page.url)
+        self.assertEqual(self.pattern_requests[3:], ["us/wedge"])
+        self.assertIn("TSM · NYSE", cards.first.inner_text())
+        self.assertEqual(cards.count(), 1)
+        # 한국으로 돌아가도 고른 모양은 그대로다(한국에는 쐐기형 종목이 없다)
+        self.assertEqual(switch.get_by_role("link", name="Korea").get_attribute("href"), "#wedge")
+        switch.get_by_role("link", name="Korea").click()
+        page.get_by_text("No stock matches this pattern as of the Dec 30", exact=False).wait_for()
+        self.assertTrue(page.url.endswith("#wedge"), page.url)
+        self.assertEqual(self.pattern_requests[4:], ["kr/wedge"])
+        self.assertEqual(switch.locator("a[aria-current]").inner_text(), "Korea")
+        self.assertEqual(picker.locator("a[aria-current]").get_attribute("href"), "#wedge")
+        self.assertRegex(page.locator("#cpStatus").inner_text(), r"315 stocks scanned")
+        self.assertEqual(cards.count(), 0)
+        # 이미 받은 한국 쌍바닥: 다시 받지 않고 바로 그린다
+        picker.get_by_role("link", name="Double bottom: 12 stocks").click()
+        cards.first.get_by_role("link", name="Samsung Electronics").wait_for()
+        self.assertEqual(self.pattern_requests[5:], [])
+        self.assertEqual(cards.first.get_by_role("link", name="Samsung Electronics").get_attribute("href"), "stock.html?code=005930")
+        self.assertIsNone(cards.first.get_by_role("link", name="Samsung Electronics").get_attribute("target"))
+        # 뒤로 가기: 한국 쐐기형 → 미국 쐐기형. 시장이 바뀌면 그 시장의 요약을 다시 묻는다(종목은 갖고 있다)
+        page.go_back()
+        page.get_by_text("No stock matches this pattern as of the Dec 30", exact=False).wait_for()
+        page.go_back()
+        cards.first.get_by_role("link", name="Taiwan Semiconductor").wait_for()
+        self.assertEqual(switch.locator("a[aria-current]").inner_text(), "US")
+        self.assertEqual(self.pattern_requests[5:], ["us"])
+        self.assertEqual(" ".join(cards.first.locator(".cp-legend li").first.inner_text().split()), "Neckline $112.25")
+
+    def test_patterns_page_opens_a_us_link_in_korean_and_chinese(self):
+        self.patterns, self.patterns_us = PATTERNS, PATTERNS_US
+        page = self.page
+        page.goto(SITE + "patterns.html?lang=ko#us/wedge")
+        card = page.locator("#cpMatches article").first
+        card.wait_for()
+        self.assertEqual(self.pattern_requests, ["us/wedge"])           # 주소에 시장과 모양이 있으면 한 번에 받는다(한국 것은 묻지 않는다)
+        switch = page.get_by_role("navigation", name="시장 고르기")
+        self.assertEqual([(a.inner_text(), a.get_attribute("href"), a.get_attribute("aria-current")) for a in switch.get_by_role("link").all()],
+                         [("한국", "#wedge", None), ("미국", "#us/wedge", "true")])
+        name = card.get_by_role("heading", level=3).get_by_role("link")
+        self.assertEqual((name.inner_text(), name.get_attribute("href")), ("TSMC", "https://m.stock.naver.com/worldstock/stock/TSM"))
+        self.assertIn("TSM · 뉴욕", card.inner_text())
+        match = PATTERNS_US["matches"]["wedge"][0]
+        self.assertEqual(" ".join(card.locator(".cp-read").inner_text().split()),
+                         f"2026-11-04 시가 ${match['o'][-1]:,.2f} 고가 ${match['h'][-1]:,.2f} 저가 ${match['l'][-1]:,.2f} 종가 ${match['c'][-1]:,.2f}")
+        self.assertEqual(card.locator(".cp-legend li").all_inner_texts(), ["넥라인 $112.25", "골격"])
+        self.assertEqual(page.get_by_role("navigation", name="차트 모양 고르기").locator("a[aria-current]").get_attribute("aria-label"), "쐐기형: 1종목")
+        self.assertRegex(page.locator("#cpStatus").inner_text(), r"^(12/30|2026-12-30) 종가 기준 · 299종목 확인 · 2026-12-31 07:03 KST 정리$")
+        self.assertIn("한국·미국 종목", page.locator(".ws-hero").inner_text())
+        page.locator(".cp-method summary").click()
+        method = page.locator(".cp-method").inner_text()
+        for words in ("시가총액이 큰 300곳", "ADR 포함", "뉴욕 시간 17:00 이후", "S&P 500(미국)", "코스피(한국)"):
+            self.assertIn(words, method)
+        # 나스닥·아멕스 이름
+        page.goto(SITE + "patterns.html?lang=ko#us/double_bottom")
+        cards = page.locator("#cpMatches article")
+        cards.nth(2).wait_for()
+        self.assertEqual([c.locator(".cp-id small").inner_text() for c in cards.all()], ["AAPL · 나스닥", "BRK.B · 뉴욕", "IMO · 아멕스"])
+        self.assertEqual(cards.first.get_by_role("heading", level=3).get_by_role("link").inner_text(), "애플")
+        # 중국어
+        page.goto(SITE + "patterns.html?lang=zh#us/double_bottom")
+        cards.nth(2).wait_for()
+        # 중국어는 화면을 그린 뒤에 글을 옮긴다: 옮겨질 때까지 기다렸다가 읽는다
+        cards.nth(2).locator(".cp-id small", has_text="美交所").wait_for()
+        cards.first.locator(".cp-legend li", has_text="颈线").wait_for()
+        cards.first.locator(".cp-read", has_text="收盘").wait_for()
+        switch = page.get_by_role("navigation", name="选择市场")
+        self.assertEqual([(a.inner_text(), a.get_attribute("aria-current")) for a in switch.get_by_role("link").all()], [("韩国", None), ("美国", "true")])
+        self.assertEqual([c.locator(".cp-id small").inner_text() for c in cards.all()], ["AAPL · 纳斯达克", "BRK.B · 纽交所", "IMO · 美交所"])
+        self.assertRegex(" ".join(cards.first.locator(".cp-read").inner_text().split()),
+                         r"开盘 \$[\d.]+ 最高 \$[\d.]+ 最低 \$[\d.]+ 收盘 \$[\d.]+$")
+        self.assertEqual(cards.first.locator(".cp-legend li").all_inner_texts(), ["颈线 $112.25", "形态骨架"])
+        page.locator(".cp-method summary").click()
+        page.locator(".cp-method", has_text="纽约时间 17:00").wait_for()
+        self.assertNotRegex(page.locator(".cp-method").inner_text(), r"[가-힣]")
+        # 모르는 시장·모양이 주소에 오면 한국의 첫 모양으로
+        del self.pattern_requests[:]
+        page.goto(SITE + "patterns.html?lang=en#constructor/__proto__")
+        cards.nth(1).wait_for()
+        self.assertEqual(self.pattern_requests, ["kr", "kr/double_bottom"])
+        self.assertEqual(page.get_by_role("navigation", name="Choose a market").locator("a[aria-current]").inner_text(), "Korea")
+
+    def test_patterns_page_keeps_the_market_switch_while_one_market_is_not_ready(self):
+        waiting = {**PATTERNS_US, "status": "loading", "at": None, "day": None, "scanned": 0, "universe": 0,
+                   "counts": {key: 0 for key in PATTERN_KEYS}, "matches": {}}
+        self.patterns, self.patterns_us = PATTERNS, waiting
+        page = self.page
+        page.clock.install()
+        page.goto(SITE + "patterns.html?lang=en#us")
+        # 한국을 먼저 훑느라 미국은 아직 시작 전(진행 숫자가 없다): 기다린다고만 알린다
+        page.get_by_text("Running the first scan. This takes a few minutes.", exact=True).wait_for()
+        switch = page.get_by_role("navigation", name="Choose a market")
+        self.assertTrue(switch.is_visible())
+        self.assertEqual(switch.locator("a[aria-current]").inner_text(), "US")
+        self.assertFalse(page.locator("#cpPicker").is_visible())
+        self.assertEqual(self.pattern_requests, ["us"])
+        # 그동안 한국은 볼 수 있다
+        switch.get_by_role("link", name="Korea").click()
+        cards = page.locator("#cpMatches article")
+        cards.first.get_by_role("link", name="Samsung Electronics").wait_for()
+        self.assertTrue(page.locator("#cpPicker").is_visible())
+        self.assertEqual(self.pattern_requests[1:], ["kr", "kr/double_bottom"])
+        # 미국으로 돌아오면 다시 기다리고, 5초마다 물어 결과가 나오면 보여 준다
+        switch.get_by_role("link", name="US").click()
+        page.get_by_text("Running the first scan. This takes a few minutes.", exact=True).wait_for()
+        self.assertEqual(cards.count(), 0)
+        self.assertFalse(page.locator("#cpPicker").is_visible())
+        self.patterns_us = {**waiting, "refreshing": True, "progress": {"done": 45, "total": 300}}
+        page.clock.run_for(5000)
+        page.get_by_text("Running the first scan. This takes a few minutes. 45/300", exact=True).wait_for()
+        self.patterns_us = PATTERNS_US
+        page.clock.run_for(5000)
+        cards.first.get_by_role("link", name="Apple").wait_for()
+        self.assertEqual(cards.count(), 3)
+        self.assertTrue(page.url.endswith("#us/double_bottom"), page.url)   # 한국에서 고른 모양이 이어진다
+        # 미국 서버 응답이 끊겨도 시장 단추는 남아 한국으로 갈 수 있다
+        self.patterns_us = None
+        page.goto(SITE + "patterns.html?lang=en#us")
+        page.reload()                                                    # 주소의 # 뒤만 바뀌면 새로 열리지 않는다
+        page.get_by_text("Could not load chart patterns.", exact=True).wait_for()
+        retry = page.get_by_role("button", name="Retry")
+        self.assertTrue(retry.is_visible())
+        switch.get_by_role("link", name="Korea").click()
+        cards.first.get_by_role("link", name="Samsung Electronics").wait_for()
+        self.assertFalse(retry.is_visible())
+
+    def test_patterns_page_ignores_a_late_answer_for_the_market_it_left(self):
+        self.patterns, self.patterns_us = PATTERNS, PATTERNS_US
+        page = self.page
+        page.goto(SITE + "patterns.html?lang=en#flag")
+        cards = page.locator("#cpMatches article")
+        cards.first.get_by_role("link", name="SK hynix").wait_for()
+        switch = page.get_by_role("navigation", name="Choose a market")
+        picker = page.get_by_role("navigation", name="Choose a chart pattern")
+
+        def held(count):                                                 # 붙잡힌 답이 count 개가 될 때까지 기다린다
+            for _ in range(150):
+                if len(self.pattern_held) >= count:
+                    break
+                page.wait_for_timeout(20)
+            page.wait_for_timeout(100)
+            self.assertEqual(len(self.pattern_held), count, self.pattern_requests)
+
+        self.pattern_hold = {"kr", "us"}
+        picker.get_by_role("link", name="Double bottom: 12 stocks").click()   # 한국 쌍바닥을 물었는데 답이 늦는다
+        held(1)
+        switch.get_by_role("link", name="US").click()                    # 그 사이 미국으로 간다(미국 답도 아직)
+        held(2)
+        self.assertEqual(self.pattern_requests[-2:], ["kr/double_bottom", "us/double_bottom"])
+        self.assertEqual(page.locator("#cpStatus").inner_text(), "Loading…")
+        self.pattern_held[0]()                                           # 늦은 한국 답이 먼저 온다
+        held(2)                                                          # 그 답 때문에 미국을 다시 묻지 않는다
+        # 화면은 미국을 기다리는 그대로다: 오류도, 한국 종목도 보이지 않는다
+        self.assertEqual(page.locator("#cpStatus").inner_text(), "Loading…")
+        self.assertFalse(page.get_by_role("button", name="Retry").is_visible())
+        self.assertEqual(cards.count(), 0)
+        self.assertEqual(switch.locator("a[aria-current]").inner_text(), "US")
+        self.pattern_held[1]()                                           # 미국 답
+        cards.first.get_by_role("link", name="Apple").wait_for()
+        self.assertRegex(page.locator("#cpStatus").inner_text(), r"299 stocks scanned")
+        self.assertEqual(cards.count(), 3)
+        # 늦게 온 한국 답은 버리지 않고 한국 자리에 넣어 두었다: 한국으로 가면 요약만 묻고 바로 그린다
+        self.pattern_hold = set()
+        asked = len(self.pattern_requests)
+        switch.get_by_role("link", name="Korea").click()
+        cards.first.get_by_role("link", name="Samsung Electronics").wait_for()
+        self.assertEqual(cards.count(), 2)
+        page.locator("#cpStatus", has_text="315 stocks scanned").wait_for()
+        self.assertEqual(self.pattern_requests[asked:], ["kr"])
+
+    def test_patterns_page_shows_same_sized_tiles_on_a_phone(self):
+        """휴대폰: 종목마다 이름과 약식 차트만 든 같은 크기의 칸. 봉 차트·점수·읽기 줄은 칸을 눌러야 나온다."""
+        self.patterns, self.patterns_us = PATTERNS, PATTERNS_US
+        page = self.page
+        tiles = page.locator("#cpMatches a.cp-tile")
+        for width, height in ((390, 844), (320, 640), (640, 900)):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": height})
+                page.goto(SITE + "patterns.html?lang=ko#us/double_bottom")
+                page.reload()
+                tiles.nth(2).wait_for()
+                self.assertEqual(tiles.count(), 3)
+                self.assertEqual(page.locator(".cp-card, .cp-plot, .cp-read, .cp-score").count(), 0)
+                self.assertEqual(tiles.locator("b").all_inner_texts(), ["애플", "버크셔 해서웨이", "임페리얼 오일"])
+                self.assertEqual([t.get_attribute("href") for t in tiles.all()],
+                                 ["#us/double_bottom/AAPL", "#us/double_bottom/BRK.B", "#us/double_bottom/IMO"])
+                boxes = [t.bounding_box() for t in tiles.all()]
+                self.assertEqual(len({(round(b["width"], 1), round(b["height"], 1)) for b in boxes}), 1)     # 칸 크기가 모두 같다
+                self.assertGreaterEqual(boxes[0]["width"], 132)
+                self.assertEqual(boxes[0]["y"], boxes[1]["y"])                                               # 한 줄에 둘 이상
+                self.assertGreater(boxes[1]["x"], boxes[0]["x"] + boxes[0]["width"])
+                if width < 450:                                                                              # 휴대폰 폭에서는 두 칸씩
+                    self.assertEqual(boxes[2]["x"], boxes[0]["x"])
+                    self.assertGreater(boxes[2]["y"], boxes[0]["y"] + boxes[0]["height"])
+                self.assertLessEqual(boxes[1]["x"] + boxes[1]["width"], width)
+                self.assertTrue(page.evaluate("document.querySelector('.cp-page').scrollWidth <= document.querySelector('.cp-page').clientWidth"))
+        # 약식 차트: 종가를 이은 선 하나(봉 60개) + 그 모양의 선(넥라인은 점선 · 골격). 값은 위가 비싸고, 왼쪽이 옛날이다
+        page.set_viewport_size({"width": 390, "height": 844})
+        chart = tiles.nth(1).locator("svg.cp-mini")
+        self.assertEqual((chart.get_attribute("aria-hidden"), chart.get_attribute("viewBox")), ("true", "0 0 120 60"))
+        self.assertEqual(tiles.nth(1).locator("svg").count(), 1)
+        box, tile = chart.bounding_box(), tiles.nth(1).bounding_box()
+        self.assertAlmostEqual(box["width"] / box["height"], 2, delta=0.02)
+        self.assertGreater(box["x"], tile["x"])
+        self.assertGreaterEqual(box["width"], tile["width"] - 30)                                            # 칸의 너비를 채운다
+        self.assertLess(box["y"] + box["height"], tile["y"] + tile["height"])
+        points = [tuple(map(float, pt.split(","))) for pt in chart.locator("polyline.cp-mini-price").get_attribute("points").split()]
+        self.assertEqual(len(points), 60)
+        # 버크셔(가짜 일봉): 저가 98.25 ~ 고가 117.75, 위아래 4%씩 여유 → 97.47 ~ 118.53 을 높이 4~56 에, 봉 0~59 를 너비 4~116 에 편다
+        at = lambda i, price: (4 + i / 59 * 112, 4 + (118.53 - price) / 21.06 * 52)
+        for i, price in ((0, 100.5), (11, 115.5), (59, 100.5 + 1.25 * ((59 * 7) % 13))):
+            self.assertAlmostEqual(points[i][0], at(i, price)[0], delta=0.06)
+            self.assertAlmostEqual(points[i][1], at(i, price)[1], delta=0.06)
+        self.assertLess(points[11][1], points[0][1])                                                         # 비싼 날이 위
+        self.assertEqual([x for x, _ in points], sorted(x for x, _ in points))
+        lines = chart.locator("polyline.cp-line")
+        self.assertEqual(lines.evaluate_all("els => els.map(e => e.getAttribute('class'))"), ["cp-line cp-a cp-dash", "cp-line cp-n"])
+        neck = [tuple(map(float, pt.split(","))) for pt in lines.first.get_attribute("points").split()]
+        self.assertEqual(len(neck), 2)
+        for got, want in zip(neck, (at(10, 112.25), at(59, 112.25))):
+            self.assertAlmostEqual(got[0], want[0], delta=0.06)
+            self.assertAlmostEqual(got[1], want[1], delta=0.06)
+        self.assertEqual(len(lines.nth(1).get_attribute("points").split()), 3)
+        # 선 굵기는 칸 크기와 상관없이 그대로(늘어나도 굵어지지 않는다)
+        self.assertEqual(chart.locator("polyline").evaluate_all("els => [...new Set(els.map(e => getComputedStyle(e).vectorEffect))]"), ["non-scaling-stroke"])
+        # 긴 영어 이름은 한 줄에서 말줄임표로 끊되(칸 높이가 같게), 읽어 주는 이름은 온전하다
+        page.set_viewport_size({"width": 320, "height": 640})
+        page.goto(SITE + "patterns.html?lang=en#us/double_bottom")
+        page.reload()
+        long = page.get_by_role("link", name="Berkshire Hathaway", exact=True)
+        long.wait_for()
+        self.assertTrue(long.locator("b").evaluate("b => b.scrollWidth > b.clientWidth && getComputedStyle(b).textOverflow === 'ellipsis'"))
+        self.assertEqual(len({round(t.bounding_box()["height"], 1) for t in tiles.all()}), 1)
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 320)
+        # 태블릿·PC 폭(641px 이상)에서는 작은 칸이 아니라 카드 전부. 폭이 바뀐다고 서버에 다시 묻지는 않는다
+        asked = len(self.pattern_requests)
+        page.set_viewport_size({"width": 641, "height": 900})
+        page.locator("#cpMatches article .cp-plot svg").nth(2).wait_for()
+        self.assertEqual((tiles.count(), page.locator("#cpMatches article").count()), (0, 3))
+        page.set_viewport_size({"width": 640, "height": 900})
+        tiles.nth(2).wait_for()
+        self.assertEqual(page.locator("#cpMatches article").count(), 0)
+        self.assertEqual(len(self.pattern_requests), asked)
+        # 모양을 고르면 그 모양의 설명과 칸이 보이게 화면을 옮긴다(휴대폰에서는 모양 단추가 첫 화면을 다 차지한다)
+        page.emulate_media(reduced_motion="reduce")
+        page.set_viewport_size({"width": 320, "height": 640})
+        self.assertGreater(page.locator("#cpAbout").bounding_box()["y"], 640 * 0.6)
+        page.get_by_role("navigation", name="Choose a chart pattern").get_by_role("link", name="Wedge: 1 stock").click()
+        page.get_by_role("link", name="Taiwan Semiconductor", exact=True).wait_for()
+        self.assertEqual(tiles.count(), 1)
+        self.assertLess(page.locator("#cpAbout").bounding_box()["y"], 640 * 0.6)
+        self.assertEqual(tiles.first.get_attribute("href"), "#us/wedge/TSM")
+        # 깃발형은 약식 차트도 봉 차트처럼 최근 90봉만 그린다(112봉 가운데). 창 밖에서 시작한 깃대는 왼쪽 끝에서 잘라 잇는다
+        page.goto(SITE + "patterns.html?lang=ko#flag")
+        page.reload()
+        page.get_by_role("link", name="SK하이닉스", exact=True).wait_for()
+        flag = tiles.first.locator("svg.cp-mini")
+        self.assertEqual(len(flag.locator("polyline.cp-mini-price").get_attribute("points").split()), 90)
+        self.assertEqual(flag.locator("polyline.cp-line").evaluate_all("els => els.map(e => e.getAttribute('class'))"),
+                         ["cp-line cp-a", "cp-line cp-b", "cp-line cp-n"])
+        pole = [tuple(map(float, pt.split(","))) for pt in flag.locator("polyline.cp-line").nth(2).get_attribute("points").split()]
+        self.assertEqual(len(pole), 2)
+        self.assertAlmostEqual(pole[0][0], 4, delta=0.06)
+        self.assertAlmostEqual(pole[1][0], 4 + 70 / 89 * 112, delta=0.06)
+
+    def test_patterns_page_opens_one_stock_from_a_phone_tile_and_comes_back(self):
+        """휴대폰에서 칸을 누르면 그 종목만 자세히(봉 차트 · 점수 · 선의 값), 뒤로 가면 보던 자리의 목록으로."""
+        self.patterns, self.patterns_us = PATTERNS, PATTERNS_US
+        page = self.page
+        page.set_viewport_size({"width": 390, "height": 360})   # 낮은 화면(눕힌 휴대폰처럼): 자세히 보는 쪽도, 차트가 그려지기 전에도 화면보다 길다
+        page.emulate_media(reduced_motion="reduce")
+        page.goto(SITE + "patterns.html?lang=ko#us/double_bottom")
+        tiles, cards = page.locator("#cpMatches a.cp-tile"), page.locator("#cpMatches article")
+        tiles.nth(2).wait_for()
+        # 칸을 누르는 순간 보던 자리를 적어 둔다(시험 도구가 누르기 직전에 화면을 조금 옮길 수 있어서, 누른 순간의 값을 쓴다)
+        page.evaluate("addEventListener('click', () => { window.clickedAt = scrollY; }, true)")
+        tiles.nth(1).click()
+        cards.locator(".cp-plot svg").wait_for()
+        seen = page.evaluate("clickedAt")
+        self.assertGreater(seen, 300)
+        self.assertEqual(page.url, SITE + "patterns.html?lang=ko#us/double_bottom/BRK.B")
+        self.assertEqual((cards.count(), tiles.count()), (1, 0))
+        self.assertGreater(page.evaluate("document.documentElement.scrollHeight - innerHeight"), 100)
+        self.assertEqual(page.evaluate("scrollY"), 0)                                   # 맨 위에서부터 보인다
+        # 그 종목과 돌아가기만 남는다: 소개 · 시장 · 모양 고르기 · 모양 설명은 숨는다
+        for hidden in (".ws-hero", "#cpMarket", "#cpStatus", "#cpPicker", "#cpAbout", ".cp-method"):
+            self.assertFalse(page.locator(hidden).is_visible(), hidden)
+        self.assertTrue(page.locator(".cp-note").is_visible())
+        back = page.locator("a.cp-back")
+        self.assertEqual(back.text_content(), "←쌍바닥 · 3종목")
+        self.assertEqual(back.get_attribute("href"), "#us/double_bottom")
+        self.assertTrue(back.evaluate("a => a === document.activeElement"))
+        self.assertLess(back.bounding_box()["width"], 250)                               # 글자만큼만 눌린다(줄 전체가 아니라)
+        self.assertGreaterEqual(back.bounding_box()["height"], 44)
+        card = cards.first
+        self.assertEqual(card.get_by_role("heading", level=3).inner_text().split(), ["2", "버크셔", "해서웨이"])   # 목록에서의 순위 그대로
+        self.assertEqual(card.get_by_role("link", name="버크셔 해서웨이").get_attribute("href"), "https://m.stock.naver.com/worldstock/stock/BRKb")
+        self.assertEqual(card.locator(".cp-id small").inner_text(), "BRK.B · 뉴욕")
+        self.assertEqual(card.locator(".cp-score b").inner_text(), "80")
+        self.assertEqual(card.locator(".cp-legend li").all_inner_texts(), ["넥라인 $112.25", "골격"])
+        self.assertRegex(" ".join(card.locator(".cp-read").inner_text().split()), r"^2026-11-04 시가 \$[\d.]+ 고가 \$[\d.]+ 저가 \$[\d.]+ 종가 \$[\d.]+$")
+        self.assertGreater(card.locator(".cp-plot svg path.cp-body").count(), 0)
+        self.assertTrue(page.evaluate("document.querySelector('.cp-page').scrollWidth <= document.querySelector('.cp-page').clientWidth"))
+        # 뒤로: 목록이 보던 자리 그대로, 초점은 보던 종목의 칸에
+        page.go_back()
+        tiles.nth(2).wait_for()
+        self.assertEqual(page.url, SITE + "patterns.html?lang=ko#us/double_bottom")
+        self.assertEqual((cards.count(), page.locator("a.cp-back").count()), (0, 0))
+        self.assertTrue(page.locator(".ws-hero").is_visible())
+        self.assertTrue(page.locator("#cpPicker").is_visible())
+        self.assertEqual(page.evaluate("scrollY"), seen)
+        self.assertEqual(page.evaluate("document.activeElement.dataset.code"), "BRK.B")
+        # 칸을 눌러 들어왔을 때 '돌아가기'는 뒤로 가기와 같다: 방문 기록에 목록이 또 쌓이지 않는다.
+        # 보던 자리는 브라우저가 되돌려 주지 않아도 돌아온다(여기서는 브라우저의 그 기능을 끄고 본다)
+        page.evaluate("history.scrollRestoration = 'manual'")
+        tiles.nth(2).click()
+        cards.locator(".cp-plot svg").wait_for()
+        lower = page.evaluate("clickedAt")
+        self.assertGreater(lower, 300)
+        self.assertEqual(page.evaluate("scrollY"), 0)
+        self.assertEqual(card.locator(".cp-id small").inner_text(), "IMO · 아멕스")
+        visits = page.evaluate("history.length")
+        page.locator("a.cp-back").click()
+        tiles.nth(2).wait_for()
+        self.assertEqual(page.evaluate("history.length"), visits)
+        self.assertEqual(page.url, SITE + "patterns.html?lang=ko#us/double_bottom")
+        self.assertEqual(page.evaluate("scrollY"), lower)
+        self.assertEqual(page.evaluate("document.activeElement.dataset.code"), "IMO")
+        page.go_forward()                                                               # 앞으로 가면 다시 그 종목
+        cards.locator(".cp-plot svg").wait_for()
+        self.assertEqual(card.locator(".cp-id small").inner_text(), "IMO · 아멕스")
+        self.assertEqual(page.evaluate("scrollY"), 0)
+        self.assertEqual(self.pattern_requests, ["us/double_bottom"])                   # 들어가고 나올 때 서버에 다시 묻지 않는다
+
+    def test_patterns_stock_links_open_directly_and_never_break_the_page(self):
+        """종목까지 적힌 주소: 휴대폰은 그 종목을 바로 자세히, PC는 카드 전부. 없는 종목이나 깨진 주소는 목록으로."""
+        self.patterns, self.patterns_us = PATTERNS, PATTERNS_US
+        page = self.page
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.emulate_media(reduced_motion="reduce")
+        tiles, cards = page.locator("#cpMatches a.cp-tile"), page.locator("#cpMatches article")
+        # 한국 종목의 주소는 모양/코드
+        page.goto(SITE + "patterns.html?lang=en#double_bottom/247540")
+        cards.locator(".cp-plot svg").wait_for()
+        self.assertEqual(cards.count(), 1)
+        self.assertEqual(cards.first.locator(".cp-id small").inner_text(), "247540 · KOSDAQ")
+        self.assertEqual(cards.first.get_by_role("heading", level=3).get_by_role("link").get_attribute("href"), "stock.html?code=247540")
+        back = page.locator("a.cp-back")
+        self.assertEqual((back.text_content(), back.get_attribute("href")), ("←Double bottom · 2 stocks", "#double_bottom"))
+        self.assertFalse(page.locator("#cpPicker").is_visible())
+        # 바로 들어온 주소에서는 '돌아가기'가 목록 주소로 간다(그 앞 방문 기록은 다른 곳이므로). 목록은 모양 설명부터 보인다
+        visits = page.evaluate("history.length")
+        back.click()
+        tiles.nth(1).wait_for()
+        self.assertEqual((page.url, page.evaluate("history.length")), (SITE + "patterns.html?lang=en#double_bottom", visits + 1))
+        self.assertEqual(tiles.locator("b").all_inner_texts(), ["Samsung Electronics", "에코프로비엠"])
+        self.assertEqual(page.evaluate("document.activeElement.dataset.code"), "247540")
+        # 모양 설명이 화면 맨 위(윗줄 바로 아래)에 오게 옮긴다. 쪽이 짧아 거기까지 못 가면 맨 아래까지
+        top = page.locator("#cpAbout").bounding_box()["y"]
+        self.assertTrue(70 <= top <= 80 or (top > 80 and page.evaluate("scrollY + innerHeight >= document.documentElement.scrollHeight - 1")), top)
+        self.assertGreater(page.evaluate("scrollY"), 0)
+        self.assertEqual(tiles.nth(1).get_attribute("href"), "#double_bottom/247540")
+        # 없는 종목 · 깨진 주소(% 하나, 덜 적힌 %글자): 오류 없이 목록
+        for tail, count in (("#us/double_bottom/NOPE", 3), ("#us/double_bottom/%", 3), ("#us/%E0%A4%A", 3), ("#%", 2), ("#double_bottom/", 2)):
+            with self.subTest(tail=tail):
+                page.goto(SITE + "patterns.html?lang=en" + tail)
+                page.reload()
+                tiles.nth(count - 1).wait_for()
+                self.assertEqual((tiles.count(), cards.count()), (count, 0))
+                self.assertTrue(page.locator("#cpPicker").is_visible())
+                self.assertEqual(page.get_by_role("navigation", name="Choose a market").locator("a[aria-current]").inner_text(), "US" if "us" in tail else "Korea")
+        self.assertEqual(errors, [])
+        # PC: 종목이 붙은 주소여도 그 모양의 카드 전부. 폭을 줄이면 그 종목만, 다시 넓히면 전부
+        page.set_viewport_size({"width": 1280, "height": 900})
+        page.goto(SITE + "patterns.html?lang=en#us/double_bottom/BRK.B")
+        page.reload()
+        cards.nth(2).locator(".cp-plot svg").wait_for()
+        self.assertEqual((cards.count(), tiles.count(), page.locator("a.cp-back").count()), (3, 0, 0))
+        self.assertTrue(page.get_by_role("heading", name="Chart patterns", level=1).is_visible())
+        self.assertEqual(page.get_by_role("navigation", name="Choose a chart pattern").locator("a[aria-current]").get_attribute("aria-label"), "Double bottom: 3 stocks")
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.locator("a.cp-back").wait_for()
+        self.assertEqual(cards.count(), 1)
+        self.assertEqual(cards.first.get_by_role("heading", level=3).get_by_role("link").inner_text(), "Berkshire Hathaway")
+        self.assertFalse(page.get_by_role("heading", name="Chart patterns", level=1).is_visible())
+        page.set_viewport_size({"width": 1280, "height": 900})
+        cards.nth(2).locator(".cp-plot svg").wait_for()
+        self.assertEqual(cards.count(), 3)
+        self.assertTrue(page.get_by_role("heading", name="Chart patterns", level=1).is_visible())
+        # 자세히 보다가 아직 처음 훑는 중인 시장으로 가면: 숨겼던 소개와 상태 글이 다시 보인다
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.locator("a.cp-back").wait_for()
+        self.patterns = {**PATTERNS, "status": "loading", "at": None, "day": None, "scanned": 0, "universe": 0,
+                         "counts": {key: 0 for key in PATTERN_KEYS}, "matches": {}}
+        page.goto(SITE + "patterns.html?lang=en#double_bottom/005930")
+        page.locator("#cpStatus", has_text="Running the first scan").wait_for()
+        self.assertTrue(page.get_by_role("heading", name="Chart patterns", level=1).is_visible())
+        self.assertEqual((cards.count(), tiles.count(), page.locator("a.cp-back").count()), (0, 0, 0))
+        self.patterns = PATTERNS
+        # 중국어: 돌아가기 글도 옮겨진다
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(SITE + "patterns.html?lang=zh#us/double_bottom/AAPL")
+        page.reload()
+        page.locator("a.cp-back", has_text="双底 · 3 只股票").wait_for()
+        cards.first.locator(".cp-score", has_text="形态契合度").wait_for()
+        self.assertEqual(page.locator('.ws-links a[aria-current="page"]').inner_text(), "图表")
+        self.assertEqual(errors, [])
+
+    def test_top_menu_has_a_charts_tab_and_the_dashboard_menus_do_not(self):
+        """차트 패턴은 대시보드 안 메뉴가 아니라 맨 위 탭 '차트'로 들어간다(휴대폰에서는 아래 막대의 한 칸)."""
+        self.patterns, self.patterns_us = PATTERNS, PATTERNS_US
+        page = self.page
+        page.goto(SITE + "?view=terminal&lang=en")
+        workspace = page.get_by_role("navigation", name="Workspace", exact=True)
+        self.assertEqual(workspace.locator(".ws-links a").all_inner_texts(),
+                         ["Dashboard", "Portfolio", "Watchlist", "Discover", "Screener", "Charts", "Politics", "Community"])
+        self.assertEqual(page.locator('.ws-links a[aria-current="page"]').inner_text(), "Dashboard")
+        # 대시보드 안의 메뉴 세 곳(왼쪽 카테고리 · 태블릿 윗줄 · 휴대폰 칩)에는 없다
+        page.get_by_role("navigation", name="Dashboard categories").get_by_role("link", name="ETF sectors").wait_for()
+        self.assertEqual(page.locator(".home-nav a[href='patterns.html'], .tb-nav a[href='patterns.html'], #m a[href='patterns.html']").count(), 0)
+        tab = workspace.get_by_role("link", name="Charts", exact=True)
+        self.assertEqual(tab.get_attribute("href"), "patterns.html")
+        tab.click()
+        page.wait_for_url(SITE + "patterns.html")
+        page.get_by_role("heading", name="Chart patterns", level=1).wait_for()
+        current = page.locator('.ws-links a[aria-current="page"]')
+        self.assertEqual(current.all_inner_texts(), ["Charts"])               # 대시보드가 아니라 차트 탭이 켜진다
+        fits = """links => links.filter(link => link.getClientRects().length).map(link => {
+            const cell = link.getBoundingClientRect(), range = document.createRange();
+            range.selectNodeContents(link.querySelector("span"));
+            const text = range.getBoundingClientRect();
+            return [link.textContent, cell.x, cell.right, text.x, text.right, range.getClientRects().length];
+        })"""
+        for language, names in (("en", ["Dashboard", "Portfolio", "Discover", "Screener", "Charts", "Politics", "Community"]),
+                                ("ko", ["대시보드", "포트폴리오", "발견", "스크리너", "차트", "정치", "커뮤니티"])):
+            if language == "ko":
+                page.set_viewport_size({"width": 1440, "height": 900})
+                page.locator("#languageBtn").click()
+                self.assertEqual(current.all_inner_texts(), ["차트"])
+            # 휴대폰: 아래 막대에 일곱 칸(왓치리스트는 빠진다). 좁아도 이름이 칸 밖으로 나가거나 두 줄이 되지 않고, 이웃 이름과 붙지 않는다
+            for width in (430, 390, 360, 320, 310):
+                with self.subTest(language=language, width=width):
+                    page.set_viewport_size({"width": width, "height": 740})
+                    cells = page.locator(".ws-links a").evaluate_all(fits)
+                    self.assertEqual([c[0] for c in cells], names)
+                    self.assertAlmostEqual(cells[0][1], 0, delta=0.5)
+                    self.assertAlmostEqual(cells[-1][2], width, delta=0.5)           # 막대가 화면 폭을 꼭 채우고 넘지 않는다
+                    for name, left, right, text_left, text_right, lines in cells:
+                        self.assertGreaterEqual(text_left, left - 0.5, name)
+                        self.assertLessEqual(text_right, right + 0.5, name)
+                        self.assertEqual(lines, 1, name)
+                    for (_, _, _, _, a_right, _), (name, _, _, b_left, _, _) in zip(cells, cells[1:]):
+                        self.assertGreaterEqual(b_left - a_right, 3.5, name)
+                    if language == "ko":                                             # 한국어는 이름이 짧아 칸 너비가 모두 같다
+                        self.assertLess(max(c[2] - c[1] for c in cells) - min(c[2] - c[1] for c in cells), 0.6)
+                    self.assertTrue(current.locator("svg.ic").is_visible())
+        # 아주 좁은 화면(310px 미만)은 글자만큼 줄 자리가 없다: 막대가 화면 밖으로 나가지 않게 똑같이 나눈다
+        page.set_viewport_size({"width": 280, "height": 700})
+        cells = page.locator(".ws-links a").evaluate_all(fits)
+        self.assertAlmostEqual(cells[-1][2], 280, delta=0.5)
+        self.assertLess(max(c[2] - c[1] for c in cells) - min(c[2] - c[1] for c in cells), 0.6)
+
+    def test_english_top_bar_keeps_room_for_the_search_box_with_eight_tabs(self):
+        """영어 탭 이름은 길다: 탭이 여덟이 되어도 PC 윗줄에서 검색칸이 눌리거나 탭과 겹치지 않는다."""
+        self.patterns, self.patterns_us = PATTERNS, PATTERNS_US
+        page = self.page
+        page.goto(SITE + "patterns.html?lang=en")
+        page.get_by_role("heading", name="Chart patterns", level=1).wait_for()
+        page.locator("#cpMatches article .cp-plot svg").nth(1).wait_for()
+        # 960px(카드 한 줄에 하나, 넓은 차트) → 1099px(한 줄에 둘): 차트를 다시 그리기 전 그 순간에도 쪽이 옆으로 넘치지 않는다
+        for width in (960, 1099, 1100, 1199, 1200, 1240, 1279, 1280, 1440):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 800})
+                box = page.evaluate("""() => {
+                    const rect = (q) => document.querySelector(q).getBoundingClientRect();
+                    const find = document.querySelector(".ws-find"), bar = document.querySelector(".ws-bar");
+                    return { tabs: document.querySelectorAll(".ws-links a").length, linksRight: rect(".ws-links").right, utilsLeft: rect(".ws-utils").left,
+                             find: find.getBoundingClientRect().width, inside: find.scrollWidth <= find.clientWidth, over: bar.scrollWidth - bar.clientWidth,
+                             page: document.documentElement.scrollWidth - innerWidth };
+                }""")
+                self.assertEqual(box["tabs"], 8)
+                self.assertGreaterEqual(box["utilsLeft"] - box["linksRight"], 12)      # 탭과 검색칸 사이가 붙지 않는다
+                self.assertGreaterEqual(box["find"], 140)                               # 검색칸이 눌리지 않는다(단추 30 + 입력 110 이상)
+                self.assertTrue(box["inside"])                                          # 입력 칸이 테두리 밖으로 나가지 않는다
+                self.assertEqual((box["over"], box["page"]), (0, 0))
+        # 봉 차트 그림이 칸보다 넓게 남아 있어도(창을 줄인 직후) 칸 안에 머문다
+        self.assertEqual(page.evaluate("""() => {
+            const svg = document.querySelector(".cp-plot svg");
+            svg.setAttribute("width", 2000);
+            return [svg.getBoundingClientRect().width <= svg.parentElement.getBoundingClientRect().width + 0.5, document.documentElement.scrollWidth - innerWidth];
+        }"""), [True, 0])
+        # 자리가 모자란 폭(1100~1479px)에서만 탭 사이를 좁힌다. 지금 탭의 밑줄은 좁힌 글자 너비에 맞춘다
+        tab = page.locator('.ws-links a[aria-current="page"]')
+        look = "a => [getComputedStyle(a).paddingLeft, getComputedStyle(a, '::after').left, getComputedStyle(a, '::after').right]"
+        for width, want in ((1099, ["2px", "4px", "4px"]), (1100, ["4px", "4px", "4px"]), (1479, ["4px", "4px", "4px"]), (1480, ["10.36px", "8px", "8px"])):
+            page.set_viewport_size({"width": width, "height": 800})
+            self.assertEqual(tab.evaluate(look), want, width)
+        # 대시보드: 윗줄 검색창의 안내 글자가 잘리지 않는다. AI 버튼이 윗줄에 있을 때도(1200px 이상), 없을 때도, 10px마다
+        for ask in (False, True):
+            self.chat_status = {"enabled": True, "configured": True} if ask else None
+            page.goto(f"{SITE}?lang=en")
+            page.reload()
+            search = page.locator("#q")
+            search.wait_for(state="visible")
+            if ask:
+                page.locator(".ask-launch").wait_for()
+            for width in (960, 1024, 1099, *range(1100, 1481, 10), 1199, 1279, 1399, 1479, 1536):
+                with self.subTest(ask=ask, width=width):
+                    page.set_viewport_size({"width": width, "height": 800})
+                    if ask:
+                        page.wait_for_function("(innerWidth >= 1200) === !!document.querySelector('.ws-utils .ask-launch')")
+                    sizes = search.evaluate("""input => {
+                        const style = getComputedStyle(input), context = document.createElement("canvas").getContext("2d");
+                        context.font = style.font;
+                        const bar = document.querySelector(".ws-bar");
+                        return { room: input.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+                                       - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth),
+                                 text: context.measureText(input.placeholder).width, over: bar.scrollWidth - bar.clientWidth,
+                                 tabs: document.querySelectorAll(".ws-links a").length,
+                                 gap: document.querySelector(".ws-utils").getBoundingClientRect().left - document.querySelector(".ws-links").getBoundingClientRect().right };
+                    }""")
+                    self.assertEqual(sizes["tabs"], 8)
+                    self.assertGreaterEqual(sizes["room"], sizes["text"])
+                    self.assertGreaterEqual(sizes["gap"], 12)
+                    self.assertEqual(sizes["over"], 0)
+
     def test_politics_page_groups_issues_by_type_and_sector(self):
         page = self.page
         page.set_viewport_size({"width": 320, "height": 740})
@@ -1835,7 +2791,7 @@ class WebLanguageTest(unittest.TestCase):
         issues = page.locator("#polIssues article")
         issues.first.wait_for()
         workspace = page.get_by_role("navigation", name="Workspace", exact=True)
-        self.assertEqual(workspace.locator(".ws-links a:visible").count(), 6)
+        self.assertEqual(workspace.locator(".ws-links a:visible").count(), 7)
         self.assertEqual(page.locator(".ws-links a[aria-current]").inner_text(), "Politics")
         self.assertIn("AI digest · 170 headlines in the last 24 hours · Yonhap, Google News search", page.locator("#polStatus").inner_text())
         self.assertEqual(issues.count(), 3)
