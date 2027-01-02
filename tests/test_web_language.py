@@ -1,5 +1,6 @@
 """Optional browser checks for the static terminal; requests never leave the fixture."""
 import json
+import math
 import re
 import sys
 import unittest
@@ -9,6 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 from pathlib import Path
 
 import server
+from terminal import investors as INV
 
 try:
     from playwright.sync_api import sync_playwright
@@ -482,6 +484,110 @@ class WebLanguageTest(unittest.TestCase):
                 self.assertEqual(buttons.first.get_attribute("aria-pressed"), "true")
                 self.assertEqual(buttons.nth(5).get_attribute("aria-pressed"), "false")
                 self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+
+    def test_investor_sectors_follow_the_selected_manager_in_every_language(self):
+        """핵심 투자 업종: 발견 화면의 둥근 그림과 큰 것부터 적은 줄. 기관을 고르면 그 기관 것만. 펼친 줄은 다시 그려도 그대로."""
+        def hold(manager, code, name, name_en, axis, sector, sector_en, value):
+            return {"manager": manager, "code": code, "name": name, "name_en": name_en, "ratio": 5.01, "date": "2026-02-20", "value": value,
+                    "url": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20260220{code}", "axis": axis, "sector": sector, "sector_en": sector_en}
+        chips, bank = ("chips", "반도체", "Chips"), ("financials", "금융", "Financials")
+        self.investors = {"at": NOW, "status": "ready", "days": 90, "source_url": "https://opendart.fss.or.kr/", "events": [],
+            "managers": [{"id": "blackrock", "name": "블랙록", "name_en": "BlackRock"}, {"id": "capital", "name": "캐피탈 그룹", "name_en": "Capital Group"},
+                         {"id": "vanguard", "name": "뱅가드", "name_en": "Vanguard"}],
+            "sectors": {"ready": True, "cap_date": "2026-12-09", "axes": [{"key": key, "name": ko, "name_en": en} for key, ko, en in (*INV.AXES, INV._OTHER)], "holdings": [
+                hold("blackrock", "105560", "KB금융", "KB Financial Group", *bank, 1000), hold("capital", "105560", "KB금융", "KB Financial Group", *bank, 1000),
+                hold("blackrock", "055550", "신한지주", "Shinhan Financial Group", *bank, 300), hold("capital", "086790", "하나금융지주", "Hana Financial Group", *bank, 200),
+                hold("blackrock", "316140", "우리금융지주", "Woori Financial Group", *bank, 100), hold("blackrock", "000660", "SK하이닉스", "SK hynix", *chips, 6000),
+                hold("blackrock", "035420", "NAVER", "NAVER", "tech", "인터넷·게임·소프트웨어", "Internet, games & software", 650),
+                hold("blackrock", "005490", "POSCO홀딩스", "POSCO Holdings", "industry", "철강·금속", "Steel & metals", 400),
+                hold("blackrock", "267260", "HD현대일렉트릭", "HD Hyundai Electric", "industry", "기계·전력기기", "Machinery & power equipment", 300),
+                hold("blackrock", "278470", "에이피알", "APR", "consumer", "화장품", "Cosmetics", 47), hold("blackrock", "999999", "새 업종", "New kind", "other", "기타", "Other", 3)]}}
+        page = self.page
+        box, rows, figure = (page.locator(f"#invSectors {part}") for part in ("> p", ".inv-sector > summary", ".profile"))
+
+        def shape():
+            """그림에서 여섯 축의 길이를 거꾸로 읽는다: 가운데에서 잰 거리 → 가장 큰 업종을 1로 본 비율."""
+            size = float(figure.locator("svg").get_attribute("width"))
+            numbers = [float(x) for x in re.findall(r"-?[\d.]+", figure.locator(".profile-blob").get_attribute("d"))]
+            points = [numbers[:2]] + [numbers[i + 4:i + 6] for i in range(2, len(numbers) - 6, 6)]
+            return [round((math.dist(point, (size / 2, size / 2)) / (size * .37) - .12) / .88, 2) for point in points]
+
+        for width in (320, 390, 1280):
+            page.set_viewport_size({"width": width, "height": 844})
+            for lang, title, names, note in (
+                    ("ko", "전체 투자자 · 핵심 투자 업종", ["반도체", "금융", "산업재·소재", "IT·통신", "소비·서비스", "기타"], "5% 이상 보유 11건의 추정 평가액 비중 · 블랙록 보유분이 88%"),
+                    ("en", "All investors · Core industries", ["Chips", "Financials", "Industrials", "Tech", "Consumer", "Other"],
+                     "Share of estimated value across 11 stakes of 5% or more · BlackRock accounts for 88%"),
+                    ("zh", "全部投资者 · 核心投资行业", ["半导体", "金融", "工业与材料", "科技与通信", "消费与服务", "其他"], "11 笔 5% 以上持股的估算市值占比 · 其中 BlackRock 占 88%")):
+                with self.subTest(width=width, lang=lang):
+                    page.goto(SITE + f"investors.html?lang={lang}")
+                    page.locator("#invSectorTitle", has_text=title).wait_for()
+                    self.assertEqual(rows.locator("b").all_inner_texts(), names)
+                    self.assertEqual(rows.locator("strong").all_inner_texts(), ["60.0%", "26.0%", "7.0%", "6.5%", "0.5%", "<0.1%"])
+                    self.assertEqual(box.first.inner_text(), note)
+                    self.assertIn("2026-12-09", box.last.inner_text())
+                    # 축 여섯은 늘 같은 자리. 보유가 없는 축(바이오·의료)의 이름은 흐리게, 모르는 업종(기타)은 그림에 없다
+                    self.assertEqual(shape(), [1, .11, .12, 0, .01, .43])
+                    self.assertEqual(figure.get_attribute("data-strong"), "chips")
+                    self.assertEqual(figure.locator(".profile-axis.absent").count(), 1)
+                    lengths = figure.locator(".profile-axis").evaluate_all("labels => labels.map(l => l.getComputedTextLength())")
+                    self.assertEqual(len(lengths), 6)
+                    self.assertTrue(all((a + b) / 2 < 260 * .37 * math.tau / 6 for a, b in zip(lengths, lengths[1:] + lengths[:1])), lengths)  # 이웃 이름과 겹치지 않는다
+                    main = page.locator("main").inner_text()
+                    if lang != "ko":
+                        self.assertNotRegex(main, "[가-힣]")
+                    if lang == "zh":
+                        self.assertNotRegex(main, r"[A-Za-z]+ (of|the|in|are|only) [A-Za-z]+")  # 번역이 빠져 영어로 남은 문장
+                    self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+        # 줄을 누르면 그 업종의 보유 종목: 세부 업종(줄 이름과 같으면 뺀다)·기관·보유비율·공시 원문과 전체 중 비중
+        page.goto(SITE + "investors.html?lang=ko")
+        rows.nth(1).click()
+        items = page.locator("#invSectors details[open] li:not(.head)")
+        self.assertEqual(items.count(), 5)
+        self.assertEqual([" ".join(items.nth(i).inner_text().split()) for i in (0, 4)],
+                         ["KB금융 블랙록 · 보유비율 5.01% · 공시 2026-02-20 10.0%", "우리금융지주 블랙록 · 보유비율 5.01% · 공시 2026-02-20 1.0%"])
+        self.assertEqual([a.get_attribute("href") for a in items.first.locator("a").all()],
+                         ["stock.html?code=105560", "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20260220105560"])
+        self.assertIn("KB금융, 신한지주, 하나금융지주 외 1종목", rows.nth(1).inner_text())
+        page.locator("#invSearch").fill("없는 종목")  # 찾기는 공시 목록만 거른다. 펼친 줄은 그대로
+        self.assertEqual((rows.count(), items.count()), (6, 5))
+        rows.nth(2).click()
+        self.assertIn("철강·금속 · 블랙록 · 보유비율 5.01%", items.nth(5).inner_text())
+        # 기관을 고르면 그 기관의 보유만으로 다시 나누고, 그림의 모양과 색도 바뀐다
+        page.get_by_role("button", name="캐피탈 그룹").click()
+        self.assertEqual(page.locator("#invSectorTitle").inner_text(), "캐피탈 그룹 · 핵심 투자 업종")
+        self.assertEqual(rows.locator("strong").all_inner_texts(), ["100.0%"])
+        self.assertEqual((shape(), figure.get_attribute("data-strong")), ([0, 0, 0, 0, 0, 1], "financials"))
+        self.assertEqual([" ".join(x.split()) for x in items.all_inner_texts()],
+                         ["KB금융 보유비율 5.01% · 공시 2026-02-20 83.3%", "하나금융지주 보유비율 5.01% · 공시 2026-02-20 16.7%"])
+        self.assertNotIn("보유분이", box.first.inner_text())
+        page.get_by_role("button", name="뱅가드").click()
+        self.assertEqual((rows.count(), figure.count()), (0, 0))
+        self.assertIn("미보유를 뜻하지 않습니다", box.inner_text())
+        # 모르는 업종(기타)이 가장 커도 그림은 여섯 축 가운데 가장 큰 것을 원 끝에 맞춘다. 기타뿐이면 빈 그림
+        held = self.investors["sectors"]["holdings"]
+        held[-1]["value"] = 90000
+        for holdings, expected in ((held, [1, .11, .12, 0, .01, .43]), (held[-1:], [0] * 6)):
+            self.investors["sectors"]["holdings"] = holdings
+            page.goto(SITE + "investors.html?lang=ko")
+            rows.first.wait_for()
+            self.assertEqual((rows.locator("b").first.inner_text(), shape()), ("기타", expected))
+
+    def test_investor_sectors_wait_for_complete_data_or_stay_hidden(self):
+        """2년 치가 다 모이기 전에는 비중을 그리지 않는다. 자료가 아예 없으면(예전 서버) 칸도 없다."""
+        base = {"at": NOW, "status": "ready", "days": 90, "source_url": "https://opendart.fss.or.kr/", "events": [],
+                "managers": [{"id": "blackrock", "name": "블랙록", "name_en": "BlackRock"}]}
+        page = self.page
+        for lang, text in (("ko", "지난 2년 공시와 시가총액을 모으는 중입니다"), ("en", "Collecting 2 years of filings"), ("zh", "正在收集过去 2 年的公告")):
+            self.investors = {**base, "sectors": {"ready": False, "cap_date": None, "holdings": [], "axes": []}}
+            page.goto(SITE + f"investors.html?lang={lang}")
+            page.locator("#invSectors", has_text=text).wait_for()
+            self.assertEqual(page.locator("#invSectors :is(details, svg)").count(), 0)
+        for missing in (base, {**base, "sectors": None}):
+            self.investors = missing
+            page.goto(SITE + "investors.html?lang=en")
+            page.get_by_role("button", name="BlackRock", exact=False).wait_for()
+            self.assertTrue(page.locator("#invSectors").is_hidden())
 
     def test_investor_failure_never_shows_no_holdings(self):
         self.page.goto(SITE + "investors.html?lang=en")

@@ -61,10 +61,10 @@ function collectionProfile(ranks, rows) {
   return known >= 3 ? profile : null;
 }
 
-const profileStrongest = (profile) => PROFILE_AXES.map(([k]) => k).filter((k) => profile[k] != null)
+const profileStrongest = (profile, axes = PROFILE_AXES) => axes.map(([k]) => k).filter((k) => profile[k] != null)
   .sort((a, b) => profile[b] - profile[a])[0];
 const profileLabel = (key) => { const a = PROFILE_AXES.find((x) => x[0] === key); return a ? t(a[1], a[2]) : ""; };
-const profileSummary = (profile) => PROFILE_AXES.map(([k]) => `${profileLabel(k)} ${profile[k] == null ? "—" : Math.round(profile[k] * 100)}`).join(" · ");
+const profileSummary = (profile, axes = PROFILE_AXES) => axes.map(([k, ko, en]) => `${t(ko, en)} ${profile[k] == null ? "—" : Math.round(profile[k] * 100)}`).join(" · ");
 
 // 부드러운 닫힌 곡선(Catmull-Rom → 베지에)
 function blobPath(points) {
@@ -80,7 +80,8 @@ function blobPath(points) {
 }
 
 let profileId = 0;
-function profileChart(profile, { size = 140 } = {}) {
+// 투자자 화면(investors.js)도 쓴다: axes = 그 화면의 축, max = 원 끝에 닿는 값
+function profileChart(profile, { size = 140, axes = PROFILE_AXES, max = 1 } = {}) {
   const NS = "http://www.w3.org/2000/svg";
   const el = (tag, attrs, text) => {
     const node = document.createElementNS(NS, tag);
@@ -89,19 +90,19 @@ function profileChart(profile, { size = 140 } = {}) {
     return node;
   };
   const c = size / 2, R = size * 0.37, floor = 0.12, font = Math.max(7.5, size * 0.055), id = `pf${++profileId}`;
-  const angle = (i) => -Math.PI / 2 + (i * 2 * Math.PI) / PROFILE_AXES.length;
+  const angle = (i) => -Math.PI / 2 + (i * 2 * Math.PI) / axes.length;
   const at = (a, r) => [c + r * Math.cos(a), c + r * Math.sin(a)];
   const f = (v) => v.toFixed(1);
   const svg = el("svg", { viewBox: `0 0 ${size} ${size}`, width: size, height: size, class: "profile-svg", "aria-hidden": "true", focusable: "false" });
   svg.append(el("circle", { cx: c, cy: c, r: R, class: "profile-disc" }));
   for (const k of [2 / 3, 1 / 3]) svg.append(el("circle", { cx: c, cy: c, r: R * k, class: "profile-ring" }));
-  PROFILE_AXES.forEach((_, i) => { const [x, y] = at(angle(i), R); svg.append(el("line", { x1: c, y1: c, x2: f(x), y2: f(y), class: "profile-spoke" })); });
-  const pts = PROFILE_AXES.map(([k], i) => at(angle(i), R * (floor + (1 - floor) * (profile[k] ?? 0))));
+  axes.forEach((_, i) => { const [x, y] = at(angle(i), R); svg.append(el("line", { x1: c, y1: c, x2: f(x), y2: f(y), class: "profile-spoke" })); });
+  const pts = axes.map(([k], i) => at(angle(i), R * (floor + (1 - floor) * (profile[k] ?? 0) / max)));
   svg.append(el("path", { d: blobPath(pts), class: "profile-blob" }));
   // 축 이름은 원을 따라 휘게(아래쪽은 거꾸로 서지 않게 반대 방향 호)
   const defs = el("defs", {});
   svg.prepend(defs);
-  PROFILE_AXES.forEach(([k, ko, en], i) => {
+  axes.forEach(([k, ko, en], i) => {
     const a = angle(i), span = 0.9, bottom = Math.sin(a) > 0.2;
     const r = bottom ? R + 3 + font * 0.8 : R + 3;
     const [x1, y1] = at(bottom ? a + span : a - span, r), [x2, y2] = at(bottom ? a - span : a + span, r);
@@ -111,5 +112,5 @@ function profileChart(profile, { size = 140 } = {}) {
     text.append(path);
     svg.append(text);
   });
-  return h("figure", { class: "profile", "data-strong": profileStrongest(profile) || "", title: profileSummary(profile) }, svg);
+  return h("figure", { class: "profile", "data-strong": profileStrongest(profile, axes) || "", title: profileSummary(profile, axes) }, svg);
 }

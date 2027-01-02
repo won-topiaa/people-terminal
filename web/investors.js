@@ -56,6 +56,47 @@
         `Ratios by filing date · ${first.date} to ${last.date} · Holdings between points are unknown.`)}));
   }
 
+  // 핵심 투자 업종: 기관마다 마지막 보고로 본 5% 이상 보유(서버의 sectors)를 여섯 업종으로 묶은 비중.
+  // 그림은 발견 화면의 둥근 그림(discover-profile.js)이고, 가장 큰 업종이 원 끝에 닿는다.
+  // 줄을 누르면 그 업종의 보유 종목이 펼쳐진다(opened = 펼쳐 둔 줄. 다시 그리기 직전에 화면에서 읽어 두었다가 그대로 편다)
+  const opened = new Set();
+  const percent = value => value < .001 ? "<0.1%" : `${fmt(value * 100, 1)}%`;
+
+  function sectors(who) {
+    const s = data.sectors, title = h("h2", {id: "invSectorTitle", text: `${who} · ${t("핵심 투자 업종", "Core industries")}`});
+    const held = s.holdings.filter(e => !selected || e.manager === selected).sort((a, b) => b.value - a.value);
+    if (!held.length) return [title, h("p", {text: s.ready
+      ? t("최근 2년 안에 5% 이상 보유를 보고한 공시를 확인하지 못했습니다. 미보유를 뜻하지 않습니다.", "No report of a stake of 5% or more found in the past 2 years. This does not mean no holdings.")
+      : t("지난 2년 공시와 시가총액을 모으는 중입니다. 다 모이면 업종별 비중이 나타납니다.", "Collecting 2 years of filings and market caps. Industry weights will appear when complete.")})];
+    const sum = rows => rows.reduce((total, e) => total + e.value, 0), all = sum(held), share = rows => sum(rows) / all;
+    const groups = s.axes.map(a => ({key: a.key, name: enOr(a.name, a.name_en), held: held.filter(e => e.axis === a.key)}))
+      .filter(g => g.held.length).sort((a, b) => sum(b.held) - sum(a.held));
+    const axes = s.axes.filter(a => a.key !== "other").map(a => [a.key, a.name, a.name_en]);
+    const profile = Object.fromEntries(groups.map(g => [g.key, share(g.held)]));
+    const holding = (e, group) => h("li", null,
+      h("span", null, h("a", {href: stockUrl(e.code), text: nameOf(e)}),
+        h("small", null, [enOr(e.sector, e.sector_en), !selected && label(manager(e.manager)), `${t("보유비율", "Holding ratio")} ${ratio(e.ratio)}`]
+          .filter(x => x && x !== group).join(" · "), " · ",
+          h("a", {href: e.url, target: "_blank", rel: "noopener noreferrer", text: t(`공시 ${e.date}`, `Filed ${e.date}`)}))),
+      h("strong", {text: percent(share([e]))}));
+    const row = g => {
+      const names = [...new Set(g.held.map(nameOf))], more = names.length - 3;
+      return h("details", {class: "inv-sector", "data-key": g.key, open: opened.has(g.key)},
+        h("summary", null, h("b", {text: g.name}), h("strong", {text: percent(share(g.held))}),
+          h("small", {text: names.slice(0, 3).join(", ") + (more > 0 ? t(` 외 ${more}종목`, ` and ${more} more`) : "")})),
+        h("ul", null, h("li", {class: "head"}, h("span", {text: t("보유 종목", "Holding")}), h("span", {text: t("비중", "Weight")})),
+          g.held.map(e => holding(e, g.name))));
+    };
+    const [lead] = data.managers.map(m => ({m, share: share(held.filter(e => e.manager === m.id))})).sort((a, b) => b.share - a.share);
+    return [title,
+      h("p", {text: [t(`5% 이상 보유 ${held.length}건의 추정 평가액 비중`, `Share of estimated value across ${held.length} stakes of 5% or more`),
+        !selected && lead.share >= .5 && t(`${label(lead.m)} 보유분이 ${fmt(lead.share * 100, 0)}%`, `${label(lead.m)} accounts for ${fmt(lead.share * 100, 0)}%`),
+      ].filter(Boolean).join(" · ")}),
+      h("div", {class: "inv-shape"}, profileChart(profile, {size: 260, axes, max: Math.max(...axes.map(([key]) => profile[key] ?? 0)) || 1}), h("div", null, groups.map(row))),
+      h("p", {text: t(`그림은 가장 큰 업종을 원 끝에 맞췄습니다. 추정 평가액 = 마지막 보고의 보유비율 × 시가총액(${s.cap_date}). 5% 미만이거나 2년 넘게 새 보고가 없는 지분은 빠져 있어 전체 포트폴리오가 아닙니다.`,
+        `The largest industry reaches the rim. Estimated value = ratio in the latest report × market cap (${s.cap_date}). Stakes under 5%, or with no new report in 2 years, are left out, so this is not the full portfolio.`)})];
+  }
+
   // 공유 카드(share-card.js): 이 화면의 공시가 아니라 대시보드와 같은 외국인 수급 자료로 그린다
   mountIcons();
   $("#invCard").addEventListener("click", () => ptShareCard.open(ptShareCard.market));
@@ -85,7 +126,11 @@
           h("strong", {text: label(m)}),
           h("small", {text: count ? t(`공시 ${count}건`, `${count} filings`) : t("공시 확인 안 됨", "No matching filing")}));
       }));
-    $("#invTitle").textContent = `${selected ? label(manager(selected)) : t("전체 투자자", "All investors")} · ${t("보유 공시", "Holding disclosures")}`;
+    const who = selected ? label(manager(selected)) : t("전체 투자자", "All investors"), box = $("#invSectors");
+    for (const row of box.querySelectorAll("details")) opened[row.open ? "add" : "delete"](row.dataset.key);
+    box.hidden = !data.sectors;
+    box.replaceChildren(...(data.sectors ? sectors(who) : []));
+    $("#invTitle").textContent = `${who} · ${t("보유 공시", "Holding disclosures")}`;
     const query = $("#invSearch").value.trim().toLocaleLowerCase();
     const shown = events.filter(e => (!selected || e.manager === selected) && `${e.name} ${e.name_en} ${e.code}`.toLocaleLowerCase().includes(query));
     $("#invSummary").textContent = t(`확인된 공시 ${shown.length}건 · 공시별 수치는 합산하지 않습니다.`, `${shown.length} verified filings · Figures are not aggregated across reports.`);

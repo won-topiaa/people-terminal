@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -17,6 +18,11 @@ LISTING = {"rcept_no": "20261210000001", "corp_code": "00126380", "stock_code": 
 RAW = {"rcept_no": LISTING["rcept_no"], "rcept_dt": "20261210", "corp_code": LISTING["corp_code"],
        "corp_name": "삼성전자", "repror": "BlackRock Fund Advisors", "stkqy": "1,234,000",
        "stkqy_irds": "10,000", "stkrt": "5.12", "stkrt_irds": "0.12", "report_resn": "보유주식수 변동"}
+TWO_YEARS = "2024-12-14"  # NOW까지 730일의 첫날
+COMPANIES = {"through": "2026-12-11", "rows": [
+    {"code": "005930", "name": "삼성전자", "cap": 9000000}, {"code": "000660", "name": "SK하이닉스", "cap": 8000000},
+    {"code": "105560", "name": "KB금융", "cap": 500000}, {"code": "033780", "name": "KT&G", "cap": 200000},
+    {"code": "900000", "name": "시총 없음", "cap": None}]}
 
 
 class Response:
@@ -25,6 +31,24 @@ class Response:
 
     def json(self):
         return self.data
+
+
+class InlineThread:
+    """뒤에서 도는 수집을 그 자리에서 돌린다."""
+    def __init__(self, target, **kwargs):
+        self.target = target
+
+    def start(self):
+        self.target()
+
+
+INLINE = SimpleNamespace(Thread=InlineThread)  # inv 모듈의 threading만 바꾼다(ThreadPoolExecutor는 진짜 스레드를 쓴다)
+
+
+def report(day, manager, code, ratio, name="회사"):
+    return {"id": f"{day}000001", "manager": manager, "reporter": manager, "code": code, "name": name, "market": "KOSPI",
+            "date": f"{day[:4]}-{day[4:6]}-{day[6:]}", "quantity": 1, "quantity_change": 0, "ratio": ratio, "ratio_change": 0,
+            "report_type": "", "reason": "", "corrected": False, "url": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={day}000001"}
 
 
 class InvestorsTest(unittest.TestCase):
@@ -116,14 +140,9 @@ class InvestorsTest(unittest.TestCase):
             self.assertEqual(inv.view()["errors"], ["key_missing"])
 
     def test_refresh_persists_before_publishing_and_retries_safely(self):
-        class InlineThread:
-            def __init__(self, target, **kwargs):
-                self.target = target
-            def start(self):
-                self.target()
-        data = {**inv._DATA, "at": NOW.isoformat(), "through": NOW.date().isoformat(),
+        data = {**inv._DATA, "at": NOW.isoformat(), "through": NOW.date().isoformat(), "since": TWO_YEARS, "scope": inv.SCOPE,
                 "events": [inv.event_of(RAW, LISTING)]}
-        with patch.dict("os.environ", {"DART_KEY": "test"}), patch.object(inv.threading, "Thread", InlineThread), \
+        with patch.dict("os.environ", {"DART_KEY": "test"}), patch.object(inv, "threading", INLINE), \
                 patch.object(inv, "collect", return_value=data) as collect:
             inv.refresh_soon(NOW)
             self.assertEqual(json.loads(inv.PATH.read_text()), data)
@@ -139,6 +158,142 @@ class InvestorsTest(unittest.TestCase):
         inv.PATH.write_text(json.dumps({"at": NOW.isoformat(), "through": "2026-12-13", "events": [{"id": "bad"}]}))
         inv.load()
         self.assertIsNone(inv._DATA["at"])
+
+    def holdings(self, **changes):
+        """2년 치가 다 모인 상태로 두고(changes만 바꿔) 화면에 주는 업종 자료를 본다."""
+        inv._DATA = {"at": NOW.isoformat(), "through": "2026-12-13", "partial": False, "errors": [], "since": TWO_YEARS, "scope": inv.SCOPE,
+                     "industry": {"000660": "278", "105560": "321", "033780": "275", "005930": "278"}, "events": [], **changes}
+        with patch.object(inv.S, "now_kst", return_value=NOW), patch.object(inv.RS, "snapshot", return_value=COMPANIES):
+            return inv.view()["sectors"]
+
+    def test_sectors_use_only_the_last_report_of_each_manager_and_company(self):
+        sectors = self.holdings(events=[
+            report("20251101", "blackrock", "000660", 7.5), report("20261201", "blackrock", "000660", 5.0),  # 마지막 보고만
+            report("20250601", "capital", "000660", 6.0),                                                    # 기관이 다르면 따로
+            report("20250701", "blackrock", "105560", 6.2), report("20261001", "blackrock", "105560", 4.99),  # 5% 아래로 내려감
+            report("20261102", "norges", "105560", None),                                                    # 비율 미공개
+            report("20260303", "capital", "033780", 8.0, name="케이티앤지"),
+            report("20241214", "fidelity", "033780", 5.5), report("20241213", "capital", "005930", 9.0),       # 2년의 첫날까지만
+            report("20260404", "fidelity", "999990", 8.0), report("20260405", "fidelity", "900000", 8.0)])     # 지금 상장·시가총액 없음
+        self.assertTrue(sectors["ready"])
+        self.assertEqual(sectors["cap_date"], "2026-12-11")
+        self.assertEqual({(h["manager"], h["name"]): (h["ratio"], h["value"], h["axis"], h["sector"], h["sector_en"]) for h in sectors["holdings"]}, {
+            ("blackrock", "SK하이닉스"): (5.0, 400000, "chips", "반도체", "Chips"), ("capital", "SK하이닉스"): (6.0, 480000, "chips", "반도체", "Chips"),
+            ("capital", "KT&G"): (8.0, 16000, "consumer", "음식료·담배", "Food, drinks & tobacco"),
+            ("fidelity", "KT&G"): (5.5, 11000, "consumer", "음식료·담배", "Food, drinks & tobacco")})
+        self.assertEqual([axis["key"] for axis in sectors["axes"]], ["chips", "tech", "industry", "health", "consumer", "financials", "other"])
+
+    def test_sectors_stay_hidden_until_two_years_are_complete(self):
+        held = [report("20261201", "blackrock", "000660", 5.0)]
+        self.assertEqual(len(self.holdings(events=held)["holdings"]), 1)
+        for changes in ({"since": "2024-12-15"}, {"scope": "other"}, {"industry": {}}):
+            with self.subTest(changes=changes):
+                sectors = self.holdings(events=held, **changes)
+                self.assertEqual((sectors["ready"], sectors["holdings"], sectors["cap_date"]), (False, [], None))
+        with patch.dict(COMPANIES, clear=True):  # 시가총액을 못 받았다
+            self.assertFalse(self.holdings(events=held)["ready"])
+        self.assertIsNone(self.holdings(at=None))
+        self.assertEqual(self.holdings(events=held, industry={"000660": ""})["holdings"][0]["axis"], "other")
+
+    def test_every_industry_has_one_axis_and_three_languages(self):
+        numbers = [number for *_, group in inv.SECTORS for number in group]
+        self.assertEqual((len(numbers), len(set(numbers))), (78, 78))  # 네이버 업종 79개에서 '기타'만 뺀 것
+        self.assertEqual({axis for axis, *_ in inv.SECTORS}, {key for key, *_ in inv.AXES})
+        chinese = (server.WEB / "i18n-zh.js").read_text(encoding="utf-8")
+        for _, ko, en in [*inv.AXES, inv._OTHER, *(row[:3] for row in inv.SECTORS)]:
+            self.assertRegex(en, r"^[A-Z][A-Za-z,& ]+$")
+            self.assertIn(f'  "{ko}": "', chinese)
+
+    def test_history_is_collected_once_and_resumes_where_it_stopped(self):
+        old = {**LISTING, "rcept_no": "20250610000001", "corp_code": "00164779", "stock_code": "000660", "corp_name": "SK하이닉스"}
+        figures = {**RAW, "rcept_no": old["rcept_no"], "rcept_dt": "2025-06-10", "corp_code": old["corp_code"], "corp_name": "SK하이닉스"}
+        windows, companies = [], []
+        broken = [True]
+
+        def request(path, **params):
+            if path == "majorstock.json":
+                companies.append(params["corp_code"])
+                return {"status": "000", "list": [figures if params["corp_code"] == old["corp_code"] else RAW]}
+            if broken and len(windows) == 3:
+                raise OSError("network")
+            windows.append((params["bgn_de"], params["end_de"]))
+            rows = [row for row in (LISTING, old, {**old, "rcept_no": "20250611000009"})  # 마지막 것은 수치가 끝내 없는 공시
+                    if params["bgn_de"] <= row["rcept_no"][:8] <= params["end_de"]]
+            return {"status": "000", "total_page": 1, "list": rows} if rows else {"status": "013"}
+
+        with patch.dict("os.environ", {"DART_KEY": "test"}), patch.object(inv, "threading", INLINE), \
+                patch.object(inv, "_request", side_effect=request), patch.object(inv.RS, "snapshot", return_value=COMPANIES), \
+                patch.object(inv.S, "_json", return_value={"industryCode": "278"}) as industry, \
+                patch.object(inv.S, "now_kst", return_value=NOW):
+            inv.refresh_soon(NOW)
+            self.assertEqual(windows, [("20260915", "20261213"), ("20260816", "20260914"), ("20260717", "20260815")])
+            self.assertEqual(json.loads(inv.PATH.read_text())["since"], "2026-07-17")  # 받은 데까지는 적어 둔다
+            self.assertEqual((inv.view()["status"], len(inv.view()["events"]), inv.view()["sectors"]["ready"]), ("ready", 1, False))
+            broken.clear()
+            inv.refresh_soon(NOW + timedelta(minutes=5))  # 같은 곳을 10분 안에 다시 두드리지 않는다
+            self.assertEqual(len(windows), 3)
+            inv.refresh_soon(NOW + timedelta(minutes=10))
+            days = [tuple(datetime.strptime(day, "%Y%m%d") for day in window) for window in windows]
+            for (start, _), (_, end) in zip(days, days[1:]):
+                self.assertEqual(end, start - timedelta(days=1))  # 빈 날도 겹치는 날도 없다
+            self.assertEqual(days[-1][0].date().isoformat(), TWO_YEARS)
+            self.assertEqual(len(companies), 2)
+            view = inv.view()
+            self.assertEqual([event["code"] for event in view["events"]], ["005930"])  # 공시 목록은 그대로 90일 치
+            self.assertTrue(view["sectors"]["ready"])
+            self.assertEqual({h["name"] for h in view["sectors"]["holdings"]}, {"삼성전자", "SK하이닉스"})
+            done = len(windows), industry.call_count
+            inv.refresh_soon(NOW + timedelta(hours=2))  # 다 모았으면 하루 뒤까지 쉰다
+            self.assertEqual((len(windows), industry.call_count), done)
+            inv.refresh_soon(NOW + timedelta(days=1))  # 다음 날은 90일 치만 새로 받고 지난 것은 저장본을 쓴다
+            self.assertEqual(windows[done[0]:], [("20260916", "20261214")])
+            self.assertEqual(len(inv._DATA["events"]), 2)
+        inv.load()
+        self.assertEqual(inv._DATA["since"], TWO_YEARS)
+
+    def test_collect_keeps_older_reports_but_refills_after_a_long_gap(self):
+        kept = [report("20260301", "blackrock", "000660", 5.0)]
+        inv._DATA = {**inv._DATA, "through": "2026-12-12", "since": "2024-12-01", "scope": inv.SCOPE,
+                     "events": [*kept, report("20241213", "capital", "105560", 6.0), report("20261120", "capital", "033780", 6.0)]}
+        with patch.object(inv, "_request", return_value={"status": "013"}):
+            data = inv.collect(NOW)
+            self.assertEqual(data["events"], kept)  # 2년보다 오래된 것과, 90일 안인데 목록에서 사라진 것(취소)은 뺀다
+            self.assertEqual(data["since"], "2024-12-01")
+            inv._DATA["through"] = "2026-09-14"
+            self.assertEqual(inv.collect(NOW)["since"], "2024-12-01")
+            inv._DATA["through"] = "2026-09-13"  # 하루가 비었다
+            self.assertEqual(inv.collect(NOW)["since"], "2026-09-15")
+            inv._DATA.update(through="2026-12-12", scope="other")  # 추적 기관이 바뀌었다
+            self.assertEqual(inv.collect(NOW)["since"], "2026-09-15")
+
+    def test_cache_from_before_sectors_is_shown_and_refreshed_at_once(self):
+        event = inv.event_of(RAW, LISTING)
+        inv.PATH.write_text(json.dumps({"at": NOW.isoformat(), "through": "2026-12-13", "events": [event], "partial": False, "errors": []}))
+        inv.load()
+        with patch.object(inv.S, "now_kst", return_value=NOW):
+            self.assertEqual((inv.view()["status"], len(inv.view()["events"])), ("ready", 1))
+        with patch.dict("os.environ", {"DART_KEY": "test"}), patch.object(inv, "threading", INLINE), \
+                patch.object(inv, "_backfill"), patch.object(inv, "_request", return_value={"status": "013"}) as request:
+            inv.refresh_soon(NOW + timedelta(minutes=1))
+        self.assertEqual(request.call_count, 1)
+        self.assertEqual(inv._DATA["scope"], inv.SCOPE)
+
+    def test_known_industry_survives_a_failed_lookup(self):
+        inv._DATA = {**inv._DATA, "industry": {"000660": "278", "033780": "275"}, "events": [
+            report("20261201", "blackrock", "000660", 5.0), report("20261202", "blackrock", "105560", 6.0)]}
+        asked = []
+
+        def lookup(url):
+            asked.append(url.split("/")[-2])
+            if "000660" in url:
+                raise OSError("network")
+            return {"industryCode": 321}
+        with patch.object(inv.RS, "snapshot", return_value=COMPANIES), patch.object(inv.S, "_json", side_effect=lookup):
+            inv._classify(NOW.date(), renew=False)
+            self.assertEqual(asked, ["105560"])  # 모르는 것만 묻는다
+            inv._classify(NOW.date(), renew=True)
+        self.assertEqual(sorted(asked[1:]), ["000660", "105560"])
+        self.assertEqual(inv._DATA["industry"], {"000660": "278", "105560": "321"})  # 이제 안 가진 종목은 지운다
 
     def test_api_and_localized_page(self):
         client = TestClient(server.app)
