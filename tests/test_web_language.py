@@ -3284,7 +3284,8 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(page.evaluate("document.activeElement.dataset.ccy"), "cny")  # 다시 그려도 누른 버튼에 그대로
 
     def test_phone_header_keeps_every_button_inside_the_margin(self):
-        """맨 위 줄: 휴대폰 폭·세 언어 모두 공유 버튼까지 오른쪽 여백 안에 있다. 자리가 모자라면 글자가 반쯤 잘리지 않고 '소개'부터 통째로 가려진다."""
+        """맨 위 줄: 휴대폰 폭·세 언어 모두 공유 버튼까지 오른쪽 여백 안에 있다. 자리가 모자라면 글자가 반쯤 잘리지 않고 '소개'부터 통째로 가려진다.
+        7일 안에 중요한 일정이 있으면 알림 종이 더해져 버튼이 여섯이다. 그때도 390px부터는 이름이 남는다."""
         self.stock = {**STOCK, "fx_rates": self.FX_RATES}
         page = self.page
         measure = """() => { const box = (e) => e.getBoundingClientRect(), brand = document.querySelector('.ws-brand'), b = box(brand);
@@ -3292,23 +3293,28 @@ class WebLanguageTest(unittest.TestCase):
           const buttons = [...document.querySelectorAll('.ws-utils > *')].filter((e) => box(e).width);
           return {wide: document.documentElement.scrollWidth - innerWidth, margin: innerWidth - Math.max(...buttons.map((e) => box(e).right)), count: buttons.length,
             gap: Math.min(...buttons.map((e) => box(e).left)) - b.right, name: seen(brand.querySelector('span')), about: seen(brand.querySelector('small'))}; }"""
-        for path in ("investors.html?", "stock.html?code=017670&", "research.html?", "?view=terminal&", "?view=watchlist&"):
-            for lang in ("ko", "en", "zh"):
-                page.goto(SITE + f"{path}lang={lang}")
-                page.locator(".ws-utils #shareBtn").wait_for()
-                for width in (430, 402, 393, 390, 375, 360, 320):
-                    with self.subTest(page=path, lang=lang, width=width):
-                        page.set_viewport_size({"width": width, "height": 844})
-                        got = page.evaluate(measure)
-                        self.assertLessEqual(got["wide"], 0)
-                        self.assertGreaterEqual(got["margin"], 13.5)
-                        self.assertGreaterEqual(got["gap"], 0)
-                        self.assertEqual(got["count"], 5)
-                        self.assertNotIn("cut", (got["name"], got["about"]))
-                        if width >= 375:
-                            self.assertEqual(got["name"], "whole")
-                        if width == 430:
-                            self.assertEqual(got["about"], "whole")
+        soon = {**DATA, "schedule": [{"date": "2026-11-29", "title": "미 GDP 발표", "title_en": "US GDP release", "kind": "macro"}]}
+        for bell, data in ((False, DATA), (True, soon)):
+            self.data = data
+            for path in ("investors.html?", "stock.html?code=017670&", "research.html?", "?view=terminal&", "?view=watchlist&"):
+                for lang in ("ko", "en", "zh"):
+                    page.goto(SITE + f"{path}lang={lang}")
+                    page.locator(".ws-utils #shareBtn").wait_for()
+                    if bell:
+                        page.locator("#alertBell").wait_for(state="visible")
+                    for width in (430, 402, 393, 390, 375, 360, 320):
+                        with self.subTest(bell=bell, page=path, lang=lang, width=width):
+                            page.set_viewport_size({"width": width, "height": 844})
+                            got = page.evaluate(measure)
+                            self.assertLessEqual(got["wide"], 0)
+                            self.assertGreaterEqual(got["margin"], 13.5)
+                            self.assertGreaterEqual(got["gap"], 0)
+                            self.assertEqual(got["count"], 6 if bell else 5)
+                            self.assertNotIn("cut", (got["name"], got["about"]))
+                            if width >= (390 if bell else 375):
+                                self.assertEqual(got["name"], "whole")
+                            if width == 430:
+                                self.assertEqual(got["about"], "whole")
 
     def card_open(self, button=".sc-make"):
         """공유 카드를 열고 (그림 크기, 그림 속 글, 파일 이름)을 돌려준다."""

@@ -1387,9 +1387,11 @@ html.landing-on.workspace .landing { bottom: var(--ws-bottom, 0px); }
   :root.workspace { --ws-gutter: 14px; }
   .ws-quick { display: grid; }
   .ws-find, .ws-bar .search, .desk-about { display: none; }
-  /* 버튼 다섯 개는 줄지 않는다. 자리가 모자라면 '소개' → 이름 순으로 둘째 줄로 밀려 가려진다(글자 너비가 언어·글꼴마다 달라 폭 숫자로 끊지 않는다) */
+  /* 버튼이 먼저다. 자리가 모자라면 '소개' → 이름 순으로 둘째 줄로 밀려 가려진다(글자 너비가 언어·글꼴마다 달라 폭 숫자로 끊지 않는다) */
   .ws-brand { flex: 0 1 auto; flex-wrap: wrap; align-content: flex-start; gap: 5px; height: 32px; min-width: 32px; overflow: hidden; font-size: 15px; }
   .ws-utils { flex: none; }
+  .ws-utils:has(.alert-bell:not([hidden])) { gap: 0; }  /* 알림 종까지 여섯이면 조금씩 좁혀 390px에서도 이름이 남는다 */
+  .ws-utils:has(.alert-bell:not([hidden])) .icon-btn { width: 32px; }
   .ws-bar { gap: 4px; }
   .desk-heading { padding: 20px 0 14px; }
   .desk-shortcuts { gap: 8px; }
