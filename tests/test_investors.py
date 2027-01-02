@@ -43,10 +43,12 @@ class InlineThread:
 
 
 INLINE = SimpleNamespace(Thread=InlineThread)  # inv 모듈의 threading만 바꾼다(ThreadPoolExecutor는 진짜 스레드를 쓴다)
+REPORTERS = {"blackrock": "BlackRock Fund Advisors", "capital": "Capital Research and Management Company",
+             "fidelity": "FIL Limited", "norges": "Norges Bank"}
 
 
-def report(day, manager, code, ratio, name="회사"):
-    return {"id": f"{day}000001", "manager": manager, "reporter": manager, "code": code, "name": name, "market": "KOSPI",
+def report(day, manager, code, ratio, name="회사", reporter=None):
+    return {"id": f"{day}000001", "manager": manager, "reporter": reporter or REPORTERS[manager], "code": code, "name": name, "market": "KOSPI",
             "date": f"{day[:4]}-{day[4:6]}-{day[6:]}", "quantity": 1, "quantity_change": 0, "ratio": ratio, "ratio_change": 0,
             "report_type": "", "reason": "", "corrected": False, "url": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={day}000001"}
 
@@ -183,6 +185,27 @@ class InvestorsTest(unittest.TestCase):
             ("fidelity", "KT&G"): (5.5, 11000, "consumer", "음식료·담배", "Food, drinks & tobacco")})
         self.assertEqual([axis["key"] for axis in sectors["axes"]], ["chips", "tech", "industry", "health", "consumer", "financials", "other"])
 
+    def test_separate_fidelity_companies_do_not_replace_each_other(self):
+        sectors = self.holdings(events=[
+            report("20260301", "fidelity", "000660", 7.0, reporter="FMR LLC"), report("20260601", "fidelity", "000660", 4.5),  # FIL은 따로 보고한다
+            report("20260302", "fidelity", "105560", 5.5, reporter="FMR LLC"), report("20260602", "fidelity", "105560", 6.5)])
+        self.assertEqual(sorted((h["name"], h["ratio"]) for h in sectors["holdings"]), [("KB금융", 5.5), ("KB금융", 6.5), ("SK하이닉스", 7.0)])
+
+    def test_one_unknown_industry_is_shown_as_other_and_asked_again(self):
+        """새로 가진 종목 하나의 업종을 못 받았다고 전체 그림을 감추지 않는다. 모르는 몫이 10%를 넘으면 그리지 않는다."""
+        held = [report("20261201", "blackrock", "000660", 5.0), report("20261202", "blackrock", "105560", 5.0)]  # 400,000 + 25,000
+        sectors = self.holdings(events=held, industry={"000660": "278"})
+        self.assertTrue(sectors["ready"])
+        self.assertEqual([(h["name"], h["axis"], h["sector"]) for h in sectors["holdings"]], [("KB금융", "other", "기타"), ("SK하이닉스", "chips", "반도체")])
+        self.assertFalse(self.holdings(events=held, industry={"105560": "321"})["ready"])
+        inv._DATA.update(industry={"000660": "278"}, industry_day="2026-12-13")
+        with patch.dict("os.environ", {"DART_KEY": "test"}), patch.object(inv, "threading", INLINE), patch.object(inv.RS, "snapshot", return_value=COMPANIES), \
+                patch.object(inv, "collect") as collect, patch.object(inv.S, "_json", return_value={"industryCode": "321"}) as lookup:
+            inv.refresh_soon(NOW + timedelta(minutes=10))
+            self.assertEqual(inv._DATA["industry"], {"000660": "278", "105560": "321"})
+            inv.refresh_soon(NOW + timedelta(minutes=20))  # 다 알면 하루 뒤까지 쉰다
+        self.assertEqual((collect.call_count, lookup.call_count), (0, 1))
+
     def test_sectors_stay_hidden_until_two_years_are_complete(self):
         held = [report("20261201", "blackrock", "000660", 5.0)]
         self.assertEqual(len(self.holdings(events=held)["holdings"]), 1)
@@ -193,7 +216,8 @@ class InvestorsTest(unittest.TestCase):
         with patch.dict(COMPANIES, clear=True):  # 시가총액을 못 받았다
             self.assertFalse(self.holdings(events=held)["ready"])
         self.assertIsNone(self.holdings(at=None))
-        self.assertEqual(self.holdings(events=held, industry={"000660": ""})["holdings"][0]["axis"], "other")
+        self.assertFalse(self.holdings(events=held, industry={"000660": ""})["ready"])  # 번호가 빈 답은 모르는 것이다
+        self.assertEqual(self.holdings(events=held, industry={"000660": "25"})["holdings"][0]["axis"], "other")  # 네이버의 '기타'
 
     def test_every_industry_has_one_axis_and_three_languages(self):
         numbers = [number for *_, group in inv.SECTORS for number in group]
@@ -259,9 +283,9 @@ class InvestorsTest(unittest.TestCase):
             data = inv.collect(NOW)
             self.assertEqual(data["events"], kept)  # 2년보다 오래된 것과, 90일 안인데 목록에서 사라진 것(취소)은 뺀다
             self.assertEqual(data["since"], "2024-12-01")
-            inv._DATA["through"] = "2026-09-14"
+            inv._DATA["through"] = "2026-09-15"
             self.assertEqual(inv.collect(NOW)["since"], "2024-12-01")
-            inv._DATA["through"] = "2026-09-13"  # 하루가 비었다
+            inv._DATA["through"] = "2026-09-14"  # 그날 수집한 뒤에 접수된 공시가 비었을 수 있다
             self.assertEqual(inv.collect(NOW)["since"], "2026-09-15")
             inv._DATA.update(through="2026-12-12", scope="other")  # 추적 기관이 바뀌었다
             self.assertEqual(inv.collect(NOW)["since"], "2026-09-15")
@@ -278,6 +302,15 @@ class InvestorsTest(unittest.TestCase):
         self.assertEqual(request.call_count, 1)
         self.assertEqual(inv._DATA["scope"], inv.SCOPE)
 
+    def test_cache_follows_the_registered_names(self):
+        """등록 이름을 지우거나 다른 기관으로 옮기면, 저장해 둔 지난 보고도 그대로 따라간다."""
+        events = [report("20260301", "blackrock", "000660", 5.0), report("20260302", "blackrock", "105560", 6.0, reporter="Removed Alias LLC"),
+                  {**report("20260303", "norges", "033780", 7.0), "manager": "retired"}]
+        inv.PATH.write_text(json.dumps({"at": NOW.isoformat(), "through": "2026-12-13", "since": TWO_YEARS, "scope": inv.SCOPE,
+                                        "events": events, "partial": False, "errors": []}))
+        inv.load()
+        self.assertEqual([(e["manager"], e["code"]) for e in inv._DATA["events"]], [("blackrock", "000660"), ("norges", "033780")])
+
     def test_known_industry_survives_a_failed_lookup(self):
         inv._DATA = {**inv._DATA, "industry": {"000660": "278", "033780": "275"}, "events": [
             report("20261201", "blackrock", "000660", 5.0), report("20261202", "blackrock", "105560", 6.0)]}
@@ -286,14 +319,24 @@ class InvestorsTest(unittest.TestCase):
         def lookup(url):
             asked.append(url.split("/")[-2])
             if "000660" in url:
-                raise OSError("network")
+                if failure:
+                    raise OSError("network")
+                return {"stockName": "SK하이닉스"}  # 정상 답인데 업종 번호만 없다
             return {"industryCode": 321}
         with patch.object(inv.RS, "snapshot", return_value=COMPANIES), patch.object(inv.S, "_json", side_effect=lookup):
-            inv._classify(NOW.date(), renew=False)
-            self.assertEqual(asked, ["105560"])  # 모르는 것만 묻는다
-            inv._classify(NOW.date(), renew=True)
-        self.assertEqual(sorted(asked[1:]), ["000660", "105560"])
-        self.assertEqual(inv._DATA["industry"], {"000660": "278", "105560": "321"})  # 이제 안 가진 종목은 지운다
+            for failure in (True, False):
+                with self.subTest(failure=failure):
+                    asked.clear()
+                    inv._DATA.update(industry={"000660": "278", "033780": "275"}, industry_day="2026-12-12")
+                    inv._classify(NOW.date())
+                    self.assertEqual(sorted(asked), ["000660", "105560"])  # 하루 한 번은 모두
+                    self.assertEqual(inv._DATA["industry"], {"000660": "278", "105560": "321"})  # 이제 안 가진 종목은 지운다
+                    asked.clear()
+                    inv._classify(NOW.date())
+                    self.assertEqual(asked, [])  # 10분마다 다시 시도할 때 아는 것을 또 묻지 않는다
+                    del inv._DATA["industry"]["105560"]
+                    inv._classify(NOW.date())
+                    self.assertEqual(asked, ["105560"])  # 모르는 것만 묻는다
 
     def test_api_and_localized_page(self):
         client = TestClient(server.app)

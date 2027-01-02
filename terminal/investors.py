@@ -61,6 +61,7 @@ def _name(value: str) -> str:
 
 
 _ALIASES = {_name(alias): mid for mid, ko, en, aliases in MANAGERS for alias in (*aliases, ko, en)}
+_FIL = {_name("FIL Limited"), _name("에프아이엘리미티드")}  # 같은 피델리티지만 FMR(미국)과 다른 회사라 지분을 따로 보고한다
 # 저장본에 같이 적어 두고, 등록 이름이 바뀌면(기관을 더하면) 2년 치를 처음부터 다시 받는다
 SCOPE = hashlib.sha256("|".join(sorted(_ALIASES)).encode()).hexdigest()[:12]
 
@@ -228,10 +229,10 @@ def collect(now: datetime) -> dict:
             events.setdefault(event["id"], event)
     partial = partial or bool(failed)
     # 처음이거나 90일 넘게 못 받아 사이가 비었으면 여기서부터 다시 거슬러 받는다
-    joined = _DATA.get("scope") == SCOPE and date.fromisoformat(_DATA["through"]) >= start - timedelta(days=1)
+    joined = _DATA.get("scope") == SCOPE and date.fromisoformat(_DATA["through"]) >= start
     return {"at": now.isoformat(timespec="seconds"), "through": today.isoformat(),
             "since": _DATA["since"] if joined else start.isoformat(), "scope": SCOPE,
-            "events": _sorted(events), "industry": _DATA.get("industry") or {},
+            "events": _sorted(events), "industry": _DATA.get("industry") or {}, "industry_day": _DATA.get("industry_day"),
             "partial": partial, "errors": ["partial"] if partial else []}
 
 
@@ -264,17 +265,18 @@ def _held(data: dict, today: date) -> tuple[str, list[dict]] | None:
     latest: dict[tuple, dict] = {}
     for event in sorted(data["events"], key=lambda e: e["id"], reverse=True):
         if event["date"] >= first:
-            latest.setdefault((event["manager"], event["code"]), event)
+            latest.setdefault((event["manager"], _name(event["reporter"]) in _FIL, event["code"]), event)
     return directory["through"], [
         {**event, "name": row["name"], "value": round(event["ratio"] / 100 * row["cap"], 1)} for event in latest.values()
         if event["ratio"] is not None and event["ratio"] >= HOLD_RATIO and (row := listed.get(event["code"]))]
 
 
-def _classify(today: date, renew: bool) -> None:
-    """보유 종목의 네이버 업종 번호를 받아 둔다(renew가 아니면 모르는 것만). 못 받은 종목은 전에 받은 번호를 쓴다."""
-    held, known = _held(_DATA, today), _DATA.get("industry") or {}
+def _classify(today: date) -> None:
+    """보유 종목의 네이버 업종 번호를 받아 둔다. 하루 한 번은 모두, 그 사이에는 모르는 것만 묻는다.
+    못 받았거나 답에 번호가 없으면 전에 받은 번호를 쓴다."""
+    held, known, day = _held(_DATA, today), _DATA.get("industry") or {}, today.isoformat()
     codes = {event["code"] for event in held[1]} if held else set()
-    ask = sorted(codes if renew else codes - known.keys())
+    ask = sorted(codes - known.keys() if _DATA.get("industry_day") == day else codes)
     if not ask:
         return
 
@@ -285,8 +287,8 @@ def _classify(today: date, renew: bool) -> None:
             log.warning("Industry of %s unavailable: %s", code, type(error).__name__)
             return None
     with ThreadPoolExecutor(max_workers=4) as pool:
-        found = {code: number for code, number in zip(ask, pool.map(one, ask)) if number is not None}
-    _publish({**_DATA, "industry": {code: number for code, number in {**known, **found}.items() if code in codes}})
+        found = {code: number or known.get(code, "") for code, number in zip(ask, pool.map(one, ask)) if number is not None}
+    _publish({**_DATA, "industry_day": day, "industry": {code: number for code, number in {**known, **found}.items() if code in codes}})
 
 
 def _publish(data: dict) -> None:
@@ -310,10 +312,11 @@ def load() -> None:
                 or type(data["partial"]) is not bool or not isinstance(data["errors"], list)
                 or any(e not in ("partial", "key_missing", "refresh_failed") for e in data["errors"])):
             raise ValueError("Invalid investor cache")
+        # 저장한 뒤에 등록 이름을 지우거나 다른 기관으로 옮겼으면 지금 등록대로 읽는다
+        data["events"] = [{**event, "manager": mid} for event in data["events"] if (mid := manager_of(str(event["reporter"])))]
         for event in data["events"]:
             date.fromisoformat(event["date"])
-            if (event["manager"] not in {m[0] for m in MANAGERS}
-                    or not re.fullmatch(r"\d{14}", event["id"])
+            if (not re.fullmatch(r"\d{14}", event["id"])
                     or not re.fullmatch(r"\d{6}", event["code"])
                     or event["url"] != f'https://dart.fss.or.kr/dsaf001/main.do?rcpNo={event["id"]}'
                     or not all(key in event for key in ("name", "reporter", "market", "reason", "corrected", "report_type"))
@@ -344,8 +347,10 @@ def refresh_soon(now: datetime) -> None:
         today = now.date()
         stale = (not _DATA["at"] or _DATA.get("scope") != SCOPE
                  or now - datetime.fromisoformat(_DATA["at"]) >= _RETRY.wait(EVERY, bool(_DATA["errors"])))
-        if not stale and _sectors(_DATA, today)["ready"]:
-            return
+        if not stale:
+            sectors = _sectors(_DATA, today)
+            if sectors["ready"] and all(row["code"] in _DATA["industry"] for row in sectors["holdings"]):
+                return
         _running, _tried = True, now
 
     def run():
@@ -355,7 +360,7 @@ def refresh_soon(now: datetime) -> None:
                 _publish(collect(now))
             try:  # 지난 보고나 업종을 못 받아도 공시 목록은 그대로 두고, 업종 비중만 10분 뒤 이어서 채운다
                 _backfill(today)
-                _classify(today, renew=stale)
+                _classify(today)
             except Exception as error:
                 log.warning("Investor holdings incomplete: %s", type(error).__name__)
             _RETRY.record(bool(_DATA["errors"]))
@@ -372,17 +377,20 @@ def refresh_soon(now: datetime) -> None:
 
 
 def _sectors(data: dict, today: date) -> dict | None:
-    """'핵심 투자 업종'. 2년 치 보고·시가총액·업종이 다 모이기 전에는 ready가 False이고 보유도 비운다(일부로 낸 비중은 크게 틀린다)."""
+    """'핵심 투자 업종'. 2년 치 보고와 시가총액이 다 모이고 평가액의 90% 이상에서 업종을 알기 전에는 ready가 False이고 보유도 비운다
+    (일부로 낸 비중은 크게 틀린다). 업종을 아직 모르는 나머지 종목은 '기타'로 둔다."""
     if not data["at"]:
         return None
-    held, industry = _held(data, today), data.get("industry") or {}
-    ready = (held is not None and data.get("scope") == SCOPE
+    (day, events), industry = _held(data, today) or (None, []), data.get("industry") or {}
+    known = sum(event["value"] for event in events if industry.get(event["code"]))
+    ready = (day is not None and data.get("scope") == SCOPE
              and date.fromisoformat(data["since"]) <= _first_day(today, HOLD_DAYS)
-             and all(event["code"] in industry for event in held[1]))
-    day, events = held if ready else (None, [])
+             and known >= .9 * sum(event["value"] for event in events))
+    if not ready:
+        day, events = None, []
     rows = []
     for event in events:
-        axis, ko, en = _SECTOR_OF.get(industry[event["code"]], _OTHER)
+        axis, ko, en = _SECTOR_OF.get(industry.get(event["code"]), _OTHER)
         rows.append({**{key: event[key] for key in ("manager", "code", "name", "ratio", "date", "url", "value")},
                      "name_en": N.en(event["name"]), "axis": axis, "sector": ko, "sector_en": en})
     return {"ready": ready, "cap_date": day, "holdings": rows,
