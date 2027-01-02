@@ -138,7 +138,8 @@ def industry_cycle(session: requests.Session, today: date) -> dict:
     key = os.environ.get("ECOS_KEY")
     if not key:
         raise SourceError("ECOS_KEY is not configured")
-    start, end = f"{today.year - 2}01", today.strftime("%Y%m")
+    # 2년 전부터 받으면 해마다 1월엔 작년과 견줄 달이 11개뿐이라 아래에서 멈춘다(2027-01-01에 겪음). 3년 전부터면 1월에도 23개월이 나온다
+    start, end = f"{today.year - 3}01", today.strftime("%Y%m")
     series = {}
     for name, metadata in INDUSTRY_CYCLE.items():
         payload = _ecos_json(session, key, f"901Y032/M/{start}/{end}/{metadata['code']}")

@@ -3283,6 +3283,33 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("−¥1.4B", page.locator("#m").inner_text())
         self.assertEqual(page.evaluate("document.activeElement.dataset.ccy"), "cny")  # 다시 그려도 누른 버튼에 그대로
 
+    def test_phone_header_keeps_every_button_inside_the_margin(self):
+        """맨 위 줄: 휴대폰 폭·세 언어 모두 공유 버튼까지 오른쪽 여백 안에 있다. 자리가 모자라면 글자가 반쯤 잘리지 않고 '소개'부터 통째로 가려진다."""
+        self.stock = {**STOCK, "fx_rates": self.FX_RATES}
+        page = self.page
+        measure = """() => { const box = (e) => e.getBoundingClientRect(), brand = document.querySelector('.ws-brand'), b = box(brand);
+          const seen = (e) => { const r = box(e); return !r.width || r.top >= b.bottom ? 'hidden' : r.right <= b.right + 0.5 && r.bottom <= b.bottom + 0.5 ? 'whole' : 'cut'; };
+          const buttons = [...document.querySelectorAll('.ws-utils > *')].filter((e) => box(e).width);
+          return {wide: document.documentElement.scrollWidth - innerWidth, margin: innerWidth - Math.max(...buttons.map((e) => box(e).right)), count: buttons.length,
+            gap: Math.min(...buttons.map((e) => box(e).left)) - b.right, name: seen(brand.querySelector('span')), about: seen(brand.querySelector('small'))}; }"""
+        for path in ("investors.html?", "stock.html?code=017670&", "research.html?", "?view=terminal&", "?view=watchlist&"):
+            for lang in ("ko", "en", "zh"):
+                page.goto(SITE + f"{path}lang={lang}")
+                page.locator(".ws-utils #shareBtn").wait_for()
+                for width in (430, 402, 393, 390, 375, 360, 320):
+                    with self.subTest(page=path, lang=lang, width=width):
+                        page.set_viewport_size({"width": width, "height": 844})
+                        got = page.evaluate(measure)
+                        self.assertLessEqual(got["wide"], 0)
+                        self.assertGreaterEqual(got["margin"], 13.5)
+                        self.assertGreaterEqual(got["gap"], 0)
+                        self.assertEqual(got["count"], 5)
+                        self.assertNotIn("cut", (got["name"], got["about"]))
+                        if width >= 375:
+                            self.assertEqual(got["name"], "whole")
+                        if width == 430:
+                            self.assertEqual(got["about"], "whole")
+
     def card_open(self, button=".sc-make"):
         """공유 카드를 열고 (그림 크기, 그림 속 글, 파일 이름)을 돌려준다."""
         page = self.page
@@ -3339,6 +3366,31 @@ class WebLanguageTest(unittest.TestCase):
         for part in ("외국인 수급 요약", "2026-11-24 기준", "삼성전자 · 005930 · −2,798억", "환율 미제공 · 원화로만 표시", "출처: 네이버 증권 ·"):
             self.assertIn(part, text)
         self.assertNotIn("HK$", text)
+
+    def test_share_card_marks_todays_market_flow_as_provisional_until_the_day_is_settled(self):
+        """종목별 자료가 아직 전날 것이면 오늘의 코스피 전체 순매수는 바뀌는 중이다: '잠정'과 받은 시각을 적는다. 다 바뀐 뒤와 쉬는 날엔 날짜만."""
+        self.investors = {"at": NOW, "status": "ready", "days": 90, "source_url": "https://opendart.fss.or.kr/", "managers": [], "events": []}
+        page = self.page
+        settled = self.flow_data()
+        rows = [{**r, "date": "20261123"} for r in settled["foreign"]["rows"]]
+        live = {**settled, "foreign": {**settled["foreign"], "date": "20261123", "rows": rows}, "updated": {"quotes": "2026-11-24T10:31:05+09:00"}}
+        expected = (
+            ("ko", "코스피 전체 외국인 순매수(잠정) · −$178.4M · −2,408억 · 2026-11-24 10:31 KST", "2026-11-23 기준", "코스피 전체 외국인 순매수 · −$178.4M · −2,408억 · 2026-11-24 · "),
+            ("en", "Foreign net buying, all KOSPI (provisional) · −$178.4M · −₩240.8bn · 2026-11-24 10:31 KST", "As of 2026-11-23", "Foreign net buying, all KOSPI · −$178.4M · −₩240.8bn · 2026-11-24 · "),
+            ("zh", "KOSPI 全市场外资净买入（暂定） · −$178.4M · −₩240.8bn · 2026-11-24 10:31 KST", "截至 2026-11-23", "KOSPI 全市场外资净买入 · −$178.4M · −₩240.8bn · 2026-11-24 · "))
+        for lang, early, day, final in expected:
+            with self.subTest(lang=lang):
+                self.data = live
+                page.goto(SITE + f"investors.html?lang={lang}&ccy=usd")
+                _, text, _ = self.card_open()
+                self.assertIn(early, text)
+                self.assertIn(day, text)
+                for data in (settled, {**live, "now": "2026-11-25T09:00:00+09:00"}):
+                    self.data = data
+                    page.goto(SITE + f"investors.html?lang={lang}&ccy=usd")
+                    _, text, _ = self.card_open()
+                    self.assertIn(final, text)
+                    self.assertNotRegex(text, "잠정|provisional|暂定")
 
     def test_share_card_shows_dashes_for_missing_values_and_retries_after_a_failure(self):
         self.investors = {"at": NOW, "status": "ready", "days": 90, "source_url": "https://opendart.fss.or.kr/", "managers": [], "events": []}

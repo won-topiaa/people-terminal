@@ -2646,6 +2646,34 @@ class ForeignViewTest(unittest.TestCase):
         self.assertIsNone(F.stock_row(leader, trend, {"foreign_rate": 35.0})["limit_rate"])  # 소진율 = 보유 비율 → 한도 없음
         self.assertIsNone(F.stock_row(leader, []))
 
+    def test_foreign_flows_move_to_a_new_day_only_when_most_stocks_have_it(self):
+        """네이버가 종목마다 새 날짜로 바꾸는 도중에 받아도, 먼저 바뀐 몇 종목끼리 순위를 매기지 않고 모두 같은 날의 값을 쓴다."""
+        from unittest import mock
+        from terminal import foreign as F
+        days = [f"202612{d:02d}" for d in range(30, 7, -1)]  # 새 날짜부터 23일
+        leaders = [{"code": f"{i:06d}", "name": f"종목{i}"} for i in range(20)]
+
+        def flows(ahead, halted=0):
+            """앞의 ahead개만 12월 30일 자료가 나왔다. 뒤의 halted개는 12월 10일부터 거래가 멈췄다."""
+            def trend(code):
+                i = int(code)
+                mine = days if i < ahead else days[20:] if i >= len(leaders) - halted else days[1:]
+                return [{"bizdate": d, "foreignerPureBuyQuant": f"+{int(d[-2:]) * 1000:,}", "foreignerHoldRatio": f"{int(d[-2:])}.00%", "closePrice": "100,000"}
+                        for d in mine[:22]]
+            empty = {"at": None, "date": None, "rows": [], "info_at": None, "info": {}, "errors": []}
+            with mock.patch.object(F.S, "kr_leaders", return_value=leaders), mock.patch.object(F, "_trend", side_effect=trend), \
+                    mock.patch.object(F, "stock_info", return_value={}), mock.patch.object(F, "_DATA", empty), mock.patch.object(F.N, "want"):
+                return F.refresh(at("2026-12-30 20:20"))
+
+        early = flows(ahead=3)
+        self.assertEqual((early["date"], {r["date"] for r in early["rows"]}), ("20261229", {"20261229"}))
+        self.assertEqual({(r["net"], r["net5"], r["hold"], r["hold_chg20"]) for r in early["rows"]}, {(29.0, 135.0, 29.0, 20.0)})  # 먼저 바뀐 종목도 29일 값
+        most = flows(ahead=18)
+        self.assertEqual((most["date"], [r["date"] for r in most["rows"]].count("20261230")), ("20261230", 18))
+        # 거래가 멈춘 종목은 기다리지 않는다
+        halted = flows(ahead=18, halted=2)
+        self.assertEqual((halted["date"], halted["rows"][-1]["date"]), ("20261230", "20261210"))
+
     def test_filings_pick_big_disclosures_of_top_companies(self):
         from terminal import filings as FL
         rows = [
@@ -2783,6 +2811,30 @@ class ResearchRefreshTest(unittest.TestCase):
             "month": "2025-01", "production_yoy_pct": 15.0, "inventory_yoy_pct": 20.0})
         self.assertEqual(len(data["series"]["semiconductors"]["rows"]), 12)
         self.assertIsNone(data["series"]["ships"]["rows"][0]["inventory_yoy_pct"])
+
+    def test_industry_cycle_keeps_its_months_when_the_year_changes(self):
+        """해가 바뀐 1월엔 11월치까지만 나와 있다. 그래도 견줄 작년 달이 모자라 멈추지 않고(2027-01-01에 겪음) 그래프도 짧아지지 않는다."""
+        from datetime import date
+        from unittest.mock import patch
+        from terminal import research_sources as feeds
+
+        def published(last):
+            def response(_session, _key, path):  # 물은 기간 가운데 last까지만 나온 것처럼 답한다
+                _, _, start, end, code = path.split("/")
+                name = next(m["industry_ko"] for m in feeds.INDUSTRY_CYCLE.values() if m["code"] == code)
+                months = [f"{y}{m:02d}" for y in range(2020, 2030) for m in range(1, 13)]
+                return {"StatisticSearch": {"row": [
+                    {"TIME": x, "ITEM_CODE1": code, "ITEM_NAME1": name, "ITEM_CODE2": measure, "DATA_VALUE": "100"}
+                    for x in months if start <= x <= min(end, last) for measure in ("1", "5")]}}
+            return response
+
+        for today, last, count in ((date(2026, 12, 31), "202611", 24), (date(2027, 1, 1), "202611", 23), (date(2027, 1, 31), "202611", 23),
+                                   (date(2027, 2, 1), "202612", 24), (date(2028, 1, 1), "202711", 23)):
+            with self.subTest(today=today.isoformat()), patch.dict("os.environ", {"ECOS_KEY": "test-key"}), \
+                    patch.object(feeds, "_ecos_json", side_effect=published(last)):
+                data = feeds.industry_cycle(None, today)
+                self.assertEqual(data["through"], f"{last[:4]}-{last[4:]}")
+                self.assertEqual({len(series["rows"]) for series in data["series"].values()}, {count})
 
     def test_ecos_transport_error_does_not_expose_api_key(self):
         import requests

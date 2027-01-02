@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-01",
+  "updated": "2027-01-02",
   "how": "주 1회 손으로(또는 배치로) 갱신합니다. 시장에 큰 충격을 주는 별 3개 일정만 넣습니다. kind: macro(경제)·index(지수 이벤트·휴장, tag index|holiday). 시각은 한국 시간입니다. 영어 화면용 title_en·why_en도 같이 적습니다.",
   "events": [
     {
@@ -121,6 +121,54 @@
       "checked": "공휴일(신정)"
     },
     {
+      "date": "2027-01-08",
+      "time_kst": "22:30",
+      "title": "미 고용보고서",
+      "title_en": "US jobs report",
+      "why": "강하면 금리 인하 기대가 줄고, 약하면 경기 걱정이 커집니다.",
+      "why_en": "A strong report lowers hopes for rate cuts; a weak one raises growth worries.",
+      "country": "US",
+      "stars": 3,
+      "source": "https://www.bls.gov/schedule/news_release/empSit.htm",
+      "checked": "BLS 일정표(12월분, 현지 1월 8일 오전 8시 30분)"
+    },
+    {
+      "date": "2027-01-13",
+      "time_kst": "22:30",
+      "title": "미 소비자물가(CPI)",
+      "title_en": "US Consumer Price Index (CPI)",
+      "why": "높게 나오면 기술주에 부담입니다.",
+      "why_en": "A hot reading weighs on tech stocks.",
+      "country": "US",
+      "stars": 3,
+      "source": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "checked": "BLS 일정표(12월분, 현지 1월 13일 오전 8시 30분)"
+    },
+    {
+      "date": "2027-01-14",
+      "time_kst": "오전",
+      "title": "금통위 금리 결정",
+      "title_en": "Bank of Korea rate decision",
+      "why": "올해 첫 금리 결정입니다.",
+      "why_en": "The first rate decision of the year.",
+      "country": "KR",
+      "stars": 3,
+      "source": "https://www.bok.or.kr/portal/bbs/B0000502/view.do?menuNo=201265&nttId=11066075",
+      "checked": "한국은행 보도자료(2026-10-29) 첨부 일정표: 통화정책방향 결정회의"
+    },
+    {
+      "date": "2027-02-05",
+      "time_kst": "22:30",
+      "title": "미 고용보고서",
+      "title_en": "US jobs report",
+      "why": "강하면 금리 인하 기대가 줄고, 약하면 경기 걱정이 커집니다.",
+      "why_en": "A strong report lowers hopes for rate cuts; a weak one raises growth worries.",
+      "country": "US",
+      "stars": 3,
+      "source": "https://www.bls.gov/schedule/news_release/empSit.htm",
+      "checked": "BLS 일정표(1월분, 현지 2월 5일 오전 8시 30분)"
+    },
+    {
       "date": "2027-02-08",
       "time_kst": "",
       "kind": "index",
@@ -149,6 +197,30 @@
       "checked": "MSCI 일정: 2월 9일(현지) 발표, 3월 1일 적용 — MSCI가 바꿀 수 있음"
     },
     {
+      "date": "2027-02-11",
+      "time_kst": "22:30",
+      "title": "미 소비자물가(CPI)",
+      "title_en": "US Consumer Price Index (CPI)",
+      "why": "높게 나오면 기술주에 부담입니다.",
+      "why_en": "A hot reading weighs on tech stocks.",
+      "country": "US",
+      "stars": 3,
+      "source": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "checked": "BLS 일정표(1월분, 현지 2월 11일 오전 8시 30분)"
+    },
+    {
+      "date": "2027-02-25",
+      "time_kst": "오전",
+      "title": "금통위 금리 결정",
+      "title_en": "Bank of Korea rate decision",
+      "why": "올해 두 번째 금리 결정입니다.",
+      "why_en": "The second rate decision of the year.",
+      "country": "KR",
+      "stars": 3,
+      "source": "https://www.bok.or.kr/portal/bbs/B0000502/view.do?menuNo=201265&nttId=11066075",
+      "checked": "한국은행 보도자료(2026-10-29) 첨부 일정표: 통화정책방향 결정회의"
+    },
+    {
       "date": "2027-02-26",
       "time_kst": "15:30",
       "kind": "index",
@@ -175,6 +247,30 @@
       "stars": 3,
       "source": "https://www.krx.co.kr",
       "checked": "공휴일(삼일절, 월요일)"
+    },
+    {
+      "date": "2027-03-05",
+      "time_kst": "22:30",
+      "title": "미 고용보고서",
+      "title_en": "US jobs report",
+      "why": "강하면 금리 인하 기대가 줄고, 약하면 경기 걱정이 커집니다.",
+      "why_en": "A strong report lowers hopes for rate cuts; a weak one raises growth worries.",
+      "country": "US",
+      "stars": 3,
+      "source": "https://www.bls.gov/schedule/news_release/empSit.htm",
+      "checked": "BLS 일정표(2월분, 현지 3월 5일 오전 8시 30분)"
+    },
+    {
+      "date": "2027-03-10",
+      "time_kst": "22:30",
+      "title": "미 소비자물가(CPI)",
+      "title_en": "US Consumer Price Index (CPI)",
+      "why": "높게 나오면 기술주에 부담입니다.",
+      "why_en": "A hot reading weighs on tech stocks.",
+      "country": "US",
+      "stars": 3,
+      "source": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "checked": "BLS 일정표(2월분, 현지 3월 10일 오전 8시 30분)"
     }
   ]
 }

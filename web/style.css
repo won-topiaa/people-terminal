@@ -1387,7 +1387,9 @@ html.landing-on.workspace .landing { bottom: var(--ws-bottom, 0px); }
   :root.workspace { --ws-gutter: 14px; }
   .ws-quick { display: grid; }
   .ws-find, .ws-bar .search, .desk-about { display: none; }
-  .ws-brand { gap: 5px; font-size: 15px; }
+  /* 버튼 다섯 개는 줄지 않는다. 자리가 모자라면 '소개' → 이름 순으로 둘째 줄로 밀려 가려진다(글자 너비가 언어·글꼴마다 달라 폭 숫자로 끊지 않는다) */
+  .ws-brand { flex: 0 1 auto; flex-wrap: wrap; align-content: flex-start; gap: 5px; height: 32px; min-width: 32px; overflow: hidden; font-size: 15px; }
+  .ws-utils { flex: none; }
   .ws-bar { gap: 4px; }
   .desk-heading { padding: 20px 0 14px; }
   .desk-shortcuts { gap: 8px; }

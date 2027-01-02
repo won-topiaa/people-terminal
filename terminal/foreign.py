@@ -122,7 +122,15 @@ def _pct(v) -> float | None:
 
 
 def _trend(code: str) -> list[dict]:
-    return S._json(f"{S.NAVER_M}/api/stock/{code}/trend?pageSize=21")
+    """새 날짜부터 22거래일. 20거래일 변화에 21일이 들고, 하루는 _common_day가 맨 앞을 뺄 때의 여유."""
+    return S._json(f"{S.NAVER_M}/api/stock/{code}/trend?pageSize=22")
+
+
+def _common_day(trends: list[list[dict]]) -> str:
+    """종목 열에 아홉 이상이 자료를 낸 가장 새 날짜. 네이버가 종목마다 새 날짜로 바꾸는 도중에 받으면 몇 종목만 앞서 있어서,
+    그대로 쓰면 순매수 상위가 그 몇 종목 사이의 순위가 된다. 거래 정지 등으로 뒤처진 몇 종목은 기다리지 않는다."""
+    latest = sorted((str(t[0].get("bizdate") or "") for t in trends if t), reverse=True)
+    return latest[(9 * len(latest) + 9) // 10 - 1] if latest else ""
 
 
 def _val(v) -> float | None:
@@ -177,6 +185,8 @@ def refresh(now: datetime) -> dict:
             return []
     with ThreadPoolExecutor(max_workers=8) as ex:
         trends = list(ex.map(trend, leaders))
+    if day := _common_day(trends):  # 먼저 바뀐 종목도 같은 날의 값으로 맞춘다
+        trends = [[r for r in t if str(r.get("bizdate") or "") <= day] for t in trends]
     infos = dict(_DATA.get("info") or {})
     stale = not _DATA.get("info_at") or now - datetime.fromisoformat(_DATA["info_at"]) >= INFO_EVERY
     if stale:

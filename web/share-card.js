@@ -124,7 +124,10 @@ window.ptShareCard = (() => {
     const kospi = (d.indices || []).find((q) => q.key === "KOSPI"), all = (d.flows || []).find((f) => f.market === "KOSPI");
     head(p, t("코스피 · 외국인 투자자", "KOSPI · Foreign investors"), asOfDay(day || all?.date), t("외국인 수급 요약", "Foreign Flows"));
     indexStat(p, L, 272, 440, kospi, t("코스피 지수", "KOSPI index"));
-    p.stat(560, 272, 448, t("코스피 전체 외국인 순매수", "Foreign net buying, all KOSPI"), net(all?.foreign), [inWon(all?.foreign), ymd(all?.date)].filter(Boolean).join(" · ") || NONE);
+    // 오늘의 코스피 전체 순매수는 종목별 자료까지 오늘 것으로 바뀌는 저녁까지 계속 움직인다. 그전에는 '잠정'과 받은 시각을 적는다
+    const early = num(all?.foreign) && ymd(all.date) === ymd(d.now) && ymd(all.date) !== ymd(day);
+    p.stat(560, 272, 448, early ? t("코스피 전체 외국인 순매수(잠정)", "Foreign net buying, all KOSPI (provisional)") : t("코스피 전체 외국인 순매수", "Foreign net buying, all KOSPI"),
+      net(all?.foreign), [inWon(all?.foreign), early ? stampText(d.updated?.quotes || d.now) : ymd(all?.date)].filter(Boolean).join(" · ") || NONE);
     p.rule(416);
 
     const cols = [602, 812, R], colMax = 190;
