@@ -360,6 +360,28 @@ if (TOSS) document.addEventListener("click", (e) => {
   Promise.resolve(open ? open(url) : window.open(url, "_blank", "noopener")).catch(() => {});
 }, true);
 
+// ---------- 내 포트폴리오(포트폴리오 화면과 대시보드 카드가 같이 쓴다). 거래 목록은 이 브라우저에만 두고, 계산할 때만 서버로 보낸다
+const PF_KEY = "pt.portfolio";
+function myPortfolio() {
+  try {
+    const v = JSON.parse(localStorage.getItem(PF_KEY) || "null");
+    return v && Array.isArray(v.lots) && v.lots.length ? v : null;
+  } catch (_) { return null; }
+}
+const lotsBody = (p) => JSON.stringify({ lots: p.lots.map(({ code, shares, price, date }) => ({ code, shares, price, date })) });
+const PF_TINT = { SEC: "#1428a0", SKH: "#ea002c", HMC: "#002c5f", NAVER: "#03a94e", KB: "#8a6d00", AAPL: "#1d1d1f",
+  NVDA: "#5f9600", MSFT: "#0078d4", GOOGL: "#4285f4", JPM: "#5a4636" };
+const PF_PALETTE = ["#4f7cff", "#2fb3a3", "#e0a43a", "#9c6ade", "#e05d7b", "#4bb3e6", "#8bbf4a", "#d9783d", "#6f7fa3", "#c4a0e8",
+  "#3e9c6e", "#b5525e", "#7a6cd6", "#d6b24a", "#5aa0c8", "#a3763c", "#5f6b7a", "#d47fb0", "#64b0a0", "#9aa83c"];
+const pfColor = (x, i) => PF_TINT[x.label] || PF_PALETTE[i % PF_PALETTE.length];
+const pfTicker = (x) => x.label || x.code.replace(/\.[A-Z]$/, "");
+// 한국 종목은 코드 대신 영문 이름 머리글자(Samsung Electronics → SE)를 로고 자리에 쓴다
+function pfMark(x) {
+  if (x.label || x.nation !== "KOR" || !x.name_en) return pfTicker(x).slice(0, 5);
+  const words = x.name_en.replace(/[^A-Za-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
+  return (words.length > 1 ? words.slice(0, 3).map((w) => w[0]).join("") : words[0] || x.code).slice(0, 4).toUpperCase();
+}
+
 // ---------- 스파크라인: 30일 흐름, 점선은 30일 전 값
 function spark(values) {
   const box = h("div", { class: "spark" });

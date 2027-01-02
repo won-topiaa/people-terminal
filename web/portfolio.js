@@ -3,24 +3,13 @@
 // 포트폴리오(Simply Wall St 데모 포트폴리오 흐름): 데모 계좌 → '내 포트폴리오 만들기' → 종목 검색·추가 → 주식 수·평균가·매수일 →
 // 같은 화면으로 내 포트폴리오. 내 거래 목록은 이 브라우저(localStorage)에만 두고 서버는 계산만 한다.
 (() => {
-  const KEY = "pt.portfolio";
   const MAX = 20, DAY = 86400000;
   const params = new URLSearchParams(location.search);
-  const TINT = { SEC: "#1428a0", SKH: "#ea002c", HMC: "#002c5f", NAVER: "#03a94e", KB: "#8a6d00", AAPL: "#1d1d1f",
-    NVDA: "#5f9600", MSFT: "#0078d4", GOOGL: "#4285f4", JPM: "#5a4636" };
-  const PALETTE = ["#4f7cff", "#2fb3a3", "#e0a43a", "#9c6ade", "#e05d7b", "#4bb3e6", "#8bbf4a", "#d9783d", "#6f7fa3", "#c4a0e8",
-    "#3e9c6e", "#b5525e", "#7a6cd6", "#d6b24a", "#5aa0c8", "#a3763c", "#5f6b7a", "#d47fb0", "#64b0a0", "#9aa83c"];
   const PERIODS = [["1M", 30], ["3M", 91], ["YTD", "ytd"], ["1Y", 365], ["2Y", 730], ["ALL", null]];
   let data = null, news = null, period = "ALL", mode = "stacked", hover = null, failed = "";
 
-  const loadMine = () => {
-    try {
-      const v = JSON.parse(localStorage.getItem(KEY) || "null");
-      return v && Array.isArray(v.lots) && v.lots.length ? v : null;
-    } catch (_) { return null; }
-  };
-  const saveMine = (lots) => localStorage.setItem(KEY, JSON.stringify({ v: 1, lots, saved: new Date().toISOString() }));
-  let mine = loadMine();
+  const saveMine = (lots) => localStorage.setItem(PF_KEY, JSON.stringify({ v: 1, lots, saved: new Date().toISOString() }));
+  let mine = myPortfolio();
   const isMine = params.get("p") === "mine" && !!mine;
   const creating = params.get("view") === "new";
 
@@ -31,9 +20,7 @@
   const absMoney = (v) => (v == null ? "-" : `US$${fmt(Math.abs(v), Math.abs(v) < 1000 ? 2 : 0)}`);
   const arrow = (v) => (v > 0 ? "↗" : v < 0 ? "↘" : "→");
   const local = (x, v) => (x.currency === "KRW" ? `₩${fmt(v, 0)}` : `US$${fmt(v, 2)}`);
-  const ticker = (x) => x.label || x.code.replace(/\.[A-Z]$/, "");
   const shares = (v) => (v == null ? "-" : v.toLocaleString(t("ko-KR", "en-US"), { maximumFractionDigits: 4 }));
-  const colorOf = (x, i) => TINT[x.label] || PALETTE[i % PALETTE.length];
   const ago = (iso) => {
     const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
     if (!Number.isFinite(m)) return "";
@@ -41,13 +28,7 @@
     if (m < 1440) return t(`${Math.round(m / 60)}시간 전`, `${Math.round(m / 60)}h ago`);
     return new Date(iso).toLocaleDateString(t("ko-KR", "en-US"), { month: "short", day: "numeric", timeZone: "Asia/Seoul" });
   };
-  // 한국 종목은 코드 대신 영문 이름 머리글자(Samsung Electronics → SE)를 로고 자리에 쓴다
-  const mark = (x) => {
-    if (x.label || x.nation !== "KOR" || !x.name_en) return ticker(x).slice(0, 5);
-    const words = x.name_en.replace(/[^A-Za-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
-    return (words.length > 1 ? words.slice(0, 3).map((w) => w[0]).join("") : words[0] || x.code).slice(0, 4).toUpperCase();
-  };
-  const badge = (x, i) => h("span", { class: "pf-logo", style: `background:${colorOf(x, i)}`, "aria-hidden": "true", text: mark(x) });
+  const badge = (x, i) => h("span", { class: "pf-logo", style: `background:${pfColor(x, i)}`, "aria-hidden": "true", text: pfMark(x) });
 
   // ---------- 탭
   const tabs = [...document.querySelectorAll(".ws-tabs [role=tab]")];
@@ -165,7 +146,7 @@
       data.holdings.forEach((holding, j) => {
         const topLine = base.map((b, i) => b + (parts[i][j] || 0));
         const pts = topLine.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).concat(base.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).reverse());
-        mk("polygon", { points: pts.join(" "), fill: PALETTE[j % PALETTE.length], class: "pf-layer" });
+        mk("polygon", { points: pts.join(" "), fill: PF_PALETTE[j % PF_PALETTE.length], class: "pf-layer" });
         base = topLine;
       });
     } else {
@@ -232,7 +213,7 @@
   }
   function nameCell(x, i) {
     const url = stockUrl(x.code);
-    const label = h("span", null, h("b", { text: ticker(x) }), h("small", { text: nameOf(x) }));
+    const label = h("span", null, h("b", { text: pfTicker(x) }), h("small", { text: nameOf(x) }));
     return h("td", null, h("div", { class: "pf-sym" }, badge(x, i), url ? h("a", { href: url }, label) : label));
   }
   function paintTable() {
@@ -270,7 +251,7 @@
     const sorted = [...d.holdings].sort((a, b) => b.gain - a.gain);
     // 종목이 적으면 위·아래 목록이 겹치지 않게 반씩 나눈다(1종목이면 아래 목록은 없음)
     const low = Math.min(3, Math.floor(sorted.length / 2)), high = Math.max(1, low);
-    const who = (x) => h("li", null, badge(x, d.holdings.indexOf(x)), h("span", null, h("b", { text: ticker(x) }), h("small", { text: nameOf(x) })),
+    const who = (x) => h("li", null, badge(x, d.holdings.indexOf(x)), h("span", null, h("b", { text: pfTicker(x) }), h("small", { text: nameOf(x) })),
       h("span", { class: "pf-who-num" }, h("b", { class: tone(x.gain), text: money(x.gain) }), h("small", { text: sp(x.gain_pct) })));
     const num = (v, d0 = 2) => h("td", { class: `num ${tone(v)}`, text: fmt(v, d0) });
     const pctOf = (v) => h("td", { class: `num ${tone(v)}`, text: `${fmt(v / d.cost * 100, 1)}%` });
@@ -298,7 +279,7 @@
             h("td", { class: `num ${tone(d.irr_pct)}`, text: d.irr_pct == null ? "-" : `${fmt(d.irr_pct, 1)}%` })),
             h("tr", { class: "pf-share" }, h("td"), h("td"), h("td"), h("td"), h("td"), pctOf(d.price_gain), pctOf(d.fx_gain), pctOf(d.gain), h("td")))))),
       h("section", { class: "ws-card" }, h("h3", { text: t("거래 내역", "Transactions") }),
-        d.holdings.map((x, i) => h("details", { class: "pf-lot" }, h("summary", null, badge(x, i), h("b", { text: ticker(x) }), ` ${nameOf(x)} · ${t(`${x.lots.length}건`, `${x.lots.length} ${x.lots.length === 1 ? "transaction" : "transactions"}`)}`),
+        d.holdings.map((x, i) => h("details", { class: "pf-lot" }, h("summary", null, badge(x, i), h("b", { text: pfTicker(x) }), ` ${nameOf(x)} · ${t(`${x.lots.length}건`, `${x.lots.length} ${x.lots.length === 1 ? "transaction" : "transactions"}`)}`),
           h("div", { class: "ws-scroll" }, h("table", { class: "ws-table" }, h("thead", null, h("tr", null, [t("유형", "Type"), t("날짜", "Date"), t("주식 수", "Shares"), t("가격", "Price"), t("현금 흐름(USD)", "Cashflow (USD)")].map((s) => h("th", { scope: "col", text: s })))),
             h("tbody", null, x.lots.map((lot) => h("tr", null, h("td", { text: t("매수", "BUY") }), h("td", { text: lot.date }), h("td", { text: shares(lot.shares) }),
               h("td", { text: local(x, lot.price) }), h("td", { class: "down", text: `-${fmt(lot.cost, 2)}` }))))))))));
@@ -351,7 +332,7 @@
   // 아래 메뉴로 다른 페이지에 갔다 돌아오면 이 탭에서 막 계산한 결과·소식부터 보여 주고(keptJSON), 새로 받아 다시 그린다
   async function load() {
     failed = "";
-    const body = isMine ? JSON.stringify({ lots: mine.lots.map(({ code, shares: s, price, date }) => ({ code, shares: s, price, date })) }) : null;
+    const body = isMine ? lotsBody(mine) : null;
     const key = isMine ? `pf-track:${body}` : "pf-demo-full";
     if (!data) {
       const kept = keptJSON(key);
@@ -396,7 +377,7 @@
   window.ptAskSamples = () => {
     if (!data?.holdings?.length || !data.value) return [];
     const top = [...data.holdings].sort((a, b) => b.value - a.value).slice(0, 6)
-      .map((x) => `${nameOf(x)} (${ticker(x)}) ${fmt(x.value / data.value * 100, 0)}%`).join(", ");
+      .map((x) => `${nameOf(x)} (${pfTicker(x)}) ${fmt(x.value / data.value * 100, 0)}%`).join(", ");
     return [t(`이 포트폴리오(${top})에 이번 주 영향을 줄 이슈는?`, `What could move this portfolio this week? Holdings: ${top}`),
       t(`이 포트폴리오(${top})의 쏠림 위험과 분산 방법은?`, `How concentrated is this portfolio (${top}), and how could it diversify?`)];
   };
@@ -430,7 +411,7 @@
     $("#pfPicked").replaceChildren(h("b", { text: t(`${draft.length}개 종목`, `${draft.length} ${draft.length === 1 ? "holding" : "holdings"}`) }),
       draft.length < MAX ? t(", 검색해 더 넣으세요", ", add more by searching") : t(" (최대)", " (maximum)"));
     $("#pfChosen").replaceChildren(...draft.map((x, i) => h("li", null, badge({ ...x, label: null }, i),
-      h("span", null, h("b", { text: ticker(x) }), h("small", { text: nameOf(x) })),
+      h("span", null, h("b", { text: pfTicker(x) }), h("small", { text: nameOf(x) })),
       h("button", { type: "button", class: "icon-btn", "aria-label": `${t("빼기", "Remove")} ${nameOf(x)}`,
         onclick: () => { draft.splice(i, 1); paintNew(); } }, icon("x")))));
     $("#pfDelete").hidden = !mine;
@@ -445,7 +426,7 @@
     $("#pfLots").replaceChildren(h("thead", null, h("tr", null, [t("종목", "Name"), t("주식 수", "No. of shares"), t("평균 매수가", "Avg price"), t("매수일", "Purchase date"), ""]
       .map((s) => h("th", { scope: "col", text: s })))),
       h("tbody", null, draft.map((x, i) => h("tr", null,
-        h("td", null, h("div", { class: "pf-sym" }, badge({ ...x, label: null }, i), h("span", null, h("b", { text: ticker(x) }), h("small", { text: nameOf(x) })))),
+        h("td", null, h("div", { class: "pf-sym" }, badge({ ...x, label: null }, i), h("span", null, h("b", { text: pfTicker(x) }), h("small", { text: nameOf(x) })))),
         h("td", { "data-label": t("주식 수", "No. of shares") }, input(x, "shares", { type: "number", min: "0", step: "any", inputmode: "decimal", "aria-label": `${nameOf(x)} · ${t("주식 수", "shares")}` })),
         h("td", { "data-label": t("평균 매수가", "Avg price") }, h("label", { class: "pf-money" }, h("span", { text: x.nation === "KOR" ? "₩" : "US$" }),
           input(x, "price", { type: "number", min: "0", step: "any", inputmode: "decimal", placeholder: prices[x.code] ? fmt(prices[x.code], x.nation === "KOR" ? 0 : 2) : "",
@@ -487,7 +468,7 @@
     });
     $("#pfDelete").addEventListener("click", () => {
       if (!confirm(t("이 브라우저에 저장한 내 포트폴리오를 지울까요?", "Delete the portfolio saved in this browser?"))) return;
-      localStorage.removeItem(KEY);
+      localStorage.removeItem(PF_KEY);
       location.href = "portfolio.html";
     });
     paintNew();

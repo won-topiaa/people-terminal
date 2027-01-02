@@ -694,13 +694,16 @@ class TrackRequest(BaseModel):
 
 
 @app.post("/api/portfolio/track")
-def portfolio_track(body: TrackRequest) -> JSONResponse:
-    """내 포트폴리오: 브라우저에 저장한 거래(종목·주식 수·평균가·매수일)를 지금 시세·환율로 평가(서버엔 저장 안 함)."""
+def portfolio_track(body: TrackRequest, card: bool = False) -> JSONResponse:
+    """내 포트폴리오: 브라우저에 저장한 거래(종목·주식 수·평균가·매수일)를 지금 시세·환율로 평가(서버엔 저장 안 함).
+    대시보드 카드는 card=1로 요약만(날짜별 추이 표 없이)."""
     if not _portfolio_slots.acquire(blocking=False):
         return JSONResponse({"error": "busy"}, status_code=429)
     try:
-        usd = _usdkrw()
-        data = PF.track([lot.model_dump() for lot in body.lots], S.now_kst().date(), usd.get("value"), usd.get("change_pct"))
+        usd, today = _usdkrw(), S.now_kst().date()
+        data = PF.track([lot.model_dump() for lot in body.lots], today, usd.get("value"), usd.get("change_pct"))
+        if card:
+            data = {k: v for k, v in PF.summary(data, today).items() if k != "history"}
         return JSONResponse({**data, "as_of": S.now_kst().isoformat(timespec="seconds")}, headers={"Cache-Control": "no-store"})
     except PF.InsufficientHistory:
         return JSONResponse({"error": "insufficient_history"}, status_code=422)

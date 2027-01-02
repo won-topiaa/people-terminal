@@ -1929,6 +1929,8 @@ window.PT_ZH = {
 // 변수가 들어가는 문구: [영어 문구의 정규식, 중국어 틀({1}… = 괄호 순서)]. 번역표에 통째로 없는 영어 문구에만 쓴다(i18n.js chineseCopy).
 // 글자가 긴 틀부터 맞춰 본다
 window.PT_ZH_RULES = [
+  ["^([\\d,]+) holdings? · saved only in this browser$", "{1} 只持仓 · 仅保存在此浏览器中"],
+  ["^([\\d,]+) holdings? · value unavailable right now$", "{1} 只持仓 · 暂时无法计算市值"],
   ["^The largest industry reaches the rim\\. Estimated value = ratio in the latest report × market cap \\((.+?)\\)\\. Stakes under 5%, or with no new report in 2 years, are left out, so this is not the full portfolio\\.$", "图中最大的行业触及圆周。估算市值 = 最近一份报告的持股比例 × 总市值（{1}）。低于 5% 或超过 2 年没有新报告的持股未计入，因此并非完整的投资组合。"],
   ["^Share of estimated value across ([\\d,]+) stakes of 5% or more$", "{1} 笔 5% 以上持股的估算市值占比"],
   ["^(.+?) accounts for ([\\d,]+)%$", "其中 {1} 占 {2}%"],

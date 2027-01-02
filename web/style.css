@@ -1311,7 +1311,7 @@ html.landing-on.workspace .landing { bottom: var(--ws-bottom, 0px); }
 .desk-shortcut b { font-size: clamp(15px, 1.3vw, 17px); letter-spacing: -.025em; }
 .desk-shortcut small { display: block; color: var(--muted); font-size: 13px; }
 .desk-shortcut i { margin-left: auto; color: var(--muted); font: 18px var(--font); }
-/* 데모 포트폴리오 카드: 왼쪽 글자 · 오른쪽 추세선(높이를 낮게) */
+/* 포트폴리오 카드(내 것 또는 데모): 왼쪽 글자 · 오른쪽 추세선(높이를 낮게) */
 .desk-shortcut.demo-on { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
   grid-template-areas: "head spark" "value spark" "moves spark" "note note"; align-items: center; gap: 3px 18px; }
 .demo-head { grid-area: head; display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -1354,7 +1354,6 @@ html.landing-on.workspace .landing { bottom: var(--ws-bottom, 0px); }
 /* 자료 전 빈 카드: 진짜 카드와 같은 줄·글자 크기로 만들고 글자만 투명하게(높이가 같아 자료가 와도 안 밀린다) */
 .skel-t { color: transparent !important; background: var(--hover); border-radius: 6px; }
 #deskQuotes .tk-skel { width: auto; height: auto; }
-.desk-demo.demo-skel > :is(.desk-symbol, span:not([class]), i) { display: none; }
 .workspace:not(.watch-only) .home-main { max-width: 1480px; margin: auto; }
 .workspace .board-head { flex-wrap: wrap; }
 .workspace .board-head .bh-right { flex-wrap: wrap; }

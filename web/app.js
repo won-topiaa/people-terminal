@@ -470,51 +470,74 @@ function renderTickers(d) {
   }
 }
 
-// ---------- 대시보드 데모 계좌 카드: 2025-01-02에 한국·미국 대형주 10종목을 1만 달러어치씩 산 가상 계좌(서버가 5분마다 계산).
-// 서버가 없거나(정적 호스팅) 못 받으면 원래 바로가기 문구를 그대로 둔다
-let DEMO = null;
-const DEMO_TINT = { SEC: "#1428a0", SKH: "#ea002c", HMC: "#002c5f", NAVER: "#03a94e", KB: "#8a6d00", AAPL: "#1d1d1f",
-  NVDA: "#5f9600", MSFT: "#0078d4", GOOGL: "#4285f4", JPM: "#5a4636" };
+// ---------- 대시보드 포트폴리오 카드: 내 포트폴리오를 만들었으면 그것을, 아니면 데모 계좌를 보인다(둘 다 서버가 계산한다).
+// 내 거래 목록은 이 브라우저에만 있다(common.js myPortfolio). 데모 계좌는 2025-01-02에 한국·미국 대형주 10종목을 1만 달러어치씩 산
+// 가상 계좌다(5분마다 다시 계산). 서버가 없거나(정적 호스팅) 못 받으면 바로가기 문구를 둔다
+const DESK_SKEL = $("#deskDemo")?.cloneNode(true);  // 계산을 기다리는 동안의 빈 카드(index.html)
+let DEMO = null, MINE = null, demoKey = null, demoFailed = false, demoTries = 0;
 const demoArrow = (v) => (v > 0 ? "↗" : v < 0 ? "↘" : "→");
-const demoUsd = (v) => `US$${fmt(Math.abs(Math.round(v)), 0)}`;
+const demoUsd = (v) => `US$${fmt(Math.abs(v), v && Math.abs(v) < 100 ? 2 : 0)}`;  // 작은 계좌의 몇 달러짜리 변동이 US$0으로 보이지 않게
 const demoMove = (label, m) => h("span", { class: "demo-move" }, h("b", { text: label }),
   h("span", { class: tone(m.change), text: `${demoArrow(m.change)} ${demoUsd(m.change)} (${fmt(Math.abs(m.change_pct), 1)}%)` }));
 function renderDemo() {
   const card = $("#deskDemo");
-  if (!DEMO || !card) return;
+  if (!card || demoKey == null) return;
+  const name = MINE ? t("내 포트폴리오", "My portfolio") : t("데모 포트폴리오", "Demo portfolio");
+  const count = MINE && new Set(MINE.lots.map((x) => x.code)).size, held = count === 1 ? "holding" : "holdings";
+  card.href = MINE ? "portfolio.html?p=mine" : "portfolio.html";
+  if (!DEMO && !demoFailed) {
+    if (!card.classList.contains("demo-skel")) card.replaceChildren(...DESK_SKEL.cloneNode(true).childNodes);
+    card.classList.add("demo-on", "demo-skel");
+    card.setAttribute("aria-busy", "true");
+    card.removeAttribute("title");
+    card.querySelector(".demo-title").textContent = name;
+    return;
+  }
   card.classList.remove("demo-skel");
   card.removeAttribute("aria-busy");
+  card.classList.toggle("demo-on", !!DEMO);
+  if (!DEMO) {
+    card.removeAttribute("title");
+    card.replaceChildren(h("span", { class: "desk-symbol" }, icon("briefcase")), h("span", null, h("b", { text: name }),
+      h("small", { text: MINE ? t(`${count}종목 · 지금은 평가액을 계산하지 못했습니다`, `${count} ${held} · value unavailable right now`)
+        : t("한국·미국 종목으로 과거 수익률 비교", "Backtest a basket of Korean and US stocks") })), h("i", { "aria-hidden": "true", text: "→" }));
+    return;
+  }
   const top = DEMO.holdings.slice(0, 2), more = DEMO.holdings.length - top.length;
   const start = new Date(`${DEMO.start}T00:00:00`).toLocaleDateString(t("ko-KR", "en-US"), { year: "numeric", month: "short", day: "numeric" });
-  card.classList.add("demo-on");
-  card.title = DEMO.holdings.map((x) => `${t(x.name, x.name_en)} ${fmt(x.weight_pct, 1)}%`).join(" · ");
+  card.title = DEMO.holdings.map((x) => `${nameOf(x)} ${fmt(x.weight_pct, 1)}%`).join(" · ");
   // 넓은 화면: 왼쪽에 이름·평가액·1일/3개월, 오른쪽에 추세선(카드 높이를 낮게). 폰은 위아래로(style.css)
   card.replaceChildren(
     h("span", { class: "demo-head" },
       h("span", { class: "demo-logos", "aria-hidden": "true" },
-        top.map((x) => h("span", { class: "demo-logo", style: `background:${DEMO_TINT[x.label] || "#56606e"}`, text: x.label })),
+        top.map((x, i) => h("span", { class: "demo-logo", style: `background:${pfColor(x, i)}`, text: pfMark(x) })),
         more > 0 ? h("span", { class: "demo-more", text: `+${more}` }) : null),
-      h("b", { class: "demo-title", text: t("데모 포트폴리오", "Demo portfolio") })),
+      h("b", { class: "demo-title", text: name })),
     h("span", { class: "demo-value" }, h("strong", { text: demoUsd(DEMO.value) }),
       h("span", { class: tone(DEMO.return_pct), text: `${demoArrow(DEMO.return_pct)} ${fmt(Math.abs(DEMO.return_pct), 1)}%` })),
-    h("span", { class: "demo-moves" }, demoMove(t("1일", "1D"), DEMO.day), demoMove(t("3개월", "3M"), DEMO.m3)),
+    // 산 지 3개월이 안 된 내 포트폴리오는 3개월 대신 산 뒤 전체 손익
+    h("span", { class: "demo-moves" }, demoMove(t("1일", "1D"), DEMO.day),
+      DEMO.m3 ? demoMove(t("3개월", "3M"), DEMO.m3) : demoMove(t("전체", "All"), { change: DEMO.gain, change_pct: DEMO.gain_pct })),
     spark(DEMO.curve),
-    h("small", { class: "demo-note", text: t(`${start}에 한국·미국 10종목을 1만 달러씩 샀다면`, `10 Korean & US stocks, US$10k each since ${start}`) }));
+    h("small", { class: "demo-note", text: MINE ? t(`${count}종목 · 이 브라우저에만 저장돼 있습니다`, `${count} ${held} · saved only in this browser`)
+      : t(`${start}에 한국·미국 10종목을 1만 달러씩 샀다면`, `10 Korean & US stocks, US$10k each since ${start}`) }));
 }
 async function loadDemo() {
+  const mine = myPortfolio(), body = mine && lotsBody(mine), key = mine ? `pf-card:${body}` : "demo";
+  if (key !== demoKey) {  // 처음이거나 그사이 내 포트폴리오를 만들고 고치고 지웠다: 이 탭에서 막 계산해 둔 것, 없으면 빈 카드부터
+    demoKey = key; MINE = mine; DEMO = keptJSON(key); demoFailed = false; demoTries = 0;
+    renderDemo();
+  }
+  let r = null;
   try {
-    const r = await getJSON(`${API}api/portfolio/demo`, { cache: "no-store" }, 20000);
-    if (r.ok && r.data?.holdings?.length) { DEMO = r.data; keepJSON("demo", r.data); renderDemo(); }
+    r = mine ? await getJSON(`${API}api/portfolio/track?card=1`, { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", body }, 30000)
+      : await getJSON(`${API}api/portfolio/demo`, { cache: "no-store" }, 20000);
   } catch (_) { /* 아래에서 바로가기로 */ }
-  if (!DEMO) demoShortcut();
-}
-// 데모 계좌를 못 받았으면(정적 호스팅·서버 오류) 자리 잡던 빈 카드를 걷고 원래 바로가기 문구로
-function demoShortcut() {
-  const card = $("#deskDemo");
-  if (!card?.classList.contains("demo-skel")) return;
-  card.classList.remove("demo-on", "demo-skel");
-  card.removeAttribute("aria-busy");
-  card.querySelectorAll(":scope > :is(.demo-head, .demo-value, .demo-moves, .spark, .demo-note)").forEach((e) => e.remove());
+  if (key !== demoKey) return;  // 받는 사이 바뀌었으면 새로 부른 쪽이 그린다
+  if (r?.ok && r.data?.holdings?.length) { DEMO = r.data; keepJSON(key, r.data); }
+  else if (!DEMO && r?.status === 429 && demoTries < 4) { setTimeout(loadDemo, retryIn(demoTries++)); return; }  // 계산이 몰렸다: 조금 뒤 다시
+  demoFailed = !DEMO;
+  renderDemo();
 }
 
 // ---------- 관심: 종목과 지표를 함께. 목록은 이 브라우저에만(localStorage). 종목 검색·시세는 서버가 있을 때만.
@@ -2117,20 +2140,20 @@ syncTabs();
 $("#footContact").replaceWith(contactBox());
 if (watchOnly) refreshWatch();
 else if (!TOSS) renderWatch();
-// 아래 메뉴로 다른 페이지에 갔다 돌아왔으면, 그때 받아 둔 시세·데모 계좌부터 바로 그린다('저장된 자료'로 표시,
+// 아래 메뉴로 다른 페이지에 갔다 돌아왔으면, 그때 받아 둔 시세부터 바로 그린다('저장된 자료'로 표시,
 // 실시간 점은 안 켠다). 새 자료는 늘 하던 대로 load()가 받아 다시 그린다. 이 뒤에 불리는 mobile.js·landing.js도 DATA로 그린다
 // 소개 줄(한국 시장을 3분 안에 · 무료 · 핵심만/모든 칸)은 자료와 상관없어 먼저 채운다(자료가 오며 줄이 생겨 판이 밀리지 않게)
 if (!TOSS && !watchOnly) $("#valueProp").replaceChildren(...valueHighlights(), dashViewControl());
 {
   const kept = keptJSON("terminal");
   if (kept && !DATA) render({ ...kept, stale: true }, false, true);
-  const keptDemo = !TOSS && !watchOnly && keptJSON("demo");
-  if (keptDemo?.holdings?.length) { DEMO = keptDemo; renderDemo(); }
 }
 load();
 if (!watchOnly && !TRADE_HOME.asked && pcShown()) loadTradeHome();  // 휴대폰 간단 화면이면 renderPc가 부를 때 받는다
 if (!TOSS && !watchOnly) {
   loadDemo();
   setInterval(() => { if (document.visibilityState === "visible") loadDemo(); }, 300000);
+  addEventListener("pageshow", (e) => { if (e.persisted) loadDemo(); });           // 만든 뒤 '뒤로'로 돌아왔을 때
+  addEventListener("storage", (e) => { if (e.key === PF_KEY) loadDemo(); });       // 다른 탭에서 만들거나 고쳤을 때
 }
 setInterval(() => { if (LIVE && document.visibilityState === "visible") load(); }, 60000);

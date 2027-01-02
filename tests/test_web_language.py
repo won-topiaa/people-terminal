@@ -2107,6 +2107,73 @@ class WebLanguageTest(unittest.TestCase):
         self.assertEqual(widths[0][0], widths[1][0])  # 휴대폰에선 한 줄에 하나씩
         self.assertTrue(all(scroll <= client for _, scroll, client in widths))
 
+    def test_dashboard_card_shows_my_portfolio_instead_of_the_demo_once_it_exists(self):
+        """내 포트폴리오를 만들면 대시보드 카드는 데모 대신 그것을 보인다(거래는 이 브라우저에만, 서버는 계산만). 지우면 데모로 돌아간다."""
+        page, sent, answers = self.page, [], []
+        self.demo = DEMO_ACCOUNT
+        lots = [{"code": "005930", "name": "삼성전자", "name_en": "Samsung Electronics", "nation": "KOR", "shares": 10, "price": 67200, "date": "2025-01-02"},
+                {"code": "AAPL.O", "name": "애플", "name_en": "Apple", "nation": "USA", "shares": 10, "price": 96, "date": "2025-01-02"}]
+        mine = {**{k: v for k, v in TRACKED.items() if k != "history"}, "return_pct": 30.0, "curve": [120.0, 125.0, 130.0],
+                "m3": {"from": "2026-08-26", "change": 10.0, "change_pct": 8.33}, "holdings": [{**x, "label": None} for x in TRACKED["holdings"]]}
+
+        def track(route):
+            sent.append(route.request.post_data_json)
+            answer = answers.pop(0) if answers else mine
+            route.fulfill(status=answer, json={"error": "x"}) if isinstance(answer, int) else route.fulfill(json=answer)
+        page.route("**/api/portfolio/track?card=1", track)
+        save = "lots => lots ? localStorage.setItem('pt.portfolio', JSON.stringify({v: 1, lots})) : localStorage.removeItem('pt.portfolio')"
+        card, ready = page.locator("#deskDemo"), page.locator("#deskDemo:not(.demo-skel)")
+        moves = lambda: [m.inner_text().split("\n") for m in card.locator(".demo-move").all()]
+
+        page.goto(SITE + "?view=terminal")
+        ready.get_by_text("데모 포트폴리오").wait_for()
+        self.assertEqual(sent, [])  # 만든 것이 없으면 아무것도 보내지 않는다
+        # 만들고 '뒤로'로 돌아오면 브라우저가 보관해 둔 화면이 그대로 되살아난다: 그때도 바뀐다
+        page.evaluate(save, lots)
+        page.evaluate("dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
+        ready.get_by_text("내 포트폴리오").wait_for()
+        self.assertEqual(sent, [{"lots": [{k: x[k] for k in ("code", "shares", "price", "date")} for x in lots]}])
+        self.assertEqual(card.get_attribute("href"), "portfolio.html?p=mine")
+        self.assertEqual(card.locator(".demo-logos").inner_text().split(), ["SE", "AAPL"])
+        self.assertEqual(card.locator(".demo-value").inner_text().split(), ["US$130", "↗", "30.0%"])
+        self.assertEqual(moves(), [["1일", "↘ US$2.00 (1.5%)"], ["3개월", "↗ US$10.00 (8.3%)"]])
+        self.assertEqual(card.locator(".demo-note").inner_text(), "2종목 · 이 브라우저에만 저장돼 있습니다")
+        self.assertEqual(card.locator(".spark polyline").count(), 1)
+        self.assertNotIn("데모", card.inner_text())
+        page.locator("#languageBtn").click()
+        self.assertEqual(card.locator(".demo-title").inner_text(), "My portfolio")
+        self.assertEqual(card.locator(".demo-note").inner_text(), "2 holdings · saved only in this browser")
+        page.goto(SITE + "?view=terminal&lang=zh")  # 막 계산해 둔 것부터 바로 보인다
+        ready.get_by_text("我的投资组合").wait_for()
+        self.assertEqual(card.locator(".demo-note").inner_text(), "2 只持仓 · 仅保存在此浏览器中")
+
+        # 산 지 3개월이 안 됐으면 3개월 대신 산 뒤 전체 손익
+        answers.append({**mine, "m3": None})
+        page.evaluate("sessionStorage.clear()")
+        page.goto(SITE + "?view=terminal&lang=ko")
+        ready.get_by_text("전체").wait_for()
+        self.assertEqual(moves()[1], ["전체", "↗ US$30.00 (30.0%)"])
+
+        # 계산이 몰리면(429) 빈 카드로 기다렸다 다시 묻고, 계산할 수 없으면 데모가 아니라 내 포트폴리오로 가는 바로가기
+        page.clock.install()
+        answers += [429, 422]
+        page.evaluate("sessionStorage.clear()")
+        page.goto(SITE + "?view=terminal&lang=ko")
+        page.wait_for_function("document.querySelector('#deskQuotes .tk:not(.tk-skel)')")
+        self.assertEqual(len(answers), 1)
+        self.assertEqual(page.locator("#deskDemo.demo-skel .demo-title").inner_text(), "내 포트폴리오")
+        page.clock.run_for(3000)
+        ready.get_by_text("2종목 · 지금은 평가액을 계산하지 못했습니다").wait_for()
+        self.assertEqual(card.get_attribute("href"), "portfolio.html?p=mine")
+        self.assertNotIn("데모", card.inner_text())
+
+        # 다른 탭에서 지우면 다시 데모
+        page.evaluate(save, None)
+        page.evaluate("dispatchEvent(new StorageEvent('storage', {key: 'pt.portfolio'}))")
+        ready.get_by_text("데모 포트폴리오").wait_for()
+        self.assertEqual(card.get_attribute("href"), "portfolio.html")
+        self.assertEqual(card.locator(".demo-logos").inner_text().split(), ["SKH", "SEC", "+8"])
+
     def test_mobile_dashboard_deep_link_opens_market_and_can_return_to_overview(self):
         page = self.page
         page.set_viewport_size({"width": 320, "height": 740})

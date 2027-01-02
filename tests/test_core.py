@@ -1577,6 +1577,28 @@ class PortfolioTest(unittest.TestCase):
         self.assertEqual(r["m3"]["from"], b.isoformat())
         self.assertAlmostEqual(r["return_pct"], (32.4 / 12 - 1) * 100)
 
+    def test_card_summary_does_not_count_new_money_as_gain(self):
+        P = self.track_fixture()
+        a, b, c, d = self.days
+        samsung = {"code": "005930", "shares": 2, "price": 1000, "date": a}
+        # 10/2에 20달러어치를 더 샀다: 평가액은 3 → 32.4로 늘었지만 3개월 변동은 손익이 는 만큼(1 → 10.4)만
+        r = P.summary(P.track([samsung, {"code": "JPM", "shares": 1, "price": 20, "date": c}], self.today, 2500, 25), self.today)
+        self.assertEqual(r["history"]["value"], [2, 3, 28, 32, 32.4])
+        self.assertEqual(r["curve"], [23, 28, 32, 32.4])
+        self.assertEqual(r["m3"]["from"], b.isoformat())
+        self.assertAlmostEqual(r["m3"]["change"], 9.4)
+        self.assertAlmostEqual(r["m3"]["change_pct"], (32.4 / 23 - 1) * 100)
+        self.assertAlmostEqual(r["return_pct"], (32.4 / 22 - 1) * 100)
+        # 산 지 3개월이 안 됐으면 3개월 변동은 없고 추이는 원가에서 시작한다
+        young = P.summary(P.track([{"code": "JPM", "shares": 1, "price": 20, "date": c}], self.today), self.today)
+        self.assertIsNone(young["m3"])
+        self.assertEqual(young["curve"], [20, 25, 30, 30])
+        today = P.summary(P.track([{"code": "005930", "shares": 1, "price": 2500, "date": self.today}], self.today, 2500), self.today)
+        self.assertEqual((today["m3"], today["curve"]), (None, [1.25, 1.2]))
+        # 1센트가 안 되는 계좌도 계산이 멈추지 않는다
+        tiny = P.summary(P.track([{**samsung, "shares": 0.001}], self.today, 2500), self.today)
+        self.assertIsNone(tiny["m3"]["change_pct"])
+
     def test_track_and_news_api_validate_before_lookup(self):
         from unittest.mock import patch
         from fastapi.testclient import TestClient
@@ -1591,6 +1613,12 @@ class PortfolioTest(unittest.TestCase):
                     self.assertEqual(client.post("/api/portfolio/track", json={"lots": lots}).status_code, 422)
             track.assert_not_called()
             self.assertEqual(client.post("/api/portfolio/track", json={"lots": [lot]}).json(), {"error": "insufficient_history"})
+            # 대시보드 카드는 요약만, 포트폴리오 화면은 날짜별 추이까지
+            track.side_effect, track.return_value = None, {"value": 12.0, "cost": 10.0, "gain_pct": 20.0, "holdings": [],
+                "history": {"dates": [today.isoformat()], "value": [12.0], "cost": [10.0], "parts": [[12.0]]}}
+            full, card = (client.post(f"/api/portfolio/track{q}", json={"lots": [lot]}).json() for q in ("", "?card=1"))
+            self.assertEqual((full["history"]["value"], "curve" in full), ([12.0], False))
+            self.assertEqual((card["curve"], card["m3"], card["return_pct"], "history" in card), ([10.0, 12.0], None, 20.0, False))
         self.assertEqual(client.get("/api/portfolio/news?codes=../x").status_code, 400)
         item = {"codes": ["JPM"], "kind": "news", "title": "t", "url": "u", "at": "2026-12-11T09:00:00+09:00"}
         with patch.object(server.PF, "news", return_value=[item]) as news, patch.object(server.FL, "for_code", return_value=[]):

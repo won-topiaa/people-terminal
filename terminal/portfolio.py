@@ -141,7 +141,7 @@ DEMO = (  # 코드, 이름, 영어 이름, 약칭, 주식 수, 산 값(현지 �
     ("GOOGL.O", "알파벳", "Alphabet", "GOOGL", 52, 189.43),
     ("JPM", "JP모건 체이스", "JPMorgan Chase", "JPM", 41, 240.0),
 )
-DEMO_DAYS = 91  # 대시보드 카드의 그래프·'3M' 변동 기간
+CARD_DAYS = 91  # 대시보드 카드(데모·내 포트폴리오)의 그래프·'3M' 변동 기간
 MAX_LOTS = 20     # 내 포트폴리오 거래 수(브라우저에 저장한 목록을 서버가 계산만)
 
 
@@ -308,6 +308,24 @@ def track(lots: list[dict], today: date, fx_now: float | None = None, fx_change_
             "holdings": holdings, "history": history}
 
 
+def summary(r: dict, today: date) -> dict:
+    """track() 결과에 대시보드 카드에 쓸 누적 수익률·3개월 변동(m3)·3개월 추이(curve)를 붙인다.
+
+    추이는 지금 원가에 그날까지의 손익을 얹은 값이다: 그사이 더 산 돈이 '오른 것'으로 보이지 않는다(더 산 적이 없으면 평가액과 같다).
+    산 지 3개월이 안 됐으면 m3는 None이고 추이는 원가에서 시작한다.
+    """
+    hist, since = r["history"], (today - timedelta(days=CARD_DAYS)).isoformat()
+    first = next(i for i, d in enumerate(hist["dates"]) if d >= since)
+    cost = hist["cost"][-1]
+    curve = [round(v - c + cost, 2) for v, c in zip(hist["value"][first:], hist["cost"][first:])]
+    if hist["dates"][0] > since:
+        m3, curve = None, [cost, *curve]
+    else:
+        m3 = {"from": hist["dates"][first], "change": r["value"] - curve[0],
+              "change_pct": (r["value"] / curve[0] - 1) * 100 if curve[0] else None}
+    return {**r, "invested": round(r["cost"], 2), "return_pct": r["gain_pct"], "m3": m3, "curve": curve}
+
+
 def demo(today: date, fx_now: float | None = None, fx_change_pct: float | None = None) -> dict:
     """대시보드 데모 계좌(카드 요약 + 포트폴리오 화면 전체)."""
     names = {code: (name, name_en, label) for code, name, name_en, label, *_ in DEMO}
@@ -315,13 +333,7 @@ def demo(today: date, fx_now: float | None = None, fx_change_pct: float | None =
                for code, _, _, _, shares, bought in DEMO], today, fx_now, fx_change_pct)
     for x in r["holdings"]:
         x["name"], x["name_en"], x["label"] = names[x["code"]]
-    hist = r["history"]
-    since = (today - timedelta(days=DEMO_DAYS)).isoformat()
-    first = next(i for i, d in enumerate(hist["dates"]) if d >= since)
-    curve = hist["value"][first:]
-    return {**r, "invested": round(r["cost"], 2), "return_pct": r["gain_pct"],
-            "m3": {"from": hist["dates"][first], "change": r["value"] - curve[0], "change_pct": (r["value"] / curve[0] - 1) * 100},
-            "curve": curve}
+    return summary(r, today)
 
 
 # ---------------------------------------------------------------- 보유 종목 소식(네이버 증권 종목 뉴스 · 영어 화면은 구글 뉴스 영어판)
