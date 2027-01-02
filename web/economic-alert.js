@@ -199,7 +199,12 @@
   }
   if (!mount()) return;
   bell.addEventListener("click", () => setOpen(drawer.hidden));
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !drawer.hidden) setOpen(false); });
+  // Esc는 보이는 서랍만 닫는다: 첫 화면도 Esc로 닫히므로 먼저 받아(capture) 거기까지 보내지 않는다
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !drawer.getClientRects().length) return;
+    e.stopPropagation();
+    setOpen(false);
+  }, true);
   // 바깥을 누르면 닫는다. 서랍 안 버튼이 누르는 사이 다시 그려져 문서에서 빠져도 바깥으로 치지 않게, 누른 순간의 경로로 본다
   document.addEventListener("click", (e) => {
     const path = e.composedPath();

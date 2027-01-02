@@ -1,6 +1,6 @@
 .liquidity { max-width: 1160px; }
 .liq-controls, .liq-legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-.liq-controls button, .liq-country { cursor: pointer; border: 1px solid var(--border, #d6dae0); border-radius: 9px; padding: 9px 13px; background: transparent; color: inherit; }
+.liq-controls button, .liq-country { cursor: pointer; border: 1px solid var(--line); border-radius: 9px; padding: 9px 13px; background: transparent; color: inherit; }
 .liq-controls button[aria-pressed="true"], .liq-country[aria-current="true"] { border-color: #1fa67a; background: rgba(31,166,122,.12); }
 .liq-countries { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
 .liq-country { text-align: left; display: grid; gap: 6px; }
@@ -10,5 +10,5 @@
 .liq-legend span { display: inline-flex; gap: 5px; align-items: center; }
 .liq-legend i { width: 12px; height: 3px; display: inline-block; }
 .liq-metric { margin: 24px 0; }
-.liq-metric + .liq-metric { border-top: 1px solid var(--border, #d6dae0); padding-top: 20px; }
+.liq-metric + .liq-metric { border-top: 1px solid var(--line); padding-top: 20px; }
 .liq-source { display: inline-block; margin-top: 6px; }

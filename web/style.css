@@ -666,7 +666,8 @@ html:not([lang="ko"]) .fl-row { grid-template-columns: 72px minmax(0, 1fr) 88px;
 /* ---------- ETF 섹터 페이지 */
 
 .page { max-width: 1000px; margin: 0 auto; padding: 14px 14px 32px; }
-.back { display: inline-block; margin-bottom: 8px; }
+.page > .panel + .panel { margin-top: 12px; }
+.back { margin-bottom: 8px; }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
 .page-head h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.025em; }
 .sectors { list-style: none; display: grid; gap: 8px; margin: 12px 0 0; padding: 0; }
@@ -1279,8 +1280,8 @@ html.disguise-on .share-toast { display: none; }
 .workspace .topbar::before, .workspace .topbar .brand, .workspace .home-main .topbar .tb-right, .workspace .tb-right:empty { display: none; }
 .workspace .tb-pill { border: 0; background: none; box-shadow: none; border-radius: 0; backdrop-filter: none; }
 .workspace .home-main > .topbar, .watch-only .home-main > .topbar { display: none; }
-.disguise-on :is(.ws-nav, .desk-overview), .landing-on .desk-overview, .toss .ws-nav { display: none; }
-.landing-on .ws-nav { z-index: 1001; }
+.disguise-on :is(.ws-nav, .desk-overview, .alert-drawer), .landing-on .desk-overview, .toss .ws-nav { display: none; }
+.landing-on :is(.ws-nav, .alert-drawer) { z-index: 1001; }  /* 첫 화면(.landing)이 1000 */
 html.landing-on.workspace .landing { top: var(--top-h); }
 html.landing-on.workspace .landing { bottom: var(--ws-bottom, 0px); }
 .landing-on #m, .landing-on .tabbar { visibility: hidden; }
@@ -1822,7 +1823,7 @@ html.watch-only:not(.disguise-on) body .app { display: block !important; }
 #mIndicatorPopularity h3 { margin-top: 0; }
 #mIndicatorPopularity p:last-child { margin-bottom: 0; }
 .economic-alert-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.economic-alert-event { border-top: 1px solid var(--border, #d6dae0); padding: 14px 0; }
+.economic-alert-event { border-top: 1px solid var(--line); padding: 14px 0; }
 .economic-alert-event h3 { font-size: 15px; margin: 0 0 8px; }
 
 /* ---------- 기준일(as-of, common.js asOf): 숫자 옆 한 줄. 늦은 값은 '지연'을 붙여 주황, 기준일이 없으면 '—' */
@@ -1931,11 +1932,11 @@ html.watch-only:not(.disguise-on) body .app { display: block !important; }
 .alert-bell { position: relative; }
 .alert-bell[hidden] { display: none; }
 .alert-badge { position: absolute; top: 4px; right: 2px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px;
-  background: var(--down, #e5484d); color: #fff; font: 600 10px/15px var(--sans, inherit); text-align: center; pointer-events: none; }
+  background: var(--down, #e5484d); color: #fff; font: 600 10px/15px var(--font); text-align: center; pointer-events: none; }
 .alert-badge[hidden] { display: none; }
 .alert-drawer { position: fixed; z-index: 900; top: calc(var(--top-h, 56px) + 8px); right: 12px; width: min(420px, calc(100vw - 24px));
   max-height: min(70vh, calc(100dvh - var(--top-h, 56px) - 24px)); overflow: auto; padding: 16px 18px; color: inherit;
-  background: var(--bg, #fff); border: 1px solid var(--border, #d6dae0); border-radius: 14px; box-shadow: var(--shadow, 0 12px 32px rgba(0,0,0,.18)); }
+  background: var(--bg, #fff); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow, 0 12px 32px rgba(0,0,0,.18)); }
 .alert-drawer[hidden] { display: none; }
 .alert-drawer h2 { margin: 0; font-size: 16px; }
 .alert-material h4 { margin: 10px 0 4px; font-size: 14px; }

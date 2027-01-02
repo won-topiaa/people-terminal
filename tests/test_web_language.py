@@ -19,6 +19,9 @@ except ModuleNotFoundError:
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 SITE = "http://terminal.test/"
+# 글자가 단추 가운데에서 위아래·좌우로 벗어난 만큼(px)
+OFF_CENTRE = """e => { const range = document.createRange(); range.selectNodeContents(e); const text = range.getBoundingClientRect(), box = e.getBoundingClientRect();
+  return Math.max(Math.abs(text.x + text.width / 2 - box.x - box.width / 2), Math.abs(text.y + text.height / 2 - box.y - box.height / 2)); }"""
 # 세션의 첫 방문은 사이트 소개부터 열린다. 소개를 이미 본 세션으로 두고 대시보드부터 시험한다.
 INTRO_SEEN = 'try { sessionStorage.setItem("pt.terminal", "1"); } catch (_) {}'
 STORY = {"title": "Original headline", "title_ko": "번역 제목", "summary": "Original summary",
@@ -462,13 +465,16 @@ class WebLanguageTest(unittest.TestCase):
                 {"id": "norges", "name": "노르웨이 중앙은행", "name_en": "Norges Bank"},
                 {"id": "franklin", "name": "프랭클린 템플턴", "name_en": "Franklin Templeton"}]}
         page = self.page
+        # 누르면 화면이 밀릴 수 있어 묶음 안에서의 자리로 잰다
+        place = """buttons => { const grid = document.querySelector("#invManagers").getBoundingClientRect();
+          return buttons.map(b => b.getBoundingClientRect()).map(b => ({x: b.x - grid.x, y: b.y - grid.y, width: b.width, height: b.height})); }"""
         for width in (320, 390, 760):
             page.set_viewport_size({"width": width, "height": 844})
             for language in ("ko", "en"):
                 page.goto(SITE + f"investors.html?lang={language}")
                 buttons = page.locator("#invManagers button")
                 buttons.nth(6).wait_for()
-                boxes = buttons.evaluate_all("(buttons) => buttons.map(b => b.getBoundingClientRect().toJSON())")
+                boxes = buttons.evaluate_all(place)
                 self.assertEqual(len({box["y"] for box in boxes}), 3)
                 self.assertTrue(all(44 <= box["height"] <= 90 for box in boxes))
                 self.assertLessEqual(page.locator("#invManagers").bounding_box()["height"], 270)
@@ -479,7 +485,7 @@ class WebLanguageTest(unittest.TestCase):
                               selected.inner_text())
                 self.assertEqual(selected.evaluate("b => getComputedStyle(b).borderTopWidth"), "3px")
                 self.assertEqual(buttons.first.evaluate("b => getComputedStyle(b).borderTopWidth"), "1px")
-                self.assertEqual(boxes, buttons.evaluate_all("(buttons) => buttons.map(b => b.getBoundingClientRect().toJSON())"))
+                self.assertEqual(boxes, buttons.evaluate_all(place))
                 buttons.first.click()
                 self.assertEqual(buttons.first.get_attribute("aria-pressed"), "true")
                 self.assertEqual(buttons.nth(5).get_attribute("aria-pressed"), "false")
@@ -600,6 +606,24 @@ class WebLanguageTest(unittest.TestCase):
         self.page.wait_for_function("document.querySelector('#invStatus').textContent.includes('unavailable')")
         self.assertIn("Unknown does not mean no holdings", self.page.locator("#invStatus").inner_text())
 
+    def test_plain_pages_keep_gaps_between_cards_and_centre_the_back_label(self):
+        for name in ("liquidity.html", "semiconductor-exports.html", "backtest.html"):
+            with self.subTest(page=name):
+                self.page.goto(SITE + name + "?lang=ko")
+                self.assertLess(self.page.locator("a.back").evaluate(OFF_CENTRE), 1.5)
+                gaps = self.page.locator(".page > .panel:visible").evaluate_all("""cards => cards.slice(1).map((card, i) =>
+                  card.getBoundingClientRect().top - cards[i].getBoundingClientRect().bottom)""")
+                self.assertTrue(gaps and all(8 <= gap <= 24 for gap in gaps), gaps)
+
+    def test_every_style_variable_is_defined(self):
+        """없는 이름을 쓴 선언은 조용히 버려지거나 예비 색이 늘 쓰인다(알림 종 숫자가 처지고, 어두운 화면의 선이 하얗던 까닭)."""
+        files = {path.name: path.read_text(encoding="utf-8") for path in WEB.glob("*.*") if path.suffix in (".css", ".js", ".html")}
+        text = "\n".join(files.values())
+        defined = {*re.findall(r"(--[\w-]+)\s*:", text), *re.findall(r"""["'`](--[\w-]+)["'`]""", text), "--toss-bottom"}  # 마지막 것은 toss/src/bridge.js가 넣는다
+        used = {(name, var) for name, body in files.items() for var in re.findall(r"var\((--[\w-]+)[,)]", body)}
+        self.assertGreater(len(used), 100)
+        self.assertEqual(sorted((name, var) for name, var in used if var not in defined), [])
+
     def test_liquidity_comparison_and_detail(self):
         data = {"at": NOW, "errors": [], "countries": {"us": ["미국", "United States", "USD"],
                 "cn": ["중국", "China", "CNY"]},
@@ -624,6 +648,7 @@ class WebLanguageTest(unittest.TestCase):
         bell = page.locator("#alertBell")
         bell.wait_for(state="visible")
         self.assertEqual(page.locator(".alert-badge").inner_text(), "1")
+        self.assertLess(page.locator(".alert-badge").evaluate(OFF_CENTRE), 1)
         self.assertEqual(page.locator("dialog[open]").count(), 0)
         self.assertTrue(page.locator("#alertDrawer").is_hidden())
         bell.click()
@@ -641,6 +666,34 @@ class WebLanguageTest(unittest.TestCase):
         page.wait_for_timeout(300)
         self.assertTrue(page.locator(".alert-badge").is_hidden())
         self.assertTrue(page.locator("#alertDrawer").is_hidden())
+
+    def test_alert_drawer_shows_over_the_intro_and_leaves_with_office_mode(self):
+        """서랍은 사이트 소개(첫 화면) 위에도 보이고, 회사용 위장 화면 위에는 남지 않는다."""
+        self.data = {**DATA, "schedule": [{"date": "2026-11-29", "title": "미 GDP 발표", "title_en": "US GDP release", "kind": "macro"}]}
+        on_top = """() => { const d = document.querySelector('#alertDrawer'), r = d.getBoundingClientRect();
+          return d.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }"""
+        page = self.page
+        bell, drawer, intro = page.locator("#alertBell"), page.locator("#alertDrawer"), page.locator("#landing")
+        for width in (390, 1280):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 800})
+                page.goto(SITE + "?view=about")
+                intro.wait_for(state="visible")
+                bell.click()
+                self.assertTrue(page.evaluate(on_top))
+                page.keyboard.press("Escape")  # 서랍만 닫고, 한 번 더 누르면 소개를 닫는다
+                self.assertEqual((drawer.is_visible(), intro.is_visible()), (False, True))
+                page.keyboard.press("Escape")
+                intro.wait_for(state="hidden")
+        bell.click()
+        self.assertTrue(page.evaluate(on_top))
+        page.evaluate("toast('관심에 넣었습니다')")
+        page.keyboard.press("`")
+        page.locator("#disguise").wait_for(state="visible")
+        self.assertEqual((drawer.is_visible(), page.locator("#ptToast").is_visible()), (False, False))
+        page.keyboard.press("`")
+        page.locator("#disguise").wait_for(state="hidden")
+        self.assertTrue(bell.is_visible())
 
     def test_earnings_and_economic_alerts_list_in_drawer_safely(self):
         self.data = {**DATA, "schedule": [{"date": "2026-11-29", "title": "미 GDP 발표",
@@ -1568,6 +1621,7 @@ class WebLanguageTest(unittest.TestCase):
     def test_macro_note_cites_rows_with_as_of_and_marks_late_or_missing_dates(self):
         self.data = self.note_data()
         page = self.page
+        page.clock.set_fixed_time(datetime.fromisoformat(NOW))  # 해가 바뀌면 지난해 날짜에는 연도가 붙는다
         page.set_viewport_size({"width": 1440, "height": 900})
         page.goto(SITE + "?view=terminal&lang=ko")
         note = page.locator("#macroNote .macro-note")
