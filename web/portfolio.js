@@ -10,7 +10,7 @@
 
   const saveMine = (lots) => localStorage.setItem(PF_KEY, JSON.stringify({ v: 1, lots, saved: new Date().toISOString() }));
   let mine = myPortfolio();
-  const isMine = params.get("p") === "mine" && !!mine;
+  const isMine = params.get("p") !== "demo" && !!mine;  // 만들어 두면 메뉴로 들어와도 늘 내 것 먼저(대시보드 카드처럼). 데모는 고르기나 ?p=demo
   const creating = params.get("view") === "new";
 
   // ---------- 숫자
@@ -72,7 +72,7 @@
       : [t("2025년 1월 2일에 한국·미국 대형주 10종목을 1만 달러어치씩 산 가상 계좌", "A virtual account that bought US$10k each of 10 Korean and US large caps on Jan 2, 2025"), stamp && t(`${stamp} 시세`, `prices as of ${stamp}`)].filter(Boolean).join(" · ");
   }
   $("#pfPick").addEventListener("change", (e) => {
-    location.href = e.target.value === "mine" ? (mine ? "portfolio.html?p=mine" : "portfolio.html?view=new") : "portfolio.html";
+    location.href = e.target.value === "mine" ? (mine ? "portfolio.html?p=mine" : "portfolio.html?view=new") : "portfolio.html?p=demo";
   });
 
   // ---------- 보유 종목 탭: 요약 4칸

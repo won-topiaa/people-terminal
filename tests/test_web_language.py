@@ -4196,6 +4196,22 @@ class WebLanguageTest(unittest.TestCase):
         saved = json.loads(page.evaluate("localStorage.getItem('pt.portfolio')"))
         self.assertEqual(saved["lots"][0]["name_en"], "JPMorgan Chase")
         self.assertIn("JPM", page.locator("#pfTable").inner_text())
+        # 다른 화면에 갔다가 메뉴로 돌아와도 내 포트폴리오 그대로. 데모는 고를 때만 보이고, 그 뒤에 돌아와도 다시 내 것
+        mine, demo = page.get_by_role("heading", name="My portfolio"), page.get_by_role("heading", name="Demo portfolio")
+        menu = page.locator('.ws-links a[data-view="portfolio"]')
+        page.locator('.ws-links a[data-view="discover"]').click()
+        page.wait_for_url("**/discover.html*")
+        menu.click()
+        mine.wait_for()
+        self.assertTrue(page.url.endswith("/portfolio.html"))
+        page.locator("#pfPick").select_option("demo")
+        page.wait_for_url("**/portfolio.html?p=demo")
+        demo.wait_for()
+        menu.click()
+        mine.wait_for()
+        page.evaluate("localStorage.removeItem('pt.portfolio')")  # 지우면 데모
+        page.reload()
+        demo.wait_for()
 
     def test_portfolio_mixed_request_results_and_changing_basket_invalidates_output(self):
         page, runs = self.page, []
