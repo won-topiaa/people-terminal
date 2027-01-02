@@ -45,10 +45,11 @@
 
 <main class="page groups">
   <a class="text-btn back" href="./">← 터미널</a>
+  <a class="text-btn" id="grAll" href="#" hidden></a>
   <div class="page-head"><h1 id="grTitle">그룹 지도</h1></div>
-  <p class="muted small" id="grIntro">한국 대기업 그룹(재벌)의 상장 계열사를 누가 얼마나 가졌는지. 지분은 각 회사 정기보고서의 최대주주 현황(DART)입니다.</p>
-  <div class="grp-grid" id="grGrid"></div>
-  <section class="panel" aria-labelledby="pfT">
+  <p class="muted small" id="grIntro">누가 누구를 얼마나 가졌는지 봅니다. 누르면 자세히 나옵니다.</p>
+  <div id="grView"></div>
+  <section class="panel" id="pfPanel" aria-labelledby="pfT">
     <div class="ph"><h2 id="pfT">우선주 괴리율</h2></div>
     <div class="tbl pf" id="pfTbl"></div>
     <p class="pfoot" id="pfFoot">괴리율 = 1 − 우선주 값 ÷ 보통주 값. 우선주는 의결권이 없어 보통주보다 싸게 거래됩니다.</p>

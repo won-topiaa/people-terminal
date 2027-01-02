@@ -1049,11 +1049,69 @@ html:not([lang="ko"]) [data-l="ko"], html[lang="ko"] [data-l="en"] { display: no
 .th-s span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .th-s span:last-child { flex: none; font-family: var(--mono); }
 a.th-s:hover span:first-child { text-decoration: underline; }
-/* 그룹 지도(groups.html) */
-.grp-grid { display: grid; gap: 8px; margin: 8px 0; }
-@media (min-width: 820px) { .grp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+/* 그룹 지도(groups.html): 가운데에서 여섯 그룹으로 갈라지는 지분 지도. 선은 groups.js가 상자의 자리를 재서 그린다.
+   그룹 색은 같은 쪽 셋끼리 색각 이상에도 구분되고, 등락의 초록·빨강과 겹치지 않는다 */
+.page.groups { max-width: 1220px; } #grAll { margin-bottom: 8px; }
+[data-g="0"] { --g: light-dark(#257de0, #338ced); } [data-g="1"] { --g: light-dark(#f2a600, #d28e05); } [data-g="2"] { --g: light-dark(#f47230, #e76624); }
+[data-g="3"] { --g: light-dark(#ee7fac, #e24d8b); } [data-g="4"] { --g: light-dark(#6a4ce2, #9887ef); } [data-g="5"] { --g: light-dark(#00b894, #00a888); }
+#grView { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 8px 0; }
+.gmap { position: relative; display: grid; grid-template-areas: "left root right"; grid-template-columns: repeat(3, max-content); justify-content: center; align-items: center; column-gap: 40px; padding: 16px 12px; }
+.gm-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.gm-lines path { fill: none; stroke: var(--g, var(--line-2)); stroke-linecap: round; }
+.gm-lines .side { stroke-dasharray: 2 5; opacity: 0.45; } .gm-lines .on { opacity: 1; }
+.gmap ul { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.gm-side { display: flex; flex-direction: column; gap: 18px; } .gm-side.left { grid-area: left; } .gm-side.right { grid-area: right; }
+.gm-branch, .gmap li { display: flex; align-items: center; }
+.gm-branch { gap: 28px; }
+.left :is(.gm-branch, li) { flex-direction: row-reverse; }
+.gm-root, .gm-group, .gm-co { position: relative; flex: none; line-height: 1.25; text-align: center; text-decoration: none; }
+.gm-root { grid-area: root; max-width: 92px; margin: 0; padding: 12px 14px; border-radius: 16px; background: var(--ink); color: var(--surface); font-size: 14px; font-weight: 700; }
+.gm-group { max-width: 110px; padding: 7px 14px; border: 2px solid var(--g); border-radius: 999px; background: color-mix(in srgb, var(--g) 16%, var(--surface)); font-size: 15px; font-weight: 700; }
+.gm-co { display: flex; flex-direction: column; max-width: 122px; padding: 4px 9px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface); font-size: 11px; }
+.gm-co b { font-size: 12.5px; font-weight: 650; letter-spacing: -0.02em; }
+.gm-co .up { color: var(--up); } .gm-co .down { color: var(--down); } .gm-co .flat { color: var(--muted); }
+:is(.gm-group, .gm-co):hover { border-color: var(--ink); }
+.gm-co[aria-current] { border-color: var(--g); background: color-mix(in srgb, var(--g) 16%, var(--surface)); }
+/* 지분 숫자는 상자 앞 선 위에 얹는다 */
+.gm-co[data-owner] { margin-left: 58px; } .left .gm-co[data-owner] { margin: 0 58px 0 0; }
+.gm-share { position: absolute; right: calc(100% + 4px); bottom: calc(50% + 3px); background: var(--surface); color: var(--muted); font-size: 10.5px; font-weight: 400; }
+.left .gm-share { right: auto; left: calc(100% + 4px); }
+/* 좁은 화면(.fold): 가운데 줄기에서 양쪽으로 갈라지고, 아래 회사는 들여 쓴다 */
+.gmap.fold { grid-template-areas: "root root" "left right"; grid-template-columns: repeat(2, minmax(0, 1fr)); justify-content: stretch; align-items: start; gap: 10px 24px; max-width: 620px; margin: auto; padding: 10px 4px; }
+.fold .gm-root { max-width: none; justify-self: center; padding: 6px 14px; border-radius: 999px; font-size: 13px; }
+.fold .gm-side { gap: 10px; }
+.fold :is(.gm-branch, li) { display: block; }
+.fold .gm-group { display: block; width: max-content; padding: 3px 12px; font-size: 13.5px; } .fold .left .gm-group { margin-left: auto; }
+.fold ul { gap: 0; padding-left: 11px; } .fold .gm-branch > ul { padding-left: 16px; }
+.fold .left ul { padding: 0 11px 0 0; } .fold .left .gm-branch > ul { padding-right: 16px; }
+.fold .gm-co { flex-flow: row wrap; align-items: baseline; gap: 0 4px; max-width: 100%; margin: 0; padding: 4px 0; border: 0; background: none; font-size: 10.5px; }
+.fold .left .gm-co { flex-direction: row-reverse; margin: 0; }
+.fold .gm-co b { font-size: clamp(11px, 3.1vw, 13px); }
+.fold .gm-share { position: static; background: none; }
+@media (min-width: 600px) { .gmap.fold { max-width: 720px; } .fold:not(.one) .gm-co { gap: 0 7px; padding: 5px 0; font-size: 12px; } .fold:not(.one) .gm-co b { font-size: 14px; } }
+@media (max-width: 599px) { .fold:not(.one) .gm-share { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+/* 그룹 하나를 연 화면: 지도 옆(좁으면 아래)에 계열사 목록이나 고른 회사. 좁은 화면에서는 고른 회사가 지도보다 먼저 */
+.gmap.one { grid-template-areas: "right"; grid-template-columns: max-content; padding: 56px 12px 64px; }
+.one .gm-co { max-width: 150px; padding: 7px 12px; font-size: 12px; } .one .gm-co b { font-size: 14px; }
+.one .gm-co:lang(en) { max-width: 124px; }
+.one .gm-co[data-owner] { margin-left: 66px; } .one .gm-share { font-size: 11px; }
+.gmap.fold.one { grid-template-columns: minmax(0, 1fr); max-width: none; padding: 14px; }
+.fold.one .gm-group { padding: 4px 16px; font-size: 16px; }
+.fold.one ul { gap: 6px; padding: 6px 0 0 16px; } .fold.one .gm-branch > ul { padding-left: 22px; }
+.fold.one .gm-co { flex-wrap: nowrap; gap: 7px; width: max-content; max-width: 100%; margin: 0; padding: 5px 9px; border: 1px solid var(--line-2); text-align: left; }
+.fold.one .gm-co:not([aria-current]) { background: var(--surface); } .fold.one .gm-co[aria-current] { border-color: var(--g); background: color-mix(in srgb, var(--g) 16%, var(--surface)); }
+@media (min-width: 900px) { #grView:has(.gm-info) { grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); align-items: start; } .gm-panel { order: -1; } }
+.gm-card { padding: 16px; }
+.gm-card-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin-bottom: 14px; }
+.gm-card-top h2 { margin: 0; font-size: 20px; letter-spacing: -0.025em; outline: none; } .gm-card-top p { margin: 0; }
+.gm-card-top .up { color: var(--up); } .gm-card-top .down { color: var(--down); }
+.gm-stakes { margin-bottom: 16px; } .gm-stakes h3 { margin: 0 0 6px; color: var(--muted); font-size: 12.5px; font-weight: 600; } .gm-stakes p { margin: 0; }
+.gm-stakes ul { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
+.gm-stakes li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; font-size: 13.5px; }
+.gm-stakes i { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: var(--g); }
+.gm-stakes a { text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 .tbl.gr .tr { grid-template-columns: minmax(0, 1fr) 64px; align-items: start; padding-block: 8px; }
-.tbl.gr .own { display: block; margin-top: 2px; color: var(--muted); font-size: 11.5px; white-space: normal; }
+.tbl.gr .own { display: block; margin-top: 2px; color: var(--muted); font-size: 11.5px; white-space: normal; word-break: keep-all; }
 .tbl.pf .tr { grid-template-columns: minmax(0, 1fr) 90px 90px 70px; }
 
 /* 온체인 주식 */

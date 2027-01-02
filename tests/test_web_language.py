@@ -39,10 +39,20 @@ STOCK = {"code": "017670", "name": "SK텔레콤", "name_en": "SK Telecom", "tick
          "overnight": {"price": 27.49, "change_pct": 1.59}, "earnings": None, "naver": "https://m.stock.naver.com/x",
          "filings": [{"rcept_no": "1", "date": "20261029", "title": "현금ㆍ현물배당결정", "kind": "dividend", "kind_ko": "배당", "kind_en": "Dividend",
                       "summary_ko": None, "summary_en": None, "by": "rules", "url": "https://dart.fss.or.kr/x"}]}
-GROUPS = {"at": NOW, "groups": [{"id": "samsung", "name": "삼성", "name_en": "Samsung", "members": [
-    {"code": "005930", "name": "삼성전자", "name_en": "Samsung Electronics", "change_pct": 1.5, "report": "2026-11014", "related": 19.69,
-     "owners": [{"code": "032830", "name": "삼성생명", "name_en": "Samsung Life Insurance", "pct": 8.51}]},
-    {"code": "028260", "name": "삼성물산", "name_en": "Samsung C&T", "change_pct": 3.8, "report": "2026-11014", "related": 37.72, "owners": []}]}],
+def group(gid, name, name_en, *rows):
+    """그룹 지도 한 그룹. rows: (종목 코드, 이름, 영어 이름, 등락, 최대주주 합계, {주주 코드: 지분})"""
+    names = {code: {"code": code, "name": ko, "name_en": en} for code, ko, en, *_ in rows}
+    return {"id": gid, "name": name, "name_en": name_en, "members": [
+        {**names[code], "price": 100000, "change_pct": change, "report": "2026-11014", "related": related,
+         "owners": [{**names[o], "pct": pct} for o, pct in owners.items()]} for code, _, _, change, related, owners in rows]}
+
+
+GROUPS = {"at": NOW, "groups": [
+    group("samsung", "삼성", "Samsung", ("028260", "삼성물산", "Samsung C&T", 3.8, 37.72, {}),
+          ("032830", "삼성생명", "Samsung Life Insurance", -2.0, 43.56, {"028260": 19.34}),
+          ("005930", "삼성전자", "Samsung Electronics", 1.5, 19.69, {"032830": 8.51, "028260": 5.11})),
+    group("hyundai", "현대차", "Hyundai Motor", ("012330", "현대모비스", "Hyundai Mobis", 0.2, 33.03, {"000270": 18.29}),  # 서로 물린 지분
+          ("005380", "현대차", "Hyundai Motor", 0.1, 30.86, {"012330": 22.5}), ("000270", "기아", "Kia", 0.0, 36.99, {"005380": 35.17}))],
     "prefs": [{"common": "005930", "pref": "005935", "name": "삼성전자", "name_en": "Samsung Electronics", "pref_name": "삼성전자우",
                "common_price": 194600, "pref_price": 159200, "discount": 18.2}]}
 ETF = {"at": NOW, "sectors": [{"id": "semi", "name": "반도체", "today": 1, "m1": 2,
@@ -1289,6 +1299,98 @@ class WebLanguageTest(unittest.TestCase):
         page.goto(SITE)  # ?lang=ko를 기억한다
         self.assertEqual(page.locator("html").get_attribute("lang"), "ko")
 
+    def test_group_map_connects_companies_by_stake_and_opens_details(self):
+        """그룹 지도: 가운데 → 그룹 → 회사가 지분 선으로 이어져 한눈에 보이고, 누르면 그 회사의 주주와 가진 계열사가 열린다."""
+        # 모든 상자가 지도 안에 겹치지 않게 있고, 회사마다 위 상자에서 나온 선이 닿는가. 아니면 그 상자 이름을 돌려준다
+        broken = """() => { const map = document.querySelector('.gmap'), at = (e) => e.getBoundingClientRect(), o = at(map), bad = [];
+          const boxes = [...map.querySelectorAll('.gm-root, .gm-group, .gm-co')], ends = [...map.querySelectorAll('path:not(.side)')].map(p => [p.getPointAtLength(0), p.getPointAtLength(p.getTotalLength())]);
+          const touches = (p, e) => { const b = at(e), x = p.x + o.left, y = p.y + o.top; return x > b.left - 5 && x < b.right + 5 && y > b.top - 5 && y < b.bottom + 5; };
+          for (const e of boxes) { const b = at(e);
+            if (b.left < o.left || b.right > o.right || b.top < o.top || b.bottom > o.bottom) bad.push('밖: ' + e.textContent);
+            for (const f of boxes) if (e !== f && b.left < at(f).right - 1 && b.right > at(f).left + 1 && b.top < at(f).bottom - 1 && b.bottom > at(f).top + 1) bad.push('겹침: ' + e.textContent); }
+          for (const e of map.querySelectorAll('.gm-group, .gm-co')) {
+            const up = e.matches('.gm-group') ? map.querySelector('.gm-root') : e.closest('li').parentElement.closest('li')?.querySelector('.gm-co') || e.closest('.gm-branch').querySelector('.gm-group');
+            if (up && !ends.some(([a, b]) => touches(a, up) && touches(b, e))) bad.push('선 없음: ' + e.textContent); }
+          return bad; }"""
+        page = self.page
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        for width, fold in ((1440, False), (390, True)):
+            page.set_viewport_size({"width": width, "height": 844})
+            page.goto(SITE + "groups.html")
+            firms = page.locator(".gm-co")
+            firms.first.wait_for()
+            with self.subTest(width=width):
+                self.assertEqual(page.locator(".gmap").evaluate("e => e.classList.contains('fold')"), fold)
+                self.assertEqual(page.locator(".gm-group").all_inner_texts(), ["삼성", "현대차"])
+                # 가장 많이 가진 그룹 안 회사 아래에 단다. 기아가 현대모비스를 다시 가졌지만(순환출자) 맨 위는 현대모비스
+                self.assertEqual(firms.evaluate_all("list => Object.fromEntries(list.map(e => [e.dataset.code, e.dataset.owner || null]))"),
+                                 {"028260": None, "032830": "028260", "005930": "032830", "012330": None, "005380": "012330", "000270": "005380"})
+                self.assertEqual(page.evaluate(broken), [])
+                self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+                thin, thick = (page.evaluate(f"parseFloat([...document.querySelectorAll('.gm-lines path')][{i}].getAttribute('stroke-width'))") for i in (3, 6))
+                self.assertLess(thin, thick)  # 삼성전자(8.51%)보다 현대차(22.5%)의 선이 굵다
+        # 휴대폰: 회사를 누르면 그 회사가 먼저 나온다
+        page.set_viewport_size({"width": 390, "height": 560})
+        self.assertEqual(page.evaluate("(scrollTo({top: 90, behavior: 'instant'}), scrollY)"), 90)
+        page.locator('.gm-co[data-code="005930"]').click()
+        card = page.locator(".gm-card")
+        card.wait_for()
+        self.assertTrue(page.url.endswith("#samsung/005930"))
+        self.assertEqual(page.locator("#grTitle").inner_text(), "삼성 그룹")
+        text = " ".join(card.inner_text().split())
+        self.assertIn("삼성전자 100,000원 +1.50% 이 회사의 주주(그룹 안) 삼성생명 8.51% 삼성물산 5.11%", text)
+        self.assertIn("최대주주·특수관계인 합계 19.69% · 2026년 3분기보고서", text)
+        self.assertEqual(card.get_by_role("link", name="종목 화면 보기").get_attribute("href"), "stock.html?code=005930")
+        self.assertEqual(page.evaluate("[document.activeElement.id, scrollY]"), ["grFirm", 0])
+        self.assertLess(card.bounding_box()["y"], page.locator(".gmap").bounding_box()["y"])
+        # 나무에 못 단 지분(삼성물산 → 삼성전자 5.11%)은 점선
+        self.assertEqual(page.locator(".gm-lines .side.on").count(), 1)
+        self.assertEqual(page.evaluate(broken), [])
+        card.get_by_role("link", name="삼성물산").click()
+        page.get_by_role("heading", name="삼성물산").wait_for()
+        page.evaluate("load()")  # 1분마다 다시 받아도 보던 회사 그대로
+        self.assertIn("그룹 지배 회사(위에 계열사 주주 없음) 이 회사가 가진 계열사 삼성생명 19.34% 삼성전자 5.11%", " ".join(card.inner_text().split()))
+        page.go_back()
+        page.go_back()  # 전체 지도에서 보던 자리와 누른 회사로
+        page.locator(".gm-root").wait_for()
+        self.assertEqual(page.evaluate("[document.activeElement.hash, scrollY, document.querySelector('#pfPanel').hidden]"), ["#samsung/005930", 90, False])
+        # PC: 지도 옆에 정보. 순환출자는 점선으로 보인다
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.locator(".gmap:not(.fold)").wait_for()
+        page.get_by_role("link", name="현대차", exact=True).click()
+        page.locator(".gm-info .tr").first.wait_for()
+        self.assertEqual(page.locator(".gm-info .tr").count(), 3)
+        self.assertEqual(page.locator(".gm-lines .side").count(), 1)
+        self.assertLess(page.locator(".gmap").bounding_box()["x"], page.locator(".gm-info").bounding_box()["x"])
+        self.assertEqual(page.evaluate(broken), [])
+        page.locator("#grAll").click()
+        page.locator(".gm-root").wait_for()
+        page.goto(SITE + "groups.html?lang=zh#hyundai/012330")
+        page.get_by_text("起亚").first.wait_for()
+        self.assertNotRegex(page.locator("main").inner_text(), "[가-힣]")
+        self.assertIn("2026 年第 3 季度报告", page.locator(".gm-card").inner_text())
+        self.assertEqual(errors, [])
+
+    def test_group_map_without_stakes_or_data(self):
+        """지분 자료가 아직 없으면 회사를 그룹에 바로 잇고 '자료 없음'이라 한다. 못 받으면 알리고 죽지 않는다."""
+        bare = json.loads(json.dumps(GROUPS))
+        for g in bare["groups"]:
+            for m in g["members"]:
+                m.update(owners=[], report=None, related=None)
+        page = self.page
+        page.route("**/api/groups", lambda route: route.fulfill(json=bare))
+        page.goto(SITE + "groups.html#samsung/005930")
+        card = page.locator(".gm-card")
+        card.wait_for()
+        self.assertIn("자료 없음", card.inner_text())
+        self.assertNotIn("그룹 지배 회사", card.inner_text())
+        page.goto(SITE + "groups.html#none")  # 모르는 주소는 전체 지도
+        self.assertEqual(page.locator(".gm-branch > ul > li").count(), 6)
+        page.route("**/api/groups", lambda route: route.fulfill(status=503, json={}))
+        page.reload()
+        page.get_by_text("데이터를 불러오지 못했습니다.").wait_for()
+
     def test_groups_guide_themes_and_english_news(self):
         hangul = """(root) => { const out = [], w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
           while (w.nextNode()) { const el = w.currentNode.parentElement;
@@ -1297,12 +1399,15 @@ class WebLanguageTest(unittest.TestCase):
         page = self.page
         page.add_init_script('localStorage.setItem("pt.lang", "en")')
         page.goto(SITE + "groups.html")
-        page.locator("#grGrid .tr").first.wait_for()
-        grid = page.locator("#grGrid").inner_text()
-        self.assertIn("Owned by Samsung Life Insurance 8.51%", grid)
-        self.assertIn("Largest holder & related parties: 19.69% · 2026 Q3 report", grid)
-        self.assertIn("Group holding company", grid)
+        page.locator(".gm-co").first.wait_for()
         self.assertIn("18.2%", page.locator("#pfTbl").inner_text())
+        self.assertEqual(page.locator("main").evaluate(hangul), [])
+        page.get_by_role("link", name="Samsung", exact=True).click()
+        rows = page.locator(".gm-info").inner_text()
+        self.assertIn("3 listed companies", rows)
+        self.assertIn("Owned by Samsung Life Insurance 8.51% · Samsung C&T 5.11%", rows)
+        self.assertIn("Largest holder & related parties: 19.69% · 2026 Q3 report", rows)
+        self.assertIn("Group holding company", rows)
         self.assertEqual(page.locator("main").evaluate(hangul), [])
         page.goto(SITE + "guide.html")
         self.assertEqual(page.locator("h1").inner_text(), "Korea market 101")

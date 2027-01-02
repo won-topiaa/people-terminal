@@ -7,8 +7,8 @@ const EN_COPY = {
   "한국 시장 핵심": "Korea market essentials", "한국 수출·일정": "Korea exports & events", "한국 교역 지도": "Korea trade map",
   "배치 편집": "Edit", "관세청 수출입 현황(잠정치)": "Korea Customs Service preliminary trade data",
   "데이터 수집 상태": "Data collection status", "투자 아이디어 분류": "Idea categories", "우선주 괴리율": "Preferred-share discount",
-  "한국 대기업 그룹(재벌)의 상장 계열사를 누가 얼마나 가졌는지. 지분은 각 회사 정기보고서의 최대주주 현황(DART)입니다.":
-    "Who owns the listed companies of Korea's big business groups (chaebol). Stakes come from each company's latest periodic report on DART (largest shareholder and related parties).",
+  "누가 누구를 얼마나 가졌는지 봅니다. 누르면 자세히 나옵니다.":
+    "Who owns whom in Korea's big business groups (chaebol), from the latest DART reports. Select any box for details.",
   "괴리율 = 1 − 우선주 값 ÷ 보통주 값. 우선주는 의결권이 없어 보통주보다 싸게 거래됩니다.":
     "Discount = 1 − preferred price ÷ common price. Preferred shares carry no voting rights, so they usually trade below common shares.",
   "한국 반도체 수출 동향 · Worker's Terminal": "Korea Semiconductor Exports: Latest Export Value Index Change · Worker's Terminal",
