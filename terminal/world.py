@@ -412,10 +412,20 @@ def _carry(prev: dict | None, links: set[str]) -> list[dict] | None:
     return kept if len(kept) >= 3 else None
 
 
+_latest: list[dict] = []
+
+
+def latest() -> list[dict]:
+    """마지막으로 받은 해외 기사 모두(고르기 전). 해외 속보(breaking.py)가 같은 기사를 다시 묻지 않고 쓴다."""
+    return _latest
+
+
 def world_top(now: datetime, use_ai: bool = True, prev: dict | None = None) -> dict:
     """prev = 직전 결과. 지난번 AI가 고른 지 얼마 안 됐거나(_hold), 후보 링크가 모두 지난번 AI에 보낸 것이고
     지난 결과가 충분히 남아 있으면 AI를 부르지 않는다."""
+    global _latest
     items, errors = fetch_all()
+    _latest = items or _latest
     cands = rank(items, now, limit=25)
     links = {c["link"] for c in cands}
     seen = set((prev or {}).get("ai_links") or [])

@@ -94,13 +94,14 @@ class EarningsReleasesTest(unittest.TestCase):
         payload = {"now": NOW.isoformat(), "economic_calendar": {"state": "ok", "upcoming": []},
                    "schedule": [{"date": "2026-12-14", "title": "CPI"}], "checkpoints": [{"x": 1}],
                    "briefing": {"lines": ["big"]}, "foreign": {"rows": [1, 2, 3]}}
+        news = {"now": NOW.isoformat(), "items": [{"id": "x"}]}
         with patch.object(server.ER, "refresh_soon"), patch.object(server.ER, "view", return_value=releases), \
-                patch.dict(server.state, {"payload": payload}):
+                patch.object(server.BR, "view", return_value=news), patch.dict(server.state, {"payload": payload}):
             body = TestClient(server.app).get("/api/alerts")
         self.assertEqual(body.status_code, 200)
         self.assertEqual(body.headers["cache-control"], "no-store")
         self.assertEqual(body.json(), {"calendar": {k: payload[k] for k in ("now", "economic_calendar", "schedule")},
-                                       "releases": releases})
+                                       "releases": releases, "breaking": news})
 
     def test_alerts_without_market_data_still_sends_releases(self):
         import server

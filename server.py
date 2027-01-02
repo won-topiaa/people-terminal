@@ -44,6 +44,7 @@ from terminal import briefing as B
 from terminal import ask as ASK
 from terminal import ask_limits as AL
 from terminal import backtest as BT
+from terminal import breaking as BR
 from terminal import portfolio as PF
 from terminal import build
 from terminal import contact as CT
@@ -331,6 +332,7 @@ async def loop() -> None:
     while True:
         now = S.now_kst()
         RS.refresh_soon(now)
+        BR.refresh_soon(now)
         try:
             await asyncio.to_thread(tick, now)
         except Exception:
@@ -439,7 +441,7 @@ def terminal() -> JSONResponse:
 
 @app.get("/api/alerts")
 def alerts() -> JSONResponse:
-    """경제 일정·실적 발표 알림(economic-alert.js)에 쓰는 것만 한 번에.
+    """해외 속보·경제 일정·실적 발표 알림(economic-alert.js)에 쓰는 것만 한 번에.
     알림은 모든 페이지에서 돌아서, 시세 전체(/api/terminal, 50KB)를 페이지마다 받던 것을 몇 KB로 줄인다."""
     now = S.now_kst()
     ER.refresh_soon(now)
@@ -453,7 +455,7 @@ def alerts() -> JSONResponse:
             calendar["checkpoints"] = src["checkpoints"]
         if stale:
             calendar["stale"] = True
-    return JSONResponse({"calendar": calendar, "releases": ER.view(now)}, headers={"Cache-Control": "no-store"})
+    return JSONResponse({"calendar": calendar, "releases": ER.view(now), "breaking": BR.view(now)}, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/etf")

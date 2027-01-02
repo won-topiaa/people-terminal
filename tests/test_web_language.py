@@ -269,6 +269,7 @@ class WebLanguageTest(unittest.TestCase):
         self.screener = None
         self.targets = None
         self.releases = None
+        self.breaking = None             # 해외 속보 알림(/api/alerts의 breaking)
         context.route("**/*", self.serve)
         self.page = context.new_page()
         errors = []
@@ -428,9 +429,9 @@ class WebLanguageTest(unittest.TestCase):
             route.fulfill(status=404, body="")
 
     def alerts(self):
-        # 서버 /api/alerts와 같은 모양: 시세 중 일정 칸만 + 실적 발표
+        # 서버 /api/alerts와 같은 모양: 시세 중 일정 칸만 + 실적 발표 + 해외 속보
         cal = {k: self.data[k] for k in ("now", "economic_calendar", "schedule", "checkpoints") if k in self.data} if self.data else None
-        return {"calendar": cal, "releases": self.releases or {"now": NOW, "items": []}}
+        return {"calendar": cal, "releases": self.releases or {"now": NOW, "items": []}, "breaking": {"now": NOW, "items": self.breaking or []}}
 
     def test_investor_disclosures_filter_and_localize_on_mobile(self):
         self.investors = {"at": NOW, "status": "ready", "days": 90, "source_url": "https://opendart.fss.or.kr/",
@@ -736,6 +737,102 @@ class WebLanguageTest(unittest.TestCase):
         page.locator("#alertBell").wait_for(state="visible")
         page.wait_for_timeout(300)
         self.assertTrue(page.locator(".alert-badge").is_hidden())
+
+    def news_alert(self, **extra):
+        return {"id": "202611241550-war.strike:iran", "kind": "war", "at": "2026-11-24T15:50:00+09:00", "until": "2026-11-26T15:50:00+09:00",
+                "title": "US and Israel launch airstrikes against Iran", "title_ko": "미국·이스라엘, 이란 공습", "summary_ko": "두 나라가 이란을 공습했습니다.",
+                "source": "BBC", "url": "https://example.org/bbc", "published": "2026-11-24T15:20:00+09:00", "outlets": 7,
+                "also": [{"source": "CNBC", "url": "https://example.org/cnbc"}, {"source": "Bad", "url": "javascript:alert(1)"}], **extra}
+
+    def test_breaking_news_shows_as_a_strip_under_the_header_until_read(self):
+        """해외 속보: 머리줄 바로 아래 제자리 띠(아무것도 가리지 않음) → 누르면 알림 서랍 맨 위. 읽으면 띠는 다시 나오지 않고 서랍에는 남는다."""
+        self.data = {**DATA, "schedule": [{"date": "2026-11-29", "title": "미 GDP 발표", "title_en": "US GDP release", "kind": "macro"}]}
+        self.breaking = [self.news_alert(), self.news_alert(id="old", at="2026-11-23T20:00:00+09:00", until="2026-11-25T20:00:00+09:00", title="Stocks crash", title_ko="증시 폭락", kind="finance"),
+                         self.news_alert(id="gone", until="2026-11-24T10:00:00+09:00", title="Expired"), self.news_alert(id="unsafe", url="javascript:alert(1)", title="Unsafe")]
+        page = self.page
+        strip, drawer, badge = page.locator(".news-strip"), page.locator("#alertDrawer"), page.locator(".alert-badge")
+        for width, path in ((390, "?view=terminal&lang=ko"), (1280, "groups.html?lang=ko")):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 844})
+                page.goto(SITE + path)
+                page.evaluate("localStorage.removeItem('pt.economicAlerts.seen')")
+                page.reload()
+                strip.wait_for()
+                self.assertEqual(strip.locator(".ns-open").inner_text().split("\n")[:2], ["속보", "미국·이스라엘, 이란 공습"])
+                self.assertIn("40분 전 · BBC 등 7곳 보도", strip.inner_text())
+                self.assertEqual(badge.inner_text(), "3")  # 속보 둘 + 경제 일정 하나
+                # 머리줄과 본문 사이 제자리라 아무것도 가리지 않는다
+                top, bottom = strip.evaluate("e => { const a = e.getBoundingClientRect(), n = document.querySelector('.ws-nav').getBoundingClientRect(); let x = e.nextElementSibling; while (!x.getBoundingClientRect().height) x = x.nextElementSibling; return [a.top - n.bottom, x.getBoundingClientRect().top - a.bottom]; }")
+                self.assertGreaterEqual((round(top), round(bottom)), (0, 0))
+                self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+                strip.locator(".ns-open").click()
+                drawer.wait_for()
+                self.assertTrue(strip.is_hidden())
+                self.assertEqual(drawer.locator("h3").all_inner_texts(), ["미국·이스라엘, 이란 공습", "증시 폭락", "2026-11-29 · 미 GDP 발표"])
+                card = drawer.locator(".economic-alert-event").first
+                self.assertIn("전쟁·군사", card.inner_text())
+                self.assertIn("두 나라가 이란을 공습했습니다.", card.inner_text())
+                self.assertEqual(card.locator("a").evaluate_all("a => a.map(e => [e.textContent, e.href, e.rel])"),
+                                 [["BBC", "https://example.org/bbc", "noopener noreferrer"], ["CNBC", "https://example.org/cnbc", "noopener noreferrer"]])
+                self.assertIn("외 5곳", card.inner_text())
+                page.keyboard.press("Escape")
+                page.reload()
+                page.locator("#alertBell").wait_for()
+                page.wait_for_timeout(200)
+                self.assertEqual((strip.is_visible(), badge.is_visible()), (False, False))
+                page.locator("#alertBell").click()
+                self.assertIn("미국·이스라엘, 이란 공습", drawer.inner_text())
+        # 읽은 것은 이틀이 지날 때까지 기억한다(하루가 바뀌었다고 다시 새 알림이 되지 않게)
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('pt.economicAlerts.seen'))['breaking:202611241550-war.strike:iran']"), "2026-11-26")
+
+    def test_breaking_news_strip_can_be_closed_and_hides_on_intro_and_office_screens(self):
+        self.breaking = [self.news_alert()]
+        page = self.page
+        page.goto(SITE + "?view=terminal&lang=en")
+        strip = page.locator(".news-strip")
+        strip.wait_for()
+        text = strip.inner_text()
+        self.assertIn("US and Israel launch airstrikes against Iran", text)
+        self.assertIn("40m ago · 7 outlets incl. BBC", text)
+        self.assertNotRegex(text, "[가-힣]")
+        page.locator("#languageBtnMore").click()  # 중국어
+        page.get_by_text("BBC 等 7 家媒体报道").wait_for()
+        self.assertIn("突发", strip.inner_text())
+        page.keyboard.press("`")
+        page.locator("#disguise").wait_for(state="visible")
+        self.assertFalse(strip.is_visible())
+        page.keyboard.press("`")
+        page.locator("#disguise").wait_for(state="hidden")
+        page.goto(SITE + "?view=about")
+        page.locator("#landing").wait_for(state="visible")
+        page.locator("#alertBell").wait_for()
+        self.assertFalse(strip.is_visible())      # 소개 화면을 가리지 않는다. 종에는 뜬다
+        page.goto(SITE + "portfolio.html?lang=zh")
+        strip.wait_for()
+        # 다른 화면으로 옮기면 서버 답을 기다리지 않고 바로 그린다(늦게 끼어들어 화면이 밀리지 않게)
+        held = []
+        page.route("**/api/alerts", held.append)
+        page.goto(SITE + "groups.html?lang=zh")
+        strip.wait_for()
+        self.assertEqual(len(held), 1)
+        held[0].abort()
+        page.unroute("**/api/alerts")
+        # 안 본 속보가 둘이면 ×는 보이는 하나만 읽음으로 하고 다음 것이 나온다
+        self.breaking.append(self.news_alert(id="second", at="2026-11-24T12:00:00+09:00", title="Japan stocks plunge", kind="finance"))
+        page.reload()
+        badge, close = page.locator(".alert-badge"), strip.get_by_role("button", name="关闭突发新闻")
+        badge.get_by_text("2", exact=True).wait_for()
+        strip.get_by_text("US and Israel launch airstrikes against Iran").wait_for()  # 새로고침 때는 첫 그림이 나온 뒤에 끼운다
+        close.click()
+        self.assertIn("Japan stocks plunge", strip.inner_text())
+        self.assertEqual((badge.inner_text(), page.evaluate("document.activeElement.className.includes('ns-x')")), ("1", True))
+        close.click()
+        self.assertEqual((strip.is_visible(), page.locator("#alertDrawer").is_visible(), badge.is_visible()), (False, False, False))
+        self.assertEqual(page.evaluate("document.activeElement.id"), "alertBell")
+        page.reload()
+        page.locator("#alertBell").wait_for()
+        page.wait_for_timeout(200)
+        self.assertFalse(strip.is_visible())
 
     def test_earnings_alert_survives_market_outage_and_escape_closes(self):
         self.data = None

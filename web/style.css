@@ -1369,7 +1369,7 @@ html.disguise-on .share-toast { display: none; }
 .workspace .topbar::before, .workspace .topbar .brand, .workspace .home-main .topbar .tb-right, .workspace .tb-right:empty { display: none; }
 .workspace .tb-pill { border: 0; background: none; box-shadow: none; border-radius: 0; backdrop-filter: none; }
 .workspace .home-main > .topbar, .watch-only .home-main > .topbar { display: none; }
-.disguise-on :is(.ws-nav, .desk-overview, .alert-drawer), .landing-on .desk-overview, .toss .ws-nav { display: none; }
+.disguise-on :is(.ws-nav, .desk-overview, .alert-drawer, .news-strip), .landing-on :is(.desk-overview, .news-strip), .toss .ws-nav { display: none; }
 .landing-on :is(.ws-nav, .alert-drawer) { z-index: 1001; }  /* 첫 화면(.landing)이 1000 */
 html.landing-on.workspace .landing { top: var(--top-h); }
 html.landing-on.workspace .landing { bottom: var(--ws-bottom, 0px); }
@@ -2030,6 +2030,25 @@ html.watch-only:not(.disguise-on) body .app { display: block !important; }
 .alert-material h4 { margin: 10px 0 4px; font-size: 14px; }
 @media (max-width: 640px) {
   .alert-drawer { left: 8px; right: 8px; width: auto; top: calc(var(--top-h, 56px) + 4px); max-height: 75dvh; }
+}
+
+/* ---------- 해외 속보 띠: 머리줄 바로 아래 제자리(아무것도 가리지 않는다). 닫거나 알림을 열면 사라지고 알림 안에는 이틀 남는다 */
+.news-strip { --alarm: #c62828; background: color-mix(in srgb, var(--alarm) 9%, var(--surface)); border-bottom: 1px solid color-mix(in srgb, var(--alarm) 34%, var(--line)); }
+.news-strip[hidden] { display: none; }
+.ns-in { display: flex; align-items: center; gap: 6px; max-width: 1536px; margin: auto; padding: 0 var(--ws-gutter); }
+.ns-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px 10px; padding: 9px 0; border: 0; background: none; color: var(--ink);
+  font: 14px/1.4 var(--font); text-align: left; cursor: pointer; }
+@media (hover: hover) { .ns-open:hover .ns-title { text-decoration: underline; text-underline-offset: 3px; } }
+.ns-tag { flex: none; padding: 1px 7px; border-radius: 5px; background: #c62828; color: #fff; font: 700 11.5px/1.6 var(--font); white-space: nowrap; }
+.ns-title { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 650; word-break: keep-all; overflow-wrap: anywhere; }
+.ns-meta { flex: none; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.ns-x { flex: none; width: 34px; height: 34px; margin-right: -8px; color: var(--muted); }
+.ns-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 6px; }
+.ns-src { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 8px 0 0; }
+.economic-alert-event h3 + p { margin: 0; }
+@media (max-width: 640px) {
+  .ns-open { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 2px 8px; }
+  .ns-meta { grid-column: 2; overflow: hidden; text-overflow: ellipsis; }
 }
 
 /* 소개 화면: 주요 공시 건수 → 대시보드의 그 칸으로 */
