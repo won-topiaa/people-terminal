@@ -40,7 +40,8 @@
     <button type="button" class="lp-cta" data-lp-open id="lpOpen">터미널 열기</button>
     <a class="ws-demo-link" href="portfolio.html"><span data-l="ko">데모 포트폴리오 체험 →</span><span data-l="en">Try the demo portfolio →</span></a>
   </div>
-  <div class="lp-ticker" id="lpTicker"><div class="lp-track" id="lpTrack"></div></div>
+  <!-- 시세가 오기 전에는 글자 모양만 같은 빈 줄로 자리를 잡아 둔다(landing.js가 시세로 바꾸고 그때부터 흐른다) -->
+  <div class="lp-ticker" id="lpTicker"><div class="lp-track" id="lpTrack"><span class="lp-run" aria-hidden="true"><span class="lp-tick"><b class="skel-t">KOSPI</b><span class="num skel-t">0,000.00</span><span class="num c skel-t">+0.00%</span></span><span class="lp-tick"><b class="skel-t">KOSPI</b><span class="num skel-t">0,000.00</span><span class="num c skel-t">+0.00%</span></span><span class="lp-tick"><b class="skel-t">KOSPI</b><span class="num skel-t">0,000.00</span><span class="num c skel-t">+0.00%</span></span><span class="lp-tick"><b class="skel-t">KOSPI</b><span class="num skel-t">0,000.00</span><span class="num c skel-t">+0.00%</span></span></span></div></div>
   <div class="lp-board">
     <section class="lp-market"><div class="lp-cap" id="lpCap"></div><div class="lp-grid" id="lpGrid" aria-hidden="true"></div></section>
     <section class="lp-market" id="lpUS" hidden><div class="lp-cap" id="lpCapUS"></div><div class="lp-grid" id="lpGridUS" aria-hidden="true"></div></section>

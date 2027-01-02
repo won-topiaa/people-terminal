@@ -936,6 +936,66 @@ class WebLanguageTest(unittest.TestCase):
         other.goto(SITE)
         self.assertFalse(other.evaluate(landing_on))
 
+    def test_intro_quotes_flow_once_they_arrive_and_a_tap_does_not_stop_them(self):
+        """첫 화면의 흐르는 시세 줄. 아이폰(사파리)은 갈 거리를 움직임이 시작될 때의 줄 길이로 정하므로 빈 줄에서 시작하면 시세가 와도 멈춰 있다.
+        손가락으로 쓰는 기기는 한 번 누르면 마우스를 올린 것으로 남는데, 그래도 계속 흘러야 한다(PC는 마우스를 올리면 멈춘다)."""
+        self.data = {**DATA, "indices": [{"key": key, "name": name, "value": value, "change_pct": change} for key, name, value, change in (
+            ("KOSPI", "코스피", 5177.8, -1.16), ("KOSDAQ", "코스닥", 779.11, 2.27), (".INX", "S&P 500", 7265.61, -0.9), (".IXIC", "나스닥", 24493.17, -0.96))]}
+        look = """el => { const s = getComputedStyle(el); return {name: s.animationName, play: s.animationPlayState,
+          x: s.transform === "none" ? 0 : new DOMMatrix(s.transform).m41}; }"""
+        moved = """x => new DOMMatrix(getComputedStyle(document.querySelector("#lpTrack")).transform).m41 < x - 3"""
+        # 한 줄의 길이와, 움직임이 실제로 가는 거리(px로 적혀 있어야 한다: %면 아이폰은 시작할 때의 길이로 굳는다)
+        trip = """el => [el.firstElementChild.getBoundingClientRect().width,
+          parseFloat(el.getAnimations()[0].effect.getKeyframes().at(-1).transform.match(/^translateX\\((-[\\d.]+)px\\)$/)[1])]"""
+        for touch, options in ((True, {"viewport": {"width": 360, "height": 640}, "is_mobile": True, "has_touch": True}),
+                               (False, {"viewport": {"width": 1440, "height": 900}})):
+            with self.subTest(touch=touch):
+                context = self.browser.new_context(locale="ko-KR", **options)
+                context.add_init_script(CHOSE_KOREAN)
+                self.addCleanup(context.close)
+                context.route("**/*", self.serve)
+                page = context.new_page()
+                page.set_default_timeout(5000)
+                held, released = [], []
+                page.route("**/api/terminal*", lambda route: route.fallback() if released else held.append(route))
+                page.goto(SITE, wait_until="domcontentloaded")
+                track, strip = page.locator("#lpTrack"), page.locator("#lpTicker")
+                # 시세가 오기 전: 같은 높이의 빈 줄, 아직 움직이지 않는다
+                self.assertEqual(track.locator(".skel-t").count(), 12)
+                self.assertEqual(track.evaluate(look)["name"], "none")
+                height = strip.bounding_box()["height"]
+                released.append(True)
+                for route in held:
+                    route.fallback()
+                page.locator("#lpTrack.on").wait_for()
+                self.assertEqual(strip.bounding_box()["height"], height)
+                run, end = track.evaluate(trip)
+                self.assertGreater(run, 300)
+                self.assertAlmostEqual(-end, run, delta=0.5)
+                if touch:  # 처음부터 두 지수의 등락률이 폰 화면 안에 보인다
+                    for left, right in page.evaluate("[...document.querySelectorAll('#lpTrack .c')].slice(0, 2).map(e => e.getBoundingClientRect()).map(r => [r.left, r.right])"):
+                        self.assertGreaterEqual(left, 0)
+                        self.assertLessEqual(right, 360)
+                page.wait_for_function(moved, arg=track.evaluate(look)["x"])
+                box = strip.bounding_box()
+                spot = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                if touch:
+                    page.touchscreen.tap(*spot)
+                    self.assertEqual(track.evaluate(look)["play"], "running")
+                    page.wait_for_function(moved, arg=track.evaluate(look)["x"])
+                else:
+                    page.mouse.move(*spot)
+                    self.assertEqual(track.evaluate(look)["play"], "paused")
+                    page.mouse.move(spot[0], box["y"] - 60)
+                    self.assertEqual(track.evaluate(look)["play"], "running")
+                # 시세가 바뀌어 줄 길이가 달라지면 갈 거리도 따라간다
+                page.evaluate("renderLanding({...DATA, indices: DATA.indices.slice(0, 3)})")
+                page.wait_for_function("([trip, before]) => { const [run, end] = eval(trip)(document.querySelector('#lpTrack')); return run < before - 50 && Math.abs(run + end) < 0.5; }",
+                                       arg=[trip, run])
+                page.emulate_media(reduced_motion="reduce")  # '동작 줄이기'를 켠 기기에선 멈추고 손가락으로 밀어 본다
+                self.assertEqual(track.evaluate(look)["name"], "none")
+                self.assertEqual(strip.evaluate("el => getComputedStyle(el).overflowX"), "auto")
+
     def test_top_search_placeholder_fits_in_both_languages(self):
         self.chat_status = {"enabled": True, "configured": True}  # 웹 폭에선 AI 버튼도 같은 막대에
         page = self.page

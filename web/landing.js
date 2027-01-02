@@ -88,6 +88,12 @@ function renderLanding(d) {
 }
 
 if (LANDING) {
+  // 시세 띠가 한 바퀴에 갈 거리 = 한 줄의 길이. 시세·언어·통화·글꼴이 바뀌어 길이가 달라질 때마다 다시 잰다(움직임은 style.css .lp-track.on)
+  new ResizeObserver(([strip]) => {
+    const run = strip.target.children.length === 2 ? strip.contentRect.width / 2 : 0;  // 시세가 오기 전의 빈 줄은 하나뿐
+    strip.target.style.setProperty("--lp-run", `${-run}px`);
+    strip.target.classList.toggle("on", run > 0);
+  }).observe($("#lpTrack"));
   if (window.PT_TOSS) document.documentElement.classList.remove("landing-on");
   if (landingOn()) $(".app").inert = true;
   for (const el of document.querySelectorAll("[data-lp-open]")) el.addEventListener("click", openTerminal);

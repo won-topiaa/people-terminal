@@ -1180,15 +1180,19 @@ html.landing-on .landing { position: fixed; inset: 0; z-index: 1000; display: fl
 /* overflow:hidden인 세로 flex 항목은 최소 높이가 0이 되므로, 화면이 낮을 때 글자 아래가 잘리지 않게 줄어들지 않도록 둔다 */
 .lp-ticker { flex: none; overflow: hidden; margin: 0 calc(-1 * clamp(16px, 3vw, 48px)); padding: 18px 0;
   -webkit-mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent); }
-.lp-track { display: flex; width: max-content; animation: lp-marquee 60s linear infinite; }
-.lp-ticker:hover .lp-track { animation-play-state: paused; }
+/* 줄이 채워진 뒤에 움직이기 시작한다(.on과 --lp-run은 landing.js). 아이폰(사파리)은 갈 거리를 움직임이 시작될 때의 길이로 정해 두므로
+   빈 줄에서 시작하면 시세가 와도 멈춰 있다 */
+.lp-track { display: flex; width: max-content; }
+.lp-track.on { animation: lp-marquee 60s linear infinite; }
+/* 마우스를 올리면 멈춘다. 손가락으로 쓰는 기기는 한 번 누르면 올린 것으로 남아 계속 멈추므로 뺀다 */
+@media (hover: hover) and (pointer: fine) { .lp-ticker:hover .lp-track { animation-play-state: paused; } }
 .lp-run { display: flex; gap: 44px; padding-right: 44px; }
 .lp-tick { display: inline-flex; align-items: baseline; gap: 10px; white-space: nowrap; font-size: 17px; }
 .lp-tick .num { font-family: var(--mono); color: var(--muted); }
 .lp-tick .c.up { color: var(--up); }
 .lp-tick .c.down { color: var(--down); }
-@keyframes lp-marquee { to { transform: translateX(-50%); } }
-@media (prefers-reduced-motion: reduce) { .lp-track { animation: none; } .lp-ticker { overflow-x: auto; } }
+@keyframes lp-marquee { to { transform: translateX(var(--lp-run)); } }
+@media (prefers-reduced-motion: reduce) { .lp-track.on { animation: none; } .lp-ticker { overflow-x: auto; } }
 .lp-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; width: min(100%, 1120px); margin: 20px auto 0; }
 .lp-market { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .lp-market[hidden] { display: none; }
@@ -1225,7 +1229,11 @@ html.disguise-on .ad-slot, html.landing-on .ad-slot, .ad-slot:has(ins[data-ad-st
   .lp-cell i { font-size: 9.5px; }
   .lp-cell b { font-size: 10px; }
   .lp-cap, .lp-foot { font-size: 12px; }
-  .lp-tick { font-size: 15px; }
+  /* 폰 너비(360px부터)에서 처음 두 지수의 등락률까지 한눈에 들어오게 촘촘히, 양 끝 흐림은 좁게 */
+  .lp-ticker { -webkit-mask-image: linear-gradient(to right, transparent, #000 4%, #000 96%, transparent); mask-image: linear-gradient(to right, transparent, #000 4%, #000 96%, transparent); }
+  .lp-track { padding-left: 14px; }
+  .lp-run { gap: 22px; padding-right: 22px; }
+  .lp-tick { gap: 6px; font-size: 14px; }
 }
 @media (max-width: 380px) { .lp-brand span:last-child { display: none; } }
 
