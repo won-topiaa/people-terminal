@@ -3961,7 +3961,7 @@ class OnchainTest(unittest.TestCase):
 
         books = {
             "xyz": {"SMSN": ctx(141.15, 1000, -0.00003, 140), "SKHX": ctx(955.75, 100, 0.00003, 950),
-                    "NVDA": ctx(130, 10, 0.000007, 131)},
+                    "NVDA": ctx(130, 10, 0.000007, 131), "KR200": ctx(753.6, 20, 0.00000625, 774)},
             "io": {"SKHX": ctx(956, 50, 0.0, 950)},
         }
 
@@ -3972,11 +3972,22 @@ class OnchainTest(unittest.TestCase):
             return [{"universe": [{"name": f"{body['dex']}:{n}"} for n in names]}, list(names.values())]
 
         quotes = {"005930": {"price": 186200, "status": "CLOSE", "as_of": "x"}, "000660": {"price": 1261000, "status": "CLOSE", "as_of": "x"}}
+        index = mock.Mock(return_value={"value": 786.79, "status": "CLOSE", "as_of": "2026-12-30T20:15:00+09:00"})
         with mock.patch.object(OC, "_post", post), mock.patch.object(OC.WL, "quote", lambda code: quotes.get(code)), \
-                mock.patch.object(OC, "_C", OC.S.TTLCache(64)):
+                mock.patch.object(OC.S, "kr_index", index), mock.patch.object(OC, "_C", OC.S.TTLCache(64)):
             got = OC.view(1319.4)
+            index.side_effect = ValueError("naver")
+            OC._C.clear()
+            failed = {r["symbol"]: r for r in OC.view(None)["korea"]}
         kr = {r["symbol"]: r for r in got["korea"]}
-        self.assertEqual(list(kr), ["SKHX", "SMSN"])  # 상장 안 된 종목은 뺀다
+        self.assertEqual(list(kr), ["KR200", "SKHX", "SMSN"])  # 상장 안 된 종목은 뺀다
+        # 코스피200은 환율 없이 지수 포인트끼리 비교한다. 지수를 못 받으면 비교만 빠진다
+        self.assertAlmostEqual(kr["KR200"]["gap_pct"], (753.6 / 786.79 - 1) * 100)
+        self.assertEqual((kr["KR200"]["krx_close"], kr["KR200"]["krx_as_of"]), (786.79, "2026-12-30T20:15:00+09:00"))
+        self.assertFalse({"krw", "code"} & kr["KR200"].keys())
+        self.assertEqual(failed["KR200"]["price"], 753.6)
+        self.assertNotIn("gap_pct", failed["KR200"])
+        self.assertEqual((failed["SMSN"]["krx_close"], "gap_pct" in failed["SMSN"]), (186200, False))  # 환율이 없으면 원화로 못 바꾼다
         self.assertAlmostEqual(kr["SKHX"]["oi_usd"], 955.75 * 100 + 956 * 50)
         self.assertEqual(kr["SKHX"]["venues"], ["xyz", "io"])
         self.assertEqual(kr["SKHX"]["bias"], "long")

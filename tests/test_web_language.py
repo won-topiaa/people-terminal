@@ -4235,7 +4235,7 @@ class WebLanguageTest(unittest.TestCase):
     def test_onchain_page_in_both_languages_and_failure(self):
         page = self.page
         page.goto(SITE + "onchain.html")
-        korea = page.locator("#onchainKoreaRows tbody tr")
+        korea = page.locator("#onchainKoreaRows li")
         korea.first.wait_for()
         self.assertIn("186,235원", korea.inner_text())
         trend = page.locator("#onchainTrends")
@@ -4263,13 +4263,69 @@ class WebLanguageTest(unittest.TestCase):
         self.assertIn("Crypto shocks → stock DEX positions", spillover.inner_text())
         self.assertIn("+10.0%", trend.inner_text())
         self.assertIn("+1.0 percentage points", trend.inner_text())
-        self.assertIn("Vs KRX close", page.locator("#onchainKoreaRows thead").inner_text())
+        self.assertIn("since the close", korea.inner_text())
 
         self.onchain = None
         page.goto(SITE + "onchain.html?lang=en")
         page.get_by_role("button", name="Retry").wait_for()
         self.assertIn("Could not load on-chain data.", page.locator("#onchainStatus").inner_text())
         self.assertFalse(page.locator("#onchainKorea").is_visible())
+
+    def test_onchain_page_starts_with_how_far_prices_moved_after_the_kospi_close(self):
+        """온체인 화면을 열면 맨 위에서 '코스피 마감 이후 가격'이 먼저, 가장 크게 보인다: 마감 값 → 지금 온체인 값과 그 차이."""
+        spark = [800.0, 790.0, 753.6]
+        rows = [onchain_row("KR200", "코스피200", "KOSPI 200", price=753.6, change_pct=-2.7, krx_close=786.79, krx_status="CLOSE",
+                            krx_as_of="2026-12-30T20:15:00+09:00", gap_pct=-4.22, spark=spark),
+                onchain_row("SMSN", "삼성전자", "Samsung Electronics", price=125.0, change_pct=-3.8, code="005930", krx_close=176500,
+                            krx_status="CLOSE", krx_as_of="2026-12-30T20:20:24+09:00", krw=164925, gap_pct=-6.56, spark=[140.0, 130.0, 125.0]),
+                onchain_row("EWY", "한국 ETF (EWY)", "Korea ETF (EWY)", price=120.15, change_pct=3.1)]
+        self.onchain = {**ONCHAIN, "korea": rows}
+        page = self.page
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(SITE + "onchain.html")
+        cards = page.locator("#onchainKoreaRows li")
+        cards.first.wait_for()
+        text = lambda i: " ".join(cards.nth(i).inner_text().split())
+        # 첫 칸이고, 화면을 내리지 않아도 지수와 첫 종목이 보인다
+        self.assertEqual(page.locator("main > .panel:visible").first.get_attribute("id"), "onchainKorea")
+        self.assertEqual(page.locator("#afterTitle").inner_text(), "코스피 마감 이후 가격")
+        self.assertNotIn("국내 장 밖의 가격", page.locator("main").inner_text())
+        self.assertLess(cards.nth(1).locator("strong").bounding_box()["y"], 844 - 80)
+        self.assertEqual(page.locator("#onchainKoreaNote").inner_text(), "12월 30일 (수) 마감 가격과, 그 뒤에도 24시간 거래되는 온체인 가격의 차이입니다.")
+        self.assertTrue(text(0).startswith("코스피200 -4.22% 마감 대비 마감 786.79 → 753.60"), text(0))  # 지수는 원화가 아니라 포인트
+        self.assertTrue(text(1).startswith("삼성전자 -6.56% 마감 대비 마감 176,500원 → 164,925원"), text(1))
+        self.assertTrue(text(2).startswith("한국 ETF (EWY) +3.10% 24시간 $120.15"), text(2))         # 견줄 국내 값이 없으면 24시간 변동
+        self.assertEqual(text(2).count("24시간"), 1)
+        sizes = cards.first.evaluate("el => [...el.querySelectorAll('strong, b, small, span')].map(e => [e.tagName, parseFloat(getComputedStyle(e).fontSize)])")
+        self.assertEqual(max(sizes, key=lambda x: x[1])[0], "STRONG")
+        # 그래프의 점선은 마감 값이고, 색은 마감보다 높은지로 정한다(48시간 전보다 낮아도 마감보다 높으면 초록)
+        level = "el => { const y = (e) => parseFloat(e.getAttribute('y1')), last = el.querySelector('polyline').getAttribute('points').split(' ').at(-1).split(',')[1]; return [y(el.querySelector('line')), parseFloat(last), el.querySelector('.dot').className]; }"
+        close, now, dot = cards.first.locator(".spark").evaluate(level)
+        self.assertLess(close, now)
+        self.assertEqual(dot, "dot down")
+        page.evaluate("renderKorea([{...onchain.korea[0], krx_close: 700, gap_pct: 7.66}])")
+        close, now, dot = cards.first.locator(".spark").evaluate(level)
+        self.assertGreater(close, now)
+        self.assertEqual(dot, "dot up")
+        # 지수 값을 못 받은 때: 24시간 변동으로 보이되 포인트에 달러 표시를 붙이지 않는다
+        page.evaluate("renderKorea([{...onchain.korea[0], krx_close: undefined, krx_status: undefined, gap_pct: undefined}])")
+        self.assertTrue(text(0).startswith("코스피200 -2.70% 24시간 753.60"), text(0))
+        # 코스피가 열려 있을 때는 국내 현재가와 견준다고 알린다
+        page.evaluate("renderKorea(onchain.korea.map(r => ({...r, krx_status: r.krx_status && 'OPEN'})))")
+        self.assertIn("지금은 코스피가 열려 있어 국내 현재가와 견줍니다.", page.locator("#onchainKoreaNote").inner_text())
+        self.assertIn("국내 현재가 대비 국내 176,500원 → 164,925원", text(1))
+        # 마감 뒤 저녁에는 지수는 멈추고 종목만 넥스트레이드에서 거래된다: 칸마다 제 상태대로 적는다
+        page.evaluate("renderKorea(onchain.korea.map(r => ({...r, krx_status: r.code ? 'OPEN' : r.krx_status})))")
+        self.assertIn("마감 대비 마감 786.79", text(0))
+        self.assertIn("국내 현재가 대비 국내 176,500원", text(1))
+        self.assertIn("12월 30일 (수) 마감 가격과", page.locator("#onchainKoreaNote").inner_text())
+        page.locator("#languageBtn").click()
+        self.assertEqual(page.locator("#afterTitle").inner_text(), "Prices after the KOSPI close")
+        self.assertIn("Samsung Electronics -6.56% since the close Closed at ₩176,500 → ₩164,925", text(1))
+        page.goto(SITE + "onchain.html?lang=zh")
+        page.get_by_role("heading", name="KOSPI 收盘后的价格").wait_for()
+        self.assertNotRegex(page.locator("#onchainKoreaFoot").inner_text(), "[A-Za-z]{4}")
+        self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"))
 
     def test_research_failure_and_saved_snapshot_fallback(self):
         self.research = None

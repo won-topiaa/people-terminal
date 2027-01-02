@@ -1116,6 +1116,22 @@ a.th-s:hover span:first-child { text-decoration: underline; }
 
 /* 온체인 주식 */
 .page.onchain { max-width: 980px; }
+/* 코스피 마감 이후 가격(맨 위): 얼마나 움직였는지를 가장 크게. PC는 나란한 칸, 폰은 한 줄씩(아래 640px) */
+.oc-top .ph { justify-content: space-between; padding-top: 14px; }
+.oc-top .ph h2 { color: var(--ink); font-size: 20px; font-weight: 700; letter-spacing: -0.025em; white-space: normal; }
+.oc-after { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 12px 0; padding: 0; list-style: none; }
+.oc-after li { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px 14px; border-radius: 12px; background: var(--band); font-variant-numeric: tabular-nums; }
+.oc-top .pb > p { margin: 0; }
+.oc-after-name { font-size: 14px; }
+.oc-after-name a { text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.oc-after-move { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.oc-after-move strong { font-size: 26px; font-weight: 750; letter-spacing: -0.03em; line-height: 1.15; }
+.oc-after-move strong.up, .oc-after-more .up { color: var(--up); } .oc-after-move strong.down, .oc-after-more .down { color: var(--down); }
+.oc-after-price { display: flex; flex-direction: column; justify-content: flex-end; min-height: 40px; font-size: 12.5px; }
+.oc-after-price b { font-size: 15px; }
+.oc-after .spark { height: 36px; margin: 2px 0; }
+.oc-after .spark line { stroke: var(--faint); }
+.oc-after-more { display: flex; flex-wrap: wrap; gap: 1px 10px; font-size: 11.5px; }
 .oc-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
 .oc-card { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--band); }
 .oc-card b { font-size: 18px; font-variant-numeric: tabular-nums; }
@@ -1202,6 +1218,13 @@ a.th-s:hover span:first-child { text-decoration: underline; }
 @media (max-width: 720px) { .bt-flow { grid-template-columns: minmax(0, 1fr); gap: 8px; } .bt-flow-step { padding: 12px; } .bt-flow-step svg { max-width: 230px; } .bt-flow-arrow { transform: rotate(90deg); line-height: 1; } }
 @media (max-width: 480px) { .bt-explainer-head { gap: 6px; } .bt-explainer-close { padding-inline: 8px; } }
 @media (max-width: 640px) {
+  .oc-after { grid-template-columns: minmax(0, 1fr); gap: 0; margin: 4px 0 10px; }
+  .oc-after li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name move" "price move" "spark spark" "more more";
+    gap: 2px 10px; padding: 10px 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
+  .oc-after-name { grid-area: name; } .oc-after-more { grid-area: more; } .oc-after-usd { display: none; }
+  .oc-after-price { grid-area: price; flex-flow: row wrap; justify-content: flex-start; align-items: baseline; gap: 0 5px; min-height: 0; }
+  .oc-after-move { grid-area: move; flex-direction: column; align-items: flex-end; gap: 0; }
+  .oc-after .spark { grid-area: spark; height: 26px; margin: 4px 0 2px; }
   .oc-t { min-width: 0; }
   .oc-t thead { display: none; }
   .oc-t, .oc-t tbody { display: block; }

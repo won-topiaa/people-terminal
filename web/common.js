@@ -382,24 +382,24 @@ function pfMark(x) {
   return (words.length > 1 ? words.slice(0, 3).map((w) => w[0]).join("") : words[0] || x.code).slice(0, 4).toUpperCase();
 }
 
-// ---------- 스파크라인: 30일 흐름, 점선은 30일 전 값
-function spark(values) {
+// ---------- 스파크라인: 30일 흐름, 점선은 30일 전 값(기준값 from을 주면 그 값: 색도 그 값보다 높은지로 정한다)
+function spark(values, from) {
   const box = h("div", { class: "spark" });
   const vs = (values || []).filter((v) => typeof v === "number");
   if (vs.length < 2) return box;
-  const W = 100, H = 32, pad = 2;
-  const lo = Math.min(...vs), hi = Math.max(...vs), span = hi - lo || 1;
+  const W = 100, H = 32, pad = 2, base = from ?? vs[0];
+  const lo = Math.min(base, ...vs), hi = Math.max(base, ...vs), span = hi - lo || 1;
   const x = (i) => (i / (vs.length - 1)) * W;
   const y = (v) => pad + (1 - (v - lo) / span) * (H - pad * 2);
   const pts = vs.map((v, i) => `${x(i).toFixed(2)},${y(v).toFixed(2)}`).join(" ");
-  const cls = tone(vs[vs.length - 1] - vs[0]);
+  const cls = tone(vs[vs.length - 1] - base);
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.setAttribute("preserveAspectRatio", "none");
   svg.setAttribute("aria-hidden", "true");
   const mk = (name, a) => { const e = document.createElementNS(NS, name); for (const k in a) e.setAttribute(k, a[k]); svg.append(e); return e; };
-  mk("line", { x1: 0, x2: W, y1: y(vs[0]), y2: y(vs[0]), stroke: "var(--line)", "stroke-width": 1, "stroke-dasharray": "2 2", "vector-effect": "non-scaling-stroke" });
+  mk("line", { x1: 0, x2: W, y1: y(base), y2: y(base), stroke: "var(--line)", "stroke-width": 1, "stroke-dasharray": "2 2", "vector-effect": "non-scaling-stroke" });
   mk("polygon", { points: `0,${H} ${pts} ${W},${H}`, fill: `var(--${cls === "flat" ? "flat" : cls})`, "fill-opacity": 0.12 });
   mk("polyline", { points: pts, fill: "none", stroke: `var(--${cls})`, "stroke-width": 1.6, "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke" });
   box.append(svg, h("span", { class: `dot ${cls}`, style: `top:${(y(vs[vs.length - 1]) / H) * 100}%` }));

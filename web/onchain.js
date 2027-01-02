@@ -43,21 +43,39 @@ function sparkCell(row) {
   return h("td", { class: "oc-spark" }, spark(row.spark));
 }
 
+// 코스피 마감 이후 가격: 마감 값에서 지금 온체인 값까지 얼마나 움직였는지를 가장 크게 보인다.
+// 종목은 원화로 바꿔, 코스피200은 지수 포인트 그대로 견준다. 견줄 국내 값이 없으면(한국 ETF 등) 24시간 변동.
+// 국내에서 아직 거래 중인 줄(종목은 마감 뒤에도 20시까지 넥스트레이드)은 마감이 아니라 현재가와 견준 것이라고 적는다
+function afterCard(row) {
+  const index = row.symbol === "KR200", open = row.krx_status === "OPEN", gap = row.gap_pct != null, move = gap ? row.gap_pct : row.change_pct;
+  const name = h("b", { text: t(row.name, row.name_en) }), page = stockUrl(row.code);
+  const show = (v) => (index ? fmt(v, 2) : won(v));
+  const fact = (label, value, { cls, box } = {}) => h("span", { class: box }, h("span", { class: "muted", text: `${label} ` }), h("span", { class: cls, text: value }));
+  return h("li", null,
+    h("div", { class: "oc-after-name" }, page ? link(page, null, name) : name),
+    h("div", { class: "oc-after-move" }, h("strong", { class: tone(move), text: signed(move, 2) }),
+      h("small", { class: "muted", text: gap ? (open ? t("국내 현재가 대비", "vs KRX now") : t("마감 대비", "since the close")) : t("24시간", "24h") })),
+    h("div", { class: "oc-after-price" },
+      gap ? h("span", { class: "muted", text: `${open ? t("국내", "KRX") : t("마감", "Closed at")} ${show(row.krx_close)} →` }) : null,
+      h("b", { text: index ? show(row.price) : gap ? show(row.krw) : price(row.price) })),
+    spark(row.spark, gap ? row.krx_close / (index ? 1 : onchain.usdkrw) : undefined),
+    h("div", { class: "oc-after-more" },
+      gap ? fact(t("24시간", "24h"), signed(row.change_pct, 2), { cls: tone(row.change_pct) }) : null,
+      fact(t("미결제약정", "Open interest"), usd(row.oi_usd)),
+      fact(t("펀딩(연)", "Funding (yr)"), `${signed(row.funding_apr)}${row.bias ? ` ${BIAS[row.bias]()}` : ""}`),
+      row.krw ? fact(t("달러", "USD"), price(row.price), { box: "oc-after-usd" }) : null));
+}
+
 function renderKorea(rows) {
-  const closed = rows.some((row) => row.krx_status && row.krx_status !== "OPEN");
-  $("#onchainKoreaRows").replaceChildren(table(
-    [t("종목", "Stock"), t("온체인 가격", "On-chain price"), closed ? t("국내 종가 대비", "Vs KRX close") : t("국내 현재가 대비", "Vs KRX price"),
-      t("24시간", "24h"), t("미결제약정", "Open interest"), t("펀딩(연)·쏠림", "Funding (yr) · tilt"), t("48시간", "48h")],
-    rows,
-    (row) => [nameCell(row),
-      h("td", null, h("div", { text: row.krw ? won(row.krw) : price(row.price) }),
-        row.krw ? h("small", { class: "muted", text: price(row.price) }) : null),
-      h("td", { class: tone(row.gap_pct), title: row.krx_close ? t(`국내 ${won(row.krx_close)}`, `KRX ${won(row.krx_close)}`) : "" ,
-        text: row.gap_pct == null ? "-" : signed(row.gap_pct, 2) }),
-      h("td", { class: tone(row.change_pct), text: signed(row.change_pct, 2) }),
-      h("td", { text: usd(row.oi_usd) }),
-      fundingCell(row),
-      sparkCell(row)]));
+  const krx = rows.find((row) => row.gap_pct != null), open = krx?.krx_status === "OPEN";
+  $("#onchainKoreaNote").textContent = !krx ? "" : open
+    ? t("지금은 코스피가 열려 있어 국내 현재가와 견줍니다. 마감 뒤에는 마감 가격과 견줍니다.", "KRX is open now, so these compare with live KRX prices. After the close they compare with the closing price.")
+    : t(`${localDay(krx.krx_as_of)} 마감 가격과, 그 뒤에도 24시간 거래되는 온체인 가격의 차이입니다.`, `Change from the ${localDay(krx.krx_as_of)} close to the on-chain price, which trades around the clock.`);
+  $("#onchainKoreaRows").replaceChildren(...rows.map(afterCard));
+  $("#onchainKoreaFoot").textContent = [!krx ? t("그래프는 최근 48시간입니다.", "Charts cover the last 48 hours.") : open
+    ? t("그래프는 최근 48시간, 점선은 국내 현재가입니다.", "Charts cover the last 48 hours; the dotted line is the live KRX price.")
+    : t("그래프는 최근 48시간, 점선은 마감 가격입니다.", "Charts cover the last 48 hours; the dotted line is the closing price."),
+    onchain.usdkrw ? t(`원화 값은 1달러 ${fmt(onchain.usdkrw, 1)}원으로 바꿨습니다.`, `Won values use ₩${fmt(onchain.usdkrw, 1)} per US dollar.`) : ""].filter(Boolean).join(" ");
 }
 
 function renderUs(rows) {
@@ -79,15 +97,11 @@ function renderCards(data) {
   const all = [...data.korea, ...data.us];
   const sum = (rows) => rows.reduce((total, row) => total + (row.oi_usd || 0), 0);
   const count = (kind) => all.filter((row) => row.bias === kind).length;
-  const gaps = data.korea.filter((row) => row.gap_pct != null);
-  const widest = gaps.sort((a, b) => Math.abs(b.gap_pct) - Math.abs(a.gap_pct))[0];
-  $("#onchainCards").replaceChildren(...[
+  $("#onchainCards").replaceChildren(
     card(t("한국 종목 미결제약정", "Korea open interest"), usd(sum(data.korea)), t(`${data.korea.length}개 시장`, `${data.korea.length} markets`)),
     card(t("미국 종목 미결제약정", "US open interest"), usd(sum(data.us)), t(`${data.us.length}개 시장`, `${data.us.length} markets`)),
     card(t("쏠림", "Tilt"), t(`롱 ${count("long")} · 숏 ${count("short")}`, `Long ${count("long")} · Short ${count("short")}`),
-      t(`중립 ${count("neutral")}개`, `${count("neutral")} neutral`)),
-    widest ? card(t("국내가 대비 가장 큰 차이", "Largest gap vs KRX"), signed(widest.gap_pct, 2),
-      t(widest.name, widest.name_en), tone(widest.gap_pct)) : null].filter(Boolean));
+      t(`중립 ${count("neutral")}개`, `${count("neutral")} neutral`)));
 }
 
 function observationChart(entries, key) {

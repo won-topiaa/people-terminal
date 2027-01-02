@@ -6,6 +6,8 @@
 - 무기한선물은 롱 합계와 숏 합계가 같아 '롱숏 비율'은 만들 수 없다. 쏠림은 펀딩 부호로만 짐작한다.
 - 한국 종목 가격은 국내 주가를 달러로 바꾼 값(예: 삼성전자 186,200원 ÷ 1,319.4원 ≈ $141.1)이라
   원·달러 환율을 곱해 국내 종가와 비교한다.
+- 코스피200(KR200)은 달러가 아니라 지수 포인트로 거래된다(2026-12-22~30 여섯 거래일의 16시 값이 코스피200 종가와 0.3% 안에서
+  같았다). 그래서 환율 없이 지수와 바로 비교한다.
 """
 from __future__ import annotations
 
@@ -24,10 +26,10 @@ BASE_FUNDING = 0.00000625
 NEUTRAL_BAND = 0.000005
 
 KR = [
+    ("KR200", "코스피200", "KOSPI 200", None),
     ("SKHX", "SK하이닉스", "SK hynix", "000660"),
     ("SMSN", "삼성전자", "Samsung Electronics", "005930"),
     ("HYUNDAI", "현대차", "Hyundai Motor", "005380"),
-    ("KR200", "코스피200", "KOSPI 200", None),
     ("EWY", "한국 ETF (EWY)", "Korea ETF (EWY)", None),
 ]
 US = [
@@ -71,6 +73,15 @@ def _candles(symbol: str) -> list[float]:
         return _C.get(("candle", symbol), CANDLE_TTL, get)
     except Exception:
         return _C.peek(("candle", symbol), [])
+
+
+def _kospi200() -> dict:
+    """코스피200 지수의 지금 값(마감 뒤에는 종가). 종목 시세(watch.quote)와 같은 이름으로 준다."""
+    try:
+        q = _C.get("kospi200", CTX_TTL, lambda: S.kr_index("KPI200", "코스피200"))
+    except Exception:
+        q = _C.peek("kospi200", {})
+    return {"price": q.get("value"), "as_of": q.get("as_of"), "status": q.get("status")}
 
 
 def bias(funding: float | None) -> str | None:
@@ -126,8 +137,11 @@ def view(usdkrw: float | None) -> dict:
     us = [r for s, ko, en in US if (r := _row(s, ko, en, books))]
     codes = {s: code for s, _, _, code in KR if code}
     with ThreadPoolExecutor(max_workers=8) as ex:
+        index = ex.submit(_kospi200) if any(r["symbol"] == "KR200" for r in korea) else None
         sparks = dict(zip([r["symbol"] for r in korea + us], ex.map(_candles, [r["symbol"] for r in korea + us])))
         quotes = dict(zip(codes, ex.map(WL.quote, codes.values())))
+        if index:
+            quotes["KR200"] = index.result()
     for row in korea + us:
         row["spark"] = sparks.get(row["symbol"], [])
     for row in korea:
@@ -135,7 +149,11 @@ def view(usdkrw: float | None) -> dict:
         close = (q or {}).get("price")
         if not close:
             continue
-        row.update(code=codes[row["symbol"]], krx_close=close, krx_as_of=q.get("as_of"), krx_status=q.get("status"))
+        row.update(krx_close=close, krx_as_of=q.get("as_of"), krx_status=q.get("status"))
+        if row["symbol"] not in codes:  # 지수는 포인트끼리
+            row["gap_pct"] = (row["price"] / close - 1) * 100
+            continue
+        row["code"] = codes[row["symbol"]]
         if usdkrw:
             row["krw"] = row["price"] * usdkrw
             row["gap_pct"] = (row["krw"] / close - 1) * 100
